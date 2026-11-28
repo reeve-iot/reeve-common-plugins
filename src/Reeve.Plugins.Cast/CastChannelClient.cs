@@ -1,0 +1,359 @@
+using System.Buffers.Binary;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Text.Json;
+using Google.Protobuf;
+using Microsoft.Extensions.Logging;
+using Reeve.Plugins.Cast.Protocol;
+
+namespace Reeve.Plugins.Cast;
+
+internal sealed class CastChannelClient : IAsyncDisposable
+{
+    private const int MaxFrameBytes = 1 << 20;
+
+    private readonly string host;
+    private readonly int port;
+    private readonly int heartbeatSeconds;
+    private readonly ILogger logger;
+
+    private TcpClient? tcp;
+    private SslStream? ssl;
+    private CancellationTokenSource? cts;
+    private Task? loop;
+    private volatile bool connected;
+
+    private long lastReceivedTicks;
+
+    private readonly SemaphoreSlim writeLock = new(1, 1);
+
+    private int requestIdSeq = 1;
+
+    public int NextRequestId() => Interlocked.Increment(ref requestIdSeq);
+
+    public event Func<string, Task>? OnReceiverStatus;
+
+    public event Func<string, Task>? OnMediaStatus;
+
+    public event Action? OnConnected;
+
+    public event Action? OnDisconnected;
+
+    public bool IsConnected => connected;
+
+    public string? MediaTransportId { get; private set; }
+
+    public CastChannelClient(string host, int port, int heartbeatSeconds, ILogger logger)
+        => (this.host, this.port, this.heartbeatSeconds, this.logger) = (host, port, heartbeatSeconds, logger);
+
+    public Task StartAsync(CancellationToken ct)
+    {
+        cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        loop = Task.Run(() => RunAsync(cts.Token));
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        var backoff = 1000;
+        const int maxBackoff = 30000;
+
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                logger.LogInformation("[Cast:{Host}] Connecting on port {Port}...", host, port);
+                tcp = new TcpClient();
+                await tcp.ConnectAsync(host, port, ct);
+
+                ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+                    userCertificateValidationCallback: (_, _, _, _) => true);
+                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
+                    ct);
+
+                connected = true;
+                backoff = 1000;
+
+                Interlocked.Exchange(ref lastReceivedTicks, DateTimeOffset.UtcNow.Ticks);
+
+                await SendAsync(CastNamespaces.Connection, CastNamespaces.PlatformReceiverId,
+                    """{"type":"CONNECT"}""", ct);
+                await SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId,
+                    """{"type":"GET_STATUS","requestId":1}""", ct);
+
+                OnConnected?.Invoke();
+
+                using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var heartbeatTask = HeartbeatLoopAsync(heartbeatCts.Token);
+
+                await ReceiveLoopAsync(ct);
+
+                await heartbeatCts.CancelAsync();
+                try { await heartbeatTask; } catch (OperationCanceledException) { }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("[Cast:{Host}] Connection lost: {Message}. Reconnecting in {Backoff} ms.",
+                    host, ex.Message, Jitter(backoff).TotalMilliseconds);
+            }
+            finally
+            {
+                Cleanup();
+            }
+
+            try { await Task.Delay(Jitter(backoff), ct); }
+            catch (OperationCanceledException) { break; }
+
+            backoff = Math.Min(backoff * 2, maxBackoff);
+        }
+    }
+
+    private async Task HeartbeatLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(heartbeatSeconds), ct);
+
+                var lastTicks = Interlocked.Read(ref lastReceivedTicks);
+                var lastReceived = new DateTimeOffset(lastTicks, TimeSpan.Zero);
+                if (DateTimeOffset.UtcNow - lastReceived > TimeSpan.FromSeconds(heartbeatSeconds * 3))
+                {
+                    logger.LogWarning("[Cast:{Host}] No message for {Timeout}s — dead socket; dropping.",
+                        host, heartbeatSeconds * 3);
+                    Cleanup();
+                    return;
+                }
+
+                await SendAsync(CastNamespaces.Heartbeat, CastNamespaces.PlatformReceiverId,
+                    """{"type":"PING"}""", ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            Cleanup();
+        }
+    }
+
+    private async Task ReceiveLoopAsync(CancellationToken ct)
+    {
+        var lenBuf = new byte[4];
+        while (!ct.IsCancellationRequested)
+        {
+            if (!await ReadExactAsync(lenBuf, ct)) break;
+
+            var len = BinaryPrimitives.ReadUInt32BigEndian(lenBuf);
+
+            if (len > MaxFrameBytes)
+            {
+                logger.LogWarning("[Cast:{Host}] Oversized frame ({Bytes} bytes > {Max}); dropping socket.",
+                    host, len, MaxFrameBytes);
+                break;
+            }
+
+            var msgBuf = new byte[len];
+            if (!await ReadExactAsync(msgBuf, ct)) break;
+
+            Interlocked.Exchange(ref lastReceivedTicks, DateTimeOffset.UtcNow.Ticks);
+
+            CastMessage msg;
+            try { msg = CastMessage.Parser.ParseFrom(msgBuf); }
+            catch (Exception ex)
+            {
+                logger.LogWarning("[Cast:{Host}] Failed to parse CastMessage ({Bytes} bytes): {Error}",
+                    host, len, ex.Message);
+                continue;
+            }
+
+            await DispatchAsync(msg, ct);
+        }
+    }
+
+    private async Task DispatchAsync(CastMessage msg, CancellationToken ct)
+    {
+        switch (msg.Namespace)
+        {
+            case CastNamespaces.Heartbeat:
+                return;
+
+            case CastNamespaces.Receiver:
+                if (TypeOf(msg.PayloadUtf8) == "RECEIVER_STATUS")
+                {
+                    await ConnectToRunningAppAsync(msg.PayloadUtf8, ct);
+
+                    if (OnReceiverStatus is not null)
+                    {
+                        try { await OnReceiverStatus(msg.PayloadUtf8); }
+                        catch (Exception ex)
+                        {
+                            logger.LogError(ex, "[Cast:{Host}] OnReceiverStatus handler threw", host);
+                        }
+                    }
+                }
+                return;
+
+            case CastNamespaces.Media:
+                if (TypeOf(msg.PayloadUtf8) == "MEDIA_STATUS" && OnMediaStatus is not null)
+                {
+                    try { await OnMediaStatus(msg.PayloadUtf8); }
+                    catch (Exception ex)
+                    {
+                        logger.LogError(ex, "[Cast:{Host}] OnMediaStatus handler threw", host);
+                    }
+                }
+                return;
+
+            default:
+                logger.LogDebug("[Cast:{Host}] Ignored message on namespace '{Ns}'", host, msg.Namespace);
+                return;
+        }
+    }
+
+    private async Task ConnectToRunningAppAsync(string receiverJson, CancellationToken ct)
+    {
+        var tid = ExtractTransportId(receiverJson);
+
+        if (tid is null)
+        {
+            MediaTransportId = null;
+            return;
+        }
+
+        if (tid == MediaTransportId) return;
+
+        MediaTransportId = tid;
+        logger.LogDebug("[Cast:{Host}] Running app changed — connecting media namespace to {TransportId}", host, tid);
+
+        await SendAsync(CastNamespaces.Connection, tid, """{"type":"CONNECT"}""", ct);
+        await SendAsync(CastNamespaces.Media, tid, """{"type":"GET_STATUS","requestId":1}""", ct);
+    }
+
+    public async Task SendAsync(string ns, string destinationId, string json, CancellationToken ct)
+    {
+        var msg = new CastMessage
+        {
+            ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
+            SourceId = CastNamespaces.PlatformSenderId,
+            DestinationId = destinationId,
+            Namespace = ns,
+            PayloadType = CastMessage.Types.PayloadType.String,
+            PayloadUtf8 = json,
+        };
+
+        var body = msg.ToByteArray();
+        var frame = new byte[4 + body.Length];
+        BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);
+        body.CopyTo(frame, 4);
+
+        var stream = ssl ?? throw new InvalidOperationException("Not connected to Cast device.");
+
+        await writeLock.WaitAsync(ct);
+        try
+        {
+            await stream.WriteAsync(frame, ct);
+            await stream.FlushAsync(ct);
+        }
+        finally
+        {
+            writeLock.Release();
+        }
+    }
+
+    public Task SendReceiverAsync(string json, CancellationToken ct)
+        => SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId, json, ct);
+
+    public Task SendMediaAsync(string json, CancellationToken ct)
+        => MediaTransportId is { } tid
+            ? SendAsync(CastNamespaces.Media, tid, json, ct)
+            : throw new InvalidOperationException("No running app on this Cast device to receive a media command.");
+
+    private async Task<bool> ReadExactAsync(byte[] buf, CancellationToken ct)
+    {
+        var read = 0;
+        while (read < buf.Length)
+        {
+            int n;
+            try { n = await ssl!.ReadAsync(buf.AsMemory(read), ct); }
+            catch (OperationCanceledException) { throw; }
+            catch { return false; }
+
+            if (n == 0) return false;
+            read += n;
+        }
+        return true;
+    }
+
+    private static string? TypeOf(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return d.RootElement.TryGetProperty("type", out var t) ? t.GetString() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static string? ExtractTransportId(string receiverJson)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(receiverJson);
+            if (d.RootElement.TryGetProperty("status", out var s)
+                && s.TryGetProperty("applications", out var apps)
+                && apps.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var app in apps.EnumerateArray())
+                {
+                    if (CastStateMapper.IsIdleScreen(app)) continue;
+                    if (app.TryGetProperty("transportId", out var tid))
+                        return tid.GetString();
+                }
+            }
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    private static TimeSpan Jitter(int ms) => TimeSpan.FromMilliseconds(ms + (ms / 4));
+
+    private void Cleanup()
+    {
+        var wasConnected = connected;
+        connected = false;
+
+        if (wasConnected)
+        {
+            try { OnDisconnected?.Invoke(); }
+            catch (Exception ex) { logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host); }
+        }
+
+        try { ssl?.Dispose(); } catch { }
+        try { tcp?.Dispose(); } catch { }
+        ssl = null;
+        tcp = null;
+        MediaTransportId = null;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (cts is not null) await cts.CancelAsync();
+        if (loop is not null)
+        {
+            try { await loop; }
+            catch (OperationCanceledException) when (cts?.IsCancellationRequested == true) { }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "[Cast:{Host}] Connection loop faulted during disposal", host);
+            }
+        }
+        Cleanup();
+        cts?.Dispose();
+        writeLock.Dispose();
+    }
+}

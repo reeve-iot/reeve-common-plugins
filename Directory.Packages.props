@@ -1,0 +1,48 @@
+<Project>
+
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+
+    <ReeveSdkVersion>1.0.0</ReeveSdkVersion>
+    <ReeveTestKitVersion>1.0.0</ReeveTestKitVersion>
+    <ReeveWorkflowVersion>1.1.1</ReeveWorkflowVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="Reeve SDK">
+    <PackageVersion Include="Reeve.PluginAbstractions" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="ReeveWorkflow.Abstractions" Version="$(ReeveWorkflowVersion)" />
+    <PackageVersion Include="Reeve.PluginAuthoring" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.Contracts" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.Ble.Decoding" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveTestKitVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Plugin runtime dependencies">
+    <PackageVersion Include="Google.Apis.Auth" Version="1.78.0" />
+    <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
+    <PackageVersion Include="Grpc.Tools" Version="2.85.0" />
+    <PackageVersion Include="MailKit" Version="5.0.0" />
+    <PackageVersion Include="MQTTnet" Version="5.2.0.1603" />
+    <PackageVersion Include="Zeroconf" Version="3.7.16" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup Label="Plugin runtime dependencies (cryptography)">
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Test stack">
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="18.12.2" />
+    <PackageVersion Include="FluentAssertions" Version="7.2.2" />
+    <PackageVersion Include="NSubstitute" Version="6.2.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
+    <PackageVersion Include="Xunit.SkippableFact" Version="1.5.85" />
+    <PackageVersion Include="Testcontainers" Version="4.17.0" />
+  </ItemGroup>
+
+</Project>

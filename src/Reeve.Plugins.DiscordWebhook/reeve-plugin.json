@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "discord-webhook",
+  "displayName": "Discord Webhook",
+  "description": "Post messages and important alerts from Reeve to a Discord channel.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.DiscordWebhook.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "output", "block" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true },
+    { "code": "settings", "required": true }
+  ],
+  "hosts": [ "discord.com", "ptb.discord.com", "canary.discord.com" ]
+}

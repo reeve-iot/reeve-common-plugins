@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.MideaAc.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="msmart-ng"
+                         License="MIT"
+                         Copyright="Copyright (c) 2022-2026 Tucker Kern; Copyright (c) 2020 Colin Kuebler (@kueblc); Copyright (c) 2020 Mac_Zhou (@mac-zhou); Copyright (c) 2018 NeoAcheron"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/msmart-ng.txt"
+                         ShippedAs="the Midea protocol implementation ported into Reeve.Plugins.MideaAc.dll"
+                         Source="https://github.com/mill1000/midea-msmart" />
+  </ItemGroup>
+</Project>

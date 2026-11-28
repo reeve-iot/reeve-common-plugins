@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+pack-out/
+*.user
+[Tt]est[Rr]esults/
+*.trx
+*.nupkg
+*.snupkg
+.vs/
+.idea/
+*.swp
+.DS_Store

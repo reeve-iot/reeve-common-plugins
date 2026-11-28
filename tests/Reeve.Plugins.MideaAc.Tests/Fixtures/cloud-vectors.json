@@ -1,0 +1,103 @@
+{
+  "app_key_is_public_constant": "3742e9e5842d4ad59c2db887e12449f9",
+  "sign": [
+    {
+      "url": "https://mapp.appsmb.com/v1/user/login/id/get",
+      "body": {
+        "loginAccount": "synthetic+de@example.invalid",
+        "appId": "1017",
+        "stamp": "20260731120000",
+        "src": "1017"
+      },
+      "expected": "5f4c9e9b27dfdbe7a4e7f96ea865ef227cfe94686f6661c74e4f957325797578"
+    },
+    {
+      "url": "https://mapp.appsmb.com/v1/user/login",
+      "body": {
+        "appId": "1017",
+        "src": "1017",
+        "format": "2",
+        "clientType": "1",
+        "language": "en_US",
+        "deviceId": "0011223344556677",
+        "stamp": "20260731120000"
+      },
+      "expected": "0bb3784da6652bf14c1a8472b47b273f998bdf9427ed7cce0278400d3687866c"
+    },
+    {
+      "url": "https://mapp.appsmb.com/v1/iot/secure/getToken",
+      "body": {
+        "udpid": "00112233445566778899aabbccddeeff",
+        "sessionId": "synthetic-session",
+        "appId": "1017",
+        "stamp": "20260731120000"
+      },
+      "expected": "dee0103784770d9ca497b608ce8794338db7d26e4e23c798e8b6a31d02f535c7"
+    },
+    {
+      "url": "https://mapp.appsmb.com/v1/anything",
+      "body": {
+        "zeta": "last",
+        "alpha": "first",
+        "mid": "a value with spaces",
+        "plus": "a+b"
+      },
+      "expected": "6e99716816a424788add395bdb5492476f9bbbee80ce17e0592dd2d7d6835e12"
+    }
+  ],
+  "encrypt_password": [
+    {
+      "login_id": "123456789",
+      "password": "synthetic-password",
+      "expected": "90a03ab7c2d291586785daf91e950ebbaa37dce889bf16a88f82db4424711e43"
+    },
+    {
+      "login_id": "0",
+      "password": "p",
+      "expected": "a071c6c863b0127e72ae480392b87dc90578cfd1548d805b3d256434aa28c593"
+    },
+    {
+      "login_id": "999999999999",
+      "password": "another+synthetic@example.invalid",
+      "expected": "8488f876dddb6d64dfd3ff38329327032af3d42b6599aa798a8b5e075eb66fd3"
+    }
+  ],
+  "udpid": [
+    {
+      "device_id": 1,
+      "endian": "little",
+      "device_id_bytes": "010000000000",
+      "expected": "49a3ad37238dd4754c623adcebe2e3f5"
+    },
+    {
+      "device_id": 1,
+      "endian": "big",
+      "device_id_bytes": "000000000001",
+      "expected": "13e129a6fd15446b720b556eb61c0c8b"
+    },
+    {
+      "device_id": 123456789012345,
+      "endian": "little",
+      "device_id_bytes": "79df0d864870",
+      "expected": "61391e7323c9f95dd74148642a6fc77d"
+    },
+    {
+      "device_id": 123456789012345,
+      "endian": "big",
+      "device_id_bytes": "7048860ddf79",
+      "expected": "0e5ec163f380a0cb698e172e42f91214"
+    },
+    {
+      "device_id": 281474976710655,
+      "endian": "little",
+      "device_id_bytes": "ffffffffffff",
+      "expected": "51162ae92fe9a326f235c3a5b198e213"
+    },
+    {
+      "device_id": 281474976710655,
+      "endian": "big",
+      "device_id_bytes": "ffffffffffff",
+      "expected": "51162ae92fe9a326f235c3a5b198e213"
+    }
+  ]
+}

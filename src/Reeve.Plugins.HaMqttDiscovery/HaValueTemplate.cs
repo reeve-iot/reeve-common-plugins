@@ -1,0 +1,212 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace Reeve.Plugins.HaMqttDiscovery;
+
+internal sealed partial class HaValueTemplate
+{
+    private readonly bool _readsJson;
+    private readonly IReadOnlyList<PathSegment> _path;
+    private readonly IReadOnlyList<Filter> _filters;
+
+    private HaValueTemplate(bool readsJson, IReadOnlyList<PathSegment> path, IReadOnlyList<Filter> filters)
+    {
+        _readsJson = readsJson;
+        _path = path;
+        _filters = filters;
+    }
+
+    public static bool TryParse(string template, out HaValueTemplate? parsed)
+    {
+        parsed = null;
+        var match = TemplatePattern().Match(template.Trim());
+        if (!match.Success)
+            return false;
+
+        var path = new List<PathSegment>();
+        foreach (Match segment in SegmentPattern().Matches(match.Groups["path"].Value))
+        {
+            if (segment.Groups["name"].Success)
+                path.Add(new PathSegment(segment.Groups["name"].Value, null));
+            else if (segment.Groups["quoted"].Success)
+                path.Add(new PathSegment(segment.Groups["quoted"].Value, null));
+            else if (segment.Groups["dquoted"].Success)
+                path.Add(new PathSegment(segment.Groups["dquoted"].Value, null));
+            else
+                path.Add(new PathSegment(null, int.Parse(segment.Groups["index"].Value, CultureInfo.InvariantCulture)));
+        }
+
+        var filters = new List<Filter>();
+        foreach (Match filter in FilterPattern().Matches(match.Groups["filters"].Value))
+        {
+            var name = filter.Groups["filter"].Value;
+            var argument = filter.Groups["arg"].Success ? filter.Groups["arg"].Value.Trim() : null;
+            double? numericArgument = null;
+            if (!string.IsNullOrEmpty(argument))
+            {
+                if (!double.TryParse(argument, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                    return false;
+                numericArgument = number;
+            }
+
+            switch (name)
+            {
+                case "is_defined" when argument is null:
+                    break;
+                case "float":
+                    filters.Add(new Filter(FilterKind.Float, numericArgument));
+                    break;
+                case "int":
+                    filters.Add(new Filter(FilterKind.Int, numericArgument));
+                    break;
+                case "round" when numericArgument is null || (numericArgument is >= 0 and <= 15 && numericArgument % 1 == 0):
+                    filters.Add(new Filter(FilterKind.Round, numericArgument));
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        parsed = new HaValueTemplate(match.Groups["root"].Value == "value_json", path, filters);
+        return true;
+    }
+
+    public bool TryRender(string payload, out string? value)
+    {
+        value = null;
+        if (!_readsJson)
+        {
+            if (_path.Count > 0)
+                return false;
+            return ApplyFilters(payload.Trim(), null, out value);
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(payload);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+
+        using (document)
+        {
+            var current = document.RootElement;
+            foreach (var segment in _path)
+            {
+                if (segment.Name is { } name)
+                {
+                    if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(name, out current))
+                        return false;
+                }
+                else if (current.ValueKind != JsonValueKind.Array || segment.Index >= current.GetArrayLength())
+                {
+                    return false;
+                }
+                else
+                {
+                    current = current[segment.Index!.Value];
+                }
+            }
+
+            if (current.ValueKind == JsonValueKind.Null)
+                return false;
+
+            return current.ValueKind == JsonValueKind.String
+                ? ApplyFilters(current.GetString()!, null, out value)
+                : ApplyFilters(null, current, out value);
+        }
+    }
+
+    private bool ApplyFilters(string? text, JsonElement? element, out string? value)
+    {
+        value = null;
+        if (_filters.Count == 0)
+        {
+            value = element is { } raw ? raw.GetRawText() : HaStateValues.Normalize(text!);
+            return true;
+        }
+
+        double? number = element is { ValueKind: JsonValueKind.Number } numeric ? numeric.GetDouble()
+            : text is not null && double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed
+            : null;
+
+        foreach (var filter in _filters)
+        {
+            switch (filter.Kind)
+            {
+                case FilterKind.Float:
+                    number ??= filter.Argument;
+                    break;
+                case FilterKind.Int:
+                    number = number is { } toTruncate ? Math.Truncate(toTruncate) : filter.Argument;
+                    break;
+                case FilterKind.Round:
+                    if (number is { } toRound)
+                        number = Math.Round(toRound, (int)(filter.Argument ?? 0), MidpointRounding.AwayFromZero);
+                    break;
+            }
+
+            if (number is null)
+                return false;
+        }
+
+        value = number!.Value.ToString("R", CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private sealed record PathSegment(string? Name, int? Index);
+
+    private enum FilterKind { Float, Int, Round }
+
+    private sealed record Filter(FilterKind Kind, double? Argument);
+
+    [GeneratedRegex("""^\{\{\s*(?<root>value_json|value)(?<path>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|"[^"]*"|\d+)\s*\])*)\s*(?<filters>(?:\|\s*[a-z_]+\s*(?:\([^()]*\))?\s*)*)\}\}$""")]
+    private static partial Regex TemplatePattern();
+
+    [GeneratedRegex("""\.(?<name>[A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'(?<quoted>[^']*)'|"(?<dquoted>[^"]*)"|(?<index>\d+))\s*\]""")]
+    private static partial Regex SegmentPattern();
+
+    [GeneratedRegex("""\|\s*(?<filter>[a-z_]+)\s*(?:\((?<arg>[^()]*)\))?""")]
+    private static partial Regex FilterPattern();
+}
+
+internal static class HaStateValues
+{
+    public static string Text(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.String ? doc.RootElement.GetString()! : doc.RootElement.GetRawText();
+        }
+        catch (JsonException)
+        {
+            return json.Trim();
+        }
+    }
+
+    public static string Normalize(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(trimmed);
+                return doc.RootElement.GetRawText();
+            }
+            catch (JsonException)
+            {
+            }
+        }
+
+        if (double.TryParse(trimmed, NumberStyles.Any, CultureInfo.InvariantCulture, out _))
+            return trimmed;
+
+        return JsonSerializer.Serialize(trimmed, HaJson.Default.String);
+    }
+}

@@ -1,0 +1,199 @@
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Discovery;
+
+namespace Reeve.Plugins.UniFi;
+
+public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
+{
+    public const string ControllerUrlKey = "ControllerUrl";
+
+    private readonly Guid instanceId;
+    private readonly IReadOnlyDictionary<string, string> config;
+    private readonly IPluginHostServices host;
+    private readonly ILogger logger;
+
+    private volatile DiscoveryOutcome? lastScan;
+
+    public UniFiPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+    {
+        this.instanceId = instanceId;
+        this.config = config;
+        this.host = host;
+        this.logger = host.Logger;
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public PluginHealthReport GetHealth()
+    {
+        var configured = config.TryGetValue(ControllerUrlKey, out var url) && !string.IsNullOrWhiteSpace(url)
+            && config.TryGetValue("ApiKey", out var key) && !string.IsNullOrWhiteSpace(key);
+        if (!configured)
+            return new PluginHealthReport(PluginHealthStatus.NotConfigured, "Controller URL and API key are not configured.", DateTimeOffset.UtcNow);
+
+        var scan = lastScan;
+        if (scan is { Succeeded: false })
+            return new PluginHealthReport(PluginHealthStatus.Degraded, scan.Message, DateTimeOffset.UtcNow);
+
+        return new PluginHealthReport(PluginHealthStatus.Healthy, scan?.Message ?? "UniFi discovery plugin is configured.", DateTimeOffset.UtcNow);
+    }
+
+    private sealed record DiscoveryOutcome(bool Succeeded, string Message);
+
+    private static string SummarizeError(Exception ex)
+    {
+        var inner = ex;
+        while (inner.InnerException is not null) inner = inner.InnerException;
+        return inner.Message;
+    }
+
+    public string ProviderType => "unifi";
+
+    public async Task<IReadOnlyList<DiscoveredCandidate>> DiscoverAsync(CancellationToken ct)
+    {
+        var controllerUrl = config.GetValueOrDefault(ControllerUrlKey);
+        var apiKey = config.GetValueOrDefault("ApiKey");
+        if (string.IsNullOrWhiteSpace(controllerUrl) || string.IsNullOrWhiteSpace(apiKey))
+            return Array.Empty<DiscoveredCandidate>();
+
+        if (!Uri.TryCreate(controllerUrl, UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
+        {
+            logger.LogWarning("UniFi plugin {InstanceId}: ControllerUrl '{Url}' is not a valid absolute http(s) URL; skipping discovery.", instanceId, controllerUrl);
+            lastScan = new DiscoveryOutcome(false, $"Controller URL '{controllerUrl}' is not a valid absolute http(s) URL.");
+            return Array.Empty<DiscoveredCandidate>();
+        }
+
+        var egress = host.TryGet<IHttpEgress>();
+        if (egress is null)
+        {
+            logger.LogWarning("UniFi plugin {InstanceId}: 'http.outbound' not granted; skipping discovery.", instanceId);
+            lastScan = new DiscoveryOutcome(false, "The 'http.outbound' permission is not granted, so the controller cannot be reached.");
+            return Array.Empty<DiscoveredCandidate>();
+        }
+
+        using var http = egress.CreateHttpClient(BuildOptions(baseUri.Host));
+        http.DefaultRequestHeaders.Add("X-API-KEY", apiKey);
+        http.DefaultRequestHeaders.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
+
+        var baseUrl = controllerUrl.TrimEnd('/') + "/proxy/network/integration/v1";
+        var siteName = config.GetValueOrDefault("Site");
+        if (string.IsNullOrWhiteSpace(siteName)) siteName = "default";
+
+        string? siteId;
+        try { siteId = await ResolveSiteIdAsync(http, baseUrl, siteName, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Array.Empty<DiscoveredCandidate>(); }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "UniFi plugin {InstanceId}: failed to resolve site.", instanceId);
+            lastScan = new DiscoveryOutcome(false, $"Cannot reach the UniFi controller at {baseUri.Host}: {SummarizeError(ex)}");
+            return Array.Empty<DiscoveredCandidate>();
+        }
+        if (siteId is null)
+        {
+            lastScan = new DiscoveryOutcome(false, $"The UniFi controller at {baseUri.Host} returned no sites.");
+            return Array.Empty<DiscoveredCandidate>();
+        }
+
+        var results = new List<DiscoveredCandidate>();
+        string? fetchError = null;
+        const int pageLimit = 100;
+        const int maxPages = 100;
+        var offset = 0;
+        for (var page = 0; page < maxPages; page++)
+        {
+            if (ct.IsCancellationRequested) break;
+            JsonDocument doc;
+            try
+            {
+                using var resp = await http.GetAsync($"{baseUrl}/sites/{siteId}/clients?offset={offset}&limit={pageLimit}", ct);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    logger.LogWarning("UniFi plugin {InstanceId}: clients page returned HTTP {Status}.", instanceId, (int)resp.StatusCode);
+                    fetchError = $"The UniFi controller at {baseUri.Host} returned HTTP {(int)resp.StatusCode} for the client list (check the API key).";
+                    break;
+                }
+                doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "UniFi plugin {InstanceId}: clients fetch failed.", instanceId);
+                fetchError = $"Cannot list clients from the UniFi controller at {baseUri.Host}: {SummarizeError(ex)}";
+                break;
+            }
+
+            using (doc)
+            {
+                if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) break;
+                var batch = 0;
+                foreach (var client in data.EnumerateArray())
+                {
+                    batch++;
+                    var candidate = MapClient(client);
+                    if (candidate is not null) results.Add(candidate);
+                }
+                if (batch == 0) break;
+                offset += batch;
+                var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.TryGetInt32(out var t) ? t : 0;
+                if (total > 0 && offset >= total) break;
+            }
+        }
+
+        lastScan = results.Count == 0 && fetchError is not null
+            ? new DiscoveryOutcome(false, fetchError)
+            : new DiscoveryOutcome(true, $"Discovered {results.Count} client(s) from the UniFi controller at {baseUri.Host}.");
+        return results;
+    }
+
+    private PluginHttpClientOptions BuildOptions(string pinnedHost)
+    {
+        var pin = config.GetValueOrDefault("PinnedCertSha256");
+        if (string.IsNullOrWhiteSpace(pin)) return new PluginHttpClientOptions { Timeout = TimeSpan.FromSeconds(10) };
+        return new PluginHttpClientOptions
+        {
+            Timeout = TimeSpan.FromSeconds(10),
+            TrustedCertificates = new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
+            {
+                [pinnedHost] = new PluginTrustedCertificate { Sha256Thumbprints = new[] { pin } },
+            },
+        };
+    }
+
+    private static async Task<string?> ResolveSiteIdAsync(HttpClient http, string baseUrl, string siteName, CancellationToken ct)
+    {
+        using var resp = await http.GetAsync($"{baseUrl}/sites", ct);
+        resp.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+        string? firstId = null;
+        foreach (var site in data.EnumerateArray())
+        {
+            var id = site.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+            firstId ??= id;
+            var name = site.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+            if (string.Equals(name, siteName, StringComparison.OrdinalIgnoreCase) && id is not null) return id;
+        }
+        return firstId;
+    }
+
+    private static DiscoveredCandidate? MapClient(JsonElement client)
+    {
+        var mac = client.TryGetProperty("macAddress", out var macEl) ? macEl.GetString() : null;
+        if (string.IsNullOrWhiteSpace(mac)) return null;
+        var meta = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["mac"] = mac,
+            ["oui"] = UniFiOui.FromMac(mac),
+        };
+        if (client.TryGetProperty("ipAddress", out var ip) && ip.ValueKind == JsonValueKind.String) meta["ip"] = ip.GetString();
+        if (client.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String) meta["hostname"] = name.GetString();
+        if (client.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String) meta["connectionType"] = type.GetString();
+        return new DiscoveredCandidate("unifi", mac, SuggestedPluginTypeId: null, meta);
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}

@@ -1,0 +1,21 @@
+{
+  "pluginTypeId": "rtsp-camera",
+  "displayName": "RTSP Camera",
+  "description": "Add any RTSP camera to Reeve to watch its picture, with pan and tilt control for ONVIF cameras.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.RtspCamera.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": false
+    }
+  ],
+  "hosts": [
+    "config:OnvifHost:host"
+  ]
+}

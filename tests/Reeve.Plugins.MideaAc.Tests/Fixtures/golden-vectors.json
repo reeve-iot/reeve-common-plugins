@@ -1,0 +1,299 @@
+{
+  "packet_5a5a": [
+    {
+      "source": "capture",
+      "layer": "sent_packet",
+      "kind": "packet_5a5a",
+      "len": 88,
+      "hex": "5a5a011158002000000000003c3b0d161e071a1479df0d86487000000000000000000000000000000542065231b95b9123b7f675b1de90ae915c618b02ed2747fad73f2ffa0db1d39c287f5b588ee569988fe1afa215e114"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a0111680020000000000016000e161e071a1479df0d864870000000000000000000000000000065cd8728fc6a5d31e6464235e81fa3b372946460bceafc6eae86e4200896522a2f2c998033e1118f4064e3bd2c45af98be28fec142fb88d0e738a6c63e8c8797"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a01116800208000000000d3000e161e071a1479df0d86487000000000000000000180000000002ed30f7318deb2150985a069e6df704fc6c5350d624b48edff5254e941e2aad1eb8d98ade0f90bb5f67d9331fb42c16df82265cbad3a296e6551e03d557fd0cd"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a01116800208000000000a4c00e161e071a1479df0d8648700000000000000000018000000000494b4bdf30402d887659bb9c4b085bf356dbbabc2d862e5abe134462929338ae2f0c17f9c75709c8a886bf1e091424d92b391b9d8d298c2a06afae0445f8f309"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a0111680020000000000014160e161e071a1479df0d864870000000000000000000000000000065cd8728fc6a5d31e6464235e81fa3b3e10c552981b23022cb71ea0fc54dc25e29ff4bed361a3a2fbe593a9d1a72103557e208762629e3a41c4e922fe90cc4e1"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a011168002000000000005c160e161e071a1479df0d864870000000000000000000000000000040277fe8ad99829961a13bb20e136f8b8b0164f204b60803fd1e0ea38206e81cb12176f131321741d03d012ef883d15d86b7362b867cae9aca5289a997615b9c"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a0111680020800000000098d60e161e071a1479df0d8648700000000000000000018000000000494b4bdf30402d887659bb9c4b085bf356dbbabc2d862e5abe134462929338ae2454002ac5a43f126238af4378d24f94f3618211c832532a931b201935e52690"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a01116800208000000000a1970e161e071a1479df0d8648700000000000000000018000000000ff6006be3e4759440ce90e0a3a0a56cb56dbbabc2d862e5abe134462929338ae3c5675f1fac3dbdd847ead009d22baf41c1dc90c348f059e18a100a2d4b355d5"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a0111680020000000000042250d161e071a1479df0d864870000000000000000000000000000065cd8728fc6a5d31e6464235e81fa3b3e10c552981b23022cb71ea0fc54dc25e29ff4bed361a3a2fbe593a9d1a721035043f02f703389cf1d46fc7aa0b4aeb8d"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_packet",
+      "kind": "packet_5a5a",
+      "len": 104,
+      "hex": "5a5a0111680020800000000084660d161e071a1479df0d8648700000000000000000018000000000494b4bdf30402d887659bb9c4b085bf356dbbabc2d862e5abe134462929338ae2454002ac5a43f126238af4378d24f943ece31ea9d8a8c6f27432ef778330f99"
+    }
+  ],
+  "envelope_8370": [
+    {
+      "source": "capture",
+      "layer": "sent_data",
+      "kind": "envelope_8370",
+      "len": 134,
+      "hex": "8370007e20662b45c7ec111b7de806703e5fbec0f6dbd34e1c3fdeb31c6626f7a63ada9465890df8c003b8ccd62f12b03dea77b781590b35d21ca360367a42e5cbd59d31f016aa707395485f4e0825cbae08e514e35f845f412f83cae0fe212fc986d6b9f8c58be4dd6645b392717fa77aee24b018551ffdaad7b4e9d1e393f0c5c56309007b"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e20669d0e17bd02b7feebd3e2426b5f4e4059f2583749cceace77201f706c8dd13a285d18014ec5e97d6e32b7face65c8c92d473a953d666500d61c5e707a858f3201471b92ce330287674f1ac0c7849ed7d8c4e7bc4c676f1761531eaa72ce272991d4da7932fde0ce1df8e72ddff3d85c9f404778013ee4f8bb6f6aacecc141e24582e0169fb48b8af52b113f1cf3f4bbb6"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 72,
+      "hex": "837000402001ce472f4e17882cecca0454d736ed8b1ac9b75242c083517ecdfa6adb60df17485f1a372ada5331c16d55f5ecea936cdd177e4f94256ed666f922fa928c37b34d5932"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e2063a0179c30936942e975928ebf8f6d4ddcde3d4513f76a14f340c52d459be90d9178480d8c355d1b0a6265cbaa0bd6561a12a3e695e14e25df246f563278e6edebe4a659cd90b8f43f555a9e1330d78f69d4b0a0da35b148b52904935d7f41a1a99317db1bad326f8794f7fa42c6a0b8bdf90a485829608841fe6998b5767a543c971373fdde8cae11ad7f172422ef95b6"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e20635f03e574a8f7107331f2fbd826ea8689af76aba4a1fa32e713751183980b599fd68001b2762e5f21d529089a2fbb0cb91824f59b8dd8238d106788e3c35b1e7ed9e79076a0f4517b751ba9e56f66e1a424600acf101f93e37216ebb80ac566f7585a570990c45738318b09f2c96e7b17002e041465f95deec8b84044b237a740acbda5ef7205b2fc81c9888e9a012fed"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e2066bbc34ee1b3fe1bed9806a6d43d0c10a11716bc85ea3e7192476a56758a4f71f10d48cdecbe000c0bb4479fd0b56adbf2537995f6524d33914e4746eed128e3ca7dd19e5312171fc77374dfc4af2d2685960cb0f7feadb9ff6d8517cabb682c16b7e4c87b1fbb602352009173a6f757d46b9d44c0ba02b731ae19546a2dfa39a74a4b47f81a9d00b01ad964c457c30230"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e206689cae0befedb8811fee2684ceebbe66aed430cdaeb6ab0f3125db56cad09cd93530949c8aecb3b744059ba7110e6c6becca0252fac7b58b91004aaee8d3ec99fa9f174b54a391b5c1b2d363cdfb418080d8b9e0d85e89b3d19453ceed232f32c231aace3f8d97cab27130c255c564657c0a9a99a0e1bf8ad129132b76d84e65f9e637669e64ab725011c9f5397ed218d"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 72,
+      "hex": "837000402001ce47cbeaedf74d11a22170313c7b8da97810e29725764c8d12f4ea460d8c86b43a5e3ecd956a1ba32fff8d5be4895765f3df427d8ae2bd5de39e968557dcc842aee5"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e2063b8432b465fa2d40725e45665e7f7c891163f8312b00b2bd78b83c074ed7a7cd86f3acb0b4685f8ea4a049955c0ffdf067e7f00d2acf0de29024bb2fa41ae24f711412f2f1adf5f46ff53dd452622c9530bc0be7680d059a5c1b0f10d63656a6e1145b7ba159151bce0c6c199fb914cea3e31630cd1c255a08fc8a640fae46e2c3df3cb7354dc9794fcc749fa3c9d4c01"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e206343258c9875fcc2ccc7dde673599d92eff947c1eeb2f0a411ae99dd544285e2f4dfb1cf088374e8dc7005781a76cc9cc6a9e8ef18cd18ef94888e2c2191c758d219f7bed720d2be2544e851b0c66b12c3c2fbb57ba3867a9d52308e8faa3cc692e5ba0c521639772f0cb1a1cf34a10a94cceb27469ce75621ea517e37d09dc72574ae5dad70830af50077eab3f7f54301"
+    },
+    {
+      "source": "capture",
+      "layer": "sent_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e2066ff9718b34c2e3803383e728030253cc0e8d6f1c7ea5e0c7184cc5eb87c612ab0ad05c40bc4563f7e55c3429208adcbe6bb8379fe28f5e1dfda69031f40a654b47fb0dcfe6ce8166a7f480b234a8855776d1e26622088bc29b62b86446f36e381781788e338119905ff608f0c76ec3d2a3909add5d6de9880bc258a82e8b4a31ba9035459b5793a1fb4274ee9ba159743"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 72,
+      "hex": "837000402001ce47c07aac76c6cb22bf591d1a7703f3c06e01fb028e661197c3c356b9d888583a9b8c4ba4a0ea22e6b743f600b050c189a8b00a1d4f66c4c90090ab3403914bd231"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_data",
+      "kind": "envelope_8370",
+      "len": 150,
+      "hex": "8370008e20636248def0b63f0daca01b559b70d22dd1f37899f8ff259fd14e3aa77d7bdb8bc8ece03bf08c446cf271e4330353d57840f74cf78b299483a136b807f2b48baf70e5142a0517384db1bfae3d8cc982ca7f44134661b5777c5a68636717b931b5bbe97109e0425b16f025aa35b1c17288fffe32f98556b84a50493cf06ee4480ea44fb6ee057673e97a0aec950f9feb0738"
+    }
+  ],
+  "plaintext_frame": [
+    {
+      "source": "capture",
+      "layer": "recv_resp",
+      "kind": "plaintext_frame",
+      "len": 42,
+      "hex": "aa29ac00000000000303b5071202010113020101140201011502010116020101170201001a020101dedb"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_resp",
+      "kind": "plaintext_frame",
+      "len": 35,
+      "hex": "aa22ac00000000000303c00146507f7f003000000065670000000000000000008bbc94"
+    },
+    {
+      "source": "capture",
+      "layer": "cmd_frame",
+      "kind": "plaintext_frame",
+      "len": 16,
+      "hex": "aa0fac00000000000003b5010001e5a6"
+    },
+    {
+      "source": "capture",
+      "layer": "cmd_frame",
+      "kind": "plaintext_frame",
+      "len": 34,
+      "hex": "aa21ac00000000000003418100ff03ff000200000000000000000000000003028bdb"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_resp",
+      "kind": "plaintext_frame",
+      "len": 35,
+      "hex": "aa22ac00000000000303c00146507f7f0030000000656700000000000000000069e989"
+    },
+    {
+      "source": "capture",
+      "layer": "recv_resp",
+      "kind": "plaintext_frame",
+      "len": 35,
+      "hex": "aa22ac00000000000302c00147507f7f0030000000656700000000000000000000fae1"
+    },
+    {
+      "source": "capture",
+      "layer": "cmd_frame",
+      "kind": "plaintext_frame",
+      "len": 34,
+      "hex": "aa21ac00000000000003418100ff03ff0002000000000000000000000000030169fe"
+    },
+    {
+      "source": "capture",
+      "layer": "cmd_frame",
+      "kind": "plaintext_frame",
+      "len": 37,
+      "hex": "aa24ac00000000000002400347507f7f003000000000000000000000000000000000029094"
+    }
+  ],
+  "state_payload": [
+    {
+      "source": "capture",
+      "layer": "state_payload",
+      "kind": "state_payload",
+      "len": 23,
+      "hex": "c00146507f7f003000000065670000000000000000008b",
+      "decoded": {
+        "power": true,
+        "mode": 2,
+        "target_temperature": 22.0,
+        "fan_speed": 80,
+        "indoor_temperature": 25.5,
+        "outdoor_temperature": 26.5
+      }
+    },
+    {
+      "source": "capture",
+      "layer": "state_payload",
+      "kind": "state_payload",
+      "len": 23,
+      "hex": "c00146507f7f0030000000656700000000000000000069",
+      "decoded": {
+        "power": true,
+        "mode": 2,
+        "target_temperature": 22.0,
+        "fan_speed": 80,
+        "indoor_temperature": 25.5,
+        "outdoor_temperature": 26.5
+      }
+    },
+    {
+      "source": "capture",
+      "layer": "state_payload",
+      "kind": "state_payload",
+      "len": 23,
+      "hex": "c00147507f7f0030000000656700000000000000000000",
+      "decoded": {
+        "power": true,
+        "mode": 2,
+        "target_temperature": 23.0,
+        "fan_speed": 80,
+        "indoor_temperature": 25.5,
+        "outdoor_temperature": 26.5
+      }
+    }
+  ],
+  "discovery_probe": [
+    {
+      "source": "msmart/const.py DISCOVERY_MSG (msmart-ng, MIT)",
+      "layer": "sent_probe",
+      "kind": "discovery_probe",
+      "len": 72,
+      "hex": "5a5a01114800920000000000000000000000000000000000000000000000000000000000000000007f75bd6b3e4f8b762e849c6e578d6590036e9d4342a50f1f569eb8ec918e92e5"
+    }
+  ],
+  "discovery_reply": [
+    {
+      "source": "captured discovery reply; device identity replaced with synthetic values",
+      "layer": "recv_reply",
+      "kind": "discovery_reply",
+      "len": 208,
+      "hex": "837000c8200f00005a5a0111b8007a8000000000f1662d081f071a1479df0d8648700000000000000000018000000000014013ab73aa9994baf091c1bf00dd0d32ed85626b17fc6a61befe975571b326ff6b89a642612f0b7ddcecaa6d32a479e51a0a8f49b3bd62c9001d2ecedee6044a257379d720c104ab1906814f45c93416c6d707176882c80eb8922d7b8b4b724bdfb3e16e33d88768cc4c3d0658937d0bb19369bf0317b24d3a4de9e6a1310632012d42dda1cf00d55a913fd2d64ca8952fd9f34af4e10826435b0719aad500",
+      "decoded": {
+        "protocol_version": 3,
+        "device_id": 123456789012345,
+        "ip_address": "192.0.2.33",
+        "port": 6444,
+        "serial_number": "000000P0000000Q1AABBCCDDEEFF0000",
+        "ssid": "net_ac_EEFF",
+        "device_type": 172
+      }
+    }
+  ]
+}

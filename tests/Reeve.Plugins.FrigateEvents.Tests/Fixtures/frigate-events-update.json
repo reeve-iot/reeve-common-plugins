@@ -1,0 +1,168 @@
+{
+  "before": {
+    "id": "1786874002.027616-splwt1",
+    "camera": "bench",
+    "frame_time": 1786874003.038202,
+    "snapshot": {
+      "frame_time": 1786874003.038202,
+      "box": [
+        11,
+        23,
+        823,
+        713
+      ],
+      "area": 560280,
+      "region": [
+        0,
+        0,
+        1028,
+        1028
+      ],
+      "score": 0.71484375,
+      "attributes": [],
+      "current_estimated_speed": 0,
+      "velocity_angle": 0,
+      "path_data": [],
+      "recognized_license_plate": null,
+      "recognized_license_plate_score": null
+    },
+    "label": "person",
+    "sub_label": null,
+    "top_score": 0.705078125,
+    "false_positive": false,
+    "start_time": 1786874002.027616,
+    "end_time": null,
+    "score": 0.71484375,
+    "box": [
+      11,
+      23,
+      823,
+      713
+    ],
+    "area": 560280,
+    "ratio": 1.1768115942028985,
+    "region": [
+      0,
+      0,
+      1028,
+      1028
+    ],
+    "active": true,
+    "stationary": false,
+    "motionless_count": 4,
+    "position_changes": 1,
+    "current_zones": [],
+    "entered_zones": [],
+    "has_clip": false,
+    "has_snapshot": false,
+    "attributes": {},
+    "current_attributes": [],
+    "pending_loitering": false,
+    "max_severity": "alert",
+    "current_estimated_speed": 0,
+    "average_estimated_speed": 0,
+    "velocity_angle": 0,
+    "path_data": [
+      [
+        [
+          0.3258,
+          0.9903
+        ],
+        1786874003.038202
+      ]
+    ],
+    "recognized_license_plate": null,
+    "score_history": [
+      0.609375,
+      0.71484375,
+      0.67578125
+    ]
+  },
+  "after": {
+    "id": "1786874002.027616-splwt1",
+    "camera": "bench",
+    "frame_time": 1786874003.243457,
+    "snapshot": {
+      "frame_time": 1786874003.038202,
+      "box": [
+        11,
+        23,
+        823,
+        713
+      ],
+      "area": 560280,
+      "region": [
+        0,
+        0,
+        1028,
+        1028
+      ],
+      "score": 0.71484375,
+      "attributes": [],
+      "current_estimated_speed": 0,
+      "velocity_angle": 0,
+      "path_data": [],
+      "recognized_license_plate": null,
+      "recognized_license_plate_score": null
+    },
+    "label": "person",
+    "sub_label": null,
+    "top_score": 0.71484375,
+    "false_positive": false,
+    "start_time": 1786874002.027616,
+    "end_time": null,
+    "score": 0.7265625,
+    "box": [
+      7,
+      34,
+      789,
+      718
+    ],
+    "area": 534888,
+    "ratio": 1.1432748538011697,
+    "region": [
+      0,
+      0,
+      1072,
+      1072
+    ],
+    "active": true,
+    "stationary": false,
+    "motionless_count": 5,
+    "position_changes": 1,
+    "current_zones": [],
+    "entered_zones": [],
+    "has_clip": false,
+    "has_snapshot": false,
+    "attributes": {},
+    "current_attributes": [],
+    "pending_loitering": false,
+    "max_severity": "alert",
+    "current_estimated_speed": 0,
+    "average_estimated_speed": 0,
+    "velocity_angle": 0,
+    "path_data": [
+      [
+        [
+          0.3258,
+          0.9903
+        ],
+        1786874003.038202
+      ],
+      [
+        [
+          0.3109,
+          0.9972
+        ],
+        1786874003.243457
+      ]
+    ],
+    "recognized_license_plate": null,
+    "score_history": [
+      0.609375,
+      0.71484375,
+      0.67578125
+    ]
+  },
+  "type": "update"
+}

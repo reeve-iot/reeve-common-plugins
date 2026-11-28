@@ -1,0 +1,131 @@
+# Frigate detections
+
+Adds the object detections, number plates and sounds that your own [Frigate](https://frigate.video) sees
+on a camera to a camera Reeve already has, and optionally Frigate's motion. The plugin reads Frigate's MQTT
+messages from your broker. It runs no Frigate, deploys nothing and creates no device: events are reported
+onto the existing camera, whichever plugin owns it, and that camera keeps serving its own picture.
+
+One instance follows one Frigate camera.
+
+## Requirements
+
+- Reeve 1.0.0 or later, with the camera already added.
+- A Frigate that publishes to an MQTT broker the Reeve backend can reach. A loopback address such as
+  `localhost` is closed to plugin egress, so give the broker's network name or IP.
+- For sounds: the Frigate camera's stream has the `audio` role, with the sounds you want under `listen`.
+- For motion: Frigate's `motion.mqtt_off_delay` set to about 5 seconds (Frigate's default is 30).
+
+## Installation
+
+Install **Frigate detections** from the plugin marketplace in Reeve, where the official index lists it,
+then add an instance under Integrations. The release artifact is
+`ghcr.io/reeve-iot/reeve-common-plugins/frigate-events`.
+
+## Configuration
+
+| Key | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `CameraDeviceId` | Text | yes | — | The Reeve id of the camera the detections belong to; open the camera in Reeve and copy the id from the end of its address |
+| `MqttHost` | Text | yes | — | The broker's bare host name or IP address, with no scheme, port or path |
+| `FrigateCameraName` | Text | yes | — | The camera's key in Frigate's configuration, e.g. `terrace`; it cannot contain `/`, `+` or `#` |
+| `MqttPort` | Text | no | `1883` | Broker port, 1–65535; 8883 is usual with TLS |
+| `MqttUsername` | Text | no | empty | The broker account, if the broker requires one |
+| `MqttPassword` | Password | no | empty | The broker password; stored as a secret |
+| `MqttUseTls` | Boolean | no | `false` | Connect with TLS; the broker's certificate is checked against the backend's trust store |
+| `TopicPrefix` | Text | no | `frigate` | Frigate's MQTT topic prefix; it cannot contain `+` or `#` |
+| `SoundDetection` | Boolean | no | `false` | Also report sounds |
+| `ReportMotion` | Boolean | no | `false` | Also report Frigate's motion |
+
+An invalid configuration makes the instance NotConfigured, with a message naming each field at fault: a
+missing or malformed camera id, a missing `MqttHost` or `FrigateCameraName`, a host with a scheme, port or
+path, a port out of range, or a switch that is not `true` or `false`.
+
+## Permissions
+
+| Permission | Required | Used for |
+|---|---|---|
+| `mqtt.outbound` | yes | The broker session; the host list is `config:MqttHost:host`, so an instance reaches only the broker its own configuration names |
+| `devices.events.write` | yes | Reporting events onto the camera, for devices of type `Camera` only |
+| `devices.read` | no | Checking at start that the id names a camera, and naming it in the log |
+
+## What reaches the camera
+
+| Event | Frigate topic | Detail |
+|---|---|---|
+| `camera.objectDetected` | `<prefix>/events` | The label, the zone (first current zone, else first entered zone), the confidence and Frigate's tracked-object id |
+| `camera.plateRecognized` | the same message, when it carries `recognized_license_plate` | The plate and its score, the vehicle's label and zone, and the vehicle's tracked-object id |
+| `camera.soundDetected` | `<prefix>/<camera>/audio/<label>` | The sound label, once each time it turns `ON` |
+| `camera.motionDetected` | `<prefix>/<camera>/motion`, with `ReportMotion` on | A heartbeat, see below |
+
+An object is reported once, on the first message Frigate publishes about it, also across a failover between
+replicas; messages flagged `false_positive` are skipped. A plate is reported once per object and plate, so a
+corrected reading of the same vehicle is reported and a repeat is not. Object and plate events carry Frigate's
+tracked-object id as the event id, which automations read as `${trigger.eventId}`; a sound carries none.
+
+With `SoundDetection` on, the plugin publishes `ON` to `<prefix>/<camera>/audio/set` to switch Frigate's
+audio detection on for the camera. With `ReportMotion` on, it publishes an empty message to
+`<prefix>/onConnect` to ask for the camera's current activity (see below). It writes nothing else to Frigate.
+
+### Motion
+
+With `ReportMotion` on, the plugin sends `camera.motionDetected` when Frigate's `motion` topic turns `ON`
+and again every 2 seconds until it ends. Reeve ends the motion stretch 6 seconds after the last heartbeat
+from any source and publishes `camera.motionStarted` and `camera.motionStopped` itself. Reeve also masks
+motion during and after a pan, tilt or zoom move, so the plugin has no debounce of its own.
+
+The heartbeat stops on any of these:
+
+- `motion` or `motion/state` (Frigate's motion-detection switch) turning `OFF`;
+- `<prefix>/available` carrying anything but `online`;
+- `enabled/state` turning `OFF`;
+- the broker connection being down at a 2-second tick, or a detected broker reconnect;
+- the instance stopping.
+
+While a replica does not hold the right to report, its heartbeats are not reported.
+
+After a reconnect, or when a replica takes over reporting, the plugin asks Frigate for its current camera
+activity (`<prefix>/onConnect`), and restarts the heartbeat only if Frigate answers that the camera is
+moving. Motion that spans a broker reconnect therefore ends there and resumes on fresh evidence.
+
+With `mqtt_off_delay` at 5 seconds, Reeve's motion ends 4 to 6 seconds after Frigate's `OFF`. A Frigate
+motion mask silences this signal; object masks and zones do not, because they act on detections.
+
+## Health
+
+| State | When |
+|---|---|
+| NotConfigured | The configuration is invalid; the message lists every problem |
+| Degraded | The id names no camera visible to the plugin, or a device that is not a camera |
+| Degraded | Reeve refused an event or the motion heartbeat for the camera |
+| Degraded | `Nothing is arriving from Frigate: …`: the MQTT permission is missing, or the backend refused to create the broker connection at start (for example the broker host is not granted); nothing is reported until the instance is restarted |
+| Degraded | `SoundDetection` is on but Frigate reports audio detection off for the camera |
+| Degraded | `Connected to <host>:<port>, but nothing has arrived from Frigate yet …`: no message has arrived, not even Frigate's retained status. The broker is unreachable, refuses the login or TLS, or Frigate publishes under another prefix |
+| Degraded | Frigate reports itself offline |
+| Healthy | Messages arrive and the camera takes the reports |
+
+A broker or Frigate outage shows on this instance's health, not on the camera, which keeps working.
+
+## Limits
+
+- The plugin offers no commands. Frigate's motion-detection switch and threshold are not exposed.
+- Motion reaches the camera as heartbeats, never as device state.
+- Reeve does not serve Frigate's snapshots or clips for these events: the camera's media routes ask the
+  plugin that owns the camera, which knows nothing about Frigate's ids.
+- A broker that keeps no retained `<prefix>/available` message, combined with an outage shorter than the
+  2-second tick, or a broker that drops QoS 0 messages, can leave a heartbeat running until Frigate's next
+  `OFF`.
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `… but nothing has arrived from Frigate yet` | Check that the backend reaches `MqttHost:MqttPort` and that the credentials and TLS setting match the broker; the backend log shows failed connect attempts. Then check that `TopicPrefix` matches Frigate's `mqtt.topic_prefix`. |
+| Healthy, but no detections for the camera | `FrigateCameraName` must match the camera's key in Frigate exactly. |
+| Motion lasts about 30 seconds too long | Set `motion.mqtt_off_delay` to about 5 in Frigate. |
+| No sounds | Give the stream the `audio` role in Frigate and list the sounds under `listen`; the health message says when Frigate reports audio detection off. |
+| The id is rejected | The camera id looks like `0f8fad5b-d9cb-469f-a165-70867728950e`, not a name. |
+
+## How it works
+
+The replica model, the motion heartbeat and the deduplication rules are described in the
+[reference page](../../docs/reference/frigate-events.md).

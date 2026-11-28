@@ -1,0 +1,85 @@
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Reeve.Plugins.HaMqttDiscovery;
+
+public sealed partial class HaCommandTemplate
+{
+    private readonly IReadOnlyList<Part> _parts;
+
+    private HaCommandTemplate(IReadOnlyList<Part> parts) => _parts = parts;
+
+    public static bool TryParse(string template, out HaCommandTemplate? parsed) =>
+        TryParse(template, ["value"], out parsed);
+
+    public static bool TryParse(string template, IReadOnlyCollection<string> variables, out HaCommandTemplate? parsed)
+    {
+        parsed = null;
+        if (template.Contains("{%", StringComparison.Ordinal) || template.Contains("{#", StringComparison.Ordinal))
+            return false;
+
+        var parts = new List<Part>();
+        var position = 0;
+        foreach (Match expression in ExpressionPattern().Matches(template))
+        {
+            if (!TryLiteral(template[position..expression.Index], parts))
+                return false;
+            var placeholder = PlaceholderPattern().Match(expression.Value);
+            if (!placeholder.Success || !variables.Contains(placeholder.Groups["variable"].Value))
+                return false;
+            HaValueTemplate? filters = null;
+            var numericFilters = DefaultFilterPattern().Replace(placeholder.Groups["filters"].Value, string.Empty).Trim();
+            if (numericFilters.Length > 0 && !HaValueTemplate.TryParse($"{{{{ value {numericFilters} }}}}", out filters))
+                return false;
+            parts.Add(new Part(null, filters));
+            position = expression.Index + expression.Length;
+        }
+
+        if (!TryLiteral(template[position..], parts))
+            return false;
+        parsed = new HaCommandTemplate(parts);
+        return true;
+    }
+
+    public bool TryRender(string value, out string rendered)
+    {
+        var builder = new StringBuilder();
+        foreach (var part in _parts)
+        {
+            if (part.Literal is { } literal)
+                builder.Append(literal);
+            else if (part.Filters is null)
+                builder.Append(value);
+            else if (part.Filters.TryRender(value, out var filtered) && filtered is not null)
+                builder.Append(filtered);
+            else
+            {
+                rendered = string.Empty;
+                return false;
+            }
+        }
+
+        rendered = builder.ToString().Trim();
+        return true;
+    }
+
+    private static bool TryLiteral(string text, List<Part> parts)
+    {
+        if (text.Contains("{{", StringComparison.Ordinal) || text.Contains("}}", StringComparison.Ordinal))
+            return false;
+        if (text.Length > 0)
+            parts.Add(new Part(text, null));
+        return true;
+    }
+
+    private sealed record Part(string? Literal, HaValueTemplate? Filters);
+
+    [GeneratedRegex(@"\{\{.*?\}\}", RegexOptions.Singleline)]
+    private static partial Regex ExpressionPattern();
+
+    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?\d+(?:\.\d+)?|None|none)?\s*\)\s*")]
+    private static partial Regex DefaultFilterPattern();
+
+    [GeneratedRegex(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$")]
+    private static partial Regex PlaceholderPattern();
+}

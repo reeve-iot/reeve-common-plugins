@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "notifications",
+  "displayName": "Notifications (Webhook, Email, FCM)",
+  "description": "Get Reeve notifications by webhook, email or push message to your phone.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Notifications.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "output" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true },
+    { "code": "users.push", "required": true }
+  ],
+  "hosts": [ "config:WebhookUrl:url", "fcm.googleapis.com", "api.push.apple.com" ]
+}

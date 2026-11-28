@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - run: dotnet build ReeveCommonPlugins.slnx -c Release
+      - name: Unit tests
+        run: |
+          set -euo pipefail
+          for project in tests/*.Tests/*.Tests.csproj; do
+            echo "::group::$project"
+            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none
+            echo "::endgroup::"
+          done
+
+  integration-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Docker integration tests
+        run: |
+          set -euo pipefail
+          for project in tests/*.IntegrationTests.Docker/*.csproj; do
+            echo "::group::$project"
+            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none
+            echo "::endgroup::"
+          done

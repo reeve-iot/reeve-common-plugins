@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "dlna",
+  "displayName": "DLNA / UPnP AV (Media Renderers)",
+  "description": "Control DLNA and UPnP media players such as TVs and network speakers from Reeve.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.DLNA.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true }
+  ],
+  "hosts": [ "*" ]
+}

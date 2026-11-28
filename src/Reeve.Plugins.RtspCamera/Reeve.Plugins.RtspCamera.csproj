@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+</Project>

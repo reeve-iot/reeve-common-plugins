@@ -1,0 +1,373 @@
+{
+  "before": {
+    "id": "1786874002.027616-splwt1",
+    "camera": "bench",
+    "frame_time": 1786874048.832717,
+    "snapshot": {
+      "frame_time": 1786874044.232516,
+      "box": [
+        259,
+        95,
+        910,
+        700
+      ],
+      "area": 393855,
+      "region": [
+        0,
+        0,
+        1292,
+        1292
+      ],
+      "score": 0.76171875,
+      "attributes": [],
+      "current_estimated_speed": 0,
+      "velocity_angle": 0,
+      "path_data": [
+        [
+          [
+            0.3258,
+            0.9903
+          ],
+          1786874003.038202
+        ],
+        [
+          [
+            0.3109,
+            0.9972
+          ],
+          1786874003.243457
+        ],
+        [
+          [
+            0.3055,
+            0.9097
+          ],
+          1786874042.048456
+        ],
+        [
+          [
+            0.3211,
+            0.9986
+          ],
+          1786874042.237984
+        ],
+        [
+          [
+            0.4664,
+            0.9986
+          ],
+          1786874043.429224
+        ]
+      ],
+      "recognized_license_plate": null,
+      "recognized_license_plate_score": null
+    },
+    "label": "person",
+    "sub_label": null,
+    "top_score": 0.822265625,
+    "false_positive": false,
+    "start_time": 1786874002.027616,
+    "end_time": null,
+    "score": 0.640625,
+    "box": [
+      0,
+      9,
+      527,
+      719
+    ],
+    "area": 374170,
+    "ratio": 0.7422535211267606,
+    "region": [
+      0,
+      0,
+      964,
+      964
+    ],
+    "active": true,
+    "stationary": false,
+    "motionless_count": 4,
+    "position_changes": 2,
+    "current_zones": [],
+    "entered_zones": [],
+    "has_clip": false,
+    "has_snapshot": false,
+    "attributes": {},
+    "current_attributes": [],
+    "pending_loitering": false,
+    "max_severity": "alert",
+    "current_estimated_speed": 0,
+    "average_estimated_speed": 0,
+    "velocity_angle": 0,
+    "path_data": [
+      [
+        [
+          0.3258,
+          0.9903
+        ],
+        1786874003.038202
+      ],
+      [
+        [
+          0.3109,
+          0.9972
+        ],
+        1786874003.243457
+      ],
+      [
+        [
+          0.3055,
+          0.9097
+        ],
+        1786874042.048456
+      ],
+      [
+        [
+          0.3211,
+          0.9986
+        ],
+        1786874042.237984
+      ],
+      [
+        [
+          0.4664,
+          0.9986
+        ],
+        1786874043.429224
+      ],
+      [
+        [
+          0.3602,
+          0.9986
+        ],
+        1786874044.442564
+      ],
+      [
+        [
+          0.418,
+          0.9986
+        ],
+        1786874044.6299
+      ],
+      [
+        [
+          0.5891,
+          0.9986
+        ],
+        1786874045.830288
+      ],
+      [
+        [
+          0.3836,
+          0.9986
+        ],
+        1786874047.840642
+      ],
+      [
+        [
+          0.2961,
+          0.9986
+        ],
+        1786874048.240917
+      ],
+      [
+        [
+          0.2055,
+          0.9986
+        ],
+        1786874048.832717
+      ]
+    ],
+    "recognized_license_plate": null,
+    "score_history": [
+      0.609375,
+      0.71484375,
+      0.67578125
+    ]
+  },
+  "after": {
+    "id": "1786874002.027616-splwt1",
+    "camera": "bench",
+    "frame_time": 1786874048.832717,
+    "snapshot": {
+      "frame_time": 1786874044.232516,
+      "box": [
+        259,
+        95,
+        910,
+        700
+      ],
+      "area": 393855,
+      "region": [
+        0,
+        0,
+        1292,
+        1292
+      ],
+      "score": 0.76171875,
+      "attributes": [],
+      "current_estimated_speed": 0,
+      "velocity_angle": 0,
+      "path_data": [
+        [
+          [
+            0.3258,
+            0.9903
+          ],
+          1786874003.038202
+        ],
+        [
+          [
+            0.3109,
+            0.9972
+          ],
+          1786874003.243457
+        ],
+        [
+          [
+            0.3055,
+            0.9097
+          ],
+          1786874042.048456
+        ],
+        [
+          [
+            0.3211,
+            0.9986
+          ],
+          1786874042.237984
+        ],
+        [
+          [
+            0.4664,
+            0.9986
+          ],
+          1786874043.429224
+        ]
+      ],
+      "recognized_license_plate": null,
+      "recognized_license_plate_score": null
+    },
+    "label": "person",
+    "sub_label": null,
+    "top_score": 0.822265625,
+    "false_positive": false,
+    "start_time": 1786874002.027616,
+    "end_time": 1786874054.03351,
+    "score": 0.640625,
+    "box": [
+      0,
+      9,
+      527,
+      719
+    ],
+    "area": 374170,
+    "ratio": 0.7422535211267606,
+    "region": [
+      0,
+      0,
+      964,
+      964
+    ],
+    "active": true,
+    "stationary": false,
+    "motionless_count": 4,
+    "position_changes": 2,
+    "current_zones": [],
+    "entered_zones": [],
+    "has_clip": false,
+    "has_snapshot": false,
+    "attributes": {},
+    "current_attributes": [],
+    "pending_loitering": false,
+    "max_severity": "alert",
+    "current_estimated_speed": 0,
+    "average_estimated_speed": 0,
+    "velocity_angle": 0,
+    "path_data": [
+      [
+        [
+          0.3258,
+          0.9903
+        ],
+        1786874003.038202
+      ],
+      [
+        [
+          0.3109,
+          0.9972
+        ],
+        1786874003.243457
+      ],
+      [
+        [
+          0.3055,
+          0.9097
+        ],
+        1786874042.048456
+      ],
+      [
+        [
+          0.3211,
+          0.9986
+        ],
+        1786874042.237984
+      ],
+      [
+        [
+          0.4664,
+          0.9986
+        ],
+        1786874043.429224
+      ],
+      [
+        [
+          0.3602,
+          0.9986
+        ],
+        1786874044.442564
+      ],
+      [
+        [
+          0.418,
+          0.9986
+        ],
+        1786874044.6299
+      ],
+      [
+        [
+          0.5891,
+          0.9986
+        ],
+        1786874045.830288
+      ],
+      [
+        [
+          0.3836,
+          0.9986
+        ],
+        1786874047.840642
+      ],
+      [
+        [
+          0.2961,
+          0.9986
+        ],
+        1786874048.240917
+      ],
+      [
+        [
+          0.2055,
+          0.9986
+        ],
+        1786874048.832717
+      ]
+    ],
+    "recognized_license_plate": null,
+    "score_history": [
+      0.609375,
+      0.71484375,
+      0.67578125
+    ]
+  },
+  "type": "end"
+}

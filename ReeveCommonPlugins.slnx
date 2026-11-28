@@ -1,0 +1,34 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Reeve.Plugins.Cast/Reeve.Plugins.Cast.csproj" />
+    <Project Path="src/Reeve.Plugins.DLNA/Reeve.Plugins.DLNA.csproj" />
+    <Project Path="src/Reeve.Plugins.DiscordWebhook/Reeve.Plugins.DiscordWebhook.csproj" />
+    <Project Path="src/Reeve.Plugins.ESPHome/Reeve.Plugins.ESPHome.csproj" />
+    <Project Path="src/Reeve.Plugins.Notifications/Reeve.Plugins.Notifications.csproj" />
+    <Project Path="src/Reeve.Plugins.UniFi/Reeve.Plugins.UniFi.csproj" />
+    <Project Path="src/Reeve.Plugins.Zigbee2Mqtt/Reeve.Plugins.Zigbee2Mqtt.csproj" />
+    <Project Path="src/Reeve.Plugins.HaMqttDiscovery/Reeve.Plugins.HaMqttDiscovery.csproj" />
+    <Project Path="src/Reeve.Plugins.MideaAc/Reeve.Plugins.MideaAc.csproj" />
+    <Project Path="src/Reeve.Plugins.FrigateEvents/Reeve.Plugins.FrigateEvents.csproj" />
+    <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
+    <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
+    <Project Path="src/Reeve.Plugins.RtspCamera/Reeve.Plugins.RtspCamera.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Reeve.Plugins.Cast.Tests/Reeve.Plugins.Cast.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.DLNA.Tests/Reeve.Plugins.DLNA.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.DLNA.IntegrationTests.Docker/Reeve.Plugins.DLNA.IntegrationTests.Docker.csproj" />
+    <Project Path="tests/Reeve.Plugins.DiscordWebhook.Tests/Reeve.Plugins.DiscordWebhook.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.ESPHome.Tests/Reeve.Plugins.ESPHome.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Notifications.Tests/Reeve.Plugins.Notifications.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.UniFi.Tests/Reeve.Plugins.UniFi.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Zigbee2Mqtt.Tests/Reeve.Plugins.Zigbee2Mqtt.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.HaMqttDiscovery.Tests/Reeve.Plugins.HaMqttDiscovery.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.MideaAc.Tests/Reeve.Plugins.MideaAc.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.FrigateEvents.Tests/Reeve.Plugins.FrigateEvents.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker/Reeve.Plugins.Ntfy.IntegrationTests.Docker.csproj" />
+    <Project Path="tests/Reeve.Plugins.Ntfy.Tests/Reeve.Plugins.Ntfy.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Nut.Tests/Reeve.Plugins.Nut.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.RtspCamera.Tests/Reeve.Plugins.RtspCamera.Tests.csproj" />
+  </Folder>
+</Solution>

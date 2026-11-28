@@ -1,0 +1,69 @@
+# Home Assistant MQTT Discovery internals
+
+Configuration, supported config forms and troubleshooting are in the
+[plugin README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md). The connection model this plugin shares
+with Zigbee2MQTT, including how commands and Resync reach the lease holder, is in
+[MQTT plugins](../architecture/mqtt-plugins.md).
+
+## Connection model
+
+| Step | Behaviour |
+|---|---|
+| Acquire | A replica without the lease tries every 10 s; one that has just lost it tries again at once. |
+| Open | The holder loads the stored channel map before it subscribes. If the map cannot be read, it does not ingest: it reports Unhealthy, releases the lease and retries after 10 s. A corrupt map is logged and replaced by a new one. |
+| Hold | The holder watches the lease's `Lost` signal and probes it every 5 s; a failed probe counts as lost. |
+| Lease lost or Stop | The connection closes, pending settle and flush work is cancelled, and the registry, buffered configs and state cache are cleared. Stop releases the lease. |
+
+Redescribe answers `NotOwner` on a follower; on the holder it returns the latest discovery record,
+`NotSupported` before the first config or while the device is still buffered, and `Unreachable` for an unknown
+device. It never contacts the broker.
+
+## Topics
+
+Discovery is subscribed on `<prefix>/+/+/config` and `<prefix>/+/+/+/config`. Each registered component
+adds its state, availability and per-feature topics. Every subscription is broadcast at QoS 1: discovery
+configs and availability are retained, and a broker does not deliver retained messages to a shared
+subscription.
+
+Commands are published at QoS 1, never retained, with the configured message expiry. The retained birth and
+will on `<DiscoveryPrefix>/status` carry no expiry.
+
+## Settling
+
+Retained configs, and live configs of a device that is still buffered, are held back and registered per device
+in one batch. All buffered devices settle together once no config has been buffered, for any device, for
+`RetainedConfigSettleSeconds`; a device also settles `RetainedConfigSettleMaximumSeconds` after its own first
+buffered config. A live config for a device that is not buffered is registered at once.
+
+## Channel numbers
+
+The channel map is stored in the instance's settings under `ha-mqtt-discovery-channel-numbers`, keyed by device
+and then by channel identity (`unique_id`, else object id). The numbering rule is in the README. The holder
+merges the stored map before every save, so a number another lease term wrote is kept.
+
+A settled device whose new numbers cannot be saved stays buffered and the holder reports Degraded
+(`<n> device(s) wait for their channel numbers to be saved`); its state still flows with the unsaved numbers.
+A save or a publication that fails is retried on a backoff from 100 ms doubling to 30 s, and a retry that makes
+progress starts the backoff again. A failed publication does not change health.
+
+## Command routes
+
+The command route keeps the device's own payloads, including a cover's stop payload, which has its own slot.
+
+Lock and cover tokens are positional (lock: locked, unlocked, jammed; cover: open, close, stop), so their token
+maps are built per device from those slots. Climate and fan presets have static maps; the vendor `off` maps to
+`system_off` or `stopped`, and the combined heat-cool mode has no canonical counterpart and is dropped at
+discovery.
+
+A raw command, a vendor payload handed over as is, must be a JSON object. Each of its keys must name one of the
+device's command routes and is published to that route's topic through the route's template; a JSON light takes
+its light keys as one JSON command.
+
+## Reported keys
+
+Each message names the numeric capabilities it wrote (`CanonicalDevice.ReportedKeys`), mapped to canonical keys
+through the component's state key. A retained delivery names none, since a reconnect or lease handover replays
+stored messages in bulk.
+
+Readings are stamped with their receipt time. A message still in flight on a closed connection is dropped, and a
+replica that has lost the lease does not report it.

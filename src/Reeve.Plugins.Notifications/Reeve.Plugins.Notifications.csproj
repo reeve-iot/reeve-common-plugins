@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Notifications.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="Google.Apis.Auth" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "zigbee2mqtt",
+  "displayName": "Zigbee2MQTT",
+  "description": "Bring the Zigbee devices managed by Zigbee2MQTT into Reeve and control them from there.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Zigbee2Mqtt.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "mqtt.outbound", "required": true }
+  ],
+  "hosts": [ "config:Host:host" ]
+}

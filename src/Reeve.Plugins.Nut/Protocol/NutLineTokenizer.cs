@@ -1,0 +1,70 @@
+using System.Text;
+
+namespace Reeve.Plugins.Nut.Protocol;
+
+internal static class NutLineTokenizer
+{
+    public static IReadOnlyList<string> Tokenize(string line)
+    {
+        var tokens = new List<string>();
+        var current = new StringBuilder();
+        var inToken = false;
+        var inQuotes = false;
+
+        for (var i = 0; i < line.Length; i++)
+        {
+            var c = line[i];
+            if (inQuotes)
+            {
+                if (c == '\\')
+                {
+                    if (++i >= line.Length)
+                    {
+                        throw new NutProtocolException("Dangling backslash in upsd reply.");
+                    }
+
+                    current.Append(line[i]);
+                }
+                else if (c == '"')
+                {
+                    inQuotes = false;
+                }
+                else
+                {
+                    current.Append(c);
+                }
+            }
+            else if (c == '"')
+            {
+                inQuotes = true;
+                inToken = true;
+            }
+            else if (c == ' ')
+            {
+                if (inToken)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                    inToken = false;
+                }
+            }
+            else
+            {
+                current.Append(c);
+                inToken = true;
+            }
+        }
+
+        if (inQuotes)
+        {
+            throw new NutProtocolException("Unterminated quote in upsd reply.");
+        }
+
+        if (inToken)
+        {
+            tokens.Add(current.ToString());
+        }
+
+        return tokens;
+    }
+}

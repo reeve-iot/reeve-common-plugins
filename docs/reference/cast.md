@@ -1,0 +1,48 @@
+# Google Cast internals
+
+Configuration, capabilities and troubleshooting are in the [plugin README](../../src/Reeve.Plugins.Cast/README.md).
+
+## Connection model
+
+Each device of an instance has one connection, opened only by the replica holding that instance's
+connection-ownership lease for the device; the lease's resource id is the device's source id. The lease is
+acquired before the socket is opened. A replica that is refused the lease retries every 10–15 s until it wins
+it, static devices included. On a single-replica host the plugin always connects.
+
+The holder probes the lease every 30 s. A lost lease, or a probe that throws, closes the connection, releases
+the lease and puts the device back on the retry schedule.
+
+mDNS browsing runs on every replica at `MdnsScanIntervalMinutes`. When a known device is reported at a new host
+or port, the old connection is closed, its lease released, and the device dialled at the new address.
+
+A dropped connection reconnects on the same lease, starting after about 1.25 s and doubling up to 37.5 s
+(the 30 s base plus 25 %). The device is marked online after the TLS handshake and the initial `CONNECT` and
+`GET_STATUS`. It is marked offline once per connection when it is torn down: by the receive loop on end of stream, an
+oversized frame or a read error, or by the heartbeat after three silent intervals or a failed PING.
+
+Resync asks each connection this replica holds for its receiver status. The holders keep their devices current
+from the status messages the receivers push.
+
+The plugin does not retry a command the host forwarded to the lease holder.
+
+## Protocol
+
+CASTV2 over TLS: each frame is a 4-byte big-endian length followed by a protobuf `CastMessage`. Everything the peer
+sends is treated as untrusted: a frame longer than 1 MiB drops the socket, and a frame that does not parse is
+skipped.
+
+On connect the plugin sends `CONNECT` and `GET_STATUS` to `receiver-0`. When a receiver status names a running
+app with a new transport id, it sends `CONNECT` and a media `GET_STATUS` to that transport. The running app is the
+first entry in `applications` not marked `isIdleScreen`, so an idle device reads as `standby` and the media
+channel never binds to the screensaver.
+
+A launch by display name or by app id in any letter case sends the app id exactly as the device reported it.
+
+## State mapping
+
+Vendor player states map as `PLAYING` → `playing`, `PAUSED` → `paused`, `BUFFERING` → `buffering`, `IDLE` → `idle`;
+any other value → `on`. Volume level 0–1 becomes 0–100 rounded half away from zero; a volume command is clamped to
+0–100.
+
+The first status declares the device. Each time the list of launchable apps grows, the full capability descriptor is
+declared again. A repeated identical status declares nothing.

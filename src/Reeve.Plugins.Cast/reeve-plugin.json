@@ -1,0 +1,11 @@
+{
+  "pluginTypeId": "cast",
+  "displayName": "Google Cast",
+  "description": "Find Chromecast and Google Cast devices on your network and play, pause and control them from Reeve.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Cast.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": []
+}

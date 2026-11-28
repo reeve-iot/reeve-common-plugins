@@ -1,0 +1,21 @@
+# Reference
+
+One page per plugin on how it works inside: connection model, protocol, state mapping and failure handling.
+Installation, configuration, devices and troubleshooting are in each plugin's README, linked in the second
+column. Rules shared by all plugins are in [Architecture](../architecture/README.md).
+
+| Internals | Plugin README | `pluginTypeId` |
+|---|---|---|
+| [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |
+| [DLNA / UPnP AV](dlna.md) | [README](../../src/Reeve.Plugins.DLNA/README.md) | `dlna` |
+| [ESPHome](esphome.md) | [README](../../src/Reeve.Plugins.ESPHome/README.md) | `esphome` |
+| [UniFi](unifi.md) | [README](../../src/Reeve.Plugins.UniFi/README.md) | `unifi` |
+| [Zigbee2MQTT](zigbee2mqtt.md) | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) | `zigbee2mqtt` |
+| [Home Assistant MQTT Discovery](ha-mqtt-discovery.md) | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) | `ha-mqtt-discovery` |
+| [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |
+| [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
+| [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
+| [Frigate detections](frigate-events.md) | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) | `frigate-events` |
+| [Notifications](notifications.md) | [README](../../src/Reeve.Plugins.Notifications/README.md) | `notifications` |
+| [Discord Webhook](discord-webhook.md) | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) | `discord-webhook` |
+| [ntfy](ntfy.md) | [README](../../src/Reeve.Plugins.Ntfy/README.md) | `ntfy` |

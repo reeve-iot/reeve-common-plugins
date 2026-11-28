@@ -1,0 +1,310 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAuthoring.Building;
+
+namespace Reeve.Plugins.Cast;
+
+internal sealed class CastDeviceConnection : IAsyncDisposable
+{
+    private readonly Guid instanceId;
+    private readonly string sourceId;
+    private readonly string friendlyName;
+    private readonly IPluginHostServices host;
+    private readonly IPluginConnectionLease? lease;
+    private readonly ILogger logger;
+    private readonly Func<Task> onLeaseLost;
+    private readonly CastChannelClient client;
+
+    private readonly ConcurrentDictionary<string, string> seenApps =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private string? latestReceiverJson;
+    private string? latestMediaJson;
+
+    private volatile bool discoveredEmitted;
+    private int disposed;
+
+    private CancellationTokenSource? fenceCts;
+
+    internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    public string SourceId => sourceId;
+    public (string Host, int Port) Address { get; }
+    public bool IsConnected => client.IsConnected;
+    public bool IsOwned => lease is not null;
+    public string? LastState { get; private set; }
+    public string? ActiveApp { get; private set; }
+
+    public CastDeviceConnection(
+        Guid instanceId,
+        string sourceId,
+        string friendlyName,
+        string deviceHost,
+        int port,
+        int heartbeatSeconds,
+        IPluginHostServices pluginHost,
+        IPluginConnectionLease? lease,
+        ILogger logger,
+        Func<Task> onLeaseLost)
+    {
+        this.instanceId = instanceId;
+        this.sourceId = sourceId;
+        this.friendlyName = friendlyName;
+        this.host = pluginHost;
+        this.lease = lease;
+        this.logger = logger;
+        this.onLeaseLost = onLeaseLost;
+        Address = (deviceHost, port);
+
+        client = new CastChannelClient(deviceHost, port, heartbeatSeconds, logger);
+
+        client.OnReceiverStatus += async json =>
+        {
+            latestReceiverJson = json;
+            var grew = UpdateSeenApps(json);
+            await EmitAsync(grew);
+        };
+
+        client.OnMediaStatus += async json =>
+        {
+            latestMediaJson = json;
+            await EmitAsync(grew: false);
+        };
+
+        client.OnConnected += () =>
+        {
+            _ = host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, true, default);
+        };
+
+        client.OnDisconnected += () =>
+        {
+            _ = host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, false, default);
+        };
+    }
+
+    public Task StartAsync(CancellationToken ct)
+    {
+        if (lease is not null)
+        {
+            fenceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _ = FenceLoopAsync(fenceCts.Token);
+        }
+
+        return client.StartAsync(ct);
+    }
+
+    private async Task FenceLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(FenceInterval, ct);
+
+                bool stillOwned;
+                try
+                {
+                    stillOwned = await lease!.IsStillOwnedAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex,
+                        "[Cast:{Source}] Ownership probe failed; treating lease as lost.", sourceId);
+                    stillOwned = false;
+                }
+
+                if (!stillOwned)
+                {
+                    logger.LogWarning(
+                        "[Cast:{Source}] Ownership lease lost; disconnecting so a peer can reclaim it.",
+                        sourceId);
+                    await onLeaseLost();
+                    return;
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private async Task EmitAsync(bool grew = false)
+    {
+        if (latestReceiverJson is null) return;
+
+        try
+        {
+            if (!discoveredEmitted)
+            {
+                await host.DeviceEvents.DeviceDiscoveredAsync(BuildDiscovered(), default);
+                discoveredEmitted = true;
+            }
+            else if (grew)
+            {
+                try
+                {
+                    await host.DeviceEvents.DeviceCapabilitiesChangedAsync(sourceId, BuildDescriptor(), default);
+                    logger.LogDebug(
+                        "[Cast:{Source}] Descriptor re-declared; mediaplayer.source now has {Count} options.",
+                        sourceId, seenApps.Count);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "[Cast:{Source}] DeviceCapabilitiesChangedAsync threw", sourceId);
+                }
+            }
+
+            var canonical = CastStateMapper.Map(Guid.Empty, sourceId, friendlyName,
+                latestReceiverJson, latestMediaJson);
+
+            if (canonical is not null)
+            {
+                LastState = canonical.State;
+                ActiveApp = canonical.Source;
+
+                var rawCombined = BuildRawCombined();
+                await host.DeviceEvents.DeviceStateChangedAsync(sourceId, canonical, rawCombined, default);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Cast:{Source}] EmitAsync threw", sourceId);
+        }
+    }
+
+    private DiscoveredMediaPlayerDevice BuildDiscovered() => new(
+        sourceId,
+        friendlyName,
+        SourceTopic: null,
+        State: new DiscoveredEnumFeature("state", "State",
+            IsControllable: false, MediaPlayerStateTokens.All),
+        Volume: new DiscoveredNumericFeature("volume", "Volume",
+            IsControllable: true, MinValue: 0, MaxValue: 100, Step: 1),
+        IsMuted: new DiscoveredToggleFeature("isMuted", "Muted",
+            IsControllable: true),
+        Source: new DiscoveredEnumFeature("source", "Source",
+            IsControllable: true,
+            AllowedValues: seenApps.Keys.ToArray()),
+        Command: new DiscoveredEnumFeature("command", "Command",
+            IsControllable: true, MediaPlayerCommandTokens.All),
+        MediaTitle: new DiscoveredTextFeature("mediaTitle", "Title",
+            IsControllable: false),
+        MediaArtist: new DiscoveredTextFeature("mediaArtist", "Artist",
+            IsControllable: false),
+        Position: new DiscoveredNumericFeature("position", "Position",
+            IsControllable: true, MinValue: 0, MaxValue: null, Step: 1),
+        Duration: new DiscoveredNumericFeature("duration", "Duration",
+            IsControllable: false, MinValue: 0, MaxValue: null));
+
+    private CapabilityAvailabilityDescriptor BuildDescriptor() =>
+        CanonicalAvailability.For(DeviceType.MediaPlayer)
+            .Enum("mediaplayer.state", controllable: false, MediaPlayerStateTokens.All)
+            .Number("mediaplayer.volume", controllable: true, min: 0, max: 100, step: 1)
+            .Toggle("mediaplayer.isMuted", controllable: true)
+            .OpenEnum("mediaplayer.source", controllable: true, seenApps.Keys.ToArray())
+            .Text("mediaplayer.mediaTitle", controllable: false)
+            .Text("mediaplayer.mediaArtist", controllable: false)
+            .Enum("mediaplayer.command", controllable: true, MediaPlayerCommandTokens.All)
+            .Number("mediaplayer.position", controllable: true, min: 0, max: null, step: 1)
+            .Number("mediaplayer.duration", controllable: false, min: 0, max: null, step: null)
+            .Build();
+
+    public async Task SendTypedCommandAsync(DeviceCommand command, CancellationToken ct)
+    {
+        var catalog = new CastAppCatalog(
+            new Dictionary<string, string>(seenApps, StringComparer.OrdinalIgnoreCase));
+
+        var wire = CastCommandTranslator.Translate(command, catalog, CurrentMediaSessionId(), client.NextRequestId());
+
+        if (wire.Namespace == CastNamespaces.Media)
+            await client.SendMediaAsync(wire.Json, ct);
+        else
+            await client.SendReceiverAsync(wire.Json, ct);
+    }
+
+    public Task RequestStatusAsync(CancellationToken ct) =>
+        client.SendReceiverAsync("""{"type":"GET_STATUS","requestId":1}""", ct);
+
+    private bool UpdateSeenApps(string receiverJson)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(receiverJson);
+            if (!doc.RootElement.TryGetProperty("status", out var status)
+                || status.ValueKind != JsonValueKind.Object) return false;
+            if (!status.TryGetProperty("applications", out var apps)
+                || apps.ValueKind != JsonValueKind.Array) return false;
+
+            var grew = false;
+            foreach (var app in apps.EnumerateArray())
+            {
+                if (CastStateMapper.IsIdleScreen(app)) continue;
+
+                var appId = app.TryGetProperty("appId", out var aid) ? aid.GetString() : null;
+                var display = app.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
+                if (appId is not null && display is not null)
+                {
+                    if (seenApps.TryAdd(display, appId))
+                        grew = true;
+                    else
+                        seenApps[display] = appId;
+                }
+            }
+            return grew;
+        }
+        catch (JsonException) { return false; }
+    }
+
+    private int? CurrentMediaSessionId()
+    {
+        if (latestMediaJson is null) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(latestMediaJson);
+            if (doc.RootElement.TryGetProperty("status", out var status)
+                && status.ValueKind == JsonValueKind.Array
+                && status.GetArrayLength() > 0
+                && status[0].TryGetProperty("mediaSessionId", out var msid)
+                && msid.ValueKind == JsonValueKind.Number
+                && msid.TryGetInt32(out var id))
+                return id;
+        }
+        catch (JsonException) { }
+        return null;
+    }
+
+    private string BuildRawCombined()
+    {
+        var obj = new JsonObject
+        {
+            ["receiver"] = latestReceiverJson is not null ? JsonNode.Parse(latestReceiverJson) : null,
+            ["media"] = latestMediaJson is not null ? JsonNode.Parse(latestMediaJson) : null,
+        };
+        return obj.ToJsonString();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+
+        if (fenceCts is not null)
+        {
+            try { await fenceCts.CancelAsync(); } catch { }
+            fenceCts.Dispose();
+        }
+
+        await client.DisposeAsync();
+
+        if (lease is not null)
+            await lease.DisposeAsync();
+    }
+}

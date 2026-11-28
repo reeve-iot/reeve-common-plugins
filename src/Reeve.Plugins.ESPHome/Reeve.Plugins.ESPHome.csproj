@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.ESPHome.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+    <PackageReference Include="Reeve.Ble.Decoding" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Zeroconf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos\api.proto" GrpcServices="None" ProtoRoot="Protos" />
+    <Protobuf Include="Protos\api_options.proto" GrpcServices="None" ProtoRoot="Protos" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="ESPHome native API definitions"
+                         License="MIT"
+                         Copyright="Copyright (c) 2019 ESPHome; Copyright (c) 2018 Otto Winter"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/ESPHome.txt;$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/aioesphomeapi.txt"
+                         ShippedAs="api.proto and api_options.proto, compiled into Reeve.Plugins.ESPHome.dll"
+                         Source="https://github.com/esphome/aioesphomeapi" />
+  </ItemGroup>
+</Project>

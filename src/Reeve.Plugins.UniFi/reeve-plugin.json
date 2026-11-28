@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "unifi",
+  "displayName": "UniFi",
+  "description": "Find devices on your network through your UniFi controller, even across VLANs, and offer them for adding to Reeve.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.UniFi.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true }
+  ],
+  "hosts": [ "config:ControllerUrl:url" ]
+}

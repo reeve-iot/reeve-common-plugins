@@ -1,0 +1,11 @@
+{
+  "pluginTypeId": "nut",
+  "displayName": "NUT UPS",
+  "description": "Monitor a UPS connected to a NUT server in Reeve, including battery, load, power use and runtime.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Nut.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": []
+}

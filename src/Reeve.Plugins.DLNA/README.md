@@ -1,0 +1,100 @@
+# DLNA / UPnP AV (Media Renderers)
+
+Finds UPnP AV media renderers (smart TVs, AV receivers, soundbars, network speakers) over SSDP or from a
+static list, and exposes each one in Reeve as a media player. It controls them with UPnP SOAP actions on the
+AVTransport and RenderingControl services and reads their state by polling.
+
+## Requirements
+
+- Renderers that implement `MediaRenderer:1` with the `AVTransport:1` service. `RenderingControl:1` is
+  optional and enables volume and mute.
+- The Reeve backend reaches the renderers' HTTP control URLs.
+- For SSDP discovery, the backend must receive SSDP multicast from the renderers' network. Where it does not
+  cross, for example to another VLAN, list the renderers in `StaticRenderers`.
+- Reeve 1.0.0 or later.
+
+## Installation
+
+Install **DLNA / UPnP AV (Media Renderers)** from the plugin marketplace in Reeve, where the official index
+lists it, then add an instance under Integrations. The release artifact is
+`ghcr.io/reeve-iot/reeve-common-plugins/dlna`.
+
+The plugin also registers an SSDP matcher for `urn:schemas-upnp-org:device:MediaRenderer:1`, so Reeve's own
+discovery suggests it for renderers it finds.
+
+## Configuration
+
+| Key | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `DiscoveryMode` | Select | yes | `Both` | `Both`: the plugin's own SSDP scan plus the static renderers. `StaticOnly`: the static renderers alone. |
+| `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin sends its own SSDP search, 1–1440; values outside are clamped. Used only in `Both`. |
+| `PollIntervalSeconds` | Integer | no | `10` | How often each renderer is polled for transport state, track, position, volume and mute, 1–3600; values outside are clamped. |
+| `StaticRenderers` | Text | no | empty | Comma-separated device-description URLs, e.g. `http://192.0.2.50:8200/rootDesc.xml`, for renderers SSDP does not reach. |
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `http.outbound` (required) | to fetch device descriptions and send SOAP actions |
+
+The host list is `*`, because renderer addresses come from SSDP answers and are not known in advance. Without
+the grant the instance is NotConfigured (`No http.outbound egress granted`) and reaches no renderer.
+
+## Devices and capabilities
+
+One media player per renderer, identified by its UDN and named by its `friendlyName`.
+
+| Capability | Control | Notes |
+|---|---|---|
+| `mediaplayer.state` | read-only | `PLAYING` → `playing`, `PAUSED_PLAYBACK` / `PAUSED_RECORDING` → `paused`, `STOPPED` / `NO_MEDIA_PRESENT` → `idle`, `TRANSITIONING` → `buffering`, anything else → `on` |
+| `mediaplayer.command` | `play`, `pause`, `stop`, `next`, `previous` | AVTransport `Play`, `Pause`, `Stop`, `Next`, `Previous` |
+| `mediaplayer.position` | seek, in seconds | AVTransport `Seek` to a relative time |
+| `mediaplayer.source` | a media URL | AVTransport `SetAVTransportURI` with no metadata; the list of options is empty |
+| `mediaplayer.volume` | 0–100 | only with RenderingControl; scaled against the maximum the renderer's service description declares, 100 when it declares none |
+| `mediaplayer.isMuted` | toggle | only with RenderingControl |
+| `mediaplayer.mediaTitle`, `mediaplayer.mediaArtist`, `mediaplayer.duration` | read-only | from the track metadata; the artist falls back to `creator` |
+
+Volume and mute are read and set on the `Master` channel. A command fails, instead of reporting success, when
+the renderer lacks the service it needs, when it carries no value a renderer accepts, or when the SOAP call
+fails. On a cluster, a command reaching a replica that does not poll the renderer is run by the replica that
+does; what each outcome means is in [replicas](../../docs/operations/configuration.md#replicas).
+
+## Health
+
+| State | When |
+|---|---|
+| NotConfigured | `DiscoveryMode` is set to a value the plugin does not recognise, or `http.outbound` is not granted |
+| Healthy | every renderer this replica polls is online (`N renderers online`); a replica that holds no renderer reports `0 renderers online` |
+| Degraded | some renderers this replica polls are not online (`online/total renderers online`) |
+
+Each replica counts only the renderers whose lease it holds.
+
+## Limits
+
+- Only version-1 device and service types in the standard UPnP namespace are recognised. A renderer that
+  uses a non-standard namespace or offers only version-2 services is not discovered.
+- State comes from polling; the plugin does not subscribe to renderer events, so changes show up within
+  `PollIntervalSeconds`.
+- A static renderer is resolved once, when the instance starts. One that cannot be fetched then stays missing
+  until the instance restarts or an SSDP scan finds it.
+- Requests to renderers use the default 100 s HTTP timeout, so an unresponsive renderer is marked offline about
+  100 s after it stops answering, and a hung description fetch holds up the rest of that SSDP scan.
+- A renderer is marked offline only by a failed poll on a replica that has seen it online. Stopping the instance
+  does not mark its renderers offline, and a replica that takes over a renderer it cannot reach leaves its
+  availability as it was.
+- A renderer that disappears is never dropped: it stays in the count, and the instance Degraded, until the
+  instance restarts.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| No renderers appear | SSDP does not reach the backend, or the renderer is not `MediaRenderer:1` with `AVTransport:1`. Add its description URL to `StaticRenderers`. |
+| A static renderer never appears | Its description could not be fetched when the instance started (the backend log has a `failed to resolve` warning), or it is not valid XML or lacks a UDN, a `friendlyName` or an `AVTransport:1` service, which is skipped without a log line. Fix the URL or the renderer and restart the instance. |
+| `play` fails with a SOAP fault | Many renderers answer `Play` with a SOAP fault when no media is loaded. Set `mediaplayer.source` to a media URL first. |
+| A renderer goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log) and the next successful one brings it back; check the renderer's network connection. |
+| Degraded for good after a renderer was unplugged or retired | The plugin keeps polling every renderer it has found. Restart the instance. |
+
+## How it works
+
+Polling, replicas and the SOAP details are described in the [reference page](../../docs/reference/dlna.md).

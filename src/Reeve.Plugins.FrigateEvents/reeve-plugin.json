@@ -1,0 +1,32 @@
+{
+  "pluginTypeId": "frigate-events",
+  "displayName": "Frigate detections",
+  "description": "Show objects, number plates and sounds detected by your Frigate on a camera already in Reeve.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.FrigateEvents.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    {
+      "code": "mqtt.outbound",
+      "required": true
+    },
+    {
+      "code": "devices.read",
+      "required": false
+    },
+    {
+      "code": "devices.events.write",
+      "required": true
+    }
+  ],
+  "deviceTypes": [
+    "Camera"
+  ],
+  "hosts": [
+    "config:MqttHost:host"
+  ]
+}

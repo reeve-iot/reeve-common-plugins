@@ -1,0 +1,61 @@
+{
+  "terrace": {
+    "motion": true,
+    "objects": [
+      {
+        "id": "1792400000.000001-aaaaaa",
+        "label": "person",
+        "stationary": true,
+        "area": 23595,
+        "ratio": 0.6205128205128205,
+        "score": 0.7900390625,
+        "sub_label": null,
+        "current_zones": []
+      },
+      {
+        "id": "1792400000.000002-bbbbbb",
+        "label": "person",
+        "stationary": false,
+        "area": 335808,
+        "ratio": 1.2045454545454546,
+        "score": 0.955078125,
+        "sub_label": null,
+        "current_zones": []
+      }
+    ],
+    "config": {
+      "detect": true,
+      "enabled": true,
+      "snapshots": true,
+      "record": true,
+      "audio": true,
+      "audio_transcription": false,
+      "notifications": false,
+      "notifications_suspended": 0,
+      "autotracking": false,
+      "alerts": true,
+      "detections": true,
+      "object_descriptions": false,
+      "review_descriptions": false
+    }
+  },
+  "garage": {
+    "motion": false,
+    "objects": [],
+    "config": {
+      "detect": true,
+      "enabled": true,
+      "snapshots": true,
+      "record": true,
+      "audio": true,
+      "audio_transcription": false,
+      "notifications": false,
+      "notifications_suspended": 0,
+      "autotracking": false,
+      "alerts": true,
+      "detections": true,
+      "object_descriptions": false,
+      "review_descriptions": false
+    }
+  }
+}

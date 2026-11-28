@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "ha-mqtt-discovery",
+  "displayName": "Home Assistant MQTT Discovery",
+  "description": "Add devices that announce themselves with Home Assistant MQTT discovery to Reeve without manual setup.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.HaMqttDiscovery.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "mqtt.outbound", "required": true },
+    { "code": "settings", "required": true }
+  ],
+  "hosts": [ "config:Host:host" ]
+}

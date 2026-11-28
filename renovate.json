@@ -1,0 +1,57 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":semanticCommits",
+    ":separateMultipleMajorReleases",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "dependencyDashboard": false,
+  "enabledManagers": [
+    "nuget",
+    "github-actions"
+  ],
+  "packageRules": [
+    {
+      "description": "One pull request per run for the .NET stack instead of one per package.",
+      "matchManagers": [
+        "nuget"
+      ],
+      "groupName": ".NET dependencies"
+    },
+    {
+      "description": "GitHub Actions versions land in one pull request.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "The Reeve SDK and workflow packages are bumped by hand, together with the plugins' minBackendVersion.",
+      "matchPackageNames": [
+        "/^Reeve\\./",
+        "/^ReeveWorkflow\\./"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Microsoft.Extensions.* stays on the major the Reeve host pins; a newer major is bumped by hand together with the host line.",
+      "matchPackageNames": [
+        "Microsoft.Extensions.*"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "FluentAssertions 8 and later is not under an open-source licence.",
+      "matchPackageNames": [
+        "FluentAssertions"
+      ],
+      "allowedVersions": "<8"
+    }
+  ],
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 2
+}

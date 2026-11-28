@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "ntfy",
+  "displayName": "ntfy",
+  "description": "Send Reeve notifications and automation messages to an ntfy topic on ntfy.sh or your own server.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Ntfy.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "output", "block" ],
+  "minBackendVersion": "1.0.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true },
+    { "code": "settings", "required": true }
+  ],
+  "hosts": [ "*" ]
+}

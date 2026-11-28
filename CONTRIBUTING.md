@@ -1,0 +1,175 @@
+# Contributing
+
+## Prerequisites
+
+- The .NET 11 SDK.
+- Docker, only for the `*.IntegrationTests.Docker` suites.
+
+Every package restores from nuget.org. No credentials are needed.
+
+## Building
+
+```bash
+dotnet build ReeveCommonPlugins.slnx -c Release
+```
+
+Projects under `src/` build with the trim and AOT analyzers, and their trim and AOT warnings fail the build.
+Serialize JSON through a `JsonSerializerContext` in the plugin (with `GenerationMode.Metadata` when a type holds
+`object`) or a `JsonNode`, and use the `JsonTypeInfo<T>` overloads of the settings store.
+
+## Testing
+
+The unit tests run against in-process fakes and need nothing else:
+
+```bash
+dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~IntegrationTests"
+```
+
+To run one plugin's tests, pass its test project, for example
+`dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
+
+The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
+need a Docker daemon and skip when none is reachable:
+
+```bash
+dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+```
+
+Some tests drive real hardware or your own services and are skipped unless their variables are set:
+
+| Tests | Variables |
+|---|---|
+| Cast, `RealDeviceCastE2ETests` | `CAST_E2E_HOST`, optional `CAST_E2E_PORT` (8009); the playback test also needs `CAST_E2E_MEDIA=1` and `CAST_E2E_MEDIA_URL`, an MP4 the device can fetch |
+| DLNA, `RealDeviceDlnaE2ETests` | `DLNA_E2E_RENDERER_URL`, and `DLNA_E2E_MEDIA_URL` for playback |
+| ntfy, `LiveNtfyE2ETests` | `NTFY_E2E_SERVER_URL`, `NTFY_E2E_TOPIC`, optional `NTFY_E2E_TOKEN`, which must also be able to read the topic |
+| Midea, the real-device tests | `MIDEA_E2E_HOST`, `MIDEA_E2E_DEVICE_ID`, `MIDEA_E2E_TOKEN`, `MIDEA_E2E_KEY`; `MIDEA_E2E_ALLOW_WRITE=1` moves a setpoint and restores it, `MIDEA_E2E_ALLOW_CLOUD=1` fetches credentials from the cloud. The handshake test against a captured reply needs `MIDEA_TEST_TOKEN`, `MIDEA_TEST_KEY` and `MIDEA_TEST_HANDSHAKE_REPLY` |
+| Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
+
+CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. One job builds the solution
+and runs each `tests/*.Tests` project in turn, aborting a test that hangs for more than five minutes. A second job
+runs the Docker integration suites.
+
+## Layout
+
+```text
+src/Reeve.Plugins.<Name>/             one plugin: its project, reeve-plugin.json manifest and README
+src/Shared/                           source files compiled into several plugins
+tests/Reeve.Plugins.<Name>.Tests/     unit tests
+tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
+docs/                                 architecture, operations, per-plugin reference, FAQ
+tools/third-party-notices/            the generator of each plugin's notices file
+Directory.Packages.props              every package version, including the Reeve SDK
+Directory.Build.props                 shared build settings (net11.0, analyzers, notices)
+ReeveCommonPlugins.slnx               the solution
+```
+
+A file under `src/Shared/` is linked into each plugin project that uses it and compiled into that plugin's own
+assembly, so a change to it reaches users only with a new release of each of those plugins.
+
+## Writing a plugin
+
+A plugin that gets its manifest wrong usually still builds and passes its tests, and then fails at install or at
+runtime. Keep these in step:
+
+- The assembly name (the project name, unless the project sets `AssemblyName`) equals the manifest's
+  `dllAssetName`. The release signs and hashes exactly that file, and the backend loads it by that name.
+- The manifest's `pluginTypeId` equals the factory's `PluginTypeId`. It is also the OCI repository name and the
+  prefix of the plugin's release tags.
+- The manifest's `permissions` and `hosts` equal the factory's `RequestedPermissions` and `RequestedHosts`.
+- Every plugin project keeps `<EnableDynamicLoading>true</EnableDynamicLoading>`. Without it the build emits no
+  `.deps.json`, and the backend cannot resolve the plugin's dependencies.
+
+[Plugin conventions](docs/architecture/plugin-conventions.md) explains why these matter, and what a plugin must do
+at runtime: host lists, replicas, load contexts, state and source time.
+
+Package versions live only in `Directory.Packages.props`; do not set one in a plugin project. The Reeve SDK packages
+share `<ReeveSdkVersion>`, and the workflow contracts have `<ReeveWorkflowVersion>`. `reeve-plugindev pack` derives
+each build's `minBackendVersion` from the resolved `Reeve.PluginAbstractions`, so raising the SDK version raises the
+lowest backend the plugin installs on, and nothing fails in CI when that happens. Canonical tokens from
+`Reeve.Contracts` are `const string` values compiled into the plugin: when a Reeve release changes one, move the SDK
+version and release the affected plugins again.
+
+## Adding a plugin
+
+1. Create `src/Reeve.Plugins.<Name>/Reeve.Plugins.<Name>.csproj` and `tests/Reeve.Plugins.<Name>.Tests/`, and add
+   both projects to `ReeveCommonPlugins.slnx`. Copying a similar plugin is the quickest start. The release workflow
+   expects the project file to carry the name of its directory.
+2. Write the factory, the plugin class and `reeve-plugin.json`, and choose the `pluginTypeId`.
+3. Add a `README.md` next to the source (what it does, configuration, permissions, troubleshooting), a page under
+   `docs/reference/`, and a row in the plugin tables of `README.md`, `docs/operations/README.md` and
+   `docs/reference/README.md`.
+
+CI runs every test project under `tests/`, and the release workflow finds every plugin from its
+`src/*/reeve-plugin.json`, so nothing else needs registering.
+
+## Third-party code
+
+Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
+(GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome
+Noise transport are written from scratch; the Midea appliance semantics and cloud client are ported from msmart-ng
+(MIT). The Noise transport is checked against the cacophony test vectors, and
+X25519 comes from BouncyCastle.Cryptography (MIT).
+
+## Proposing a change
+
+Open a pull request against `main`. Keep it to one topic, update the documentation the change affects in the same
+pull request, and make sure CI is green. A change that users will notice gets a line in `CHANGELOG.md`.
+
+## Releasing
+
+A release is cut by pushing a tag:
+
+- `vX.Y.Z` releases every plugin at version X.Y.Z. Use a version that no plugin has been released at yet: a version
+  already on ghcr.io is never pushed again, so that plugin would keep its earlier build.
+- `<pluginTypeId>/vX.Y.Z`, for example `nut/v1.0.1`, releases only that plugin.
+
+`CHANGELOG.md` must have a section for the tag before it is pushed: `## X.Y.Z - YYYY-MM-DD` for a `v` tag, or
+`## <pluginTypeId> X.Y.Z - YYYY-MM-DD` for a single plugin. The release fails without it. Push at most three release
+tags at once: GitHub starts no workflow for a push that carries more.
+
+The release workflow (`.github/workflows/release.yml`) then:
+
+1. Runs the full CI.
+2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key, as
+   `--signed-by reeve`. A release without that key fails; there are no unsigned releases.
+3. Pushes each plugin to `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:X.Y.Z` with oras. The config blob
+   (`application/vnd.reeve.plugin.config.v1+json`) is the packed `reeve-plugin.json`, and the layer
+   (`application/vnd.reeve.plugin.layer.v1.tar`) holds `net11.0/` with the plugin assembly, its dependencies and its
+   `THIRD-PARTY-NOTICES.md`. A version that is already on ghcr.io is skipped.
+4. Creates the GitHub Release, with that CHANGELOG section as its notes and each plugin's manifest and layer
+   attached.
+
+A failed run can be re-run: published versions are skipped, and an existing GitHub Release gets its assets
+replaced. In a fork, a release tag runs only the CI.
+
+The signing key is the secret `REEVE_PLUGIN_SIGNING_KEY` of the GitHub Environment `release`, which the packing job
+runs in. It is an environment secret only, with no repository-level copy. A maintainer creates that environment once,
+before the first tag, with the secret and a deployment rule that admits only the release tags (`v*` and `*/v*`), as
+a tag rule, not a branch rule. The maintainer also creates a tag ruleset that restricts who may create `v*` and
+`*/v*` tags.
+
+A package that a release creates on ghcr.io starts private, and no Reeve host can pull it. After the first release
+of a plugin, a maintainer sets its package to public once: all thirteen after `v1.0.0`, then one for each plugin
+added later.
+
+The Reeve marketplace offers a new version once the official
+[plugin index](https://github.com/reeve-iot/reeve-index) lists it.
+
+Renovate keeps the NuGet packages and the GitHub Actions current. The Reeve SDK and workflow packages, the
+`Reeve.PluginDev` version and the oras version and checksum in `release.yml`, and the container images of the Docker
+test fixtures are bumped by hand.
+
+A fork cannot sign with the official key. To build a plugin artifact yourself, pack it unsigned:
+
+```bash
+dotnet tool install --global Reeve.PluginDev --version 1.0.0
+reeve-plugindev pack --project src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj \
+    --manifest src/Reeve.Plugins.Nut/reeve-plugin.json --out pack-out --version 1.0.0 --unsigned
+```
+
+Reeve records such an install as Unsigned and asks for confirmation before installing it. A Reeve that requires
+signatures (`Plugins:RequireSignature`) refuses it.
