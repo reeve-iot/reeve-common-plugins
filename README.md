@@ -4,6 +4,8 @@ In-process plugins for [Reeve](https://github.com/reeve-iot/reeve), the self-hos
 Each plugin is a .NET assembly that the Reeve backend loads into its own process, with no sidecar container.
 Every plugin is released on its own as a signed OCI artifact.
 
+Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
+
 ## Plugins
 
 | Plugin | `pluginTypeId` | Kind | Talks to | Docs |
