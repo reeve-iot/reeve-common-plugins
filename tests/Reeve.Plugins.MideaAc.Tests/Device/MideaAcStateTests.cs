@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.MideaAc.Device;
 
 namespace Reeve.Plugins.MideaAc.Tests.Device;

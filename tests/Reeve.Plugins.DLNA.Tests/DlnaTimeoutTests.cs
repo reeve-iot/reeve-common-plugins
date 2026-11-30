@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAuthoring.TestKit;

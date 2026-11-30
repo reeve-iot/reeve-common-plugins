@@ -30,7 +30,7 @@ public sealed class UpnpRendererSimulatorFixture : IAsyncLifetime
             .Build();
     }
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         dockerAvailable = DockerAvailable();
         if (!dockerAvailable)
@@ -51,14 +51,14 @@ public sealed class UpnpRendererSimulatorFixture : IAsyncLifetime
         }
     }
 
-    public async Task DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         await _container.DisposeAsync().ConfigureAwait(false);
     }
 
     public void SkipIfUnavailable()
     {
-        Skip.IfNot(dockerAvailable, "No Docker daemon is reachable, so there is no real UPnP renderer to test against.");
+        Assert.SkipUnless(dockerAvailable, "No Docker daemon is reachable, so there is no real UPnP renderer to test against.");
         if (startFailure is not null)
             throw new InvalidOperationException(
                 $"The {RendererImage} renderer did not start, or its description at '{DescriptionUrl}' did not answer.",

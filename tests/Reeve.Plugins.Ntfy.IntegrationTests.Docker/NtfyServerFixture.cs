@@ -35,7 +35,7 @@ public sealed class NtfyServerFixture : IAsyncLifetime
 
     public string ServerUrl { get; private set; } = string.Empty;
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         dockerAvailable = DockerAvailable();
         if (!dockerAvailable)
@@ -52,11 +52,11 @@ public sealed class NtfyServerFixture : IAsyncLifetime
         }
     }
 
-    public Task DisposeAsync() => container.DisposeAsync().AsTask();
+    public ValueTask DisposeAsync() => container.DisposeAsync();
 
     public void SkipIfUnavailable()
     {
-        Skip.IfNot(dockerAvailable, "No Docker daemon is reachable, so there is no real ntfy server to test against.");
+        Assert.SkipUnless(dockerAvailable, "No Docker daemon is reachable, so there is no real ntfy server to test against.");
         if (startFailure is not null)
             throw new InvalidOperationException("The ntfy container failed to start.", startFailure);
     }

@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.RtspCamera.Onvif;
 using Xunit;
 
@@ -110,7 +110,7 @@ public class OnvifPtzClientTests
 
         await Client(camera).AbsoluteMoveAsync(0.1, 0, CancellationToken.None);
 
-        camera.Requests.Select(r => r.Uri.Authority).Should().OnlyContain(a => a == "198.51.100.5:8899");
+        camera.Requests.Select(r => r.Uri.Authority).Should().NotBeEmpty().And.OnlyContain(a => a == "198.51.100.5:8899");
         camera.Calls("GetProfiles").Single().Uri.AbsolutePath.Should().Be("/onvif/media_service");
         camera.Calls("AbsoluteMove").Single().Uri.AbsolutePath.Should().Be("/onvif/ptz_service");
     }

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.Core;
@@ -597,7 +597,7 @@ public sealed class Zigbee2MqttBridgeConnectionTests
             "zigbee2mqtt/+",
             "zigbee2mqtt/+/availability",
         });
-        connection.Subscriptions.Should().OnlyContain(s =>
+        connection.Subscriptions.Should().NotBeEmpty().And.OnlyContain(s =>
             s.ConsumeMode == MqttConsumeMode.Broadcast && s.Reliability == MqttReliability.AtLeastOnce);
 
         await plugin.DisposeAsync();
@@ -875,7 +875,7 @@ public sealed class Zigbee2MqttBridgeConnectionTests
 
         await plugin.StartAsync(CancellationToken.None);
 
-        connection.Subscriptions.Should().OnlyContain(s => s.ConsumeMode == MqttConsumeMode.Broadcast);
+        connection.Subscriptions.Should().NotBeEmpty().And.OnlyContain(s => s.ConsumeMode == MqttConsumeMode.Broadcast);
 
         await plugin.DisposeAsync();
     }

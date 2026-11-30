@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Contracts.Devices.Canonical.Generated;
 using Reeve.PluginAbstractions;
@@ -20,7 +20,7 @@ public sealed class ReportedKeyCatalogTests
         var reported = ESPHomeReportedKeys.For(device, new HashSet<string>([OneKey], StringComparer.Ordinal));
 
         reported.Should().NotBeNull();
-        reported.Should().OnlyContain(key => numeric.Contains(key),
+        reported.Should().NotBeEmpty().And.OnlyContain(key => numeric.Contains(key),
             $"{typeName} may only name numeric capabilities the canonical catalog declares for its own type");
     }
 

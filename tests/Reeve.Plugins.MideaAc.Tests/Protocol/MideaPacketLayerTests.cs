@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.MideaAc.Protocol;
 
 namespace Reeve.Plugins.MideaAc.Tests.Protocol;

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Plugins.MideaAc;
 using Reeve.Plugins.MideaAc.Cloud;
@@ -18,10 +18,10 @@ public class RealDeviceCloudE2ETests
     private static bool CloudAllowed =>
         Environment.GetEnvironmentVariable("MIDEA_E2E_ALLOW_CLOUD") is "1" or "true";
 
-    [SkippableFact]
+    [Fact]
     public async Task Discovers_the_device_id_from_nothing_but_the_address()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
 
         var client = new MideaDiscoveryClient(
             () => new MideaUdpDatagramTransport(
@@ -44,11 +44,11 @@ public class RealDeviceCloudE2ETests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Fetches_credentials_from_the_cloud_and_the_device_accepts_them()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
-        Skip.IfNot(CloudAllowed,
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
+        Assert.SkipUnless(CloudAllowed,
             "MIDEA_E2E_ALLOW_CLOUD is not set. This test performs a REAL Midea cloud fetch, whose result " +
             "is another credential pair for the device that cannot be revoked. It requires explicit consent.");
 
@@ -94,10 +94,11 @@ public class RealDeviceCloudE2ETests
         }
         catch (MideaCredentialException ex) when (ex.InnerException is MideaCloudApiException { EndpointRetired: true })
         {
-            throw new SkipException(
+            Assert.Skip(
                 "The Midea cloud returned errorCode 3004 — the endpoint has been retired. " +
                 "Automatic acquisition is no longer possible; the manual token/key path is the answer. " +
                 $"({ex.Message})");
+            return;
         }
 
         credentials.Token.Should().HaveLength(MideaAcConfig.TokenHexLength);
@@ -125,11 +126,11 @@ public class RealDeviceCloudE2ETests
         state.Should().NotBeNull("a state read over a cloud-fetched credential proves the credential works");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_second_acquisition_within_the_hour_is_refused_without_calling_the_cloud()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
-        Skip.IfNot(CloudAllowed, "MIDEA_E2E_ALLOW_CLOUD is not set.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "MIDEA_E2E_HOST not set — the device is not available.");
+        Assert.SkipUnless(CloudAllowed, "MIDEA_E2E_ALLOW_CLOUD is not set.");
 
         var config = MideaAcConfig.Parse(new Dictionary<string, string> { ["DeviceIp"] = Host! });
         var calls = 0;

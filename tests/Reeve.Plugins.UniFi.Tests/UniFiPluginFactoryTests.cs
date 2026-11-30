@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.UniFi;
 using Reeve.PluginAbstractions;
 

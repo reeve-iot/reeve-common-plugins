@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 
 namespace Reeve.Plugins.ESPHome.Tests;

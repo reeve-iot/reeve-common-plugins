@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Plugins.MideaAc.Canonical;
 using Reeve.Plugins.MideaAc.Device;
@@ -146,7 +146,7 @@ public class MideaCanonicalMapperTests
             MideaCanonicalKeys.Vendor.Turbo,
         });
 
-        unmapped.Should().OnlyContain(p => !p.IsControllable);
+        unmapped.Should().NotBeEmpty().And.OnlyContain(p => !p.IsControllable);
     }
 
     [Fact]

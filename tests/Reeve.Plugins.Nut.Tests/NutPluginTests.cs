@@ -1,5 +1,5 @@
 using System.Globalization;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -255,7 +255,7 @@ public sealed class NutPluginTests
         await plugin.StartAsync(CancellationToken.None);
         await Eventually(() => host.DeviceEventSink.CanonicalStateChanges.Count >= 2, "states are published");
 
-        host.DeviceEventSink.CanonicalStateChanges.Should().OnlyContain(s => ((SensorDevice)s.State).Power == null);
+        host.DeviceEventSink.CanonicalStateChanges.Should().NotBeEmpty().And.OnlyContain(s => ((SensorDevice)s.State).Power == null);
         ((SensorDevice)host.DeviceEventSink.CanonicalStateChanges.First().State).BatteryLevel.Should().Be(80);
         var health = plugin.GetHealth();
         health.Status.Should().Be(PluginHealthStatus.Degraded);
@@ -606,7 +606,7 @@ public sealed class NutPluginTests
 
         var atCap = Enumerable.Range(0, 200).Select(_ => plugin.Backoff(TimeSpan.FromHours(1))).ToList();
 
-        atCap.Should().OnlyContain(d => d <= plugin.ReconnectBackoffMax && d > TimeSpan.Zero);
+        atCap.Should().NotBeEmpty().And.OnlyContain(d => d <= plugin.ReconnectBackoffMax && d > TimeSpan.Zero);
         atCap.Distinct().Should().HaveCountGreaterThan(1);
     }
 

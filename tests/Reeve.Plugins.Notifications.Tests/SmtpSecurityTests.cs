@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using NSubstitute;

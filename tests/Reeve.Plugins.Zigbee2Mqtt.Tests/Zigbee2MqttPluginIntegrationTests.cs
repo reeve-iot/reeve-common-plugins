@@ -1,11 +1,10 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Zigbee2Mqtt;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
 
@@ -18,12 +17,12 @@ public sealed class Zigbee2MqttBrokerFixture : IAsyncLifetime
     public string? Username { get; } = Environment.GetEnvironmentVariable("TEST_MQTT_USERNAME") ?? "reeve-test";
     public string? Password { get; } = Environment.GetEnvironmentVariable("TEST_MQTT_PASSWORD") ?? "reeve-test";
 
-    public async Task InitializeAsync()
+    public async ValueTask InitializeAsync()
     {
         IsAvailable = await ProbeBrokerAsync();
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
     private async Task<bool> ProbeBrokerAsync()
     {
@@ -76,10 +75,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         _broker = broker;
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_BridgeDevicesMessage_Light_CallsDeviceDiscoveredWithCorrectType()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -101,10 +100,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_BridgeDevicesMessage_Switch_CallsDeviceDiscoveredWithCorrectType()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -125,10 +124,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_BridgeDevicesMessage_Sensor_CallsDeviceDiscoveredWithCorrectType()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -150,10 +149,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_AvailabilityMessage_PlainString_Online_CallsDeviceAvailabilityChanged()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -168,10 +167,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_AvailabilityMessage_PlainString_Offline_CallsDeviceAvailabilityChanged()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -186,10 +185,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_AvailabilityMessage_JsonFormat_Online_CallsDeviceAvailabilityChanged()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -204,10 +203,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_AvailabilityMessage_JsonFormat_Offline_CallsDeviceAvailabilityChanged()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -222,10 +221,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_StateMessage_CallsDeviceStateChanged()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);
@@ -241,10 +240,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_SendDeviceCommandAsync_PublishesToCorrectTopicAndPayload()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out _);
         await using var plugin = CreatePlugin(hostServices);
@@ -280,10 +279,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_BridgeStateMessage_Online_SetsHealthToHealthy()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out _);
         await using var plugin = CreatePlugin(hostServices);
@@ -299,10 +298,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_BridgeStateMessage_Offline_SetsHealthToUnhealthy()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out _);
         await using var plugin = CreatePlugin(hostServices);
@@ -318,10 +317,10 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         await plugin.StopAsync(CancellationToken.None);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Plugin_MultipleDevicesInBridgePayload_DiscoverAllThreeTypes()
     {
-        Skip.IfNot(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
+        Assert.SkipUnless(_broker.IsAvailable, "Test MQTT broker not available. Start docker-compose.test.yml.");
 
         var hostServices = CreateHostServices(out var deviceEvents);
         await using var plugin = CreatePlugin(hostServices);

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginAbstractions.Cameras;
 using Reeve.PluginAuthoring.TestKit;
 using Xunit;

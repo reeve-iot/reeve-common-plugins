@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
@@ -185,7 +185,7 @@ public sealed class ESPHomeSwitchChannelBehaviourTests
         await rig.Log.WaitForStateAsync(Device, raw => ChannelsOn(raw, "switch.channels[1].isOn"));
 
         rig.Log.States.Where(s => s.SourceId == Device)
-            .Select(s => ((SwitchDevice)s.Device).Channels.Count).Should().OnlyContain(count => count == 2);
+            .Select(s => ((SwitchDevice)s.Device).Channels.Count).Should().NotBeEmpty().And.OnlyContain(count => count == 2);
         var first = rig.Log.States.First(s => s.SourceId == Device);
         ((SwitchDevice)first.Device).Channels.Select(c => (c.Index, c.IsOn)).Should().Equal(
             new[] { (0, false), (1, true) }, "Alpha's latest value, with Bravo's first report, is the first thing published");

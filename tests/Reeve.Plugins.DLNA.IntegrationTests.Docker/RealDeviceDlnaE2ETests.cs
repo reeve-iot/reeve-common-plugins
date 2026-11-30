@@ -1,10 +1,9 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.DLNA;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Plugins.DLNA.IntegrationTests;
 
@@ -17,10 +16,10 @@ public sealed class RealDeviceDlnaE2ETests
     private readonly ITestOutputHelper output;
     public RealDeviceDlnaE2ETests(ITestOutputHelper output) => this.output = output;
 
-    [SkippableFact]
+    [Fact]
     public async Task Discovers_real_renderer_and_reports_canonical_state()
     {
-        Skip.If(string.IsNullOrWhiteSpace(RendererUrl),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(RendererUrl),
             "Set DLNA_E2E_RENDERER_URL=http://<host>:<port>/rootDesc.xml to run against a real renderer.");
 
         var (plugin, sink) = NewPlugin();
@@ -54,10 +53,10 @@ public sealed class RealDeviceDlnaE2ETests
         finally { await plugin.StopAsync(default); }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Volume_commands_round_trip_without_error()
     {
-        Skip.If(string.IsNullOrWhiteSpace(RendererUrl),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(RendererUrl),
             "Set DLNA_E2E_RENDERER_URL=http://<host>:<port>/rootDesc.xml to run against a real renderer.");
 
         var (plugin, sink) = NewPlugin();
@@ -102,12 +101,12 @@ public sealed class RealDeviceDlnaE2ETests
         finally { await plugin.StopAsync(default); }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Media_transport_set_uri_and_play_transitions_to_active_state()
     {
-        Skip.If(string.IsNullOrWhiteSpace(RendererUrl),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(RendererUrl),
             "Set DLNA_E2E_RENDERER_URL=http://<host>:<port>/rootDesc.xml to run against a real renderer.");
-        Skip.If(string.IsNullOrWhiteSpace(MediaUrl),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(MediaUrl),
             "Set DLNA_E2E_MEDIA_URL=http://<host>/<file> to allow loading media on the renderer.");
 
         var (plugin, sink) = NewPlugin();

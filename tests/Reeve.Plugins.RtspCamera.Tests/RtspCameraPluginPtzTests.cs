@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
@@ -98,8 +98,8 @@ public class RtspCameraPluginPtzTests
 
         await WaitUntil(() => States(host).Any(), "the camera is published once it has answered");
 
-        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().OnlyContain(d => d.Pan != null);
-        States(host).Should().OnlyContain(s => s.Pan != null);
+        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().NotBeEmpty().And.OnlyContain(d => d.Pan != null);
+        States(host).Should().NotBeEmpty().And.OnlyContain(s => s.Pan != null);
     }
 
     [Fact]
@@ -116,7 +116,7 @@ public class RtspCameraPluginPtzTests
         host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
         camera.Hold.SetResult();
         await WaitUntil(() => Declared(host)?.Pan is not null, "the camera's answer declares it");
-        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().OnlyContain(d => d.Pan != null);
+        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().NotBeEmpty().And.OnlyContain(d => d.Pan != null);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public class RtspCameraPluginPtzTests
         await WaitUntil(() => camera.Calls("GetNode").Any(), "the camera is asked what it offers");
         await WaitUntil(() => plugin.GetHealth().Message?.Contains("absolute") == true, "health names the gap");
 
-        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().OnlyContain(d => d.Pan == null);
+        host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().Should().NotBeEmpty().And.OnlyContain(d => d.Pan == null);
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
         var move = () => plugin.SendDeviceCommandAsync(SourceId, Pan(10), CancellationToken.None);
         await move.Should().ThrowAsync<InvalidOperationException>();

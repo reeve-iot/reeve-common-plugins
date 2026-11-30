@@ -3,7 +3,7 @@ using System.Net;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -265,7 +265,7 @@ public sealed class DiscordAlertSubscriberTests
             .Select(i => subscriber.OnAlertRaisedAsync(Alert(code: $"issue.{i}"), CancellationToken.None))
             .ToList();
 
-        raises.Should().OnlyContain(t => t.IsCompleted);
+        raises.Should().NotBeEmpty().And.OnlyContain(t => t.IsCompleted);
         answer.SetResult();
         await subscriber.WhenIdleAsync(Wait);
         discord.Requests.Count.Should().BeInRange(DiscordAlertSubscriber.QueueCapacity, DiscordAlertSubscriber.QueueCapacity + 1);

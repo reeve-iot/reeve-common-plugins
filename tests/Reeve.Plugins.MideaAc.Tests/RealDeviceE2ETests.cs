@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Plugins.MideaAc.Canonical;
 using Reeve.Plugins.MideaAc.Device;
@@ -22,7 +22,7 @@ public class RealDeviceE2ETests
     private static bool WritesAllowed =>
         Environment.GetEnvironmentVariable("MIDEA_E2E_ALLOW_WRITE") is "1" or "true";
 
-    [SkippableFact]
+    [Fact]
     public async Task Reads_state_and_capabilities_from_the_real_air_conditioner()
     {
         SkipUnlessConfigured();
@@ -50,11 +50,11 @@ public class RealDeviceE2ETests
         descriptor.CurrentHumidity.Should().BeNull("the unit reports no humidity capability");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Writes_a_setpoint_verifies_it_and_restores_the_original()
     {
         SkipUnlessConfigured();
-        Skip.IfNot(WritesAllowed, "Set MIDEA_E2E_ALLOW_WRITE=1 to let this test move a real setpoint.");
+        Assert.SkipUnless(WritesAllowed, "Set MIDEA_E2E_ALLOW_WRITE=1 to let this test move a real setpoint.");
 
         await using var connection = await OpenAsync();
         var device = new MideaAcDevice(connection, NullLogger.Instance);
@@ -84,13 +84,13 @@ public class RealDeviceE2ETests
         }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Controls_the_device_while_the_midea_cloud_is_unreachable()
     {
         SkipUnlessConfigured();
 
         var cloudReachable = await IsReachableAsync("mapp.appsmb.com", 443);
-        Skip.If(cloudReachable,
+        Assert.SkipWhen(cloudReachable,
             "The Midea cloud is reachable from here, so this run cannot prove independence from it. " +
             "Re-run with the endpoint blocked (e.g. point its DNS at 127.0.0.1).");
 
@@ -103,7 +103,7 @@ public class RealDeviceE2ETests
     }
 
     private static void SkipUnlessConfigured() =>
-        Skip.If(
+        Assert.SkipWhen(
             string.IsNullOrWhiteSpace(Host) || string.IsNullOrWhiteSpace(DeviceId) ||
             string.IsNullOrWhiteSpace(Token) || string.IsNullOrWhiteSpace(Key),
             "Set MIDEA_E2E_HOST, MIDEA_E2E_DEVICE_ID, MIDEA_E2E_TOKEN and MIDEA_E2E_KEY to run against the real unit.");

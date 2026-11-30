@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
@@ -27,7 +27,7 @@ public sealed class DlnaRealRendererTests(UpnpRendererSimulatorFixture fixture)
         condition().Should().BeTrue("the awaited condition did not become true within the timeout");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Real_gmrender_resurrect_renderer_is_discovered_polled_and_controlled()
     {
         fixture.SkipIfUnavailable();

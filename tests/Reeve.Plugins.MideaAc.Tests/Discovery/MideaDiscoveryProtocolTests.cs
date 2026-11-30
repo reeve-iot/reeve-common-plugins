@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.MideaAc.Discovery;
 
 namespace Reeve.Plugins.MideaAc.Tests.Discovery;

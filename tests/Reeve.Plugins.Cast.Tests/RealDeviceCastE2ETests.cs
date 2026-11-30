@@ -1,10 +1,9 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Reeve.Plugins.Cast.Tests;
 
@@ -18,10 +17,10 @@ public sealed class RealDeviceCastE2ETests
     private readonly ITestOutputHelper output;
     public RealDeviceCastE2ETests(ITestOutputHelper output) => this.output = output;
 
-    [SkippableFact]
+    [Fact]
     public async Task Connects_online_and_ingests_canonical_mediaplayer_state()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
         var (plugin, events) = NewPlugin();
         await plugin.StartAsync(default);
         try
@@ -47,10 +46,10 @@ public sealed class RealDeviceCastE2ETests
         finally { await plugin.StopAsync(default); }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Sustains_connection_across_heartbeats_proving_pong()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
         var (plugin, events) = NewPlugin(heartbeatSeconds: 2);
         await plugin.StartAsync(default);
         try
@@ -72,10 +71,10 @@ public sealed class RealDeviceCastE2ETests
         finally { await plugin.StopAsync(default); }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Volume_command_round_trips_through_the_real_device()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
         var (plugin, events) = NewPlugin();
         await plugin.StartAsync(default);
         try
@@ -106,15 +105,15 @@ public sealed class RealDeviceCastE2ETests
         finally { await plugin.StopAsync(default); }
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Media_transport_play_pause_seek_via_plugin_against_real_device()
     {
-        Skip.If(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
-        Skip.If(Environment.GetEnvironmentVariable("CAST_E2E_MEDIA") != "1",
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(Host), "Set CAST_E2E_HOST=<device-ip> to run real-device tests.");
+        Assert.SkipWhen(Environment.GetEnvironmentVariable("CAST_E2E_MEDIA") != "1",
             "Set CAST_E2E_MEDIA=1 to allow launching media on the device.");
 
         var testStream = Environment.GetEnvironmentVariable("CAST_E2E_MEDIA_URL");
-        Skip.If(string.IsNullOrWhiteSpace(testStream),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(testStream),
             "Set CAST_E2E_MEDIA_URL to an mp4 the device can fetch (ideally a LAN, Range-capable URL).");
 
         var (plugin, events) = NewPlugin();

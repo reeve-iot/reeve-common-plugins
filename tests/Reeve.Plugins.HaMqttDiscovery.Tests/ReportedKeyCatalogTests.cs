@@ -19,7 +19,7 @@ public sealed class ReportedKeyCatalogTests
         var reported = HaReportedKeys.For(device, new HashSet<string>([OneKey], StringComparer.OrdinalIgnoreCase));
 
         reported.Should().NotBeNull();
-        reported.Should().OnlyContain(key => numeric.Contains(key),
+        reported.Should().NotBeEmpty().And.OnlyContain(key => numeric.Contains(key),
             $"{typeName} may only name numeric capabilities the canonical catalog declares for its own type");
     }
 

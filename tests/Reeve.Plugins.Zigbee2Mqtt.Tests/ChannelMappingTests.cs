@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Zigbee2Mqtt;

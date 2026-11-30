@@ -1,7 +1,7 @@
 using System.Net;
 using System.Reflection;
 using System.Runtime.Loader;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;

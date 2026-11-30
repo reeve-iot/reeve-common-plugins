@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
@@ -15,10 +15,10 @@ public sealed class LiveNtfyE2ETests
     private static string? Topic => Environment.GetEnvironmentVariable("NTFY_E2E_TOPIC");
     private static string? Token => Environment.GetEnvironmentVariable("NTFY_E2E_TOKEN");
 
-    [SkippableFact]
+    [Fact]
     public async Task Every_path_delivers_to_the_live_topic()
     {
-        Skip.If(string.IsNullOrWhiteSpace(ServerUrl) || string.IsNullOrWhiteSpace(Topic),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(ServerUrl) || string.IsNullOrWhiteSpace(Topic),
             "Set NTFY_E2E_SERVER_URL, NTFY_E2E_TOPIC and, for a protected topic, NTFY_E2E_TOKEN.");
 
         var run = Guid.NewGuid().ToString("N")[..8];

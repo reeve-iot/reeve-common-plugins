@@ -43,13 +43,6 @@
         "major"
       ],
       "enabled": false
-    },
-    {
-      "description": "FluentAssertions 8 and later is not under an open-source licence.",
-      "matchPackageNames": [
-        "FluentAssertions"
-      ],
-      "allowedVersions": "<8"
     }
   ],
   "prConcurrentLimit": 3,
