@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
@@ -28,7 +28,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
     private static NtfyPlugin Plugin(Dictionary<string, string> config) =>
         new(Guid.NewGuid(), config, new DirectEgress(), NullLogger.Instance);
 
-    [SkippableFact]
+    [Fact]
     public async Task A_notification_reaches_the_topic_as_a_subscriber_sees_it()
     {
         server.SkipIfUnavailable();
@@ -44,7 +44,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         message.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).Should().Equal("rotating_light");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task The_block_returns_the_id_the_subscriber_sees()
     {
         server.SkipIfUnavailable();
@@ -86,7 +86,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         message.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).Should().Equal("door", "warning");
     }
 
-    [SkippableTheory]
+    [Theory]
     [InlineData("Café: water leak 💧 – ü ")]
     [InlineData("\"\u0001\u0002\" 🚨")]
     [InlineData("plain ascii ")]
@@ -108,7 +108,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         title.Should().StartWith(message.GetProperty("title").GetString()![..^1]);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_topic_the_credential_may_only_read_is_refused_with_403()
     {
         server.SkipIfUnavailable();
@@ -119,7 +119,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         results.Single().ErrorMessage.Should().Contain("403").And.NotContain(NtfyServerFixture.Token);
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_wrong_token_is_refused_with_401()
     {
         server.SkipIfUnavailable();
@@ -129,7 +129,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         results.Single().ErrorMessage.Should().Contain("401");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task A_username_and_password_publish_too()
     {
         server.SkipIfUnavailable();
@@ -145,7 +145,7 @@ public sealed class NtfyRealServerTests(NtfyServerFixture server) : IClassFixtur
         (await server.PollAsync(topic)).Single().GetProperty("message").GetString().Should().Be("via basic auth");
     }
 
-    [SkippableFact]
+    [Fact]
     public async Task Setup_publishes_one_quiet_probe_and_finishes()
     {
         server.SkipIfUnavailable();

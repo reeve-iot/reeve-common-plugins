@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.MideaAc.Protocol;
 
 namespace Reeve.Plugins.MideaAc.Tests.Protocol;
@@ -167,14 +167,14 @@ public class MideaSecurityTests
         message.Should().NotContain(Convert.ToHexString(key).ToLowerInvariant());
     }
 
-    [SkippableFact]
+    [Fact]
     public void Real_device_handshake_derives_a_session_key()
     {
         var token = Environment.GetEnvironmentVariable("MIDEA_TEST_TOKEN");
         var key = Environment.GetEnvironmentVariable("MIDEA_TEST_KEY");
         var replyHex = Environment.GetEnvironmentVariable("MIDEA_TEST_HANDSHAKE_REPLY");
 
-        Skip.If(string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(replyHex),
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(key) || string.IsNullOrWhiteSpace(replyHex),
             "Set MIDEA_TEST_TOKEN, MIDEA_TEST_KEY and MIDEA_TEST_HANDSHAKE_REPLY to verify against a real capture.");
 
         var sessionKey = MideaSecurity.DeriveSessionKey(

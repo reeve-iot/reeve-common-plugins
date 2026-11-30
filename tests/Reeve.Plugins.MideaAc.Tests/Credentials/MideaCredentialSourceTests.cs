@@ -1,6 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.ObjectStorage;

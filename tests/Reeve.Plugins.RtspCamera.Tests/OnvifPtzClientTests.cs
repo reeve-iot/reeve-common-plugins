@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml.Linq;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.RtspCamera.Onvif;
 using Xunit;
 

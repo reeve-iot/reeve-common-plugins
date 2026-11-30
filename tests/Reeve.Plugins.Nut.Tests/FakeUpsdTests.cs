@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.Nut.Protocol;
 
 namespace Reeve.Plugins.Nut.Tests;

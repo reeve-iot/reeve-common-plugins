@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.MideaAc.Cloud;
 
 namespace Reeve.Plugins.MideaAc.Tests.Cloud;

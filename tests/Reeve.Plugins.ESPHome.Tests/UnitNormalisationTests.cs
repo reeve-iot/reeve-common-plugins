@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Google.Protobuf;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;

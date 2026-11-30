@@ -1,5 +1,5 @@
 using System.Net;
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Ntfy.Tests;

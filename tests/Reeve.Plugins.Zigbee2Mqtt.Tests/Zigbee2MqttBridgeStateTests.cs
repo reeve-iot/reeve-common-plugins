@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Reeve.Plugins.Zigbee2Mqtt;
 using Xunit;
 
