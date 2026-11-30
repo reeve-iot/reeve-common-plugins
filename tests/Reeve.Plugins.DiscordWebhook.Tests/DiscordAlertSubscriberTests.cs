@@ -265,7 +265,7 @@ public sealed class DiscordAlertSubscriberTests
             .Select(i => subscriber.OnAlertRaisedAsync(Alert(code: $"issue.{i}"), CancellationToken.None))
             .ToList();
 
-        raises.Should().OnlyContain(t => t.IsCompleted);
+        raises.Should().NotBeEmpty().And.OnlyContain(t => t.IsCompleted);
         answer.SetResult();
         await subscriber.WhenIdleAsync(Wait);
         discord.Requests.Count.Should().BeInRange(DiscordAlertSubscriber.QueueCapacity, DiscordAlertSubscriber.QueueCapacity + 1);

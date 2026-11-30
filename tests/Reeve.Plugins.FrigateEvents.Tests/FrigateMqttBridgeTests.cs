@@ -187,7 +187,7 @@ public class FrigateMqttBridgeTests
 
         connection.SubscribedFilters.Should().Contain("frigate/bench/audio/+");
         connection.Published.Select(m => m.Topic).Should().Equal("frigate/bench/audio/set");
-        connection.Published.Should().OnlyContain(m => m.Payload == "ON");
+        connection.Published.Should().NotBeEmpty().And.OnlyContain(m => m.Payload == "ON");
     }
 
     [Fact]

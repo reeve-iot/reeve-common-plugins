@@ -29,7 +29,7 @@ public sealed class IngestOwnershipTests
 
         await Eventually(() => a.IsSubscribed(TemperatureTopic) && a.IsSubscribed(HumidityTopic) && a.IsSubscribed(AvailabilityTopic));
         a.ActiveFilters.Should().BeEquivalentTo([SingleLevelConfig, NodeLevelConfig, TemperatureTopic, HumidityTopic, AvailabilityTopic]);
-        a.Modes.Should().AllSatisfy(mode => mode.Should().Be(MqttConsumeMode.Broadcast,
+        a.Modes.Should().NotBeEmpty().And.AllSatisfy(mode => mode.Should().Be(MqttConsumeMode.Broadcast,
             "a broker never delivers a retained message to a shared subscription"));
         await Task.Delay(Replica.Interval * 4);
         b.ConnectionsCreated.Should().Be(0, "a follower forwards to the holder and needs no broker session");

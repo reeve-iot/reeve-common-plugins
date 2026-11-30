@@ -218,7 +218,7 @@ public class NutSensorMapperTests
     {
         var reading = Map(Vars(("ups.status", "OL"), ("ups.realpower", "10")));
 
-        reading.State.UnmappedProperties!.Should().OnlyContain(p => !p.Writable);
+        reading.State.UnmappedProperties!.Should().NotBeEmpty().And.OnlyContain(p => !p.Writable);
     }
 
     [Fact]
@@ -250,8 +250,8 @@ public class NutSensorMapperTests
         descriptor.BatteryLevel!.StateKey.Should().Be(NutStateKeys.BatteryLevel);
         descriptor.BatteryLow!.StateKey.Should().Be(NutStateKeys.BatteryLow);
         new[] { descriptor.Power, descriptor.Voltage, descriptor.Current, descriptor.BatteryLevel }
-            .Should().OnlyContain(f => f!.Unit == null && !f.IsControllable);
-        descriptor.UnmappedProperties!.Should().OnlyContain(p => !p.IsControllable);
+            .Should().NotBeEmpty().And.OnlyContain(f => f!.Unit == null && !f.IsControllable);
+        descriptor.UnmappedProperties!.Should().NotBeEmpty().And.OnlyContain(p => !p.IsControllable);
         descriptor.UnmappedProperties!.Select(p => p.Key).Should().BeEquivalentTo(
         [
             NutStateKeys.Status, NutStateKeys.OnBattery, NutStateKeys.BatteryRuntime, NutStateKeys.InputVoltage,

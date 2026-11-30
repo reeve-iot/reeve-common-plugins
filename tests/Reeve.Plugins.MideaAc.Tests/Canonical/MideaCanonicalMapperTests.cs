@@ -146,7 +146,7 @@ public class MideaCanonicalMapperTests
             MideaCanonicalKeys.Vendor.Turbo,
         });
 
-        unmapped.Should().OnlyContain(p => !p.IsControllable);
+        unmapped.Should().NotBeEmpty().And.OnlyContain(p => !p.IsControllable);
     }
 
     [Fact]

@@ -76,7 +76,7 @@ public class RtspCameraPluginTests
         await plugin.StartAsync(CancellationToken.None);
 
         await WaitUntil(() => Published(host) >= 3, "the loop republishes the camera on every tick");
-        host.DeviceEventSink.AvailabilityChanges.Should().OnlyContain(change => change.Online);
+        host.DeviceEventSink.AvailabilityChanges.Should().NotBeEmpty().And.OnlyContain(change => change.Online);
     }
 
     [Fact]

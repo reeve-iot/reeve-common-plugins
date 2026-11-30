@@ -163,7 +163,7 @@ public class FrigateEventsPluginTests
 
         await Eventually(() => events.Count(DeviceEventTypeTokens.CameraObjectDetected) == 1, "an object");
         await Eventually(() => events.Count(DeviceEventTypeTokens.CameraSoundDetected) == 1, "a sound");
-        events.Reported.Should().OnlyContain(r => r.DeviceId == CameraId);
+        events.Reported.Should().NotBeEmpty().And.OnlyContain(r => r.DeviceId == CameraId);
         events.Reported.Should().HaveCount(2, "motion is state, and this plugin reports events");
     }
 

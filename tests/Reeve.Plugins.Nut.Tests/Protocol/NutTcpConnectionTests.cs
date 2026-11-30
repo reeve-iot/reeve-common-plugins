@@ -247,7 +247,7 @@ public sealed class NutTcpConnectionTests : IDisposable
 
         var results = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => connection.ListVarsAsync("ups1", TestToken())));
 
-        results.Should().OnlyContain(r => r["a"] == "b");
+        results.Should().NotBeEmpty().And.OnlyContain(r => r["a"] == "b");
     }
 
     [Fact]
