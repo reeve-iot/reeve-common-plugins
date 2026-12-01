@@ -35,6 +35,24 @@ public class CameraConfigurationTests
     }
 
     [Fact]
+    public void ToString_reveals_neither_the_password_nor_the_stream_url()
+    {
+        var raw = Valid();
+        raw["StreamUrl"] = "rtsp://192.0.2.10:8554/live?token=stream-secret";
+        raw["Password"] = "camera-secret";
+        raw[CameraConfiguration.OnvifHostKey] = "192.0.2.40";
+        raw[CameraConfiguration.OnvifUsernameKey] = "admin";
+        raw[CameraConfiguration.OnvifPasswordKey] = "onvif-secret";
+
+        CameraConfiguration.TryRead(raw, out var config, out _).Should().BeTrue();
+        var text = config!.ToString();
+
+        text.Should().Contain("Terrace");
+        text.Should().NotContain("stream-secret").And.NotContain("camera-secret").And.NotContain("onvif-secret")
+            .And.NotContain("rtsp://");
+    }
+
+    [Fact]
     public void Treats_a_blank_optional_field_as_absent()
     {
         var raw = Valid();
