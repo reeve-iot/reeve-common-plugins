@@ -16,18 +16,18 @@ requires Reeve 1.0.0; releases built against the 1.1.0 SDK require Reeve 1.1.0.
 
 ### An HTTP or MQTT plugin cannot reach a service on the Reeve machine
 
-**Cause.** Loopback addresses such as `localhost` and `127.0.0.1` are closed to plugin HTTP and MQTT. Zigbee2MQTT and
-Home Assistant discovery refuse a loopback `Host` as not configured, and the backend refuses the connection for the
-others.
+**Cause.** Loopback addresses such as `localhost` and `127.0.0.1` are closed to plugin HTTP. An MQTT plugin connects
+to a loopback broker, but `localhost` names the replica itself, so it reaches a broker only where one runs beside
+every replica.
 
 **Fix.** Enter the service's network address, one every backend replica can reach, and grant its host.
 
 ### Zigbee2MQTT or Home Assistant discovery stays Degraded with "Connecting to MQTT broker"
 
 **Cause.** The replica that holds the ingest lease cannot get a broker connection: the broker is unreachable, or it
-refuses the login or the TLS handshake. The backend keeps retrying, and logs `connect failed` warnings. Unhealthy
-with "Could not connect to the MQTT broker" instead means the backend refused to create the connection, usually
-because the `config:Host:host` host is not granted.
+refuses the login or the TLS handshake. The plugin keeps retrying, and logs `Connecting failed` warnings. Unhealthy
+with "Could not connect to the MQTT broker" instead means the plugin could not build its client, usually because the
+CA file in `CaFile` cannot be read.
 
 **Fix.** Check `Host`, `Port`, the credentials and the TLS settings against the broker, and that every replica can
 reach it. For Zigbee2MQTT, Unhealthy with "Bridge state reported '…'" means the broker works and Zigbee2MQTT itself

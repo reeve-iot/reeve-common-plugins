@@ -40,26 +40,11 @@ public class ManifestAgreesWithFactoryTests
     [Fact]
     public void The_manifest_hosts_and_the_factory_hosts_are_the_same_set()
     {
-        var declared = Manifest().GetProperty("hosts").EnumerateArray().Select(h => h.GetString()!);
+        var declared = Manifest().TryGetProperty("hosts", out var hosts)
+            ? hosts.EnumerateArray().Select(h => h.GetString()!).ToList()
+            : [];
 
         new FrigateEventsPluginFactory().RequestedHosts.Should().BeEquivalentTo(declared);
-    }
-
-    [Fact]
-    public void Every_config_host_token_reads_one_text_or_password_field_without_a_default()
-    {
-        IPluginFactory factory = new FrigateEventsPluginFactory();
-        var tokens = factory.RequestedHosts.Where(h => h.StartsWith("config:", StringComparison.Ordinal)).ToList();
-        tokens.Should().NotBeEmpty("the plugin must request its host from a config field, not \"*\"");
-        foreach (var token in tokens)
-        {
-            var key = token.Split(':')[1];
-            var field = factory.ConfigurationSchema
-                .Where(f => string.Equals(f.Name, key, StringComparison.OrdinalIgnoreCase))
-                .Should().ContainSingle(because: "the host refuses a token naming no field or several").Subject;
-            field.Type.Should().BeOneOf(PluginConfigFieldType.Text, PluginConfigFieldType.Password);
-            field.DefaultValue.Should().BeNull("the host never fills a default into a field a token reads");
-        }
     }
 
     [Fact]

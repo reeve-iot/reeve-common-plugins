@@ -3,7 +3,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
 using NSubstitute;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Zigbee2Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
@@ -386,6 +388,9 @@ public sealed class Zigbee2MqttPluginIntegrationTests
         var hostServices = Substitute.For<IPluginHostServices>();
         hostServices.DeviceEvents.Returns(events);
         hostServices.Logger.Returns(NullLogger.Instance);
+        hostServices.ReplicaId.Returns("integration");
+        hostServices.TryGet<IMqttBroker>().Returns((IMqttBroker?)null);
+        hostServices.TryGet<IPluginConnectionOwnership>().Returns(new FakeIngestOwnership());
         return hostServices;
     }
 

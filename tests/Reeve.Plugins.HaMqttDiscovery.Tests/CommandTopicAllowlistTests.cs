@@ -1,6 +1,6 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
 
@@ -269,13 +269,13 @@ public sealed class CommandTopicAllowlistTests
     [InlineData("a/#/b")]
     public async Task A_malformed_pattern_leaves_the_instance_unconfigured(string allowed)
     {
-        var mqtt = Substitute.For<IMqttEgress>();
+        var mqtt = Substitute.For<IMqttBroker>();
         var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), Config(allowed), LoneReplica.Host(Substitute.For<IDeviceEventSink>(), mqtt: mqtt));
 
         await plugin.StartAsync(default);
         var health = plugin.GetHealth();
 
-        mqtt.DidNotReceiveWithAnyArgs().CreateMqttConnection(default!);
+        mqtt.DidNotReceiveWithAnyArgs().Open(default!);
         health.Status.Should().Be(PluginHealthStatus.NotConfigured);
         health.Message.Should().StartWith("AllowedCommandTopics:");
     }

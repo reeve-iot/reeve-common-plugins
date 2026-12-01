@@ -11,10 +11,6 @@
   "minBackendVersion": "1.1.0",
   "permissions": [
     {
-      "code": "mqtt.outbound",
-      "required": true
-    },
-    {
       "code": "devices.read",
       "required": false
     },
@@ -25,8 +21,5 @@
   ],
   "deviceTypes": [
     "Camera"
-  ],
-  "hosts": [
-    "config:MqttHost:host"
   ]
 }

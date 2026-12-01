@@ -27,7 +27,7 @@ the address check applies. Each README's Permissions section says which connecti
 
 ## Addresses
 
-For HTTP and MQTT plugins `localhost` and other loopback addresses are refused (see above). For every plugin, enter
+For HTTP plugins `localhost` and other loopback addresses are refused (see above). For every plugin, enter
 an address each replica reaches: a loopback address names the replica itself.
 
 ## Secrets

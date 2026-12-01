@@ -1,7 +1,7 @@
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.FrigateEvents.Mqtt;
 using Reeve.Plugins.FrigateEvents.Frigate.Tests;
 
 namespace Reeve.Plugins.FrigateEvents.Tests;
@@ -142,13 +142,13 @@ internal sealed class FakeDevices : IDeviceReadAccess
     public IPluginDeviceMetadata DeviceMetadata => throw new NotSupportedException();
 }
 
-internal sealed class FakeMqttAccess : IMqttEgress
+internal sealed class FakeMqttAccess : IMqttBroker
 {
     public FakeMqttConnection Connection { get; } = new();
 
     public List<MqttConnectionOptions> Requested { get; } = [];
 
-    public IMqttConnection CreateMqttConnection(MqttConnectionOptions options)
+    public IMqttConnection Open(MqttConnectionOptions options)
     {
         Requested.Add(options);
         return Connection;

@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
@@ -29,8 +29,6 @@ public sealed class IngestOwnershipTests
 
         await Eventually(() => a.IsSubscribed(TemperatureTopic) && a.IsSubscribed(HumidityTopic) && a.IsSubscribed(AvailabilityTopic));
         a.ActiveFilters.Should().BeEquivalentTo([SingleLevelConfig, NodeLevelConfig, TemperatureTopic, HumidityTopic, AvailabilityTopic]);
-        a.Modes.Should().NotBeEmpty().And.AllSatisfy(mode => mode.Should().Be(MqttConsumeMode.Broadcast,
-            "a broker never delivers a retained message to a shared subscription"));
         await Task.Delay(Replica.Interval * 4);
         b.ConnectionsCreated.Should().Be(0, "a follower forwards to the holder and needs no broker session");
         a.ConnectionsCreated.Should().Be(1);
@@ -315,10 +313,7 @@ public sealed class IngestOwnershipTests
     [InlineData("")]
     [InlineData("mqtt://broker.local")]
     [InlineData("broker.local:1883")]
-    [InlineData("localhost")]
-    [InlineData("127.0.0.1")]
-    [InlineData("[::1]")]
-    public async Task A_broker_host_that_is_missing_loopback_or_not_a_bare_address_is_not_configured(string? host)
+    public async Task A_broker_host_that_is_missing_or_not_a_bare_address_is_not_configured(string? host)
     {
         var board = new LeaseBoard();
         await using var replica = Replica.Create(board, host: host);
@@ -742,11 +737,6 @@ public sealed class IngestOwnershipTests
             get { lock (active) return active.Keys.ToArray(); }
         }
 
-        public IReadOnlyCollection<MqttConsumeMode> Modes
-        {
-            get { lock (active) return active.Values.Select(s => s.ConsumeMode).ToArray(); }
-        }
-
         public IReadOnlyList<string> EmittedStates
         {
             get { lock (emitted) return emitted.ToArray(); }
@@ -781,8 +771,8 @@ public sealed class IngestOwnershipTests
             TimeProvider? clock = null, Func<TypedDiscoveredDevice, bool>? refuse = null)
         {
             var replica = new Replica();
-            var egress = Substitute.For<IMqttEgress>();
-            egress.CreateMqttConnection(Arg.Any<MqttConnectionOptions>())
+            var egress = Substitute.For<IMqttBroker>();
+            egress.Open(Arg.Any<MqttConnectionOptions>())
                 .Returns(_ => connectFailure is null ? replica.NewConnection() : throw connectFailure);
 
             var sink = Substitute.For<IDeviceEventSink>();
@@ -804,7 +794,7 @@ public sealed class IngestOwnershipTests
             var services = Substitute.For<IPluginHostServices>();
             services.Logger.Returns(logger ?? NullLogger.Instance);
             services.DeviceEvents.Returns(sink);
-            services.TryGet<IMqttEgress>().Returns(egress);
+            services.TryGet<IMqttBroker>().Returns(egress);
             services.TryGet<IPluginConnectionOwnership>().Returns(ownership);
             if (settings is not null) services.TryGet<ISettingsStoreAccess>().Returns(settings);
 

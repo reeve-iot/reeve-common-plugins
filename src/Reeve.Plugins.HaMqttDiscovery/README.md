@@ -11,8 +11,8 @@ One instance is one discovery prefix on one broker.
 ## Requirements
 
 - Reeve 1.1.0 or later.
-- An MQTT broker that the devices publish to, reachable from the Reeve backend over the network. A loopback
-  address such as `localhost` is closed to plugin egress.
+- An MQTT broker that the devices publish to, reachable from every Reeve backend replica at the address in
+  `Host`. A loopback address such as `localhost` names the replica itself.
 - Devices with discovery enabled, publishing under the same prefix as `DiscoveryPrefix`.
 
 ## Installation
@@ -38,14 +38,13 @@ it, then add an instance under Integrations. The release artifact is
 | `CommandExpirySeconds` | Integer | no | `60` | Message expiry on command publishes, so a command the broker could not deliver in time is dropped instead of acting later; `0` or less disables it |
 | `AllowedCommandTopics` | Text | no | `*` | Topic patterns that a device's command topics must match; see [Allowed command topics](#allowed-command-topics) |
 
-An empty `Host`, a `Host` with a scheme, port or path, or a loopback `Host` makes the instance
+An empty `Host`, or a `Host` with a scheme, port or path, makes the instance
 NotConfigured with a message naming the problem; it then connects to nothing.
 
 ## Permissions
 
 | Permission | Why |
 |---|---|
-| `mqtt.outbound` with host `config:Host:host` | Connect to the broker named in `Host`, on any port. No other host is reachable. |
 | `settings` | Store the channel numbers of multi-channel switches, so they survive restarts and failovers. |
 
 ## Devices and capabilities
@@ -204,7 +203,7 @@ connection drops its retained `offline` replaces Home Assistant's retained statu
 
 | State | When |
 |---|---|
-| NotConfigured | `Host` is empty, not a bare address, or loopback |
+| NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.` or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
@@ -240,9 +239,9 @@ Health is per replica. With several replicas, only one holds the broker connecti
 
 | Symptom | Fix |
 |---|---|
-| NotConfigured: `Host` | Enter the broker's network address. `localhost` and other loopback addresses are refused. |
-| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake, or `Host` resolves to an address closed to plugin egress. The backend log shows the failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
-| Unhealthy: `Could not connect to the MQTT broker …` | The backend refused to create the connection, usually because the `config:Host:host` host was not granted at install. |
+| NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
+| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
+| Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | No devices appear, health `Connected to …` | `DiscoveryPrefix` does not match what the devices publish, or discovery is off on the devices. Run Resync to ask them to re-send. |
 | A control is read-only, and the log says a command topic `matches no pattern of AllowedCommandTopics` | Add a pattern for that topic to `AllowedCommandTopics`, or leave it out on purpose. |
 | NotConfigured: `AllowedCommandTopics: …` | A pattern is malformed: `+` and `#` must each fill a whole level, and `#` only the last one. |

@@ -9,9 +9,9 @@ public sealed class HaMqttDiscoveryPluginFactory : IPluginFactory
     public string Description => "Automatically discovers devices via the Home Assistant MQTT Auto Discovery protocol (homeassistant/+/+/config). Compatible with ESPHome, Tasmota, Shelly, and thousands of other HA-compatible devices.";
     public PluginCategory Category => PluginCategory.Input;
 
-    public IReadOnlyList<string> RequestedPermissions => [PluginPermissions.MqttOutbound, PluginPermissions.Settings];
+    public IReadOnlyList<string> RequestedPermissions => [PluginPermissions.Settings];
 
-    public IReadOnlyList<string> RequestedHosts => [PluginHostTokens.FromConfig("Host", PluginConfigHostMode.Host)];
+    public IReadOnlyList<string> RequestedHosts => [];
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
     [

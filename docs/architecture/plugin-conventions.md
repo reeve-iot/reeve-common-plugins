@@ -12,7 +12,7 @@ only what the operator granted and the factory requests, so a permission missing
 the plugin: its facade resolves to null and the feature does nothing. Keep the two lists identical. A plugin
 without a permission it needs reports a health message naming it instead of throwing.
 
-`http.outbound` and `mqtt.outbound` always need a host list. A factory that requests either without one is rejected
+`http.outbound` always needs a host list. A factory that requests either without one is rejected
 when the backend loads it, and the plugin type never registers. The backend log then has a "failed manifest
 validation" warning and the audit log a `plugin.load.rejected` entry.
 
@@ -30,9 +30,9 @@ grants them nothing. Reeve's
 [config host tokens](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/reference/plugins.md#config-host-tokens)
 reference has the field and value rules.
 
-The backend checks every address that plugin HTTP and MQTT resolve to, after the host list; see Reeve's
+The backend checks every address that plugin HTTP resolves to, after the host list; see Reeve's
 [outbound HTTP](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/reference/plugins.md#outbound-http) rules. Raw
-TCP and UDP sockets need no permission and pass neither check.
+TCP and UDP sockets, MQTT broker connections included, need no permission and pass neither check.
 
 ## Multiple replicas
 

@@ -1,9 +1,9 @@
 using Reeve.Contracts;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.FrigateEvents.Mqtt;
 
 namespace Reeve.Plugins.FrigateEvents.Frigate;
 
-public sealed class FrigateMqttBridge : IAsyncDisposable
+internal sealed class FrigateMqttBridge : IAsyncDisposable
 {
     private readonly IMqttConnection connection;
     private readonly FrigateTopics topics;
@@ -54,7 +54,7 @@ public sealed class FrigateMqttBridge : IAsyncDisposable
         foreach (var filter in topics.SubscriptionsFor(_audio.SoundDetection, reportMotion))
         {
             await connection.SubscribeAsync(
-                new MqttSubscription(filter, MqttReliability.AtLeastOnce, MqttConsumeMode.Broadcast, HandleAsync),
+                new MqttSubscription(filter, MqttReliability.AtLeastOnce, HandleAsync),
                 cancellationToken).ConfigureAwait(false);
         }
 

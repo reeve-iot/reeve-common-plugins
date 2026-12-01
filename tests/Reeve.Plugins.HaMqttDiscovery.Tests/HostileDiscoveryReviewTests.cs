@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
 

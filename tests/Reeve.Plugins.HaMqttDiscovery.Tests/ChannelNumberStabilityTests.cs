@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 using Xunit;
 
@@ -405,8 +405,8 @@ public class ChannelNumberStabilityTests
         var subscribed = new List<string>();
         connection.When(c => c.SubscribeAsync(Arg.Any<MqttSubscription>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (subscribed) subscribed.Add(((MqttSubscription)call[0]).TopicFilter); });
-        var mqtt = Substitute.For<IMqttEgress>();
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection);
+        var mqtt = Substitute.For<IMqttBroker>();
+        mqtt.Open(Arg.Any<MqttConnectionOptions>()).Returns(connection);
         var sink = Substitute.For<IDeviceEventSink>();
         var discovered = DiscoveryRecorder.AttachTo(sink);
         var host = Substitute.For<IPluginHostServices>();
@@ -414,7 +414,7 @@ public class ChannelNumberStabilityTests
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(sink);
         host.TryGet<ISettingsStoreAccess>().Returns(settings);
-        host.TryGet<IMqttEgress>().Returns(mqtt);
+        host.TryGet<IMqttBroker>().Returns(mqtt);
         var clock = new ManualTimeProvider();
         var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), LoneReplica.Config(), host, clock);
         await LoneReplica.StartAsync(plugin);
@@ -454,11 +454,11 @@ public class ChannelNumberStabilityTests
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(sink);
         host.TryGet<ISettingsStoreAccess>().Returns(settings);
-        var mqtt = Substitute.For<IMqttEgress>();
+        var mqtt = Substitute.For<IMqttBroker>();
         var connection = Substitute.For<IMqttConnection>();
         connection.IsConnected.Returns(true);
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection);
-        host.TryGet<IMqttEgress>().Returns(mqtt);
+        mqtt.Open(Arg.Any<MqttConnectionOptions>()).Returns(connection);
+        host.TryGet<IMqttBroker>().Returns(mqtt);
 
         var first = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), host);
         await LoneReplica.StartAsync(first);
