@@ -131,18 +131,26 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
             {
                 if (doc.RootElement.ValueKind != JsonValueKind.Object
                     || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) break;
+                // A page holds at most what was asked for, and the scan at most MaxClients; a controller that sends
+                // more does not get the rest read.
                 var batch = 0;
                 foreach (var client in data.EnumerateArray())
                 {
+                    if (batch == pageLimit || results.Count >= MaxClients) break;
                     batch++;
                     var candidate = MapClient(client);
                     if (candidate is not null) results.Add(candidate);
                 }
                 if (batch == 0) break;
+                if (results.Count >= MaxClients)
+                {
+                    logger.LogWarning("UniFi plugin {InstanceId}: the controller lists more than {Max} clients; only the first {Max} are offered.", instanceId, MaxClients, MaxClients);
+                    break;
+                }
                 offset += batch;
                 var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.ValueKind == JsonValueKind.Number
                     && tc.TryGetInt32(out var t) ? t : 0;
-                if (total > 0 && offset >= total) break;
+                if (total > 0 ? offset >= total : batch < pageLimit) break;
             }
         }
 
@@ -155,6 +163,7 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
     // The controller (or anything on the path to an http:// controller) chooses how much it sends; never buffer more
     // than this per response, and never raise a lower cap the host already set.
     internal const long MaxResponseBytes = 8 * 1024 * 1024;
+    internal const int MaxClients = 10_000;
 
     private PluginHttpClientOptions BuildOptions(string pinnedHost)
     {

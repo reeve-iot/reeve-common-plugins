@@ -373,6 +373,49 @@ public sealed class UniFiPluginFetchTests
         return int.TryParse(uri.AsSpan(i, j - i), out var n) ? n : 0;
     }
 
+    private static string ClientsPage(int start, int count, int? totalCount)
+    {
+        var clients = string.Join(",", Enumerable.Range(start, count)
+            .Select(i => $$"""{ "macAddress": "02:00:{{i / 65536 % 256:X2}}:{{i / 256 % 256:X2}}:{{i % 256:X2}}:00" }"""));
+        var total = totalCount is { } t ? $", \"totalCount\": {t}" : "";
+        return $$"""{ "data": [ {{clients}} ]{{total}} }""";
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_reads_no_more_than_the_requested_page_size_from_a_page()
+    {
+        var handler = new RoutingHandler { ClientsResponder = uri => ClientsPage(OffsetOf(uri), 500, 150) };
+        var plugin = MakePlugin(handler);
+
+        var result = await plugin.DiscoverAsync(CancellationToken.None);
+
+        result.Should().HaveCount(200, "each of the two pages is read only up to the 100 asked for, not the 500 sent");
+        handler.Requests.Count(r => r.Path.EndsWith("/clients", StringComparison.Ordinal)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_stops_after_a_short_page_when_total_count_is_missing()
+    {
+        var handler = new RoutingHandler { ClientsResponder = uri => ClientsPage(OffsetOf(uri), OffsetOf(uri) == 0 ? 100 : 30, null) };
+        var plugin = MakePlugin(handler);
+
+        var result = await plugin.DiscoverAsync(CancellationToken.None);
+
+        result.Should().HaveCount(130);
+        handler.Requests.Count(r => r.Path.EndsWith("/clients", StringComparison.Ordinal)).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_caps_the_number_of_clients()
+    {
+        var handler = new RoutingHandler { ClientsResponder = uri => ClientsPage(OffsetOf(uri), 100, null) };
+        var plugin = MakePlugin(handler);
+
+        var result = await plugin.DiscoverAsync(CancellationToken.None);
+
+        result.Should().HaveCount(UniFiPlugin.MaxClients);
+    }
+
     [Theory]
     [InlineData("[1, 2, 3]")]
     [InlineData("\"just a string\"")]
