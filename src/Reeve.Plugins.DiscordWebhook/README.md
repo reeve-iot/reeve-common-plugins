@@ -56,6 +56,7 @@ logged).
 | `Content` | yes | The message text, or the embed description when `EmbedTitle` is set. |
 | `EmbedTitle` | no | Posts the message as an embed with this title. |
 | `EmbedColor` | no | The embed's colour as a whole number from 0 to 16777215 (`0xFFFFFF`). |
+| `AllowMentions` | no | `true` lets `@everyone`, `@here`, user and role mentions in `Content` ping as Discord would. Default `false`: mentions show as text and ping no one. |
 
 Outputs: `Success` and `Error` (empty on success). An invalid input, a missing permission, an instance with no
 webhook URL, an HTTP or egress failure, a timeout (5 seconds) or a refusal from Discord completes the block with
@@ -92,8 +93,8 @@ Health does not reflect deliveries; failed posts are in the backend log.
 | The setup form says Discord rejected the webhook (HTTP 401 or 404) | The webhook was deleted or the token in the URL is wrong. Copy the URL again from Discord. |
 | Alerts are not posted | Check that the instance is running and that `settings` and `http.outbound` are granted; the backend log names the alert and the reason. |
 | Alerts arrive late after a burst | Discord is rate-limiting the webhook; posts wait up to 30 seconds per attempt. |
-| A post fails with "WebhookUrl is not an https://discord.com/api/webhooks/... URL" | The stored URL was set outside the setup flow and does not match the webhook pattern, for example `http://`. Run the setup flow again. |
-| `@everyone` or a role mention in a message does not ping anyone | Intended: posts never ping. Mention text written by devices or automations must not notify the whole server. |
+| Health is Degraded, or a post fails, with "WebhookUrl is not an https://discord.com/api/webhooks/<id>/<token> URL" | The stored URL was set outside the setup flow and is not a Discord webhook URL, for example `http://` or a query other than `thread_id` and `wait`. Run the setup flow again. |
+| `@everyone` or a role mention in a message does not ping anyone | Intended: alerts never ping, and the `Discord.SendMessage` block pings only with `AllowMentions` set to true. Text written by devices must not notify the whole server. |
 
 ## How it works
 

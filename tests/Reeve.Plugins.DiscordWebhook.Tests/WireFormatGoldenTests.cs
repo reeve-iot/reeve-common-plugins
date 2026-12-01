@@ -61,10 +61,44 @@ public sealed class WireFormatGoldenTests
         handler.Body.Should().EndWith(@",""allowed_mentions"":{""parse"":[]}}");
     }
 
+    [Fact]
+    public async Task Mentions_are_left_to_discord_only_when_asked()
+    {
+        var body = await DiscordPayload.Create("Reeve", null, "@here", null, allowMentions: true).ReadAsStringAsync();
+
+        body.Should().NotContain("allowed_mentions");
+    }
+
+    [Theory]
+    [InlineData("https://discord.com/api/webhooks/1/t", "https://discord.com/api/webhooks/1/t")]
+    [InlineData("https://discord.com/api/webhooks/1/t?thread_id=123", "https://discord.com/api/webhooks/1/t?thread_id=123")]
+    [InlineData("https://discord.com/api/webhooks/1/t?wait=true&thread_id=9", "https://discord.com/api/webhooks/1/t?wait=true&thread_id=9")]
+    [InlineData("https://discord.com/api/v10/webhooks/1/t", "https://discord.com/api/v10/webhooks/1/t")]
+    [InlineData("https://discord.com/api/webhooks/1/t/", "https://discord.com/api/webhooks/1/t/")]
+    [InlineData("  https://ptb.discord.com/api/webhooks/1/t \n", "https://ptb.discord.com/api/webhooks/1/t")]
+    [InlineData("https://Discord.com:443/API/Webhooks/1/t", "https://discord.com/API/Webhooks/1/t")]
+    public async Task Poster_accepts_every_form_of_a_discord_webhook_url_and_posts_to_it(string stored, string posted)
+    {
+        var handler = new BodyCapture();
+        var config = new Dictionary<string, string> { ["WebhookUrl"] = stored };
+
+        var result = await DiscordWebhookPoster.PostAsync(new HttpClient(handler), config, Content, null, null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        handler.RequestUri!.ToString().Should().Be(posted);
+    }
+
     [Theory]
     [InlineData("http://discord.com/api/webhooks/1/t")]
     [InlineData("https://discord.com.evil.test/api/webhooks/1/t")]
     [InlineData("https://discord.com/api/webhooks/1/t?wait=true#x")]
+    [InlineData("https://discord.com/api/webhooks/1/t?redirect=https://evil.test")]
+    [InlineData("https://discord.com/api/webhooks/1/t?thread_id=abc")]
+    [InlineData("https://discord.com/api/webhooks/1/t?thread_id")]
+    [InlineData("https://discord.com:8443/api/webhooks/1/t")]
+    [InlineData("https://user:pw@discord.com/api/webhooks/1/t")]
+    [InlineData("https://discord.com/api/webhooks/x/t")]
+    [InlineData("https://discord.com/api/channels/1/messages")]
     [InlineData("https://example.com/api/webhooks/1/t")]
     public async Task Poster_refuses_a_stored_url_that_is_not_a_discord_webhook(string webhookUrl)
     {
@@ -106,9 +140,11 @@ public sealed class WireFormatGoldenTests
     {
         public string? Body { get; private set; }
         public string? ContentType { get; private set; }
+        public Uri? RequestUri { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            RequestUri = request.RequestUri;
             Body = await request.Content!.ReadAsStringAsync(cancellationToken);
             ContentType = request.Content.Headers.ContentType?.ToString();
             return new HttpResponseMessage(HttpStatusCode.NoContent);

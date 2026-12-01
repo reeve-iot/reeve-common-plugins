@@ -71,6 +71,9 @@ public sealed class DiscordWebhookPluginTests
     [InlineData("https://discord.com/api/webhooks/1234567890/abc-def_TOKEN")]
     [InlineData("https://ptb.discord.com/api/webhooks/9876543210/xyz-TOKEN123")]
     [InlineData("https://canary.discord.com/api/webhooks/111/aaa")]
+    [InlineData("https://discord.com/api/webhooks/111/aaa?thread_id=123")]
+    [InlineData("https://discord.com/api/v10/webhooks/111/aaa")]
+    [InlineData("https://discord.com/api/webhooks/111/aaa/")]
     public async Task SubmitAsync_form_step_probes_a_valid_discord_url_with_a_get_and_finishes(string url)
     {
         var (factory, httpFactory, requests) = MakeFactoryWithHttpResponse(HttpStatusCode.OK);
@@ -277,6 +280,30 @@ public sealed class DiscordWebhookPluginTests
         var health = plugin.GetHealth();
 
         health.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Theory]
+    [InlineData("http://discord.com/api/webhooks/123/abc")]
+    [InlineData("https://evil.test/api/webhooks/123/abc")]
+    public void Plugin_GetHealth_reports_a_stored_url_that_is_not_a_discord_webhook(string url)
+    {
+        var plugin = new DiscordWebhookPlugin(
+            Guid.NewGuid(),
+            new Dictionary<string, string> { ["WebhookUrl"] = url },
+            Substitute.For<IHttpClientFactory>(),
+            Substitute.For<ILogger>());
+
+        var health = plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("not an https://discord.com/api/webhooks/");
+    }
+
+    [Fact]
+    public void Block_factory_offers_an_optional_allow_mentions_input()
+    {
+        new DiscordSendMessageBlockFactory().Inputs
+            .Should().Contain(p => p.Name == "AllowMentions" && !p.IsRequired && p.Type == PortValueType.Boolean);
     }
 
     private static ConfigFlowContext MakeContext(IHttpClientFactory? httpClientFactory = null)

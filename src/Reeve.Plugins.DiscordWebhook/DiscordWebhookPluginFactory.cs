@@ -11,16 +11,6 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
 {
     public const string TypeId = "discord-webhook";
 
-    [GeneratedRegex(
-        @"^https://(discord\.com|ptb\.discord\.com|canary\.discord\.com)/api/webhooks/\d+/[A-Za-z0-9_\-]+$",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled)]
-    private static partial Regex DiscordWebhookUrlRegex();
-
-    internal static bool IsDiscordWebhookUrl(string url) => DiscordWebhookUrlRegex().IsMatch(url);
-
-    internal const string NotADiscordWebhookUrl =
-        "WebhookUrl is not an https://discord.com/api/webhooks/... URL, so nothing was posted. Enter the webhook URL again.";
-
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
     public string PluginTypeId => TypeId;
@@ -31,8 +21,7 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
     public IReadOnlyList<string> RequestedPermissions { get; } =
         [PluginPermissions.HttpOutbound, PluginPermissions.Settings];
 
-    public IReadOnlyList<string> RequestedHosts { get; } =
-        ["discord.com", "ptb.discord.com", "canary.discord.com"];
+    public IReadOnlyList<string> RequestedHosts { get; } = DiscordWebhookUrl.Hosts;
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
     [
@@ -100,7 +89,7 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
         if (string.IsNullOrEmpty(webhookUrl))
             return new ConfigFlowResult.Retry("Webhook URL is required.");
 
-        if (!DiscordWebhookUrlRegex().IsMatch(webhookUrl))
+        if (!DiscordWebhookUrl.TryParse(webhookUrl, out _))
             return new ConfigFlowResult.Retry(
                 "The URL doesn't look like a Discord webhook URL. " +
                 "It should start with https://discord.com/api/webhooks/ followed by the webhook id and token.");

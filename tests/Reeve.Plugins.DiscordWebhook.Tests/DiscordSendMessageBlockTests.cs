@@ -55,6 +55,51 @@ public sealed class DiscordSendMessageBlockTests
         handler.LastRequest.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Mentions_are_suppressed_unless_the_author_allows_them(bool? allowMentions, bool suppressed)
+    {
+        var instanceId = Guid.NewGuid();
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            instanceId,
+            config: new Dictionary<string, string> { ["WebhookUrl"] = WebhookUrl },
+            handler: handler);
+        var inputs = new Dictionary<string, object?> { ["InstanceId"] = instanceId.ToString(), ["Content"] = "@here dinner" };
+        if (allowMentions is not null)
+            inputs["AllowMentions"] = allowMentions.Value;
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(inputs, context, CancellationToken.None);
+
+        result["Success"].Should().Be(true);
+        if (suppressed)
+            handler.LastBody.Should().Contain(@"""allowed_mentions"":{""parse"":[]}");
+        else
+            handler.LastBody.Should().NotContain("allowed_mentions");
+    }
+
+    [Fact]
+    public async Task AllowMentions_that_is_not_a_boolean_is_refused_before_posting()
+    {
+        var instanceId = Guid.NewGuid();
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            instanceId,
+            config: new Dictionary<string, string> { ["WebhookUrl"] = WebhookUrl },
+            handler: handler);
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(
+            new Dictionary<string, object?> { ["InstanceId"] = instanceId.ToString(), ["Content"] = "x", ["AllowMentions"] = "yes" },
+            context,
+            CancellationToken.None);
+
+        result["Success"].Should().Be(false);
+        ((string?)result["Error"]).Should().Contain("AllowMentions");
+        handler.LastRequest.Should().BeNull();
+    }
+
     [Fact]
     public async Task Sends_embed_when_title_provided_via_the_facade()
     {
