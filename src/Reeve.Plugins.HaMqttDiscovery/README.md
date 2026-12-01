@@ -165,6 +165,22 @@ Health is per replica. With several replicas, only one holds the broker connecti
 - Only the template forms above are understood.
 - Readings carry no device timestamp, so each one is timed at receipt. A retained state replayed after a
   reconnect or failover is timed at the replay.
+- Anything that can publish under the discovery prefix can add devices, so the plugin bounds what one
+  publisher can make it hold. It ignores, with a warning:
+  - a component config longer than 16,384 characters, whether it arrives on its own or as one component of a
+    device config once the device's shared keys are copied into it;
+  - a device config longer than 262,144 characters, with more than 512 components, or whose components add
+    up to more than 4,194,304 characters;
+  - components beyond 512 per device or 8192 per instance, device configs beyond 4096 per instance, and state
+    and availability topics beyond 16,384 per instance;
+  - configs beyond 8192 buffered across all devices while retained configs settle. A config that replaces one
+    already buffered is always taken.
+
+  Text fields and templates longer than 4096 characters are treated as absent, and list fields such as modes
+  and options keep at most 256 entries of at most 256 characters. A device keeps at most 1024 state keys.
+- A state or availability topic that holds `+` or `#`, starts with `$`, or is a config topic under the
+  discovery prefix is not subscribed to. `DiscoveryPrefix` itself cannot hold `+` or `#` or start with `$`.
+  The plugin unsubscribes from a topic once no component reads it any more.
 
 ## Troubleshooting
 
