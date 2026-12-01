@@ -55,6 +55,11 @@ maps are built per device from those slots. Climate and fan presets have static 
 `system_off` or `stopped`, and the combined heat-cool mode has no canonical counterpart and is dropped at
 discovery.
 
+Every command topic passes `AllowedCommandTopics` when its config is read; a refused topic builds no route, so
+nothing can be sent to it. Each publish checks its topics against the same policy once more and publishes
+nothing if one fails. The patterns are matched by an automaton run over the topic, in time proportional to the
+topic length times the pattern length, with no backtracking. The README gives the pattern syntax.
+
 A raw command, a vendor payload handed over as is, must be a JSON object. Each of its keys must name one of the
 device's command routes and is published to that route's topic through the route's template; a JSON light takes
 its light keys as one JSON command.
