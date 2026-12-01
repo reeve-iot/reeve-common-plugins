@@ -6,7 +6,7 @@
   "dllAssetName": "Reeve.Plugins.DiscordWebhook.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "output", "block" ],
-  "minBackendVersion": "1.0.0",
+  "minBackendVersion": "1.1.0",
   "permissions": [
     { "code": "http.outbound", "required": true },
     { "code": "settings", "required": true }
