@@ -153,6 +153,13 @@ public sealed class ESPHomeConnectionOwnershipTests
         await TestWaits.WaitForHandshakeAsync(oldAddress);
         var firstLease = ownership.LastLease!;
 
+        // A node that really moved has left its old address, so the live connection there drops first; a node
+        // whose connection is still up is not moved by an (unauthenticated) advertisement.
+        await oldAddress.DisposeAsync();
+        await TestWaits.WaitUntilAsync(
+            async () => ((IList<object?>)(await plugin.CollectAsync(default))["connectedNodeIds"]!).Count == 0,
+            "the connection to the old address to drop");
+
         await plugin.ConnectToDeviceAsync("dev1", "127.0.0.1", newAddress.Port, null);
         await TestWaits.WaitForHandshakeAsync(newAddress);
 

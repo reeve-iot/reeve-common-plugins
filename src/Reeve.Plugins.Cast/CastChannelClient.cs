@@ -41,6 +41,8 @@ internal sealed class CastChannelClient : IAsyncDisposable
 
     public bool IsConnected => connected;
 
+    internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     public string? MediaTransportId { get; private set; }
 
     public CastChannelClient(string host, int port, int heartbeatSeconds, ILogger logger)
@@ -63,13 +65,19 @@ internal sealed class CastChannelClient : IAsyncDisposable
             try
             {
                 logger.LogInformation("[Cast:{Host}] Connecting on port {Port}...", host, port);
-                tcp = new TcpClient();
-                await tcp.ConnectAsync(host, port, ct);
+                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    // A host that accepts TCP but never finishes TLS would otherwise hold this loop forever:
+                    // the heartbeat only starts once the handshake is done.
+                    connectCts.CancelAfter(ConnectTimeout);
+                    tcp = new TcpClient();
+                    await tcp.ConnectAsync(host, port, connectCts.Token);
 
-                ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
-                    userCertificateValidationCallback: (_, _, _, _) => true);
-                await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
-                    ct);
+                    ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+                        userCertificateValidationCallback: (_, _, _, _) => true);
+                    await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
+                        connectCts.Token);
+                }
 
                 connected = true;
                 backoff = 1000;

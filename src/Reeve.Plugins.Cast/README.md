@@ -72,7 +72,9 @@ Each replica counts only the devices it holds.
 
 - Only apps the device has reported running can be launched, by display name or app id. The list is kept in
   memory by the replica connected to the device and starts empty after a backend restart, a failover to another
-  replica or an address change, so setting `mediaplayer.source` fails for an app not seen since.
+  replica or an address change, so setting `mediaplayer.source` fails for an app not seen since. It holds at
+  most 64 apps; display names over 128 characters are not recorded.
+- Connecting to a device, TCP and TLS together, times out after 10 s and is retried with backoff.
 - No casting of media: the plugin cannot load a URL or stream onto the device.
 - A device that disappears is never dropped: it stays in the count, and the instance Degraded, until the
   instance restarts.

@@ -28,10 +28,11 @@ internal sealed class ESPHomeChannelNumbers
             var map = nodes.GetOrAdd(node, static _ => new Dictionary<string, int>(StringComparer.Ordinal));
             var changed = await MergeStoredAsync(node, map, ct).ConfigureAwait(false);
 
+            var next = map.Count == 0 ? 0 : map.Values.Max() + 1;
             foreach (var objectId in objectIds.Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal))
             {
                 if (map.ContainsKey(objectId)) continue;
-                map[objectId] = map.Count == 0 ? 0 : map.Values.Max() + 1;
+                map[objectId] = next++;
                 changed = true;
             }
 
@@ -62,12 +63,14 @@ internal sealed class ESPHomeChannelNumbers
             }
 
             var used = new HashSet<int>(stored.Values);
+            var next = -1;
             foreach (var objectId in map.Keys.Where(id => !stored.ContainsKey(id)).OrderBy(id => id, StringComparer.Ordinal).ToList())
             {
                 changed = true;
                 if (used.Add(map[objectId])) continue;
-                map[objectId] = Math.Max(map.Values.Max(), used.Max()) + 1;
-                used.Add(map[objectId]);
+                if (next < 0) next = Math.Max(map.Values.Max(), used.Max()) + 1;
+                map[objectId] = next;
+                used.Add(next++);
             }
             return changed;
         }

@@ -234,7 +234,14 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
     public Task RequestStatusAsync(CancellationToken ct) =>
         client.SendReceiverAsync("""{"type":"GET_STATUS","requestId":1}""", ct);
 
-    private bool UpdateSeenApps(string receiverJson)
+    // The receiver status comes from whatever answers on the device's address, so the app list it grows is bounded.
+    internal const int MaxSeenApps = 64;
+    internal const int MaxAppNameLength = 128;
+    internal const int MaxAppIdLength = 64;
+
+    internal int SeenAppCount => seenApps.Count;
+
+    internal bool UpdateSeenApps(string receiverJson)
     {
         try
         {
@@ -249,15 +256,15 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
             {
                 if (CastStateMapper.IsIdleScreen(app)) continue;
 
-                var appId = app.TryGetProperty("appId", out var aid) ? aid.GetString() : null;
-                var display = app.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
-                if (appId is not null && display is not null)
-                {
-                    if (seenApps.TryAdd(display, appId))
-                        grew = true;
-                    else
-                        seenApps[display] = appId;
-                }
+                if (app.ValueKind != JsonValueKind.Object) continue;
+                var appId = app.TryGetProperty("appId", out var aid) && aid.ValueKind == JsonValueKind.String ? aid.GetString() : null;
+                var display = app.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String ? dn.GetString() : null;
+                if (appId is not { Length: > 0 and <= MaxAppIdLength } || display is not { Length: > 0 and <= MaxAppNameLength })
+                    continue;
+                if (seenApps.ContainsKey(display))
+                    seenApps[display] = appId;
+                else if (seenApps.Count < MaxSeenApps && seenApps.TryAdd(display, appId))
+                    grew = true;
             }
             return grew;
         }

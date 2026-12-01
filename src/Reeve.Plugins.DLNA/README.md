@@ -77,8 +77,18 @@ Each replica counts only the renderers whose lease it holds.
   `PollIntervalSeconds`.
 - A static renderer is resolved once, when the instance starts. One that cannot be fetched then stays missing
   until the instance restarts or an SSDP scan finds it.
-- Requests to renderers use the default 100 s HTTP timeout, so an unresponsive renderer is marked offline about
-  100 s after it stops answering, and a hung description fetch holds up the rest of that SSDP scan.
+- Requests to renderers time out after 10 s, so an unresponsive renderer is marked offline about 10 s after it
+  stops answering, and a hung description fetch holds up the rest of that SSDP scan for at most that long. One
+  scan resolves at most 64 renderers, and at most 4 announced by any one address.
+- An SSDP answer is used only when its `LOCATION` is an http(s) URL on the address that sent the answer.
+- A renderer's control and service-description URLs must be on the same host as its description: the same name,
+  or names that resolve to a common address (so a static renderer configured as `http://tv.lan:49152/desc.xml`
+  may name its control URLs by IP, or the reverse; each lookup waits at most 5 s). Any other URL is ignored, and a
+  renderer whose AVTransport control URL points elsewhere is not discovered.
+- The HTTP client follows redirects, and the plugin cannot turn that off; a description, service description or
+  SOAP reply that was redirected to another host is discarded.
+- Renderer XML is parsed with DTDs ignored and is capped at 1 MiB; track title and artist are cut to 512
+  characters.
 - A renderer is marked offline only by a failed poll on a replica that has seen it online. Stopping the instance
   does not mark its renderers offline, and a replica that takes over a renderer it cannot reach leaves its
   availability as it was.
