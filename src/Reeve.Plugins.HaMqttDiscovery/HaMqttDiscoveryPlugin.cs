@@ -32,6 +32,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly List<string> _recentRefusedCommandTopics = [];
     private long _refusedCommandTopicCount;
 
+    private const int MaxLoggedPayloadLength = 4096;
+
     /// <summary>
     /// The most distinct refusals kept for the diagnostics, newest last; a refusal seen again moves to the end
     /// instead of taking a second place.
@@ -371,8 +373,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             foreach (var (topic, mqttPayload) in commands)
             {
                 await PublishCommandAsync(connection, topic, mqttPayload, cancellationToken);
-                _logger.LogDebug("[HaDiscovery:{Id}] Published raw command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(mqttPayload));
+                if (_logger.IsEnabled(LogLevel.Debug))
+                    _logger.LogDebug("[HaDiscovery:{Id}] Published raw command for {DeviceId} to {Topic}: {Payload}.",
+                        _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(mqttPayload, MaxLoggedPayloadLength));
             }
         }
         finally
@@ -417,8 +420,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             foreach (var (topic, payload) in commands)
             {
                 await PublishCommandAsync(connection, topic, payload, cancellationToken);
-                _logger.LogDebug("[HaDiscovery:{Id}] Published typed command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(payload));
+                if (_logger.IsEnabled(LogLevel.Debug))
+                    _logger.LogDebug("[HaDiscovery:{Id}] Published typed command for {DeviceId} to {Topic}: {Payload}.",
+                        _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(payload, MaxLoggedPayloadLength));
             }
         }
         finally
@@ -995,7 +999,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         if (component.ComponentType == "light" && string.Equals(component.Schema, "template", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Skipped light {NodeId}/{ObjectId}: the template light schema is not supported.",
-                _instanceId, nodeId, objectId);
+                _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
             return;
         }
 

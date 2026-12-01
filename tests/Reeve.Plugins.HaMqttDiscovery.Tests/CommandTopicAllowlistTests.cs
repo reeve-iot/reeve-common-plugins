@@ -86,6 +86,23 @@ public sealed class CommandTopicAllowlistTests
     }
 
     [Fact]
+    public async Task When_the_later_holder_of_a_shared_command_key_goes_the_earlier_route_returns()
+    {
+        var harness = await PluginHarness.StartAsync(Config("dev/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/l1/config", """
+            {"name":"L1","uniq_id":"l1","cmd_t":"dev/l1/set","stat_t":"dev/l1/state","dev":{"ids":"dev"}}
+            """, retained: false, default);
+        await harness.Plugin.ProcessMessageAsync("homeassistant/fan/f2/config", """
+            {"name":"F2","uniq_id":"f2","cmd_t":"dev/f2/set","stat_t":"dev/f2/state","dev":{"ids":"dev"}}
+            """, retained: false, default);
+
+        await harness.Plugin.ProcessMessageAsync("homeassistant/fan/f2/config", "", retained: false, default);
+        await harness.Plugin.SendDeviceCommandAsync("dev", TurnOn(), default);
+
+        harness.Published.Should().ContainSingle().Which.Topic.Should().Be("dev/l1/set");
+    }
+
+    [Fact]
     public async Task A_command_topic_built_from_the_base_topic_is_checked_after_expansion()
     {
         var harness = await PluginHarness.StartAsync(Config("lamp/#"));

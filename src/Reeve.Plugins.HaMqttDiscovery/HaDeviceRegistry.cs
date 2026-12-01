@@ -194,17 +194,31 @@ public sealed class HaDeviceRegistry
         }
     }
 
-    /// <summary>Removes the routes the component registered, unless another component has since replaced one.</summary>
+    /// <summary>
+    /// Removes the routes the component registered, unless another component has since replaced one. When another
+    /// component of the device registered the same command key earlier, its route takes the place again.
+    /// </summary>
     private void RemoveComponentRoutes(string deviceSourceId, string compKey)
     {
         if (!_componentRoutes.TryRemove(compKey, out var owned) || !_commandRoutes.TryGetValue(deviceSourceId, out var routes))
             return;
+        var devicePrefix = deviceSourceId + "|";
         lock (routes)
         {
             foreach (var (commandKey, route) in owned)
             {
-                if (routes.TryGetValue(commandKey, out var current) && ReferenceEquals(current, route))
-                    routes.Remove(commandKey);
+                if (!routes.TryGetValue(commandKey, out var current) || !ReferenceEquals(current, route))
+                    continue;
+                routes.Remove(commandKey);
+                foreach (var (otherKey, otherRoutes) in _componentRoutes)
+                {
+                    if (otherKey.StartsWith(devicePrefix, StringComparison.OrdinalIgnoreCase)
+                        && otherRoutes.TryGetValue(commandKey, out var other))
+                    {
+                        routes[commandKey] = other;
+                        break;
+                    }
+                }
             }
         }
     }

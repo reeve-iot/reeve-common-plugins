@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Text;
+
 namespace Reeve.Plugins.HaMqttDiscovery;
 
 /// <summary>
 /// Makes text that a device published safe to put in a log line: control characters (line breaks included), the
-/// Unicode line and paragraph separators and invisible formatting characters (bidirectional overrides among them)
-/// become '?', and anything past the maximum length is cut off with an ellipsis.
+/// Unicode line and paragraph separators, format characters (bidirectional controls, zero-width joiners, tag
+/// characters) and lone surrogates become '?', and anything past the maximum length is cut off with an ellipsis.
 /// </summary>
 internal static class HaLogText
 {
@@ -18,7 +21,13 @@ internal static class HaLogText
         return string.Create(length + (truncated ? 1 : 0), (Value: value, Length: length, Truncated: truncated), static (buffer, state) =>
         {
             for (var i = 0; i < state.Length; i++)
-                buffer[i] = IsUnsafe(state.Value[i]) ? '?' : state.Value[i];
+            {
+                var width = UnitsAt(state.Value, i, out var unsafeHere);
+                var cut = i + width > state.Length;
+                for (var j = 0; j < width && i + j < state.Length; j++)
+                    buffer[i + j] = unsafeHere || cut ? '?' : state.Value[i + j];
+                i += width - 1;
+            }
             if (state.Truncated)
                 buffer[^1] = '…';
         });
@@ -27,17 +36,29 @@ internal static class HaLogText
     /// <summary>Whether <paramref name="value"/> holds a character <see cref="Safe"/> would replace.</summary>
     public static bool HasUnsafeCharacter(string value)
     {
-        foreach (var c in value)
+        for (var i = 0; i < value.Length; i++)
         {
-            if (IsUnsafe(c))
+            i += UnitsAt(value, i, out var unsafeHere) - 1;
+            if (unsafeHere)
                 return true;
         }
         return false;
     }
 
-    private static bool IsUnsafe(char c) =>
-        char.IsControl(c)
-        || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.LineSeparator
-            or System.Globalization.UnicodeCategory.ParagraphSeparator
-            or System.Globalization.UnicodeCategory.Format;
+    /// <summary>
+    /// The number of UTF-16 units of the character at <paramref name="index"/> (two for a surrogate pair), and whether
+    /// it is a control character, a line or paragraph separator or a format character (Unicode category Cf, such as
+    /// bidirectional controls, zero-width joiners and tag characters). A lone surrogate counts as unsafe.
+    /// </summary>
+    private static int UnitsAt(string value, int index, out bool isUnsafe)
+    {
+        if (Rune.TryGetRuneAt(value, index, out var rune))
+        {
+            isUnsafe = Rune.IsControl(rune)
+                || Rune.GetUnicodeCategory(rune) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Format;
+            return rune.Utf16SequenceLength;
+        }
+        isUnsafe = true;
+        return 1;
+    }
 }

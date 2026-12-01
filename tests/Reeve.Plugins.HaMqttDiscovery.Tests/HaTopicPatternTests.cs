@@ -140,6 +140,8 @@ public sealed class HaCommandTopicPolicyTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" \t ")]
+    [InlineData("\v")]
+    [InlineData("\u3000")]
     public void A_missing_or_blank_value_allows_every_topic(string? configured)
     {
         var policy = Policy(configured);
@@ -232,8 +234,14 @@ public sealed class HaCommandTopicPolicyTests
     [InlineData("a\tb")]
     [InlineData("a\u2028b")]
     [InlineData("a\u202Eb")]
+    [InlineData("a\u200Db")]
+    [InlineData("a\U000E0041b")]
     public void A_topic_that_cannot_be_published_to_is_never_allowed(string topic) =>
         Policy("*").IsAllowed(topic, out _).Should().BeFalse();
+
+    [Fact]
+    public void A_topic_with_a_lone_surrogate_is_never_allowed() =>
+        Policy("*").IsAllowed("a" + (char)0xD800 + "b", out _).Should().BeFalse();
 
     [Fact]
     public void A_malformed_pattern_is_a_configuration_problem_that_names_it()

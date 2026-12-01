@@ -156,14 +156,14 @@ wildcards matches only itself.
 | `+` | exactly one level, which may be empty; must fill a whole level | `a/+/set` matches `a/b/set` and `a//set`, not `a/b/c/set` or `a/set` |
 | `#` | its parent level and any number of levels below it; must fill the last level | `a/#` matches `a`, `a/b` and `a/b/c`, not `ab`. `#` alone matches every topic |
 
-- A missing value, or one of spaces only, means `*`, every topic. A value of separators only, such as a lone `,`
+- A missing value, or one of white space only, means `*`, every topic. A value of separators only, such as a lone `,`
   or a line break, is an empty list: no command topic is allowed, and every device is read-only.
 - At most 32 patterns of at most 256 characters each. A `+` or `#` that does not fill a level as above, a
   pattern that is too long, or too many patterns make the instance NotConfigured with a message naming the
   pattern.
 - Whatever the list says, a command topic is never used when it is empty, holds `+`, `#` or NUL, holds a control
-  character, a Unicode line or paragraph separator or an invisible formatting character (such as a bidirectional
-  override), starts with `$`, is a config topic under the discovery prefix (`<DiscoveryPrefix>/…/config`), or is
+  character, a Unicode line or paragraph separator, a format character (category Cf: bidirectional controls,
+  zero-width joiners, the soft hyphen, tag characters) or a lone surrogate, starts with `$`, is a config topic under the discovery prefix (`<DiscoveryPrefix>/…/config`), or is
   `<DiscoveryPrefix>/status`. These last two are compared ignoring case.
 
 A command topic that is refused is not used, as if the config had not named it: the device is still added and

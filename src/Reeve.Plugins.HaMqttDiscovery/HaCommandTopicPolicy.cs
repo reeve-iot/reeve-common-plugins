@@ -37,7 +37,8 @@ public sealed class HaCommandTopicPolicy
     public IReadOnlyList<string> Patterns => _patterns.Select(pattern => pattern.Text).ToArray();
 
     /// <summary>
-    /// Reads the configured value. A missing value, or one of spaces and tabs only, means <see cref="DefaultValue"/>.
+    /// Reads the configured value. A missing value, or one of white space only with no comma or line break, means
+    /// <see cref="DefaultValue"/>.
     /// Otherwise the value is split at commas and line breaks, each entry is trimmed, and empty entries are dropped; a
     /// value of separators only, such as <c>,</c> or a line break, is therefore an empty list, which allows no command
     /// topic. Returns null, with
@@ -46,7 +47,7 @@ public sealed class HaCommandTopicPolicy
     /// </summary>
     public static HaCommandTopicPolicy? Create(string? configured, string discoveryPrefix, out string? problem)
     {
-        if (configured is null || configured.AsSpan().Trim(" \t").IsEmpty)
+        if (configured is null || (string.IsNullOrWhiteSpace(configured) && configured.AsSpan().IndexOfAny(',', '\n', '\r') < 0))
             configured = DefaultValue;
 
         var entries = configured.Split([',', '\n', '\r'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -86,7 +87,7 @@ public sealed class HaCommandTopicPolicy
         }
         if (HaLogText.HasUnsafeCharacter(topic))
         {
-            reason = "it holds a control, line-separator or invisible formatting character";
+            reason = "it holds a control character, a line or paragraph separator or an invisible format character";
             return false;
         }
         if (topic[0] == '$')
