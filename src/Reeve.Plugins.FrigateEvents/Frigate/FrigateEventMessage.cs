@@ -13,6 +13,12 @@ public sealed record FrigateTrackedObject(
 
 public sealed record FrigateEventMessage(string Type, FrigateTrackedObject After)
 {
+    /// <summary>The longest id, camera, label, plate or zone read from an event; longer ones are not genuine.</summary>
+    public const int MaxTextLength = 128;
+
+    /// <summary>The most zones read from either zone list of an event.</summary>
+    public const int MaxZones = 32;
+
     public static FrigateEventMessage? Parse(string? payload)
     {
         if (string.IsNullOrWhiteSpace(payload))
@@ -42,11 +48,13 @@ public sealed record FrigateEventMessage(string Type, FrigateTrackedObject After
                 Strings(after, "current_zones"),
                 Strings(after, "entered_zones"),
                 Boolean(after, "false_positive"),
-                Text(after, "recognized_license_plate"),
+                Text(after, "recognized_license_plate") is { Length: <= MaxTextLength } plate ? plate : null,
                 Number(after, "recognized_license_plate_score"),
                 Instant(after, "frame_time"));
 
-            return tracked.Id.Length == 0 || tracked.Camera.Length == 0 ? null
+            return tracked.Id.Length is 0 or > MaxTextLength || tracked.Camera.Length is 0 or > MaxTextLength
+                   || tracked.Label.Length > MaxTextLength || type.Length > MaxTextLength
+                ? null
                 : new FrigateEventMessage(type, tracked);
         }
         catch (JsonException)
@@ -76,6 +84,6 @@ public sealed record FrigateEventMessage(string Type, FrigateTrackedObject After
     private static IReadOnlyList<string> Strings(JsonElement parent, string name)
         => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray().Where(e => e.ValueKind == JsonValueKind.String)
-                .Select(e => e.GetString()!).ToArray()
+                .Select(e => e.GetString()!).Where(zone => zone.Length <= MaxTextLength).Take(MaxZones).ToArray()
             : [];
 }

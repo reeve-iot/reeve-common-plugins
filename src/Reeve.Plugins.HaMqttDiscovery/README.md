@@ -165,6 +165,12 @@ Health is per replica. With several replicas, only one holds the broker connecti
 - Only the template forms above are understood.
 - Readings carry no device timestamp, so each one is timed at receipt. A retained state replayed after a
   reconnect or failover is timed at the replay.
+- Anything that can publish under the discovery prefix can add devices, so the plugin bounds what one
+  publisher can make it hold. It ignores, with a warning, a discovery config over 256 KiB, a device config
+  with more than 512 components or whose components expand past 4 MiB, components beyond 512 per device or
+  8192 per instance, and templates over 4096 characters. A device keeps at most 256 state keys.
+- A state or availability topic that holds `+` or `#`, starts with `$`, or is a config topic under the
+  discovery prefix is not subscribed to. `DiscoveryPrefix` itself cannot hold `+` or `#` or start with `$`.
 
 ## Troubleshooting
 

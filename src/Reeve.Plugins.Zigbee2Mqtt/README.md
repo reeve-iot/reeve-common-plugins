@@ -84,8 +84,8 @@ from Reeve after `RemovalGraceMinutes`, together with its scenes, cloud exposure
 removal in Zigbee2MQTT (`bridge/response/device/remove`) removes it at once.
 
 A snapshot that would remove more than half of three or more known devices, or that lists only the
-coordinator while two or more devices are known, is treated as a bridge fault: its present devices are
-still discovered, but nothing is removed and a warning is logged once.
+coordinator while two or more devices are known, is treated as a bridge fault: the known devices it lists
+are still refreshed, but devices it introduces are not added, nothing is removed and a warning is logged once.
 
 A device deleted in Reeve comes back on the next Resync or plugin restart while the bridge still lists it.
 
@@ -108,6 +108,9 @@ Healthy standby and say nothing about the bridge.
 - Interview requests are not supported.
 - A friendly name that contains `/` together with `+`, `#` or a NUL character cannot be subscribed and is
   skipped with a warning.
+- A command to a device whose id holds `+`, `#`, a NUL character or an empty topic level is refused.
+- A `bridge/devices` snapshot that lists more than 4096 devices is ignored with a warning, and at most 1024
+  exposes are read per device. An entry that cannot be read is skipped without stopping the rest.
 - A device that leaves the bridge while no replica is connected, or just before a failover or restart, is
   not removed, because the new connection knows only the devices it has seen. Delete it in Reeve.
 
