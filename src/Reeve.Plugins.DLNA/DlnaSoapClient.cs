@@ -65,8 +65,10 @@ internal static class DlnaSoap
     }
 }
 
-internal sealed class DlnaSoapInvoker(HttpClient http)
+internal sealed class DlnaSoapInvoker(HttpClient http, DlnaHostGuard? hostGuard = null)
 {
+    private readonly DlnaHostGuard guard = hostGuard ?? DlnaHostGuard.Default;
+
     public async Task<string> InvokeAsync(
         string controlUrl, DlnaService service, string action,
         CancellationToken ct, params (string Name, string Value)[] args)
@@ -79,6 +81,7 @@ internal sealed class DlnaSoapInvoker(HttpClient http)
         req.Headers.TryAddWithoutValidation("SOAPACTION", soapAction);
         req.Headers.ConnectionClose = true;
         using var resp = await http.SendAsync(req, ct);
+        await guard.EnsureNotRedirectedAwayAsync(resp, new Uri(controlUrl), ct);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadAsStringAsync(ct);
     }

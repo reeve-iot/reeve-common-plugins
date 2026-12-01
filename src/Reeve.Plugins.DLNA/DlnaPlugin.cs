@@ -35,6 +35,7 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
+    internal DlnaHostGuard HostGuard { get; init; } = DlnaHostGuard.Default;
     internal Func<CancellationToken, Task<IReadOnlyList<string>>> SsdpSearch { get; init; } = DlnaDiscoveryService.SearchLanAsync;
 
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -88,9 +89,9 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
             logger.LogWarning("[dlna:{Id}] no http.outbound egress granted; the plugin cannot reach renderers.", instanceId);
             return Task.CompletedTask;
         }
-        soap = new DlnaSoapInvoker(http);
+        soap = new DlnaSoapInvoker(http, HostGuard);
 
-        discovery = new DlnaDiscoveryService(host, http, SsdpSearch);
+        discovery = new DlnaDiscoveryService(host, http, SsdpSearch, HostGuard);
         discovery.OnRendererDiscovered += (desc, vmax) => SafeConnectAsync(desc, vmax);
 
         foreach (var url in staticRenderers)

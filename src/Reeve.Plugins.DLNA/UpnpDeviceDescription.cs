@@ -54,18 +54,14 @@ internal static class UpnpDeviceDescription
     private static bool ServiceTypeIs(XElement s, string type) =>
         string.Equals((string?)s.Element(D + "serviceType"), type, StringComparison.OrdinalIgnoreCase);
 
-    // A description may only point the plugin back at the renderer that served it: a control or SCPD URL on another
-    // host, or not over http(s), is dropped, so a spoofed SSDP reply cannot steer the polling loop at other services.
-    // Another port on the same host is allowed; some renderers serve control endpoints on a second port.
+    // Only http(s) URLs are kept here. Whether they stay on the renderer's host is checked by DlnaHostGuard, which
+    // may need DNS to tell that a hostname and an address are the same machine.
     private static string Resolve(Uri @base, string? relativeOrAbsolute)
     {
         if (string.IsNullOrWhiteSpace(relativeOrAbsolute)
-            || !Uri.TryCreate(@base, relativeOrAbsolute.Trim(), out var resolved))
+            || !Uri.TryCreate(@base, relativeOrAbsolute.Trim(), out var resolved)
+            || resolved.Scheme is not ("http" or "https"))
             return "";
-        return SameHost(@base, resolved) ? resolved.ToString() : "";
+        return resolved.ToString();
     }
-
-    internal static bool SameHost(Uri a, Uri b) =>
-        b.Scheme is "http" or "https"
-        && string.Equals(a.IdnHost, b.IdnHost, StringComparison.OrdinalIgnoreCase);
 }

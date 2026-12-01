@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Plugins.DLNA;
 using Xunit;
 
@@ -33,32 +34,135 @@ public class DlnaHardeningTests
     private static string Desc(string av = "/av", string rc = "/rc", string scpd = "/rc.xml") =>
         Description.Replace("AV_CONTROL", av).Replace("RC_CONTROL", rc).Replace("RC_SCPD", scpd);
 
+    // tv.lan is 192.168.1.50; everything else is unknown to this resolver.
+    private static readonly DlnaHostGuard Guard = new(
+        (host, _) => Task.FromResult(host == "tv.lan" ? new[] { System.Net.IPAddress.Parse("192.168.1.50") } : []),
+        TimeSpan.FromSeconds(1));
+
+    private static async Task<RendererDescription?> ParseAndConfineAsync(string xml, string baseUrl = Base)
+    {
+        if (!UpnpDeviceDescription.TryParse(xml, baseUrl, out var parsed) || parsed is null) return null;
+        return await Guard.ConfineAsync(parsed, baseUrl, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("http://169.254.169.254/latest/meta-data")]
     [InlineData("http://127.0.0.1:8080/admin")]
     [InlineData("//10.0.0.1/x")]
     [InlineData("file:///etc/passwd")]
-    public void A_transport_control_url_on_another_host_rejects_the_renderer(string av)
+    [InlineData("http://unknown.lan/av")]
+    public async Task A_transport_control_url_on_another_host_rejects_the_renderer(string av)
     {
-        UpnpDeviceDescription.TryParse(Desc(av: av), Base, out var d).Should().BeFalse();
-        d.Should().BeNull();
+        (await ParseAndConfineAsync(Desc(av: av))).Should().BeNull();
     }
 
     [Fact]
-    public void Rendering_control_urls_on_another_host_are_dropped()
+    public async Task Rendering_control_urls_on_another_host_are_dropped()
     {
-        UpnpDeviceDescription.TryParse(Desc(rc: "http://10.0.0.1/rc", scpd: "http://10.0.0.1/rc.xml"), Base, out var d)
-            .Should().BeTrue();
-        d!.RenderingControlControlUrl.Should().BeEmpty();
+        var d = await ParseAndConfineAsync(Desc(rc: "http://10.0.0.1/rc", scpd: "http://10.0.0.1/rc.xml"));
+
+        d!.AvTransportControlUrl.Should().Be("http://192.168.1.50:8200/av");
+        d.RenderingControlControlUrl.Should().BeEmpty();
         d.RenderingControlScpdUrl.Should().BeEmpty();
     }
 
     [Fact]
-    public void A_scpd_url_on_another_host_is_dropped()
+    public async Task A_scpd_url_on_another_host_is_dropped()
     {
-        UpnpDeviceDescription.TryParse(Desc(scpd: "http://10.0.0.1/rc.xml"), Base, out var d).Should().BeTrue();
+        var d = await ParseAndConfineAsync(Desc(scpd: "http://10.0.0.1/rc.xml"));
+
         d!.RenderingControlControlUrl.Should().Be("http://192.168.1.50:8200/rc");
         d.RenderingControlScpdUrl.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_renderer_described_by_hostname_may_name_its_control_urls_by_address()
+    {
+        var d = await ParseAndConfineAsync(Desc(av: "http://192.168.1.50:49153/av", rc: "http://192.168.1.50:49153/rc"),
+            "http://tv.lan:49152/desc.xml");
+
+        d!.AvTransportControlUrl.Should().Be("http://192.168.1.50:49153/av");
+        d.RenderingControlControlUrl.Should().Be("http://192.168.1.50:49153/rc");
+    }
+
+    [Fact]
+    public async Task A_renderer_described_by_address_may_name_its_control_urls_by_hostname()
+    {
+        var d = await ParseAndConfineAsync(Desc(av: "http://tv.lan:49153/av"));
+
+        d!.AvTransportControlUrl.Should().Be("http://tv.lan:49153/av");
+    }
+
+    [Fact]
+    public async Task A_resolver_that_fails_or_hangs_counts_as_another_host()
+    {
+        var hanging = new DlnaHostGuard(
+            async (_, ct) => { await Task.Delay(Timeout.Infinite, ct); return []; }, TimeSpan.FromMilliseconds(100));
+        var failing = new DlnaHostGuard((_, _) => throw new System.Net.Sockets.SocketException(), TimeSpan.FromSeconds(1));
+        var origin = new Uri("http://tv.lan/desc.xml");
+        var candidate = new Uri("http://192.168.1.50/av");
+
+        (await hanging.SameHostAsync(origin, candidate, CancellationToken.None)).Should().BeFalse();
+        (await failing.SameHostAsync(origin, candidate, CancellationToken.None)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_response_redirected_to_another_host_is_refused()
+    {
+        var requested = new Uri("http://192.168.1.50:8200/desc.xml");
+        using var redirected = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            RequestMessage = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, "http://169.254.169.254/latest"),
+        };
+        using var sameHost = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            RequestMessage = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, "http://192.168.1.50:9000/other.xml"),
+        };
+
+        var refuse = () => Guard.EnsureNotRedirectedAwayAsync(redirected, requested, CancellationToken.None);
+        var accept = () => Guard.EnsureNotRedirectedAwayAsync(sameHost, requested, CancellationToken.None);
+
+        await refuse.Should().ThrowAsync<System.Net.Http.HttpRequestException>();
+        await accept.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task Discovery_ignores_a_description_fetched_through_a_redirect_to_another_host()
+    {
+        var handler = new RedirectingHandler(Desc());
+        using var http = new System.Net.Http.HttpClient(handler);
+        var host = NSubstitute.Substitute.For<Reeve.PluginAbstractions.IPluginHostServices>();
+        host.Logger.Returns(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var discovery = new DlnaDiscoveryService(host, http, _ => Task.FromResult<IReadOnlyList<string>>([]), Guard);
+
+        (await discovery.ResolveAsync(Base, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public void One_responder_can_announce_only_a_few_locations()
+    {
+        var flood = Enumerable.Range(0, 50).Select(i => ((string?)$"http://192.168.1.66:{1000 + i}/d.xml", (string?)"192.168.1.66"));
+        var real = new[] { ((string?)"http://192.168.1.50:8200/d.xml", (string?)"192.168.1.50") };
+
+        var selected = DlnaDiscoveryService.SelectLocations(flood.Concat(real));
+
+        selected.Should().HaveCount(DlnaDiscoveryService.MaxLocationsPerResponder + 1);
+        selected.Should().Contain("http://192.168.1.50:8200/d.xml");
+    }
+
+    private sealed class RedirectingHandler(string body) : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // What an auto-following handler leaves behind: the request now names the host it was redirected to.
+            request.RequestUri = new Uri("http://10.0.0.9/desc.xml");
+            return Task.FromResult(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new System.Net.Http.StringContent(body),
+            });
+        }
     }
 
     [Fact]
