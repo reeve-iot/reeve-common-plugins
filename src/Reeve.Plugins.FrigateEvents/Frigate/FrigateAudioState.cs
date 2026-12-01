@@ -16,7 +16,7 @@ public sealed class FrigateAudioState
     public const int MaxLabelLength = 64;
 
     private readonly object _gate = new();
-    private readonly HashSet<string> _sounding = new(StringComparer.Ordinal);
+    private readonly List<string> _sounding = new(MaxSounding);
     private bool? _detection;
 
     public bool? Detection
@@ -80,7 +80,9 @@ public sealed class FrigateAudioState
 
         if (_sounding.Count >= MaxSounding)
         {
-            return default;
+            // Forget the sound that started longest ago rather than refusing the new one: labels a publisher
+            // turns on and never off must not silence real sounds.
+            _sounding.RemoveAt(0);
         }
 
         _sounding.Add(label);

@@ -111,8 +111,8 @@ A broker or Frigate outage shows on this instance's health, not on the camera, w
 - Motion reaches the camera as heartbeats, never as device state.
 - Events are only as trustworthy as access to the broker. An event whose id, camera or label is longer than
   128 characters is dropped, a longer plate is not read, and at most 32 zones are read. At most 64 sounds are
-  tracked as sounding at once; a further sound is not reported until one of them ends, and a sound label
-  longer than 64 characters is ignored.
+  tracked as sounding at once; a further sound makes the plugin forget the one that started longest ago, and a
+  sound label longer than 64 characters is ignored.
 - Reeve does not serve Frigate's snapshots or clips for these events: the camera's media routes ask the
   plugin that owns the camera, which knows nothing about Frigate's ids.
 - A broker that keeps no retained `<prefix>/available` message, combined with an outage shorter than the

@@ -23,16 +23,15 @@ public class HostileInputTests
     }
 
     [Fact]
-    public void Sounds_past_the_tracking_limit_are_not_reported_without_deduplication()
+    public void Sounds_left_on_past_the_tracking_limit_do_not_silence_a_real_one()
     {
         var state = new FrigateAudioState();
         for (var i = 0; i < 64; i++)
             state.Apply($"junk{i}", "ON");
 
-        state.Apply("bark", "ON").SoundStarted.Should().BeNull();
-        state.Apply("junk0", "OFF");
-        state.Apply("bark", "ON").SoundStarted.Should().Be("bark", "a freed slot tracks the next sound");
-        state.Apply("bark", "ON").SoundStarted.Should().BeNull();
+        state.Apply("bark", "ON").SoundStarted.Should().Be("bark", "the sound that started longest ago is forgotten instead");
+        state.Apply("bark", "ON").SoundStarted.Should().BeNull("bark is now tracked and deduplicated");
+        state.Apply("junk63", "ON").SoundStarted.Should().BeNull("recent sounds are still tracked");
     }
 
     [Fact]
