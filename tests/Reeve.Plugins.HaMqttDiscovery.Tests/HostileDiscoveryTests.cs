@@ -202,6 +202,14 @@ public sealed class HostileDiscoveryTests
         harness.LatestState("lamp").Should().BeOfType<LightDevice>().Which.IsOn.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("a\u2028b")]
+    [InlineData("a\u2029b")]
+    [InlineData("a\u202Eb")]
+    [InlineData("a\u0085b")]
+    public void Unicode_line_separators_and_bidirectional_overrides_are_replaced_in_log_text(string value) =>
+        HaLogText.Safe(value).Should().Be("a?b");
+
     [Fact]
     public void Log_text_from_a_device_loses_line_breaks_and_is_cut_short()
     {

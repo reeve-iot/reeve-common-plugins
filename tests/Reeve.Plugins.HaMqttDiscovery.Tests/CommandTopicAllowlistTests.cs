@@ -69,6 +69,86 @@ public sealed class CommandTopicAllowlistTests
         harness.Warnings.Should().ContainSingle().Which.Should().Contain("brightness_command_topic");
     }
 
+    [Fact]
+    public async Task A_component_re_published_with_a_refused_topic_no_longer_takes_commands_on_its_old_one()
+    {
+        var harness = await PluginHarness.StartAsync(Config("lamp/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", Lamp("lamp", "lamp/set"), retained: false, default);
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", Lamp("lamp", "evil/set"), retained: false, default);
+
+        var send = () => harness.Plugin.SendDeviceCommandAsync("lamp", TurnOn(), default);
+        var sendRaw = () => harness.Plugin.SendDeviceCommandAsync("lamp", "raw", """{"state":"ON"}""", default);
+
+        Light(harness, "lamp").State.IsControllable.Should().BeFalse();
+        await send.Should().ThrowAsync<Exception>();
+        await sendRaw.Should().ThrowAsync<Exception>();
+        harness.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_topic_built_from_the_base_topic_is_checked_after_expansion()
+    {
+        var harness = await PluginHarness.StartAsync(Config("lamp/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", """
+            {"name":"Lamp","uniq_id":"lamp","~":"evil","cmd_t":"~/set","stat_t":"lamp/state","dev":{"ids":"lamp"}}
+            """, retained: false, default);
+
+        Light(harness, "lamp").State.IsControllable.Should().BeFalse();
+        harness.Warnings.Should().ContainSingle().Which.Should().Contain("evil/set");
+    }
+
+    [Fact]
+    public async Task A_refused_colour_topic_gives_way_to_an_allowed_one_of_another_format()
+    {
+        var harness = await PluginHarness.StartAsync(Config("lamp/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", """
+            {"name":"Lamp","uniq_id":"lamp","cmd_t":"lamp/set","stat_t":"lamp/state",
+             "hs_cmd_t":"evil/hs","xy_cmd_t":"lamp/xy","dev":{"ids":"lamp"}}
+            """, retained: false, default);
+
+        Light(harness, "lamp").Color!.IsControllable.Should().BeTrue();
+        harness.Warnings.Should().ContainSingle().Which.Should().Contain("hs_command_topic");
+    }
+
+    [Fact]
+    public async Task Cover_climate_and_fan_command_topics_are_checked_too()
+    {
+        var harness = await PluginHarness.StartAsync(Config("ok/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/cover/blind/config", """
+            {"name":"Blind","uniq_id":"blind","cmd_t":"ok/blind/set","pos_t":"ok/blind/pos","set_pos_t":"evil/pos","dev":{"ids":"blind"}}
+            """, retained: false, default);
+        await harness.Plugin.ProcessMessageAsync("homeassistant/climate/tstat/config", """
+            {"name":"Tstat","uniq_id":"tstat","temp_stat_t":"ok/t","temp_cmd_t":"evil/t","mode_cmd_t":"ok/mode","modes":["off","heat"],"dev":{"ids":"tstat"}}
+            """, retained: false, default);
+        await harness.Plugin.ProcessMessageAsync("homeassistant/fan/fan/config", """
+            {"name":"Fan","uniq_id":"fan","cmd_t":"ok/fan/set","pct_stat_t":"ok/fan/pct","pct_cmd_t":"evil/pct","dev":{"ids":"fan"}}
+            """, retained: false, default);
+
+        var cover = harness.Discovered.Last(d => d.SourceId == "blind").Should().BeOfType<DiscoveredCoverDevice>().Subject;
+        cover.Position.IsControllable.Should().BeFalse();
+        cover.StateControl!.IsControllable.Should().BeTrue();
+        var climate = harness.Discovered.Last(d => d.SourceId == "tstat").Should().BeOfType<DiscoveredClimateDevice>().Subject;
+        climate.TargetTemperature!.IsControllable.Should().BeFalse();
+        climate.Mode!.IsControllable.Should().BeTrue();
+        var fan = harness.Discovered.Last(d => d.SourceId == "fan").Should().BeOfType<DiscoveredFanDevice>().Subject;
+        fan.State.IsControllable.Should().BeTrue();
+        harness.Warnings.Should().HaveCount(3).And.Contain(w => w.Contains("set_position_topic"))
+            .And.Contain(w => w.Contains("temperature_command_topic")).And.Contain(w => w.Contains("percentage_command_topic"));
+    }
+
+    [Fact]
+    public async Task A_refusal_seen_again_is_counted_but_listed_once()
+    {
+        var harness = await PluginHarness.StartAsync(Config("lamp/#"));
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", Lamp("lamp", "other/set"), retained: false, default);
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/lamp/config", Lamp("lamp", "other/set"), retained: false, default);
+
+        var data = await harness.Plugin.CollectAsync(default);
+
+        data["refusedCommandTopicCount"].Should().Be(2L);
+        ((string[])data["recentRefusedCommandTopics"]!).Should().ContainSingle();
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

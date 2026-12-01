@@ -156,20 +156,26 @@ wildcards matches only itself.
 | `+` | exactly one level, which may be empty; must fill a whole level | `a/+/set` matches `a/b/set` and `a//set`, not `a/b/c/set` or `a/set` |
 | `#` | its parent level and any number of levels below it; must fill the last level | `a/#` matches `a`, `a/b` and `a/b/c`, not `ab`. `#` alone matches every topic |
 
-- A missing or blank value means `*`, every topic. A value of separators only, such as a lone `,`, is an empty
-  list: no command topic is allowed, and every device is read-only.
+- A missing value, or one of spaces only, means `*`, every topic. A value of separators only, such as a lone `,`
+  or a line break, is an empty list: no command topic is allowed, and every device is read-only.
 - At most 32 patterns of at most 256 characters each. A `+` or `#` that does not fill a level as above, a
   pattern that is too long, or too many patterns make the instance NotConfigured with a message naming the
   pattern.
-- Whatever the list says, a command topic is never used when it is empty, holds `+`, `#` or NUL, starts with `$`,
-  is a config topic under the discovery prefix (`<DiscoveryPrefix>/…/config`), or is `<DiscoveryPrefix>/status`.
-  These last two are compared ignoring case.
+- Whatever the list says, a command topic is never used when it is empty, holds `+`, `#` or NUL, holds a control
+  character, a Unicode line or paragraph separator or an invisible formatting character (such as a bidirectional
+  override), starts with `$`, is a config topic under the discovery prefix (`<DiscoveryPrefix>/…/config`), or is
+  `<DiscoveryPrefix>/status`. These last two are compared ignoring case.
 
 A command topic that is refused is not used, as if the config had not named it: the device is still added and
 read, but the feature that topic serves is not offered as controllable, and a command for it fails with nothing
-published. A warning names the component, the config key, the topic and the reason, and the plugin's diagnostics
-list the allowed patterns (`allowedCommandTopics`), the number of refused topics since start
-(`refusedCommandTopicCount`) and the 32 most recent refusals (`recentRefusedCommandTopics`).
+published. This holds as well when a component that had an allowed topic is re-published with a refused one: its
+earlier topic is dropped too. Of the colour topics, the first of `hs_`, `xy_` and `rgb_command_topic` that the
+config names and the list allows is used.
+
+Each time a config with a refused topic is read, a warning names the component, the config key, the topic and the
+reason. The plugin's diagnostics list the allowed patterns (`allowedCommandTopics`), the number of refusals since
+start, where a config read again counts again (`refusedCommandTopicCount`), and the 32 most recent distinct
+refusals (`recentRefusedCommandTopics`).
 
 The default `*` keeps every existing install working. To tighten it, allow the topic prefixes your producers use,
 for example:

@@ -139,7 +139,7 @@ public sealed class HaCommandTopicPolicyTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData("\n")]
+    [InlineData(" \t ")]
     public void A_missing_or_blank_value_allows_every_topic(string? configured)
     {
         var policy = Policy(configured);
@@ -151,6 +151,8 @@ public sealed class HaCommandTopicPolicyTests
 
     [Theory]
     [InlineData(",")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
     [InlineData(" , ,\n")]
     public void A_value_of_separators_only_is_an_empty_list_that_allows_no_topic(string configured)
     {
@@ -226,6 +228,10 @@ public sealed class HaCommandTopicPolicyTests
     [InlineData("a/+/set")]
     [InlineData("a/#")]
     [InlineData("a\0b")]
+    [InlineData("a\r\nb")]
+    [InlineData("a\tb")]
+    [InlineData("a\u2028b")]
+    [InlineData("a\u202Eb")]
     public void A_topic_that_cannot_be_published_to_is_never_allowed(string topic) =>
         Policy("*").IsAllowed(topic, out _).Should().BeFalse();
 

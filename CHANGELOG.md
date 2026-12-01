@@ -29,12 +29,15 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   patterns separated by commas or line breaks: `*` matches any characters, `/` included; `+` one whole level; `#`
   the last level, its parent and everything below. A command topic that matches no pattern is not used: the device
   is still added, read-only for that feature, with a warning and an entry in the plugin's diagnostics. Whatever
-  the setting, a command topic is never used when it starts with `$`, holds `+`, `#` or NUL, or is a discovery
-  config topic or `<DiscoveryPrefix>/status`, so a config can no longer make Reeve forge discovery configs, Home
+  the setting, a command topic is never used when it starts with `$`, holds `+`, `#`, NUL or another control or
+  invisible formatting character, or is a discovery config topic or `<DiscoveryPrefix>/status`, so a config can no longer make Reeve forge discovery configs, Home
   Assistant's status or broker topics. The default `*` keeps existing installs working; tighten it to the topics
   your producers use, for example `zigbee2mqtt/+/set, zigbee2mqtt/+/set/+, kitchen-node/#`, then run Resync and
   check the warnings for refused topics. A lone `,` refuses every command topic. A malformed pattern makes the
-  instance NotConfigured.
+  instance NotConfigured. A component re-published without a command topic it had, or removed from its device,
+  no longer leaves that topic's command route behind. Log text a device supplies now also has Unicode line
+  separators and bidirectional overrides replaced, and the debug lines of published commands are cleaned the same
+  way.
 - `ha-mqtt-discovery`: a publisher on the broker can no longer exhaust the host's memory or CPU. Discovery payloads
   are capped in size, a device config at 512 components, and the instance at 8192 components, 4096 device configs,
   16384 subscribed topics and 8192 buffered retained configs. Templates over 4096 characters are refused. The value

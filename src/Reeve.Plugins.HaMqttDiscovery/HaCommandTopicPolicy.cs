@@ -37,15 +37,16 @@ public sealed class HaCommandTopicPolicy
     public IReadOnlyList<string> Patterns => _patterns.Select(pattern => pattern.Text).ToArray();
 
     /// <summary>
-    /// Reads the configured value. A missing or blank value means <see cref="DefaultValue"/>. Otherwise the value is
-    /// split at commas and line breaks, each entry is trimmed, and empty entries are dropped; a value of separators
-    /// only, such as <c>,</c>, is therefore an empty list, which allows no command topic. Returns null, with
+    /// Reads the configured value. A missing value, or one of spaces and tabs only, means <see cref="DefaultValue"/>.
+    /// Otherwise the value is split at commas and line breaks, each entry is trimmed, and empty entries are dropped; a
+    /// value of separators only, such as <c>,</c> or a line break, is therefore an empty list, which allows no command
+    /// topic. Returns null, with
     /// <paramref name="problem"/> set for the operator, when an entry is not a valid pattern or there are more than
     /// <see cref="MaxPatterns"/>.
     /// </summary>
     public static HaCommandTopicPolicy? Create(string? configured, string discoveryPrefix, out string? problem)
     {
-        if (string.IsNullOrWhiteSpace(configured))
+        if (configured is null || configured.AsSpan().Trim(" \t").IsEmpty)
             configured = DefaultValue;
 
         var entries = configured.Split([',', '\n', '\r'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -81,6 +82,11 @@ public sealed class HaCommandTopicPolicy
         if (topic.AsSpan().IndexOfAny('+', '#', '\0') >= 0)
         {
             reason = "it holds an MQTT wildcard or NUL, which cannot be published to";
+            return false;
+        }
+        if (HaLogText.HasUnsafeCharacter(topic))
+        {
+            reason = "it holds a control, line-separator or invisible formatting character";
             return false;
         }
         if (topic[0] == '$')

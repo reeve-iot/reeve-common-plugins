@@ -60,6 +60,9 @@ nothing can be sent to it. Each publish checks its topics against the same polic
 nothing if one fails. The patterns are matched by an automaton run over the topic, in time proportional to the
 topic length times the pattern length, with no backtracking. The README gives the pattern syntax.
 
+Each route records the component that registered it. When a component is registered again, re-keyed or removed,
+its own routes are dropped first, so a route never outlives the config that named its topic.
+
 A raw command, a vendor payload handed over as is, must be a JSON object. Each of its keys must name one of the
 device's command routes and is published to that route's topic through the route's template; a JSON light takes
 its light keys as one JSON command.

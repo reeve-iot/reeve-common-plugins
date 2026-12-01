@@ -29,10 +29,13 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly int? _commandExpirySeconds;
     private readonly HaCommandTopicPolicy? _commandTopics;
     private readonly object _refusedCommandTopicsLock = new();
-    private readonly Queue<string> _recentRefusedCommandTopics = new();
+    private readonly List<string> _recentRefusedCommandTopics = [];
     private long _refusedCommandTopicCount;
 
-    /// <summary>The most refused command topics kept for the diagnostics, newest last.</summary>
+    /// <summary>
+    /// The most distinct refusals kept for the diagnostics, newest last; a refusal seen again moves to the end
+    /// instead of taking a second place.
+    /// </summary>
     internal const int MaxRecentRefusedCommandTopics = 32;
     private readonly IPluginHostServices _hostServices;
     private readonly ILogger _logger;
@@ -369,7 +372,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             {
                 await PublishCommandAsync(connection, topic, mqttPayload, cancellationToken);
                 _logger.LogDebug("[HaDiscovery:{Id}] Published raw command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, deviceSourceId, topic, mqttPayload);
+                    _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(mqttPayload));
             }
         }
         finally
@@ -415,7 +418,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             {
                 await PublishCommandAsync(connection, topic, payload, cancellationToken);
                 _logger.LogDebug("[HaDiscovery:{Id}] Published typed command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, deviceSourceId, topic, payload);
+                    _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(payload));
             }
         }
         finally
@@ -1098,9 +1101,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         lock (_refusedCommandTopicsLock)
         {
             _refusedCommandTopicCount++;
-            _recentRefusedCommandTopics.Enqueue(entry);
-            while (_recentRefusedCommandTopics.Count > MaxRecentRefusedCommandTopics)
-                _recentRefusedCommandTopics.Dequeue();
+            _recentRefusedCommandTopics.Remove(entry);
+            _recentRefusedCommandTopics.Add(entry);
+            if (_recentRefusedCommandTopics.Count > MaxRecentRefusedCommandTopics)
+                _recentRefusedCommandTopics.RemoveAt(0);
         }
     }
 

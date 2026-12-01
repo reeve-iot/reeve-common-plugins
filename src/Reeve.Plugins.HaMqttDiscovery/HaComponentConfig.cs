@@ -232,7 +232,23 @@ public sealed class HaComponentConfig
 
             var (colorCommandTopic, colorCommandFormat) = ReadColorTopic(root, "command");
             if (colorCommandTopic is not null)
-                colorCommandTopic = Command($"{ColorTopicFormats.First(pair => pair.Format == colorCommandFormat).Prefix}_command_topic");
+            {
+                // The first colour format the config names is used. One whose topic the policy refuses gives way to
+                // the next named one, so an allowed xy topic still serves when the hs topic is refused.
+                colorCommandTopic = null;
+                foreach (var (prefix, format) in ColorTopicFormats)
+                {
+                    var key = $"{prefix}_command_topic";
+                    if (ReadString(root, key) is null)
+                        continue;
+                    var refusedBefore = refusedCommandTopics.Count;
+                    colorCommandTopic = Command(key);
+                    if (colorCommandTopic is not null)
+                        colorCommandFormat = format;
+                    if (colorCommandTopic is not null || refusedCommandTopics.Count == refusedBefore)
+                        break;
+                }
+            }
             var schema = ReadString(root, "schema");
             var colorTempKelvin = ReadBool(root, "color_temp_kelvin");
 
