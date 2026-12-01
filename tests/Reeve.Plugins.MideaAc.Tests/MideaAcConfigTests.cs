@@ -291,4 +291,27 @@ public class MideaAcConfigTests
         rendered.Should().Contain("Token = (none)");
         rendered.Should().NotContain("(set, redacted)");
     }
+
+    [Fact]
+    public void ToString_masks_the_cloud_account_email()
+    {
+        var c = Minimal();
+        c["MideaAccount"] = "jane.doe@example.com";
+        c["MideaPassword"] = "hunter2";
+
+        var rendered = MideaAcConfig.Parse(c).ToString();
+
+        rendered.Should().NotContain("jane.doe");
+        rendered.Should().Contain("MideaAccount = j***@example.com");
+    }
+
+    [Theory]
+    [InlineData(null, "(none)")]
+    [InlineData("jane@example.com", "j***@example.com")]
+    [InlineData("no-at-sign", "(set, redacted)")]
+    [InlineData("@example.com", "(set, redacted)")]
+    public void The_account_mask_keeps_only_the_first_character_and_the_domain(string? account, string expected)
+    {
+        MideaAcConfig.Masked(account).Should().Be(expected);
+    }
 }

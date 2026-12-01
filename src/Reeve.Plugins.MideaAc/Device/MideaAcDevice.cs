@@ -17,7 +17,8 @@ internal sealed class MideaAcDevice
     public async Task<MideaAcState> QueryStateAsync(CancellationToken cancellationToken)
     {
         var reply = await connection
-            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryState, MideaAcCommands.QueryStateBody.ToArray(), cancellationToken)
+            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryState, MideaAcCommands.QueryStateBody.ToArray(), cancellationToken,
+                MideaAcCommands.StateResponseId)
             .ConfigureAwait(false);
 
         return ParseState(reply);
@@ -26,7 +27,8 @@ internal sealed class MideaAcDevice
     public async Task<MideaAcCapabilities> QueryCapabilitiesAsync(CancellationToken cancellationToken)
     {
         var reply = await connection
-            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryCapabilities, MideaAcCommands.QueryCapabilitiesBody.ToArray(), cancellationToken)
+            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryCapabilities, MideaAcCommands.QueryCapabilitiesBody.ToArray(), cancellationToken,
+                MideaAcCommands.CapabilitiesResponseId)
             .ConfigureAwait(false);
 
         if (reply.CommandId != MideaAcCommands.CapabilitiesResponseId)
@@ -57,7 +59,7 @@ internal sealed class MideaAcDevice
         var body = MideaAcCommands.BuildSetStateBody(setpoint);
 
         var reply = await connection
-            .RequestAsync(MideaFrameType.Control, MideaAcCommands.SetState, body, cancellationToken)
+            .RequestAsync(MideaFrameType.Control, MideaAcCommands.SetState, body, cancellationToken, MideaAcCommands.StateResponseId)
             .ConfigureAwait(false);
 
         return ParseState(reply);
@@ -66,7 +68,8 @@ internal sealed class MideaAcDevice
     public async Task<MideaAcState> ToggleDisplayAsync(CancellationToken cancellationToken)
     {
         var reply = await connection
-            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryState, MideaAcCommands.ToggleDisplayBody.ToArray(), cancellationToken)
+            .RequestAsync(MideaFrameType.Query, MideaAcCommands.QueryState, MideaAcCommands.ToggleDisplayBody.ToArray(), cancellationToken,
+                MideaAcCommands.StateResponseId)
             .ConfigureAwait(false);
 
         return ParseState(reply);

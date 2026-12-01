@@ -58,10 +58,12 @@ public sealed class DiscordWebhookPlugin : IOutputPlugin
 
     public PluginHealthReport GetHealth()
     {
-        var hasUrl = config.TryGetValue("WebhookUrl", out var url) && !string.IsNullOrEmpty(url);
-        return hasUrl
+        if (!config.TryGetValue("WebhookUrl", out var url) || string.IsNullOrWhiteSpace(url))
+            return new PluginHealthReport(PluginHealthStatus.Degraded, "Webhook URL is not configured.", DateTimeOffset.UtcNow);
+
+        return DiscordWebhookUrl.TryParse(url, out _)
             ? new PluginHealthReport(PluginHealthStatus.Healthy, "Discord webhook plugin is configured.", DateTimeOffset.UtcNow)
-            : new PluginHealthReport(PluginHealthStatus.Degraded, "Webhook URL is not configured.", DateTimeOffset.UtcNow);
+            : new PluginHealthReport(PluginHealthStatus.Degraded, DiscordWebhookUrl.Invalid, DateTimeOffset.UtcNow);
     }
 
     public async Task<(bool Success, string? Error)> SendMessageAsync(

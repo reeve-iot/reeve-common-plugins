@@ -23,6 +23,11 @@ public sealed record CameraConfiguration(
 
     public string SourceId(Guid instanceId) => $"camera-{instanceId}";
 
+    // The stream URL can carry a token in its path or query, and the password is a secret: neither may reach a log
+    // line or an exception message through the compiler-generated record ToString().
+    public override string ToString() =>
+        $"CameraConfiguration {{ CameraName = {CameraName}, Username = {Username}, Onvif = {Onvif?.ToString() ?? "none"} }}";
+
     public static bool HasOnvif(IReadOnlyDictionary<string, string> config) => Trimmed(config, OnvifHostKey) is not null;
 
     public static bool TryRead(

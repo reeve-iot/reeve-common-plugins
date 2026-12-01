@@ -9,6 +9,7 @@ public sealed class WebhookNotifier(IHttpEgress httpEgress, ILogger logger)
 {
     private static readonly string[] AllowedMethodsSorted = ["DELETE", "GET", "PATCH", "POST", "PUT"];
     private static readonly HashSet<string> AllowedMethods = new(AllowedMethodsSorted, StringComparer.OrdinalIgnoreCase);
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
     private static readonly HashSet<string> BodylessMethods = new(["GET", "DELETE"], StringComparer.OrdinalIgnoreCase);
 
     public async Task SendAsync(string url, string method, string title, string message, string level, CancellationToken cancellationToken, bool throwOnFailure = false)
@@ -50,7 +51,7 @@ public sealed class WebhookNotifier(IHttpEgress httpEgress, ILogger logger)
                 return;
             }
 
-            using var client = httpEgress.CreateHttpClient(new PluginHttpClientOptions());
+            using var client = httpEgress.CreateHttpClient(new PluginHttpClientOptions { Timeout = RequestTimeout });
             var payload = new JsonObject
             {
                 ["title"] = title,
@@ -59,15 +60,13 @@ public sealed class WebhookNotifier(IHttpEgress httpEgress, ILogger logger)
                 ["timestamp"] = DateTimeOffset.UtcNow
             };
 
-            var content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
-
-            var request = new HttpRequestMessage(new HttpMethod(method), url);
+            using var request = new HttpRequestMessage(new HttpMethod(method), url);
             if (!BodylessMethods.Contains(method))
             {
-                request.Content = content;
+                request.Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json");
             }
 
-            var response = await client.SendAsync(request, cancellationToken);
+            using var response = await client.SendAsync(request, cancellationToken);
             response.EnsureSuccessStatusCode();
 
             logger.LogDebug("Successfully sent webhook notification.");

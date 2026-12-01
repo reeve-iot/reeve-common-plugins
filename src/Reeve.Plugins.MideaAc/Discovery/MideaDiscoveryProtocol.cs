@@ -125,7 +125,9 @@ internal static class MideaDiscoveryProtocol
             return false;
         }
 
-        var ssid = Encoding.ASCII.GetString(plain, 41, nameLength);
+        // The SSID is whatever the replying host put there; it reaches the log and the health text, so control
+        // characters (CR/LF forging log lines, terminal escapes) are replaced first.
+        var ssid = Printable(Encoding.ASCII.GetString(plain, 41, nameLength));
 
         var segments = ssid.Split('_');
         if (segments.Length < 2 || !byte.TryParse(segments[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var deviceType))
@@ -154,4 +156,11 @@ internal static class MideaDiscoveryProtocol
         error = null;
         return true;
     }
+
+    internal static string Printable(string text) =>
+        string.Create(text.Length, text, static (span, source) =>
+        {
+            for (var i = 0; i < source.Length; i++)
+                span[i] = char.IsControl(source[i]) ? '?' : source[i];
+        });
 }

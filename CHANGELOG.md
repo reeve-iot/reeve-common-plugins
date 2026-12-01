@@ -50,6 +50,16 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   after 10 s.
 - `unifi`: responses are buffered to at most 8 MiB, pages are read only up to the requested size, a scan stops at
   10,000 clients, and malformed controller JSON no longer throws out of discovery.
+- `notifications`: with SMTP security `Auto` (the default), the SMTP password is sent only once the connection is
+  encrypted. A server that offers no STARTTLS now fails the send instead of receiving the password in cleartext;
+  choose `None` explicitly to keep a plaintext server. Webhook requests are disposed and time out after 30 s.
+- `discord-webhook`: every post carries `allowed_mentions` with nothing allowed, so device-controlled text cannot
+  ping `@everyone`, `@here` or roles; the `Discord.SendMessage` block can opt in with its new `AllowMentions` input.
+  The stored webhook URL is checked again before every post, and health reports a URL that fails the check.
+- `rtsp-camera`: `CameraConfiguration.ToString()` no longer prints the password or the stream URL.
+- `midea-ac`: UDP discovery accepts replies only from the configured device address; a reply whose command id does
+  not match the request is skipped instead of being taken as the answer; the SSID is cleaned of control characters
+  before it is logged, the account e-mail is masked in logs, and an unreadable cloud `errorCode` is an error.
 
 ## 1.0.0 - 2026-11-28
 

@@ -28,6 +28,19 @@ public sealed class NotificationsPluginTests
     }
 
     [Fact]
+    public async Task Webhook_delivery_sets_its_own_request_timeout()
+    {
+        var egress = new OptionsCapturingHttpEgress(
+            CreateHttpClientFactory(new FakeHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK))));
+        var notifier = new WebhookNotifier(egress, new CapturingLogger());
+
+        await notifier.SendAsync("https://example.com/hook", "POST", "title", "message", "info", CancellationToken.None, throwOnFailure: true);
+
+        egress.LastOptions.Should().NotBeNull();
+        egress.LastOptions!.Timeout.Should().Be(WebhookNotifier.RequestTimeout);
+    }
+
+    [Fact]
     public async Task Webhook_scheme_guard_does_not_log_the_url()
     {
         const string url = "ftp://example.com/hook?token=secret-value";
@@ -446,6 +459,7 @@ public sealed class SmtpNotifierTests
     {
         var logger = new CapturingLogger();
         var smtpClient = Substitute.For<ISmtpClient>();
+        smtpClient.IsSecure.Returns(true);
         var notifier = new SmtpNotifier(logger, () => smtpClient);
 
         await notifier.SendAsync(
@@ -565,6 +579,17 @@ internal sealed class CapturingLogger : ILogger
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
         Entries.Add((logLevel, formatter(state, exception)));
+    }
+}
+
+internal sealed class OptionsCapturingHttpEgress(IHttpClientFactory factory) : IHttpEgress
+{
+    public PluginHttpClientOptions? LastOptions { get; private set; }
+
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
+    {
+        LastOptions = options;
+        return factory.CreateClient(string.Empty);
     }
 }
 

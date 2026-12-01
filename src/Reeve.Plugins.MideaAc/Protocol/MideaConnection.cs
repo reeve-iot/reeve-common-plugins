@@ -82,7 +82,8 @@ internal sealed class MideaConnection : IAsyncDisposable
 
             await transport.WriteAsync(request, cancellationToken).ConfigureAwait(false);
 
-            var reply = await ReceiveMessageAsync([], cancellationToken).ConfigureAwait(false);
+            using var handshakeTimeout = NewResponseTimeout(cancellationToken);
+            var reply = await ReceiveMessageAsync([], handshakeTimeout.Token, cancellationToken).ConfigureAwait(false);
 
             if (reply.MessageType == Midea8370MessageType.Error)
             {
@@ -119,11 +120,18 @@ internal sealed class MideaConnection : IAsyncDisposable
         }
     }
 
+    /// <param name="expectedReplyCommandId">
+    /// The command id a reply to this request carries. A reply with another id is skipped until one with this id
+    /// arrives or the response timeout ends, because the device does not echo anything that pairs a reply with its
+    /// request: a report sent earlier (or replayed on the path) can still be in flight. <c>null</c> takes the first
+    /// reply, whatever its id.
+    /// </param>
     public async Task<MideaParsedFrame> RequestAsync(
         MideaFrameType frameType,
         byte commandId,
         ReadOnlyMemory<byte> body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        byte? expectedReplyCommandId = null)
     {
         ThrowIfUnusable();
 
@@ -134,36 +142,51 @@ internal sealed class MideaConnection : IAsyncDisposable
         {
             ThrowIfUnusable();
 
+            DiscardBufferedMessages(key);
+
             var frame = MideaFrame.Build(frameType, commandId, body.Span, unchecked(messageId++));
             var packet = Midea5a5aPacket.Build(frame, options.DeviceId, timeProvider.GetLocalNow());
             var envelope = Midea8370Codec.Encode(packet, Midea8370MessageType.EncryptedRequest, NextCorrelation(), key);
 
             await transport.WriteAsync(envelope, cancellationToken).ConfigureAwait(false);
 
-            var reply = await ReceiveMessageAsync(key, cancellationToken).ConfigureAwait(false);
-
-            if (reply.MessageType != Midea8370MessageType.EncryptedResponse)
+            // One deadline for the whole exchange, so a stream of unrelated replies cannot extend the wait.
+            using var timeout = NewResponseTimeout(cancellationToken);
+            while (true)
             {
-                throw Fault($"Expected an encrypted reply, got envelope type 0x{reply.MessageType:x2}.");
-            }
+                var reply = await ReceiveMessageAsync(key, timeout.Token, cancellationToken).ConfigureAwait(false);
 
-            if (!Midea5a5aPacket.TryUnwrap(reply.Payload, out var replyFrame, out var packetError))
-            {
-                throw Fault($"Reply packet rejected: {packetError}");
-            }
+                if (reply.MessageType != Midea8370MessageType.EncryptedResponse)
+                {
+                    throw Fault($"Expected an encrypted reply, got envelope type 0x{reply.MessageType:x2}.");
+                }
 
-            if (!MideaFrame.TryParse(replyFrame, out var parsed, out var frameError))
-            {
-                throw Fault($"Reply frame rejected: {frameError}");
-            }
+                if (!Midea5a5aPacket.TryUnwrap(reply.Payload, out var replyFrame, out var packetError))
+                {
+                    throw Fault($"Reply packet rejected: {packetError}");
+                }
 
-            if (!parsed.PayloadCrcValid)
-            {
-                logger.LogDebug("Reply to command 0x{Command:X2} carried a payload CRC that did not match.", commandId);
-            }
+                if (!MideaFrame.TryParse(replyFrame, out var parsed, out var frameError))
+                {
+                    throw Fault($"Reply frame rejected: {frameError}");
+                }
 
-            LastExchangeUtc = timeProvider.GetUtcNow();
-            return parsed;
+                if (expectedReplyCommandId is { } expected && parsed.CommandId != expected)
+                {
+                    logger.LogDebug(
+                        "Skipped a 0x{Got:X2} message while waiting for the 0x{Expected:X2} reply to command 0x{Command:X2}.",
+                        parsed.CommandId, expected, commandId);
+                    continue;
+                }
+
+                if (!parsed.PayloadCrcValid)
+                {
+                    logger.LogDebug("Reply to command 0x{Command:X2} carried a payload CRC that did not match.", commandId);
+                }
+
+                LastExchangeUtc = timeProvider.GetUtcNow();
+                return parsed;
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException and not MideaProtocolException)
         {
@@ -193,11 +216,16 @@ internal sealed class MideaConnection : IAsyncDisposable
         }
     }
 
-    private async Task<Midea8370Message> ReceiveMessageAsync(byte[] key, CancellationToken cancellationToken)
+    private CancellationTokenSource NewResponseTimeout(CancellationToken cancellationToken)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(options.ResponseTimeout);
+        return timeout;
+    }
 
+    private async Task<Midea8370Message> ReceiveMessageAsync(
+        byte[] key, CancellationToken timeoutToken, CancellationToken cancellationToken)
+    {
         while (true)
         {
             if (TryTakeBufferedMessage(key, out var message))
@@ -208,7 +236,7 @@ internal sealed class MideaConnection : IAsyncDisposable
             int read;
             try
             {
-                read = await transport.ReadAsync(readChunk, timeout.Token).ConfigureAwait(false);
+                read = await transport.ReadAsync(readChunk, timeoutToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -223,6 +251,25 @@ internal sealed class MideaConnection : IAsyncDisposable
             }
 
             receiveBuffer.AddRange(readChunk.AsSpan(0, read));
+        }
+    }
+
+    // A complete message already buffered before the request is written cannot be its answer: it arrived together
+    // with an earlier reply (an unsolicited report, or a message replayed on the path). A trailing partial message
+    // stays, since dropping its bytes would lose the stream's framing; it and anything still in the socket are left to
+    // the reply's command-id check in RequestAsync. The device does not echo the 8370 correlation, so a stale message
+    // that carries the same command id as the expected reply cannot be told apart from it.
+    private void DiscardBufferedMessages(byte[] key)
+    {
+        var discarded = 0;
+        while (TryTakeBufferedMessage(key, out _))
+        {
+            discarded++;
+        }
+
+        if (discarded > 0)
+        {
+            logger.LogDebug("Discarded {Count} message(s) the device sent before this request.", discarded);
         }
     }
 

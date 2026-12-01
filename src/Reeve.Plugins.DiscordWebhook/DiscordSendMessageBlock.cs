@@ -34,6 +34,19 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
                 return Result(false, "EmbedColor must be a whole number from 0 to 16777215.");
         }
 
+        bool allowMentions;
+        switch (inputs.GetValueOrDefault("AllowMentions"))
+        {
+            case null:
+                allowMentions = false;
+                break;
+            case bool b:
+                allowMentions = b;
+                break;
+            default:
+                return Result(false, "AllowMentions must be true or false.");
+        }
+
         var settings = context.HostServices?.TryGet<ISettingsStoreAccess>();
         if (settings is null)
             return Result(false, "The Discord webhook block requires the 'settings' capability to read the instance config.");
@@ -50,8 +63,10 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
             return Result(false, $"Failed to load Discord plugin config for instance '{instanceId}': {ex.Message}");
         }
 
-        if (!config.TryGetValue("WebhookUrl", out var webhookUrl) || string.IsNullOrEmpty(webhookUrl))
+        if (!config.TryGetValue("WebhookUrl", out var configured) || string.IsNullOrWhiteSpace(configured))
             return Result(false, $"Discord webhook plugin instance '{instanceId}' has no WebhookUrl configured.");
+        if (!DiscordWebhookUrl.TryParse(configured, out var webhookUrl))
+            return Result(false, DiscordWebhookUrl.Invalid);
 
         var displayName = config.TryGetValue("DisplayName", out var dn) && !string.IsNullOrEmpty(dn)
             ? dn : "Reeve";
@@ -59,7 +74,8 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
             ? av : null;
 
         var payload = DiscordPayload.Create(
-            displayName, avatarUrl, content, embedTitle is not null ? new DiscordEmbed(embedTitle, content, embedColor) : null);
+            displayName, avatarUrl, content, embedTitle is not null ? new DiscordEmbed(embedTitle, content, embedColor) : null,
+            allowMentions);
 
         var egress = context.HostServices?.TryGet<IHttpEgress>();
         if (egress is null)
@@ -113,6 +129,7 @@ public sealed class DiscordSendMessageBlockFactory : IWorkflowBlockFactory
         new BlockPortDefinition("Content", "Message Content", PortValueType.String, true),
         new BlockPortDefinition("EmbedTitle", "Embed Title (optional)", PortValueType.String, false),
         new BlockPortDefinition("EmbedColor", "Embed Color (optional integer)", PortValueType.Number, false),
+        new BlockPortDefinition("AllowMentions", "Allow mentions (optional, default false)", PortValueType.Boolean, false),
     ];
 
     public IReadOnlyCollection<BlockPortDefinition> Outputs =>

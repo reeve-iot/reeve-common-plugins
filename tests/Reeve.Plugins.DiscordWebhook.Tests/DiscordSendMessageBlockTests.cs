@@ -36,6 +36,71 @@ public sealed class DiscordSendMessageBlockTests
     }
 
     [Fact]
+    public async Task Refuses_a_stored_url_that_is_not_a_discord_webhook()
+    {
+        var instanceId = Guid.NewGuid();
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            instanceId,
+            config: new Dictionary<string, string> { ["WebhookUrl"] = "http://discord.com/api/webhooks/999/test-token" },
+            handler: handler);
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(
+            new Dictionary<string, object?> { ["InstanceId"] = instanceId.ToString(), ["Content"] = "Hello" },
+            context,
+            CancellationToken.None);
+
+        result["Success"].Should().Be(false);
+        ((string?)result["Error"]).Should().Contain("nothing was posted");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Mentions_are_suppressed_unless_the_author_allows_them(bool? allowMentions, bool suppressed)
+    {
+        var instanceId = Guid.NewGuid();
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            instanceId,
+            config: new Dictionary<string, string> { ["WebhookUrl"] = WebhookUrl },
+            handler: handler);
+        var inputs = new Dictionary<string, object?> { ["InstanceId"] = instanceId.ToString(), ["Content"] = "@here dinner" };
+        if (allowMentions is not null)
+            inputs["AllowMentions"] = allowMentions.Value;
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(inputs, context, CancellationToken.None);
+
+        result["Success"].Should().Be(true);
+        if (suppressed)
+            handler.LastBody.Should().Contain(@"""allowed_mentions"":{""parse"":[]}");
+        else
+            handler.LastBody.Should().NotContain("allowed_mentions");
+    }
+
+    [Fact]
+    public async Task AllowMentions_that_is_not_a_boolean_is_refused_before_posting()
+    {
+        var instanceId = Guid.NewGuid();
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            instanceId,
+            config: new Dictionary<string, string> { ["WebhookUrl"] = WebhookUrl },
+            handler: handler);
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(
+            new Dictionary<string, object?> { ["InstanceId"] = instanceId.ToString(), ["Content"] = "x", ["AllowMentions"] = "yes" },
+            context,
+            CancellationToken.None);
+
+        result["Success"].Should().Be(false);
+        ((string?)result["Error"]).Should().Contain("AllowMentions");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Sends_embed_when_title_provided_via_the_facade()
     {
         var instanceId = Guid.NewGuid();
@@ -239,18 +304,18 @@ public sealed class DiscordSendMessageBlockTests
         var result = await new DiscordSendMessageBlock().ExecuteAsync(inputs, context, CancellationToken.None);
 
         result["Success"].Should().Be(true);
-        handler.LastBody.Should().Be(@"{""username"":""Reeve"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}");
+        handler.LastBody.Should().Be(@"{""username"":""Reeve"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""allowed_mentions"":{""parse"":[]}}");
     }
 
     private static readonly IReadOnlyDictionary<string, string> BlockGolden = new Dictionary<string, string>
     {
-        ["plain"] = @"{""username"":""Bot"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}",
-        ["plain-avatar"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}",
-        ["embed"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}]}",
-        ["embed-color"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}]}",
-        ["embed-avatar"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}]}",
-        ["embed-color-zero"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":0}]}",
-        ["embed-avatar-color"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}]}",
+        ["plain"] = @"{""username"":""Bot"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""allowed_mentions"":{""parse"":[]}}",
+        ["plain-avatar"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""allowed_mentions"":{""parse"":[]}}",
+        ["embed"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-color"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-avatar"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-color-zero"] = @"{""username"":""Bot"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":0}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-avatar-color"] = @"{""username"":""Bot"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}],""allowed_mentions"":{""parse"":[]}}",
     };
 
     private static (WorkflowBlockContext Context, FakeHost Host) MakeContext(
