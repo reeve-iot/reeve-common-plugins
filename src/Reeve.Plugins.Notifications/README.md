@@ -48,10 +48,10 @@ A channel is on when its key field is set: `WebhookUrl`, `SmtpHost`, `FcmService
 
 | Value | Behaviour |
 |---|---|
-| `Auto` | Implicit TLS on port 465; on any other port, STARTTLS when the server offers it, plaintext when it does not |
+| `Auto` | Implicit TLS on port 465; on any other port, STARTTLS when the server offers it, plaintext when it does not. Over plaintext the client does not log in: with `SmtpUsername` and `SmtpPassword` set, the send fails rather than reveal the password |
 | `StartTls` | STARTTLS required; use it for a port-587 submission server that must not fall back to plaintext |
 | `SslOnConnect` | Implicit TLS on any port |
-| `None` | No encryption |
+| `None` | No encryption; the password, when set, is sent in plaintext |
 
 Any other `SmtpSecurity` value makes the instance NotConfigured with the value named, and the email channel
 fails every send. Sensitive fields are stored encrypted and never written to the log; the webhook URL is
@@ -121,6 +121,7 @@ Health does not reflect deliveries.
 | The webhook fails with a 3xx status or an egress refusal after a redirect | A redirect is followed only for `GET`, and only to the same host and port. With any other method a 3xx answer fails the delivery. Enter the final URL, for example the `https` one. |
 | NotConfigured: `SMTP security '…' is not one of …` | Pick one of the four `SmtpSecurity` values. |
 | Email fails with "SMTP 'To' address is not configured" | Set `SmtpTo`. |
+| Email fails with "The SMTP server did not offer TLS, so the password was not sent" | The server answered without STARTTLS under `Auto`. Use `SslOnConnect` (port 465) or `StartTls` if the server supports TLS; choose `None` only if sending the password in plaintext is acceptable on your network. |
 | Push never arrives | The user has no push device registered by an app built for these credentials. |
 | `APNs <field> is not configured` | Fill in all four APNs fields. |
 | A send fails with "No notification channel is configured" | Set at least one key field. |

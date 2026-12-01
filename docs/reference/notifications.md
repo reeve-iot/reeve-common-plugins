@@ -13,7 +13,9 @@ applicable channel, runs them in parallel and waits for all of them.
 The webhook, FCM and APNs requests use the host's guarded HTTP client, which checks each request against the granted
 hosts and the address rules of the backend's egress guard.
 
-SMTP goes through MailKit on its own socket. The FCM access token is fetched by the Google auth library from the
+SMTP goes through MailKit on its own socket. Under `SmtpSecurity` `Auto` the client authenticates only once the
+connection is encrypted, so a server, or an attacker on the path, that strips STARTTLS gets a failed send instead of
+the password. The webhook request times out after 30 seconds. The FCM access token is fetched by the Google auth library from the
 service account's `token_uri`.
 
 ## Push routing

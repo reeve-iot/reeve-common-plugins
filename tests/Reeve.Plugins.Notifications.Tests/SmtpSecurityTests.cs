@@ -85,6 +85,55 @@ public sealed class SmtpSecurityTests
         CreatePlugin(SmtpConfig(), Substitute.For<ISmtpClient>()).GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
+    [Fact]
+    public async Task Automatic_security_does_not_send_the_password_over_a_plaintext_connection()
+    {
+        var smtp = Substitute.For<ISmtpClient>();
+        smtp.IsSecure.Returns(false);
+
+        var results = await CreatePlugin(SmtpConfigWithLogin(), smtp).TestNotificationAsync("Title", "Message");
+
+        var result = results.Should().ContainSingle(r => r.ChannelName == "SMTP").Subject;
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("did not offer TLS");
+        await smtp.DidNotReceiveWithAnyArgs().AuthenticateAsync(default(string)!, default(string)!, default);
+        await smtp.DidNotReceiveWithAnyArgs().SendAsync(default(MailKit.SendRequest)!, default);
+    }
+
+    [Fact]
+    public async Task Automatic_security_logs_in_once_the_connection_is_encrypted()
+    {
+        var smtp = Substitute.For<ISmtpClient>();
+        smtp.IsSecure.Returns(true);
+
+        var results = await CreatePlugin(SmtpConfigWithLogin(), smtp).TestNotificationAsync("Title", "Message");
+
+        results.Should().ContainSingle(r => r.ChannelName == "SMTP").Which.Success.Should().BeTrue();
+        await smtp.Received(1).AuthenticateAsync("user", "secret", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Security_none_still_logs_in_over_plaintext_when_chosen_explicitly()
+    {
+        var smtp = Substitute.For<ISmtpClient>();
+        smtp.IsSecure.Returns(false);
+        var config = SmtpConfigWithLogin();
+        config["SmtpSecurity"] = "None";
+
+        var results = await CreatePlugin(config, smtp).TestNotificationAsync("Title", "Message");
+
+        results.Should().ContainSingle(r => r.ChannelName == "SMTP").Which.Success.Should().BeTrue();
+        await smtp.Received(1).AuthenticateAsync("user", "secret", Arg.Any<CancellationToken>());
+    }
+
+    private static Dictionary<string, string> SmtpConfigWithLogin()
+    {
+        var config = SmtpConfig();
+        config["SmtpUsername"] = "user";
+        config["SmtpPassword"] = "secret";
+        return config;
+    }
+
     private static Dictionary<string, string> SmtpConfig() => new()
     {
         ["SmtpHost"] = "smtp.example.com",

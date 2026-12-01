@@ -45,6 +45,13 @@ public sealed class SmtpNotifier
 
             if (!string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(password))
             {
+                if (secureSocketOptions == SecureSocketOptions.Auto && !client.IsSecure)
+                {
+                    throw new InvalidOperationException(
+                        "The SMTP server did not offer TLS, so the password was not sent. Set SmtpSecurity to StartTls or "
+                        + "SslOnConnect for a server that supports TLS, or to None to send the password in plaintext on purpose.");
+                }
+
                 await client.AuthenticateAsync(username, password, cancellationToken);
             }
 
