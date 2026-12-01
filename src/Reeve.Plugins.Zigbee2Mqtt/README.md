@@ -108,6 +108,10 @@ Healthy standby and say nothing about the bridge.
 - Interview requests are not supported.
 - A friendly name that contains `/` together with `+`, `#` or a NUL character cannot be subscribed and is
   skipped with a warning.
+- A command to a device whose id holds `+`, `#`, a NUL character or an empty topic level is refused.
+- A `bridge/devices` snapshot that lists more than 4096 devices is ignored with a warning, an instance tracks
+  at most 4096 devices, and at most 1024 exposes are read per device. An entry that cannot be read is skipped
+  without stopping the rest.
 - A device that leaves the bridge while no replica is connected, or just before a failover or restart, is
   not removed, because the new connection knows only the devices it has seen. Delete it in Reeve.
 
