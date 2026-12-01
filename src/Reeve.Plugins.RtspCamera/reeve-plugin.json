@@ -8,7 +8,7 @@
   "capabilities": [
     "input"
   ],
-  "minBackendVersion": "1.0.0",
+  "minBackendVersion": "1.1.0",
   "permissions": [
     {
       "code": "http.outbound",

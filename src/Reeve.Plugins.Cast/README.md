@@ -10,7 +10,7 @@ app launch.
 - Cast devices reachable from the Reeve backend over TCP, on port 8009 unless a static entry says otherwise.
 - For automatic discovery, the backend must receive mDNS (`_googlecast._tcp`) from the devices' network. Where
   multicast does not cross, for example to another VLAN, list the devices in `StaticDevices` instead.
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later.
 
 ## Installation
 

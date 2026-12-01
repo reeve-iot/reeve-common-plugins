@@ -9,6 +9,14 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Changed
+
+- Every plugin is built against the Reeve 1.1.0 SDK packages (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`,
+  `Reeve.Contracts`, `Reeve.Ble.Decoding`) and `ReeveWorkflow.Abstractions` 1.2.0, so its builds declare
+  `minBackendVersion` 1.1.0 and require Reeve 1.1.0 or later.
+- Releases are packed with `Reeve.PluginDev` 1.1.0, whose signature covers every file of a build
+  (`reeve-build-v1:`), not only the entry assembly.
+
 ### Security
 
 - `esphome`: a node can no longer grow the plugin's memory without limit. Entity listings are accepted only while a
