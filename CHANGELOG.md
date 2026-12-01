@@ -9,15 +9,37 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## zigbee2mqtt 1.2.0 - 2026-12-01
+
 ### Changed
 
-- `zigbee2mqtt`, `ha-mqtt-discovery` and `frigate-events` connect to the broker with their own MQTTnet client
-  instead of the client the backend vended under `mqtt.outbound`. They no longer request `mqtt.outbound` or a broker
-  host, so an install or update asks for neither. The client keeps what the backend's did: a client id per replica,
-  instance and role, reconnects with back-off, resubscription, the birth after resubscription, and an answer to a
-  late will on the status topic. The broker connection is now the plugin's own socket, which the backend's host list
-  and address check do not cover. Zigbee2MQTT and Home Assistant discovery accept a loopback `Host` and connect to
-  it.
+- `zigbee2mqtt` connects to the broker with its own MQTTnet client instead of the client the backend vended under
+  `mqtt.outbound`. It no longer requests `mqtt.outbound` or a broker host, so an install or update asks for
+  neither. The client keeps what the backend's did: a client id per replica, instance and role, reconnects with
+  back-off, resubscription, the birth after resubscription, and an answer to a late will on the status topic. The
+  broker connection is now the plugin's own socket, which the backend's host list and address check do not cover.
+  A loopback `Host` is accepted and connected to.
+
+## ha-mqtt-discovery 1.2.0 - 2026-12-01
+
+### Changed
+
+- `ha-mqtt-discovery` connects to the broker with its own MQTTnet client instead of the client the backend vended under
+  `mqtt.outbound`. It no longer requests `mqtt.outbound` or a broker host, so an install or update asks for
+  neither. The client keeps what the backend's did: a client id per replica, instance and role, reconnects with
+  back-off, resubscription, the birth after resubscription, and an answer to a late will on the status topic. The
+  broker connection is now the plugin's own socket, which the backend's host list and address check do not cover.
+  A loopback `Host` is accepted and connected to.
+
+## frigate-events 1.2.0 - 2026-12-01
+
+### Changed
+
+- `frigate-events` connects to the broker with its own MQTTnet client instead of the client the backend vended under
+  `mqtt.outbound`. It no longer requests `mqtt.outbound` or a broker host, so an install or update asks for
+  neither. The client keeps what the backend's did: a client id per replica, instance and role, reconnects with
+  back-off, resubscription, the birth after resubscription, and an answer to a late will on the status topic. The
+  broker connection is now the plugin's own socket, which the backend's host list and address check do not cover.
 
 ## 1.1.0 - 2026-12-01
 
