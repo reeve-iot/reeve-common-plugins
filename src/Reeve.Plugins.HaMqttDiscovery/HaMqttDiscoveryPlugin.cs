@@ -731,6 +731,26 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
     private string[] ConfigFilters() => [$"{_discoveryPrefix}/+/+/config", $"{_discoveryPrefix}/+/+/+/config"];
 
+    private async Task UnsubscribeDroppedTopicsAsync(CancellationToken cancellationToken)
+    {
+        var dropped = _registry.DrainDroppedTopics();
+        if (dropped.Count == 0) return;
+        foreach (var topic in dropped)
+            _deviceTopics.TryRemove(topic, out _);
+        if (_connection is not { } connection) return;
+        foreach (var topic in dropped)
+        {
+            try
+            {
+                await connection.UnsubscribeAsync(topic, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "[HaDiscovery:{Id}] Could not unsubscribe from topic {Topic}; the next reconnect drops it.", _instanceId, HaLogText.Safe(topic));
+            }
+        }
+    }
+
     private async Task SubscribeDeviceTopicAsync(IMqttConnection connection, string topic, CancellationToken cancellationToken)
     {
         try
@@ -775,10 +795,13 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         if (IsDiscoveryTopic(topic, out var componentType, out var nodeId, out var objectId))
         {
-            if (payload.Length > HaDiscoveryPayload.MaxPayloadChars)
+            var limit = string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase)
+                ? HaDiscoveryPayload.MaxPayloadChars
+                : HaDiscoveryPayload.MaxComponentConfigChars;
+            if (payload.Length > limit)
             {
                 _logger.LogWarning("[HaDiscovery:{Id}] Ignored the discovery config on {Topic}: it is {Length} characters long, over the limit of {Limit}.",
-                    _instanceId, HaLogText.Safe(topic), payload.Length, HaDiscoveryPayload.MaxPayloadChars);
+                    _instanceId, HaLogText.Safe(topic), payload.Length, limit);
                 return;
             }
             if (string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase))
@@ -814,20 +837,35 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         lock (_deviceComponents)
         {
             previous = _deviceComponents.GetValueOrDefault(deviceKey) ?? [];
-            var kept = components.Where(component => component.Config is not null).ToList();
+            var kept = components.Where(component => component.Config is not null)
+                .Select(component => component with { Config = null })
+                .ToList();
+            if (kept.Count > 0 && previous.Count == 0 && _deviceComponents.Count >= MaxDeviceConfigs)
+            {
+                _logger.LogWarning("[HaDiscovery:{Id}] Ignored device discovery config {NodeId}/{ObjectId}: an instance tracks at most {Limit} device configs.",
+                    _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId), MaxDeviceConfigs);
+                return;
+            }
             if (kept.Count > 0) _deviceComponents[deviceKey] = kept;
             else _deviceComponents.Remove(deviceKey);
         }
 
-        foreach (var gone in previous.Where(old => !components.Any(component => component.Config is not null && SameComponent(component, old))))
+        var current = components.Where(component => component.Config is not null)
+            .Select(ComponentIdentity)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var gone in previous.Where(old => !current.Contains(ComponentIdentity(old))))
             await ProcessDiscoveryMessageAsync(gone.Platform, deviceKey, gone.Id, string.Empty, cancellationToken, retained);
         foreach (var component in components.Where(component => component.Config is not null))
             await ProcessDiscoveryMessageAsync(component.Platform, deviceKey, component.Id, component.Config!, cancellationToken, retained);
     }
 
-    private static bool SameComponent(HaDeviceComponent left, HaDeviceComponent right) =>
-        string.Equals(left.Platform, right.Platform, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// The most device-discovery configs an instance remembers. Only each config's component platforms and ids are
+    /// kept, which is all that is needed to tell which components a later config of the device dropped.
+    /// </summary>
+    internal const int MaxDeviceConfigs = 4096;
+
+    private static string ComponentIdentity(HaDeviceComponent component) => $"{component.Platform}\n{component.Id}";
 
     private async Task ProcessStateMessageAsync(
         IReadOnlyList<HaDeviceRegistry.StateSubscriptionEntry> entries, string payload, DateTimeOffset receivedAtUtc, bool retained,
@@ -903,6 +941,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             }
             if (removal.WasRemoved)
             {
+                await UnsubscribeDroppedTopicsAsync(cancellationToken);
                 if (removal.RemovedDeviceSourceId != null)
                 {
                     _logger.LogDebug("[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.", _instanceId, componentType, objectId, removal.RemovedDeviceSourceId);
@@ -994,6 +1033,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 await SubscribeDeviceTopicAsync(connection, newTopic, cancellationToken);
             }
         }
+
+        await UnsubscribeDroppedTopicsAsync(cancellationToken);
 
         if (!fromRetainedFlush && !string.Equals(beforeMap, _channelNumbers.Serialize(), StringComparison.Ordinal))
         {

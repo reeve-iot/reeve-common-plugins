@@ -16,6 +16,8 @@ internal sealed class PluginHarness
 
     public MqttConnectionOptions? Options { get; private set; }
 
+    public IMqttConnection Connection { get; private set; } = null!;
+
     public IReadOnlyList<string> Warnings => logger.Warnings;
 
     public IReadOnlyList<(string SourceId, bool Online)> Availability { get { lock (availability) return availability.ToArray(); } }
@@ -44,6 +46,7 @@ internal sealed class PluginHarness
 
         var connection = Substitute.For<IMqttConnection>();
         connection.IsConnected.Returns(true);
+        harness.Connection = connection;
         connection.When(c => c.PublishAsync(Arg.Any<MqttOutboundMessage>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (harness.published) harness.published.Add((MqttOutboundMessage)call[0]); });
         var egress = Substitute.For<IMqttEgress>();

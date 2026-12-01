@@ -10,8 +10,8 @@ public sealed class HostileDiscoveryTests
     [Fact]
     public void A_device_config_whose_components_would_expand_past_the_limit_is_refused()
     {
-        var builder = new StringBuilder("""{"dev":{"ids":"big","name":""" + "\"" + new string('x', 100_000) + "\"}" + ""","cmps":{""");
-        for (var i = 0; i < 100; i++)
+        var builder = new StringBuilder("""{"dev":{"ids":"big","name":""" + "\"" + new string('x', 10_000) + "\"}" + ""","cmps":{""");
+        for (var i = 0; i < 450; i++)
             builder.Append(i == 0 ? "" : ",").Append($$"""
                 "c{{i}}":{"p":"sensor","x":1}
                 """);

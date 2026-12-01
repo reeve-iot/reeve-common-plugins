@@ -95,7 +95,7 @@ public sealed partial class HaCommandTemplate
     [GeneratedRegex(@"\{\{.*?\}\}", RegexOptions.Singleline, MatchTimeoutMilliseconds)]
     private static partial Regex ExpressionPattern();
 
-    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?\d+(?:\.\d+)?|None|none)?\s*\)\s*", RegexOptions.None, MatchTimeoutMilliseconds)]
+    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?[0-9]+(?:\.[0-9]+)?|None|none)?\s*\)\s*", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex DefaultFilterPattern();
 
     [GeneratedRegex(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$", RegexOptions.None, MatchTimeoutMilliseconds)]

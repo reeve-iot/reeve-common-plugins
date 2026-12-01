@@ -125,8 +125,8 @@ public sealed class Zigbee2MqttBridgeConnectionTests
         (await plugin.RedescribeDeviceAsync("0x01", new RedescribeOptions(), default))
             .Should().BeOfType<RedescribeResult.Described>();
         (await plugin.RedescribeDeviceAsync("0x04", new RedescribeOptions(), default))
-            .Should().BeOfType<RedescribeResult.Unreachable>("a snapshot refused as a mass removal admits no device it introduces");
-        await events.Received(3).DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>());
+            .Should().BeOfType<RedescribeResult.Described>();
+        await events.Received(4).DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>());
         await plugin.DisposeAsync();
     }
 

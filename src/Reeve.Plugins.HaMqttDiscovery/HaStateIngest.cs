@@ -10,8 +10,11 @@ internal static class HaStateIngest
     public const string GreenKey = "color_g";
     public const string BlueKey = "color_b";
 
-    /// <summary>The most state keys kept for one device; keys a device adds beyond it are dropped.</summary>
-    public const int MaxStateKeys = 256;
+    /// <summary>
+    /// The most state keys kept for one device; keys a device adds beyond it are dropped. It leaves room for one key
+    /// per component a device may have, plus the extra keys of JSON states and colours.
+    /// </summary>
+    public const int MaxStateKeys = 2 * HaDeviceRegistry.MaxComponentsPerDevice;
 
     public static bool Apply(
         HaDeviceRegistry.StateSubscriptionEntry entry, string payload, IDictionary<string, string> state, ISet<string>? reported)

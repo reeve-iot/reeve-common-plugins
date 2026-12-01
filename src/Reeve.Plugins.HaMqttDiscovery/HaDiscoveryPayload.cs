@@ -9,8 +9,14 @@ internal static class HaDiscoveryPayload
 {
     private const string TopicBase = "~";
 
-    /// <summary>The largest discovery payload, in UTF-16 characters, that is parsed at all.</summary>
+    /// <summary>The longest device-discovery payload, in characters, that is parsed at all.</summary>
     public const int MaxPayloadChars = 256 * 1024;
+
+    /// <summary>
+    /// The longest config of one component, in characters: a single-component discovery payload, or one component of a
+    /// device-discovery payload once the shared keys are copied into it. Real configs are a few thousand characters.
+    /// </summary>
+    public const int MaxComponentConfigChars = 16 * 1024;
 
     /// <summary>The most components one device-discovery payload may declare.</summary>
     public const int MaxDeviceComponents = 512;
@@ -103,6 +109,11 @@ internal static class HaDiscoveryPayload
             }
 
             var config = component.ToJsonString();
+            if (config.Length > MaxComponentConfigChars)
+            {
+                refusal = $"its component '{HaLogText.Safe(componentId)}' is {config.Length} characters long with the shared keys, over the limit of {MaxComponentConfigChars}";
+                return null;
+            }
             expandedChars += config.Length;
             if (expandedChars > MaxExpandedChars)
             {

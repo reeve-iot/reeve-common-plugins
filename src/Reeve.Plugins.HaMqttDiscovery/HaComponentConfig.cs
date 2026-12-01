@@ -186,25 +186,15 @@ public sealed class HaComponentConfig
             var uniqueId = ReadString(root, "unique_id");
             deviceSourceId ??= uniqueId ?? $"{componentType}_{(string.IsNullOrWhiteSpace(nodeId) ? objectId : $"{nodeId}_{objectId}")}";
 
-            IReadOnlyList<string>? modes = null;
-            if (root.TryGetProperty("modes", out var modesEl) && modesEl.ValueKind == JsonValueKind.Array)
-                modes = modesEl.EnumerateArray().Select(m => m.ValueKind == JsonValueKind.String ? m.GetString()! : m.ToString()).ToList();
+            var modes = ReadOptionList(root, "modes");
 
-            IReadOnlyList<string>? presetModes = null;
-            if (root.TryGetProperty("preset_modes", out var presetModesEl) && presetModesEl.ValueKind == JsonValueKind.Array)
-                presetModes = presetModesEl.EnumerateArray().Select(m => m.ValueKind == JsonValueKind.String ? m.GetString()! : m.ToString()).ToList();
+            var presetModes = ReadOptionList(root, "preset_modes");
 
-            IReadOnlyList<string>? effectList = null;
-            if (root.TryGetProperty("effect_list", out var effectListEl) && effectListEl.ValueKind == JsonValueKind.Array)
-                effectList = effectListEl.EnumerateArray().Select(m => m.ValueKind == JsonValueKind.String ? m.GetString()! : m.ToString()).ToList();
+            var effectList = ReadOptionList(root, "effect_list");
 
-            IReadOnlyList<string>? fanModes = null;
-            if (root.TryGetProperty("fan_modes", out var fanModesEl) && fanModesEl.ValueKind == JsonValueKind.Array)
-                fanModes = fanModesEl.EnumerateArray().Select(m => m.ValueKind == JsonValueKind.String ? m.GetString()! : m.ToString()).ToList();
+            var fanModes = ReadOptionList(root, "fan_modes");
 
-            IReadOnlyList<string>? options = null;
-            if (root.TryGetProperty("options", out var optionsEl) && optionsEl.ValueKind == JsonValueKind.Array)
-                options = optionsEl.EnumerateArray().Select(o => o.ValueKind == JsonValueKind.String ? o.GetString()! : o.ToString()).ToList();
+            var options = ReadOptionList(root, "options");
 
             var availability = ReadAvailability(root);
 
@@ -382,15 +372,32 @@ public sealed class HaComponentConfig
         Dictionary<string, string>? templates = null;
         foreach (var property in root.EnumerateObject())
         {
-            if (property.Value.ValueKind == JsonValueKind.String && property.Name.EndsWith("_template", StringComparison.Ordinal))
-                (templates ??= new Dictionary<string, string>(StringComparer.Ordinal))[property.Name] = property.Value.GetString()!;
+            if (property.Value.ValueKind == JsonValueKind.String && property.Name.EndsWith("_template", StringComparison.Ordinal)
+                && property.Value.GetString() is { Length: <= MaxFieldChars } text)
+                (templates ??= new Dictionary<string, string>(StringComparer.Ordinal))[property.Name] = text;
         }
         return templates ?? EmptyTemplates;
     }
 
+    /// <summary>The longest string read from a config field; a longer value is treated as absent.</summary>
+    public const int MaxFieldChars = HaValueTemplate.MaxTemplateLength;
+
+    /// <summary>The most entries read from a list field such as modes or options.</summary>
+    public const int MaxListEntries = 256;
+
+    /// <summary>The longest entry read from a list field; longer entries are skipped.</summary>
+    public const int MaxListEntryChars = 256;
+
     private static IReadOnlyList<string>? ReadStringList(JsonElement el, string property) =>
         el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.Array
-            ? val.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!).ToList()
+            ? val.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => v.GetString()!)
+                .Where(v => v.Length <= MaxListEntryChars).Take(MaxListEntries).ToList()
+            : null;
+
+    private static IReadOnlyList<string>? ReadOptionList(JsonElement el, string property) =>
+        el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.Array
+            ? val.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String ? v.GetString()! : v.ToString())
+                .Where(v => v.Length <= MaxListEntryChars).Take(MaxListEntries).ToList()
             : null;
 
     private static bool ReadBool(JsonElement el, string property) =>
@@ -432,7 +439,8 @@ public sealed class HaComponentConfig
 
     private static string? ReadString(JsonElement el, string property) =>
         el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.String
-            ? val.GetString()
+            && val.GetString() is { Length: <= MaxFieldChars } text
+            ? text
             : null;
 
     private static double? ReadDouble(JsonElement el, string property) =>

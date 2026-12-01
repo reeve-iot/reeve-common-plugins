@@ -13,7 +13,11 @@ public sealed class HaDeviceRegistry
     public const int MaxComponents = 8192;
 
     private readonly HaChannelNumberMap _channelNumbers;
+    /// <summary>The most state and availability topics one instance subscribes to; further new topics are refused.</summary>
+    public const int MaxTopics = 16384;
+
     private readonly string? _discoveryTopicPrefix;
+    private readonly ConcurrentQueue<string> _droppedTopics = new();
     private int _componentCount;
     private readonly ConcurrentDictionary<string, List<HaComponentConfig>> _deviceComponents = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImmutableArray<StateSubscriptionEntry>> _stateTopicMap = new(StringComparer.Ordinal);
@@ -78,49 +82,66 @@ public sealed class HaDeviceRegistry
         var deviceSourceId = component.DeviceSourceId!;
         var friendlyName = component.DeviceName ?? component.Name ?? deviceSourceId;
 
-        if (!_deviceComponents.TryGetValue(deviceSourceId, out var components))
+        while (true)
         {
-            if (Volatile.Read(ref _componentCount) >= MaxComponents)
-                return null;
-            components = _deviceComponents.GetOrAdd(deviceSourceId, _ => []);
-        }
-
-        lock (components)
-        {
-            var existingIndex = components.FindIndex(c =>
-                (!string.IsNullOrEmpty(component.UniqueId)
-                 && string.Equals(c.UniqueId, component.UniqueId, StringComparison.OrdinalIgnoreCase)) ||
-                (string.Equals(c.ComponentType, component.ComponentType, StringComparison.OrdinalIgnoreCase) &&
-                 string.Equals(c.ObjectId, component.ObjectId, StringComparison.OrdinalIgnoreCase)));
-
-            if (existingIndex >= 0)
+            if (!_deviceComponents.TryGetValue(deviceSourceId, out var components))
             {
-                components[existingIndex] = component;
-            }
-            else
-            {
-                if (components.Count >= MaxComponentsPerDevice || Volatile.Read(ref _componentCount) >= MaxComponents)
-                {
-                    if (components.Count == 0)
-                        _deviceComponents.TryRemove(KeyValuePair.Create(deviceSourceId, components));
+                if (Volatile.Read(ref _componentCount) >= MaxComponents)
                     return null;
-                }
-                components.Add(component);
-                Interlocked.Increment(ref _componentCount);
+                components = _deviceComponents.GetOrAdd(deviceSourceId, _ => []);
             }
 
-            if (string.Equals(component.ComponentType, "switch", StringComparison.OrdinalIgnoreCase))
-                _channelNumbers.GetOrAssign(deviceSourceId, ChannelIdentity(component));
-
-            var refusedTemplates = new List<string>();
-            var refusedTopics = new List<string>();
-            var readingKeys = HaDeviceMapper.ReadingStateKeys(components);
-            var newTopics = BuildRoutesForComponent(component, deviceSourceId, refusedTemplates, readingKeys, refusedTopics);
-            newTopics.AddRange(RekeyReadings(deviceSourceId, readingKeys, except: component));
-            var discovered = HaDeviceMapper.Map(deviceSourceId, friendlyName, deviceSourceId, components.AsReadOnly(), _channelNumbers.ForDevice(deviceSourceId));
-            _discoveredDevices[deviceSourceId] = discovered;
-            return new RegistrationResult(deviceSourceId, discovered, newTopics, refusedTemplates, refusedTopics);
+            lock (components)
+            {
+                // A concurrent removal may have taken this list out of the registry; adding to it would lose the
+                // component and leave the count one too high, so start over with the current list.
+                if (!_deviceComponents.TryGetValue(deviceSourceId, out var current) || !ReferenceEquals(current, components))
+                    continue;
+                return AddOrUpdateLocked(component, deviceSourceId, friendlyName, components);
+            }
         }
+    }
+
+    private RegistrationResult? AddOrUpdateLocked(
+        HaComponentConfig component, string deviceSourceId, string friendlyName, List<HaComponentConfig> components)
+    {
+        var existingIndex = components.FindIndex(c =>
+            (!string.IsNullOrEmpty(component.UniqueId)
+             && string.Equals(c.UniqueId, component.UniqueId, StringComparison.OrdinalIgnoreCase)) ||
+            (string.Equals(c.ComponentType, component.ComponentType, StringComparison.OrdinalIgnoreCase) &&
+             string.Equals(c.ObjectId, component.ObjectId, StringComparison.OrdinalIgnoreCase)));
+
+        if (existingIndex >= 0)
+        {
+            var replaced = components[existingIndex];
+            var replacedKey = ComponentKey(deviceSourceId, replaced);
+            if (!string.Equals(replacedKey, ComponentKey(deviceSourceId, component), StringComparison.OrdinalIgnoreCase))
+                RemoveComponentTopics(deviceSourceId, replacedKey);
+            components[existingIndex] = component;
+        }
+        else
+        {
+            if (components.Count >= MaxComponentsPerDevice || Volatile.Read(ref _componentCount) >= MaxComponents)
+            {
+                if (components.Count == 0)
+                    _deviceComponents.TryRemove(KeyValuePair.Create(deviceSourceId, components));
+                return null;
+            }
+            components.Add(component);
+            Interlocked.Increment(ref _componentCount);
+        }
+
+        if (string.Equals(component.ComponentType, "switch", StringComparison.OrdinalIgnoreCase))
+            _channelNumbers.GetOrAssign(deviceSourceId, ChannelIdentity(component));
+
+        var refusedTemplates = new List<string>();
+        var refusedTopics = new List<string>();
+        var readingKeys = HaDeviceMapper.ReadingStateKeys(components);
+        var newTopics = BuildRoutesForComponent(component, deviceSourceId, refusedTemplates, readingKeys, refusedTopics);
+        newTopics.AddRange(RekeyReadings(deviceSourceId, readingKeys, except: component));
+        var discovered = HaDeviceMapper.Map(deviceSourceId, friendlyName, deviceSourceId, components.AsReadOnly(), _channelNumbers.ForDevice(deviceSourceId));
+        _discoveredDevices[deviceSourceId] = discovered;
+        return new RegistrationResult(deviceSourceId, discovered, newTopics, refusedTemplates, refusedTopics);
     }
 
     public void Remove(string deviceSourceId)
@@ -154,7 +175,8 @@ public sealed class HaDeviceRegistry
                     var updatedIds = availEntry.DeviceSourceIds.Where(id => !string.Equals(id, deviceSourceId, StringComparison.OrdinalIgnoreCase)).ToList();
                     if (updatedIds.Count == 0)
                     {
-                        _availabilityTopicMap.TryRemove(topic, out _);
+                        if (_availabilityTopicMap.TryRemove(topic, out _))
+                            _droppedTopics.Enqueue(topic);
                     }
                     else
                     {
@@ -172,11 +194,29 @@ public sealed class HaDeviceRegistry
             var kept = entries.RemoveAll(e => string.Equals(e.ComponentKey, compKey, StringComparison.OrdinalIgnoreCase));
             if (kept.Length == entries.Length)
                 return;
-            if (kept.IsEmpty
-                    ? _stateTopicMap.TryRemove(KeyValuePair.Create(topic, entries))
-                    : _stateTopicMap.TryUpdate(topic, kept, entries))
+            if (kept.IsEmpty)
+            {
+                if (_stateTopicMap.TryRemove(KeyValuePair.Create(topic, entries)))
+                {
+                    _droppedTopics.Enqueue(topic);
+                    return;
+                }
+            }
+            else if (_stateTopicMap.TryUpdate(topic, kept, entries))
                 return;
         }
+    }
+
+    /// <summary>
+    /// Returns the topics no component reads any more since the last call, so the plugin can unsubscribe from them.
+    /// A topic that was dropped and registered again in the meantime is not returned.
+    /// </summary>
+    internal List<string> DrainDroppedTopics()
+    {
+        var dropped = new HashSet<string>(StringComparer.Ordinal);
+        while (_droppedTopics.TryDequeue(out var topic))
+            dropped.Add(topic);
+        return dropped.Where(topic => !_stateTopicMap.ContainsKey(topic) && !_availabilityTopicMap.ContainsKey(topic)).ToList();
     }
 
     public RemovalResult RemoveComponent(string componentType, string nodeId, string objectId)
@@ -281,7 +321,8 @@ public sealed class HaDeviceRegistry
             HaColorFormat colorFormat = HaColorFormat.None, HaBinaryPayloads? binary = null)
         {
             if (string.IsNullOrWhiteSpace(topic)) return;
-            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix))
+            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix)
+                || (!_stateTopicMap.ContainsKey(topic) && TopicsSubscribed >= MaxTopics))
             {
                 refusedTopics?.Add(topic);
                 return;
@@ -317,7 +358,8 @@ public sealed class HaDeviceRegistry
         void RegisterAvailabilityTopic(string? topic)
         {
             if (string.IsNullOrWhiteSpace(topic)) return;
-            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix))
+            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix)
+                || (!_availabilityTopicMap.ContainsKey(topic) && TopicsSubscribed >= MaxTopics))
             {
                 refusedTopics?.Add(topic);
                 return;
