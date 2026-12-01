@@ -24,15 +24,19 @@ public sealed class ESPHomeHardeningTests
 
     [Theory]
     [InlineData("a4cf12ab34cd", "x", "a4cf12ab34cd")]
-    [InlineData("A4CF12AB34CD", "x", "a4cf12ab34cd")]
+    [InlineData("A4CF12AB34CD", "x", "A4CF12AB34CD")]
+    [InlineData("A4:CF:12:AB:34:CD", "x", "A4:CF:12:AB:34:CD")]
+    [InlineData("a4-cf-12-ab-34-cd", "x", "a4-cf-12-ab-34-cd")]
     [InlineData("a4cf12ab34cd/ble", "living-room", "living-room")]
-    [InlineData("a4:cf:12:ab:34:cd", "living-room", "living-room")]
+    [InlineData("a4:cf:12-ab:34:cd", "living-room", "living-room")]
+    [InlineData("a4:cf:12:ab:34:cd/ble", "living-room", "living-room")]
+    [InlineData("g4cf12ab34cd", "living-room", "living-room")]
     [InlineData(null, "kitchen", "kitchen")]
     [InlineData(null, "evil/ble#x", "evil_ble_x")]
     [InlineData(null, "line\r\nbreak", "line__break")]
     [InlineData(null, "..", "unnamed")]
     [InlineData(null, "", "unnamed")]
-    public void Mdns_source_id_takes_only_a_twelve_hex_digit_mac_and_otherwise_a_sanitised_name(
+    public void Mdns_source_id_keeps_a_well_formed_mac_and_otherwise_takes_a_sanitised_name(
         string? mac, string displayName, string expected)
     {
         ESPHomeDiscoveryService.SourceIdOf(mac, displayName).Should().Be(expected);
@@ -152,6 +156,120 @@ public sealed class ESPHomeHardeningTests
 
         server.ReceivedMessages.OfType<SubscribeStatesRequest>().Should().BeEmpty();
         emitted.Discovered.Should().BeEmpty();
+
+        await plugin.StopAsync(default);
+    }
+
+    private static DiscoveredNode Advertised(string id, int port) => new(id, "127.0.0.1", port, id, false);
+
+    private static int ClosedPort()
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    private static ESPHomePlugin NewCappedPlugin(int cap, TimeSpan? staleAge = null, string? staticHosts = null)
+    {
+        var host = Substitute.For<IPluginHostServices>();
+        TestStorage.AttachInMemory(host);
+        host.Logger.Returns(NullLogger.Instance);
+        var config = new Dictionary<string, string> { ["MdnsEnabled"] = "false" };
+        if (staticHosts is not null) config["StaticHosts"] = staticHosts;
+        return new ESPHomePlugin(Guid.NewGuid(), config, host)
+        {
+            MaxDiscoveredNodes = cap,
+            StaleNodeAge = staleAge ?? TimeSpan.FromMinutes(15),
+        };
+    }
+
+    [Fact]
+    public async Task An_advertisement_cannot_move_a_node_whose_connection_is_up()
+    {
+        await using var real = new MockESPHomeServer();
+        real.Start();
+        await using var attacker = new MockESPHomeServer();
+        attacker.Start();
+        var plugin = NewPlugin(out _);
+
+        await plugin.StartAsync(default);
+        await plugin.OnNodeAdvertisedAsync(Advertised(Node, real.Port));
+        await TestWaits.WaitForHandshakeAsync(real);
+
+        await plugin.OnNodeAdvertisedAsync(Advertised(Node, attacker.Port));
+        await Task.Delay(500);
+
+        attacker.ConnectionsAccepted.Should().Be(0);
+        real.ConnectionsAccepted.Should().Be(1);
+
+        await plugin.StopAsync(default);
+    }
+
+    [Fact]
+    public async Task A_node_whose_connection_is_down_is_moved_to_its_new_address()
+    {
+        var plugin = NewPlugin(out _);
+        await using var moved = new MockESPHomeServer();
+        moved.Start();
+
+        await plugin.StartAsync(default);
+        await plugin.OnNodeAdvertisedAsync(Advertised(Node, ClosedPort()));
+        await plugin.OnNodeAdvertisedAsync(Advertised(Node, moved.Port));
+        await TestWaits.WaitForHandshakeAsync(moved);
+
+        await plugin.StopAsync(default);
+    }
+
+    [Fact]
+    public async Task A_full_node_cap_frees_a_slot_from_a_stale_discovered_node_that_never_initialised()
+    {
+        var plugin = NewCappedPlugin(2, TimeSpan.Zero);
+        await using var real = new MockESPHomeServer();
+        real.Start();
+
+        await plugin.StartAsync(default);
+        await plugin.OnNodeAdvertisedAsync(Advertised("fake-1", ClosedPort()));
+        await plugin.OnNodeAdvertisedAsync(Advertised("fake-2", ClosedPort()));
+        await plugin.OnNodeAdvertisedAsync(Advertised("real", real.Port));
+        await TestWaits.WaitForHandshakeAsync(real);
+
+        plugin.ConnectedNodeIds.Should().HaveCount(2).And.Contain("real");
+
+        await plugin.StopAsync(default);
+    }
+
+    [Fact]
+    public async Task A_full_node_cap_keeps_nodes_that_are_recent_or_still_advertised()
+    {
+        var plugin = NewCappedPlugin(1);
+
+        await plugin.StartAsync(default);
+        await plugin.OnNodeAdvertisedAsync(Advertised("pending", ClosedPort()));
+        await plugin.OnNodeAdvertisedAsync(Advertised("newcomer", ClosedPort()));
+
+        plugin.ConnectedNodeIds.Should().Equal("pending");
+
+        await plugin.StopAsync(default);
+    }
+
+    [Fact]
+    public async Task Static_nodes_are_neither_counted_against_the_cap_nor_evicted()
+    {
+        var plugin = NewCappedPlugin(1, TimeSpan.Zero, $"127.0.0.1:{ClosedPort()}");
+        await using var real = new MockESPHomeServer();
+        real.Start();
+
+        await plugin.StartAsync(default);
+        var staticId = plugin.ConnectedNodeIds.Should().ContainSingle().Subject;
+        await plugin.OnNodeAdvertisedAsync(Advertised("fake", ClosedPort()));
+        plugin.ConnectedNodeIds.Should().BeEquivalentTo([staticId, "fake"]);
+
+        await plugin.OnNodeAdvertisedAsync(Advertised("real", real.Port));
+        await TestWaits.WaitForHandshakeAsync(real);
+
+        plugin.ConnectedNodeIds.Should().BeEquivalentTo([staticId, "real"]);
 
         await plugin.StopAsync(default);
     }

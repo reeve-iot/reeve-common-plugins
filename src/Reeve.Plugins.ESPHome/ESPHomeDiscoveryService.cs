@@ -89,14 +89,25 @@ public sealed class ESPHomeDiscoveryService
     internal const int MaxResultsPerScan = 256;
     private const int MaxNameLength = 64;
 
-    internal static string SourceIdOf(string? mac, string displayName)
+    // A MAC in any usual form (12 hex digits, optionally with ':' or '-' between bytes) is kept as advertised, so a
+    // node keeps the id it had before. Anything else, which could carry '/' or '#' into derived source ids, falls back
+    // to the sanitised display name.
+    internal static string SourceIdOf(string? mac, string displayName) =>
+        mac is not null && IsMac(mac) ? mac : SanitizeName(displayName);
+
+    internal static bool IsMac(string value)
     {
-        if (mac is { Length: 12 } && mac.All(char.IsAsciiHexDigit))
+        if (value.Length == 12) return value.All(char.IsAsciiHexDigit);
+        if (value.Length != 17) return false;
+        var separator = value[2];
+        if (separator is not (':' or '-')) return false;
+        for (var i = 0; i < value.Length; i++)
         {
-            return mac.ToLowerInvariant();
+            var ok = i % 3 == 2 ? value[i] == separator : char.IsAsciiHexDigit(value[i]);
+            if (!ok) return false;
         }
 
-        return SanitizeName(displayName);
+        return true;
     }
 
     internal static string SanitizeName(string? name)

@@ -73,9 +73,10 @@ The plugin makes no HTTP calls; the native API is raw TCP.
 
 ## Devices and capabilities
 
-The node id is the `mac` value of the node's mDNS record, lower-cased (its advertised name when the record has
-none or the value is not 12 hex digits; `/`, `#`, `+` and control characters in the name become `_`), or the host
-for a static node. Entities appear as devices with the source id `<node>/<object_id>`:
+The node id is the `mac` value of the node's mDNS record as advertised, when it is a MAC (12 hex digits, optionally
+with `:` or `-` between bytes); otherwise, or when the record has none, its advertised name, with `/`, `#`, `+` and
+control characters replaced by `_`. A static node's id is its host. Entities appear as devices with the source id
+`<node>/<object_id>`:
 
 | ESPHome entity | Reeve device |
 |---|---|
@@ -91,7 +92,14 @@ for a static node. Entities appear as devices with the source id `<node>/<object
 Limits that keep a misbehaving node, or an attacker on the LAN or in Bluetooth range, from exhausting the host:
 an entity whose object id has characters outside `A-Z a-z 0-9 _ -` (or is longer than 128) is skipped; a node that
 lists more than 1024 entities is disconnected before it is initialised; each Bluetooth proxy keeps at most 512 BLE
-devices, dropping the least recently heard one; and at most 256 mDNS-discovered nodes are connected per instance.
+devices, dropping the least recently heard one; and at most 256 mDNS-discovered nodes are connected per instance
+(static nodes do not count). When that cap is full, a discovered node that never completed a handshake and has not
+been advertised for 15 minutes gives up its slot to a newly advertised node.
+
+mDNS is unauthenticated, and these checks do not make it trustworthy. An answer that names a known node at a new
+address moves the node only while its current connection is down: a node that really moved drops its old
+connection, and the next scan reconnects it at the new address. A node without an API encryption key can still be
+impersonated by any host that answers at its address; set a key on every node you rely on.
 
 Sensors and binary sensors of another device class are not imported but stay listed in *Observed devices*,
 and `ExportUnknownDevices` imports them as *Unknown* devices. Text sensors and other entity types are ignored.
