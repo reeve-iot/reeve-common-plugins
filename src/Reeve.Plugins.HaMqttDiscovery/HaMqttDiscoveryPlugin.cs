@@ -42,6 +42,17 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly object _retainedConfigsLock = new();
     private readonly Dictionary<string, IReadOnlyList<HaDeviceComponent>> _deviceComponents = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<(string Type, string Node, string Object, string Payload)>> _retainedConfigs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The number of configs in <see cref="_retainedConfigs"/>, kept under <see cref="_retainedConfigsLock"/>. Every
+    /// path that adds or removes an entry updates it; a device's list leaves the dictionary only once it is empty,
+    /// or with all others in a clear.
+    /// </summary>
+    private int _retainedConfigCount;
+    private bool _retainedOverflowLogged;
+
+    /// <summary>The most discovery configs buffered across all devices while retained bursts settle.</summary>
+    internal const int MaxRetainedConfigs = HaDeviceRegistry.MaxComponents;
     private readonly HashSet<string> _retainedRemovalTombstones = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RetainedBurst> _retainedBurstDevices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RetainedDevicePhase> _retainedDevicePhases = new(StringComparer.OrdinalIgnoreCase);
@@ -687,6 +698,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         lock (_retainedConfigsLock)
         {
             _retainedConfigs.Clear();
+            _retainedConfigCount = 0;
+            _retainedOverflowLogged = false;
             _retainedRemovalTombstones.Clear();
             _retainedBurstDevices.Clear();
             _retainedDevicePhases.Clear();
@@ -983,15 +996,23 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             var phase = _retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live);
             if (!fromRetainedFlush && (retained || phase != RetainedDevicePhase.Live))
             {
-                if (!_retainedConfigs.TryGetValue(deviceId, out var buffered))
-                    _retainedConfigs[deviceId] = buffered = [];
+                var existing = _retainedConfigs.GetValueOrDefault(deviceId);
+                var old = existing?.FindIndex(item => Matches(item, componentType, nodeId, objectId)) ?? -1;
+                if (old < 0 && !HasRetainedRoomLocked(componentType, nodeId, objectId)) return;
+                if (existing is null)
+                    _retainedConfigs[deviceId] = existing = [];
+                var buffered = existing;
                 if (!_retainedBurstDevices.TryGetValue(deviceId, out var burst))
                     _retainedBurstDevices[deviceId] = burst = new RetainedBurst(_timeProvider.GetUtcNow() + _retainedSettleMaximum);
                 _retainedDevicePhases[deviceId] = phase == RetainedDevicePhase.Flushing
                     ? RetainedDevicePhase.Flushing : RetainedDevicePhase.Buffering;
-                var old = buffered.FindIndex(item => item.Type.Equals(componentType, StringComparison.OrdinalIgnoreCase) && item.Node.Equals(nodeId, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(objectId, StringComparison.OrdinalIgnoreCase));
                 var value = (componentType, nodeId, objectId, payload);
-                if (old >= 0) buffered[old] = value; else buffered.Add(value);
+                if (old >= 0) buffered[old] = value;
+                else
+                {
+                    buffered.Add(value);
+                    _retainedConfigCount++;
+                }
                 burst.Unflushed = true;
                 if (phase != RetainedDevicePhase.Flushing)
                 {
@@ -1058,10 +1079,17 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     {
         lock (_retainedConfigsLock)
         {
-            if (!_retainedConfigs.TryGetValue(deviceId, out var buffered))
-                _retainedConfigs[deviceId] = buffered = [];
-            var old = buffered.FindIndex(item => Matches(item, config.Type, config.Node, config.Object));
-            if (old >= 0) buffered[old] = config; else buffered.Add(config);
+            var existing = _retainedConfigs.GetValueOrDefault(deviceId);
+            var old = existing?.FindIndex(item => Matches(item, config.Type, config.Node, config.Object)) ?? -1;
+            if (old < 0 && !HasRetainedRoomLocked(config.Type, config.Node, config.Object)) return;
+            if (existing is null)
+                _retainedConfigs[deviceId] = existing = [];
+            if (old >= 0) existing[old] = config;
+            else
+            {
+                existing.Add(config);
+                _retainedConfigCount++;
+            }
             if (!_retainedBurstDevices.ContainsKey(deviceId))
                 _retainedBurstDevices[deviceId] = new RetainedBurst(_timeProvider.GetUtcNow()) { Settled = true };
             if (_retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live) != RetainedDevicePhase.Flushing)
@@ -1231,13 +1259,47 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private void RemoveQueuedComponent(string deviceId, string type, string node, string obj)
     {
         if (!_retainedConfigs.TryGetValue(deviceId, out var queued)) return;
-        queued.RemoveAll(item => item.Type.Equals(type, StringComparison.OrdinalIgnoreCase) &&
-            item.Node.Equals(node, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(obj, StringComparison.OrdinalIgnoreCase));
+        ForgetRetainedLocked(queued.RemoveAll(item => item.Type.Equals(type, StringComparison.OrdinalIgnoreCase) &&
+            item.Node.Equals(node, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(obj, StringComparison.OrdinalIgnoreCase)));
         if (queued.Count > 0) return;
         _retainedConfigs.Remove(deviceId);
         if (_retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live) != RetainedDevicePhase.Buffering) return;
         _retainedBurstDevices.Remove(deviceId);
         _retainedDevicePhases.Remove(deviceId);
+    }
+
+    private bool HasRetainedRoomLocked(string type, string node, string obj)
+    {
+        if (_retainedConfigCount < MaxRetainedConfigs) return true;
+        if (!_retainedOverflowLogged)
+        {
+            _retainedOverflowLogged = true;
+            _logger.LogWarning("[HaDiscovery:{Id}] Dropped discovery config {ComponentType}/{NodeId}/{ObjectId}: at most {Limit} configs are buffered while retained configs settle.",
+                _instanceId, HaLogText.Safe(type), HaLogText.Safe(node), HaLogText.Safe(obj), MaxRetainedConfigs);
+        }
+        return false;
+    }
+
+    private void ForgetRetainedLocked(int removed)
+    {
+        _retainedConfigCount -= removed;
+        if (_retainedConfigCount == 0) _retainedOverflowLogged = false;
+    }
+
+    internal int RetainedConfigCount
+    {
+        get
+        {
+            lock (_retainedConfigsLock) return _retainedConfigCount;
+        }
+    }
+
+    internal int RetainedConfigsActuallyBuffered
+    {
+        get
+        {
+            lock (_retainedConfigsLock) return _retainedConfigs.Values.Sum(list => list.Count);
+        }
     }
 
     private static bool Matches((string Type, string Node, string Object, string Payload) item, string type, string node, string obj) =>
@@ -1310,7 +1372,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 {
                     if (_retainedConfigs.TryGetValue(deviceId, out var buffered))
                     {
-                        foreach (var item in configSnapshot) buffered.Remove(item);
+                        foreach (var item in configSnapshot)
+                        {
+                            if (buffered.Remove(item)) ForgetRetainedLocked(1);
+                        }
                         if (buffered.Count == 0) _retainedConfigs.Remove(deviceId);
                     }
                     if (_retainedConfigs.ContainsKey(deviceId)) { completed = false; continue; }

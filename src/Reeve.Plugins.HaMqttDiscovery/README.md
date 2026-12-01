@@ -172,7 +172,9 @@ Health is per replica. With several replicas, only one holds the broker connecti
   - a device config longer than 262,144 characters, with more than 512 components, or whose components add
     up to more than 4,194,304 characters;
   - components beyond 512 per device or 8192 per instance, device configs beyond 4096 per instance, and state
-    and availability topics beyond 16,384 per instance.
+    and availability topics beyond 16,384 per instance;
+  - configs beyond 8192 buffered across all devices while retained configs settle. A config that replaces one
+    already buffered is always taken.
 
   Text fields and templates longer than 4096 characters are treated as absent, and list fields such as modes
   and options keep at most 256 entries of at most 256 characters. A device keeps at most 1024 state keys.
