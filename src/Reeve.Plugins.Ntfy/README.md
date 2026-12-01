@@ -13,7 +13,7 @@ Title and message may carry any UTF-8 text.
 
 ## Requirements
 
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later.
 - An ntfy server that accepts publishes to the topic, anonymously or with an access token or a username and
   password.
 

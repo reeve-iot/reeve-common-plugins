@@ -3,9 +3,9 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
-    <ReeveSdkVersion>1.0.0</ReeveSdkVersion>
+    <ReeveSdkVersion>1.1.0</ReeveSdkVersion>
     <ReeveTestKitVersion>1.0.0</ReeveTestKitVersion>
-    <ReeveWorkflowVersion>1.1.1</ReeveWorkflowVersion>
+    <ReeveWorkflowVersion>1.2.0</ReeveWorkflowVersion>
   </PropertyGroup>
 
   <ItemGroup Label="Reeve SDK">
