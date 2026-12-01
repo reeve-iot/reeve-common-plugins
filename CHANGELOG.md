@@ -7,15 +7,10 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
-## Unreleased
+## 1.1.0 - 2026-12-01
 
 ### Changed
 
-- Every plugin is built against the Reeve 1.1.0 SDK packages (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`,
-  `Reeve.Contracts`, `Reeve.Ble.Decoding`) and `ReeveWorkflow.Abstractions` 1.2.0, so its builds declare
-  `minBackendVersion` 1.1.0 and require Reeve 1.1.0 or later.
-- Releases are packed with `Reeve.PluginDev` 1.1.0, whose signature covers every file of a build
-  (`reeve-build-v1:`), not only the entry assembly.
 - Every plugin is built against the Reeve 1.1.0 SDK packages (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`,
   `Reeve.Contracts`, `Reeve.Ble.Decoding`) and `ReeveWorkflow.Abstractions` 1.2.0, so its builds declare
   `minBackendVersion` 1.1.0 and require Reeve 1.1.0 or later.
