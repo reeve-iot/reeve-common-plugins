@@ -55,6 +55,14 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private HashSet<string> _friendlyNames = new(StringComparer.Ordinal);
     private readonly HashSet<string> _slashSubscriptions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _invalidSlashNamesLogged = new(StringComparer.Ordinal);
+
+    /// <summary>The most exposes read for one device; a definition with more is classified on the first ones.</summary>
+    internal const int MaxExposesPerDevice = 1024;
+
+    /// <summary>The most devices a bridge/devices snapshot may list; a longer snapshot is ignored whole.</summary>
+    internal const int MaxDevicesPerSnapshot = 4096;
+
+    private const int MaxInvalidSlashNamesRemembered = 256;
     private int _forceRediscovery;
     private bool _massDeletionWarningLogged;
 
@@ -449,6 +457,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         Volatile.Write(ref _hasBridgeDevicesSnapshot, 0);
         _friendlyNames = new HashSet<string>(StringComparer.Ordinal);
         _slashSubscriptions.Clear();
+        _invalidSlashNamesLogged.Clear();
         _massDeletionWarningLogged = false;
     }
 
@@ -550,7 +559,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             throw new MqttNotConnectedException("MQTT client is not connected.");
         }
 
-        var sanitizedSourceId = SanitizeMqttTopicName(deviceSourceId);
+        var sanitizedSourceId = ValidateMqttTopicName(deviceSourceId);
 
         await publishLock.WaitAsync(cancellationToken);
         try
@@ -567,14 +576,23 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private static string SanitizeMqttTopicName(string topicName)
+    internal static string ValidateMqttTopicName(string topicName)
     {
         if (string.IsNullOrWhiteSpace(topicName))
         {
             throw new ArgumentException("MQTT topic name cannot be null or empty.", nameof(topicName));
         }
 
-        return topicName.Trim().Replace("+", "").Replace("#", "");
+        var trimmed = topicName.Trim();
+        if (trimmed.IndexOfAny(['+', '#', '\0']) >= 0 || trimmed.StartsWith('/') || trimmed.EndsWith('/')
+            || trimmed.Contains("//", StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "The device id cannot be used in an MQTT topic: it holds a wildcard (+ or #), a NUL character or an empty topic level.",
+                nameof(topicName));
+        }
+
+        return trimmed;
     }
 
     public PluginHealthReport GetHealth()
@@ -761,7 +779,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             if (doc.RootElement.ValueKind == JsonValueKind.Object
                 && doc.RootElement.TryGetProperty("action", out var actionEl))
             {
-                actionValue = actionEl.GetString();
+                actionValue = actionEl.ValueKind == JsonValueKind.String ? actionEl.GetString() : null;
             }
         }
         catch (JsonException)
@@ -887,6 +905,13 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return;
         }
 
+        if (devicesElement.GetArrayLength() > MaxDevicesPerSnapshot)
+        {
+            logger.LogWarning("[{InstanceId}] Ignoring bridge/devices snapshot that lists {Count} devices, over the limit of {Limit}.",
+                instanceId, devicesElement.GetArrayLength(), MaxDevicesPerSnapshot);
+            return;
+        }
+
         Volatile.Write(ref _hasBridgeDevicesSnapshot, 1);
 
         if (Interlocked.Exchange(ref _forceRediscovery, 0) != 0) _discoveryFingerprints.Clear();
@@ -902,7 +927,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                 snapshotNames.Add(routeName.Trim());
             }
 
-            var discovered = ParseTypedDiscoveredDevice(element);
+            var discovered = TryParseTypedDiscoveredDevice(element);
             if (discovered is not null)
             {
                 parsedDevices.Add((element, discovered));
@@ -919,7 +944,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var knownNonCoordinators = _knownDevices.Where(pair => pair.Value is not DiscoveredCoordinatorDevice).ToArray();
         var missingNonCoordinators = knownNonCoordinators.Count(pair => !presentIds.Contains(pair.Key));
         var coordinatorOnly = devicesElement.GetArrayLength() == 1 &&
-            ParseTypedDiscoveredDevice(devicesElement[0]) is DiscoveredCoordinatorDevice && missingNonCoordinators >= 2;
+            TryParseTypedDiscoveredDevice(devicesElement[0]) is DiscoveredCoordinatorDevice && missingNonCoordinators >= 2;
         var massRemoval = knownNonCoordinators.Length >= 3 && missingNonCoordinators > knownNonCoordinators.Length / 2;
         var rejectRemoval = missingNonCoordinators > 0 && (coordinatorOnly || massRemoval);
         if (rejectRemoval)
@@ -931,7 +956,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             }
             var merged = new ConcurrentDictionary<string, TypedDiscoveredDevice>(
                 Volatile.Read(ref _latestBridgeDevices), StringComparer.Ordinal);
-            foreach (var (_, discovered) in parsedDevices) merged[discovered.SourceId] = discovered;
+            foreach (var (_, discovered) in parsedDevices)
+            {
+                if (_knownDevices.ContainsKey(discovered.SourceId)) merged[discovered.SourceId] = discovered;
+            }
             Volatile.Write(ref _latestBridgeDevices, merged);
         }
         else
@@ -945,6 +973,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         foreach (var (element, discovered) in parsedDevices)
         {
+            if (rejectRemoval && !_knownDevices.ContainsKey(discovered.SourceId)) continue;
             var fingerprint = CreateDiscoveryFingerprint(element, discovered);
             if (_discoveryFingerprints.TryGetValue(discovered.SourceId, out var previous) && CryptographicOperations.FixedTimeEquals(previous, fingerprint))
             {
@@ -980,7 +1009,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var typeElement)) return Task.CompletedTask;
-        var type = typeElement.GetString();
+        var type = typeElement.ValueKind == JsonValueKind.String ? typeElement.GetString() : null;
         if (type is not ("device_leave" or "device_joined" or "device_announce")) return Task.CompletedTask;
         var data = root.TryGetProperty("data", out var nested) && nested.ValueKind == JsonValueKind.Object ? nested : root;
         var id = TryReadString(data, "ieee_address");
@@ -1099,7 +1128,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (string.IsNullOrWhiteSpace(added) || added.IndexOfAny(['+', '#', '\0']) >= 0)
             {
-                if (_invalidSlashNamesLogged.Add(added))
+                if (_invalidSlashNamesLogged.Count < MaxInvalidSlashNamesRemembered && _invalidSlashNamesLogged.Add(added))
                 {
                     logger.LogWarning("[Zigbee2Mqtt:{InstanceId}] Skipping friendly name that cannot be used in MQTT filters.", instanceId);
                 }
@@ -1130,6 +1159,19 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
+    private TypedDiscoveredDevice? TryParseTypedDiscoveredDevice(JsonElement element)
+    {
+        try
+        {
+            return ParseTypedDiscoveredDevice(element);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or FormatException or JsonException)
+        {
+            logger.LogWarning("[{InstanceId}] Skipping a bridge/devices entry that could not be read: {Reason}", instanceId, ex.Message);
+            return null;
+        }
+    }
+
     public static TypedDiscoveredDevice? ParseTypedDiscoveredDevice(JsonElement element)
     {
         if (element.ValueKind != JsonValueKind.Object)
@@ -1138,7 +1180,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var type = TryReadString(element, "type");
-        var model = element.TryGetProperty("definition", out var def) && def.TryGetProperty("model", out var m) ? m.GetString() : null;
+        var model = element.TryGetProperty("definition", out var def) ? TryReadString(def, "model") : null;
 
         var sourceId = TryReadString(element, "ieee_address") ?? TryReadString(element, "friendly_name");
         var sourceTopic = TryReadString(element, "friendly_name") ?? sourceId;
@@ -1175,6 +1217,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static void ParseFlatExposesRecursive(JsonElement element, List<FlatExpose> result)
     {
+        if (result.Count >= MaxExposesPerDevice)
+        {
+            return;
+        }
+
         if (element.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in element.EnumerateArray())
@@ -1205,14 +1252,14 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         var type = TryReadString(element, "type");
         var label = TryReadString(element, "label") ?? BuildDisplayName(property);
-        var access = element.TryGetProperty("access", out var accessEl) && accessEl.TryGetInt32(out var accessVal) ? accessVal : 0;
+        var access = TryReadInt32(element, "access") ?? 0;
         var unit = TryReadString(element, "unit");
 
         var endpoint = TryReadString(element, "endpoint");
 
-        double? min = element.TryGetProperty("value_min", out var minEl) && minEl.TryGetDouble(out var minVal) ? minVal : null;
-        double? max = element.TryGetProperty("value_max", out var maxEl) && maxEl.TryGetDouble(out var maxVal) ? maxVal : null;
-        double? step = element.TryGetProperty("value_step", out var stepEl) && stepEl.TryGetDouble(out var stepVal) ? stepVal : null;
+        var min = TryReadFiniteDouble(element, "value_min");
+        var max = TryReadFiniteDouble(element, "value_max");
+        var step = TryReadFiniteDouble(element, "value_step");
 
         var values = ParseAllowedValues(element);
 
@@ -1244,7 +1291,8 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return MapLight(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "local_temperature" && exposes.Any(e2 => e2.Property == "occupied_heating_setpoint" || e2.Property == "current_heating_setpoint")))
+        if (exposes.Any(e => e.Property == "local_temperature")
+            && exposes.Any(e => e.Property is "occupied_heating_setpoint" or "current_heating_setpoint"))
         {
             return MapClimate(sourceId, friendlyName, sourceTopic, exposes);
         }
@@ -2158,13 +2206,26 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static string? TryReadString(JsonElement element, string propertyName)
     {
-        if (!element.TryGetProperty(propertyName, out var prop) || prop.ValueKind != JsonValueKind.String)
+        if (element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(propertyName, out var prop) || prop.ValueKind != JsonValueKind.String)
         {
             return null;
         }
 
         return prop.GetString();
     }
+
+    private static int? TryReadInt32(JsonElement element, string propertyName) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(propertyName, out var prop)
+        && prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var value)
+            ? value
+            : null;
+
+    private static double? TryReadFiniteDouble(JsonElement element, string propertyName) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(propertyName, out var prop)
+        && prop.ValueKind == JsonValueKind.Number && prop.TryGetDouble(out var value) && double.IsFinite(value)
+            ? value
+            : null;
 
     public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
     {
