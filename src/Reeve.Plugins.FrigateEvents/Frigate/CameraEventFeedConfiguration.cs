@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace Reeve.Plugins.FrigateEvents.Frigate;
 
@@ -22,6 +23,17 @@ public sealed record CameraEventFeedConfiguration(
     public const string CameraKeyKey = "FrigateCameraName";
     public const string SoundDetectionKey = "SoundDetection";
     public const string ReportMotionKey = "ReportMotion";
+
+    /// <summary>Prints every member but the broker password, which shows only whether one is set.</summary>
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append(CultureInfo.InvariantCulture,
+            $"MqttHost = {MqttHost}, MqttPort = {MqttPort}, MqttUsername = {MqttUsername}, ");
+        builder.Append(MqttPassword is null ? "MqttPassword = , " : "MqttPassword = ***, ");
+        builder.Append(CultureInfo.InvariantCulture,
+            $"MqttUseTls = {MqttUseTls}, TopicPrefix = {TopicPrefix}, CameraKey = {CameraKey}, SoundDetection = {SoundDetection}, ReportMotion = {ReportMotion}");
+        return true;
+    }
 
     public const int DefaultMqttPort = 1883;
     public const string DefaultTopicPrefix = "frigate";

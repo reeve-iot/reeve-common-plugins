@@ -9,6 +9,25 @@ internal static class HaDiscoveryPayload
 {
     private const string TopicBase = "~";
 
+    /// <summary>The longest device-discovery payload, in characters, that is parsed at all.</summary>
+    public const int MaxPayloadChars = 256 * 1024;
+
+    /// <summary>
+    /// The longest config of one component, in characters: a single-component discovery payload, or one component of a
+    /// device-discovery payload once the shared keys are copied into it. Real configs are a few thousand characters.
+    /// </summary>
+    public const int MaxComponentConfigChars = 16 * 1024;
+
+    /// <summary>The most components one device-discovery payload may declare.</summary>
+    public const int MaxDeviceComponents = 512;
+
+    /// <summary>
+    /// The most characters the per-component configs split out of one device-discovery payload may add up to. Each
+    /// component gets its own copy of the shared keys, so a small payload with many components could otherwise
+    /// expand into gigabytes.
+    /// </summary>
+    public const int MaxExpandedChars = 4 * 1024 * 1024;
+
     public static JsonDocument? Expand(string json)
     {
         if (JsonNode.Parse(json) is not JsonObject root)
@@ -34,8 +53,17 @@ internal static class HaDiscoveryPayload
         return JsonDocument.Parse(buffer.WrittenMemory);
     }
 
-    public static IReadOnlyList<HaDeviceComponent>? SplitDevice(string json)
+    public static IReadOnlyList<HaDeviceComponent>? SplitDevice(string json) => SplitDevice(json, out _);
+
+    public static IReadOnlyList<HaDeviceComponent>? SplitDevice(string json, out string? refusal)
     {
+        refusal = null;
+        if (json.Length > MaxPayloadChars)
+        {
+            refusal = $"it is {json.Length} characters long, over the limit of {MaxPayloadChars}";
+            return null;
+        }
+
         JsonObject? root;
         try
         {
@@ -51,8 +79,14 @@ internal static class HaDiscoveryPayload
         Rename(root, ComponentKeys);
         if (root["components"] is not JsonObject components)
             return null;
+        if (components.Count > MaxDeviceComponents)
+        {
+            refusal = $"it declares {components.Count} components, over the limit of {MaxDeviceComponents}";
+            return null;
+        }
 
         var result = new List<HaDeviceComponent>();
+        long expandedChars = 0;
         foreach (var (componentId, node) in components)
         {
             if (node is not JsonObject component)
@@ -74,7 +108,20 @@ internal static class HaDiscoveryPayload
                     component[key] = shared.DeepClone();
             }
 
-            result.Add(new HaDeviceComponent(platform, componentId, component.ToJsonString()));
+            var config = component.ToJsonString();
+            if (config.Length > MaxComponentConfigChars)
+            {
+                refusal = $"its component '{HaLogText.Safe(componentId)}' is {config.Length} characters long with the shared keys, over the limit of {MaxComponentConfigChars}";
+                return null;
+            }
+            expandedChars += config.Length;
+            if (expandedChars > MaxExpandedChars)
+            {
+                refusal = $"its components expand to more than {MaxExpandedChars} characters";
+                return null;
+            }
+
+            result.Add(new HaDeviceComponent(platform, componentId, config));
         }
 
         return result;

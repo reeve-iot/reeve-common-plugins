@@ -16,9 +16,27 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   `minBackendVersion` 1.1.0 and require Reeve 1.1.0 or later.
 - Releases are packed with `Reeve.PluginDev` 1.1.0, whose signature covers every file of a build
   (`reeve-build-v1:`), not only the entry assembly.
+- Every plugin is built against the Reeve 1.1.0 SDK packages (`Reeve.PluginAbstractions`, `Reeve.PluginAuthoring`,
+  `Reeve.Contracts`, `Reeve.Ble.Decoding`) and `ReeveWorkflow.Abstractions` 1.2.0, so its builds declare
+  `minBackendVersion` 1.1.0 and require Reeve 1.1.0 or later.
+- Releases are packed with `Reeve.PluginDev` 1.1.0, whose signature covers every file of a build
+  (`reeve-build-v1:`), not only the entry assembly.
 
 ### Security
 
+- `ha-mqtt-discovery`: a publisher on the broker can no longer exhaust the host's memory or CPU. Discovery payloads
+  are capped in size, a device config at 512 components, and the instance at 8192 components, 4096 device configs,
+  16384 subscribed topics and 8192 buffered retained configs. Templates over 4096 characters are refused. The value
+  template pattern no longer backtracks exponentially, and every pattern has a match timeout. State and availability
+  topics with wildcards, a leading `$`, or another component's config topic are refused. A component without
+  `unique_id` no longer replaces another one, and a moved `unique_id` drops the old topics. A `DiscoveryPrefix` with
+  `+`, `#` or a leading `$` is refused.
+- `zigbee2mqtt`: expose classification is linear instead of quadratic. Exposes are capped at 1024 per device,
+  snapshots at 4096 devices and known devices at 4096. One malformed `bridge/devices` entry, including a coordinator
+  with `"definition": null`, is skipped instead of dropping the whole snapshot. A `/set` topic with `+`, `#`, NUL or
+  an empty level is refused instead of silently stripped.
+- `frigate-events`: `CameraEventFeedConfiguration.ToString()` no longer prints the broker password. Over-long event
+  strings are dropped, at most 32 zones are read, and the audio dedupe evicts the oldest sound when full.
 - `notifications`: with SMTP security `Auto` (the default), the SMTP password is sent only once the connection is
   encrypted. A server that offers no STARTTLS now fails the send instead of receiving the password in cleartext;
   choose `None` explicitly to keep a plaintext server. Webhook requests are disposed and time out after 30 s.

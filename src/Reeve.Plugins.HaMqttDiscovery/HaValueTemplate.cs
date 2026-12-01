@@ -17,7 +17,28 @@ internal sealed partial class HaValueTemplate
         _filters = filters;
     }
 
+    /// <summary>The longest template, in characters, that is parsed; longer ones are refused unread.</summary>
+    public const int MaxTemplateLength = 4096;
+
+    private const int MatchTimeoutMilliseconds = 250;
+
     public static bool TryParse(string template, out HaValueTemplate? parsed)
+    {
+        parsed = null;
+        if (template.Length > MaxTemplateLength)
+            return false;
+        try
+        {
+            return TryParseCore(template, out parsed);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            parsed = null;
+            return false;
+        }
+    }
+
+    private static bool TryParseCore(string template, out HaValueTemplate? parsed)
     {
         parsed = null;
         var match = TemplatePattern().Match(template.Trim());
@@ -33,8 +54,10 @@ internal sealed partial class HaValueTemplate
                 path.Add(new PathSegment(segment.Groups["quoted"].Value, null));
             else if (segment.Groups["dquoted"].Success)
                 path.Add(new PathSegment(segment.Groups["dquoted"].Value, null));
+            else if (int.TryParse(segment.Groups["index"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var index))
+                path.Add(new PathSegment(null, index));
             else
-                path.Add(new PathSegment(null, int.Parse(segment.Groups["index"].Value, CultureInfo.InvariantCulture)));
+                return false;
         }
 
         var filters = new List<Filter>();
@@ -164,13 +187,13 @@ internal sealed partial class HaValueTemplate
 
     private sealed record Filter(FilterKind Kind, double? Argument);
 
-    [GeneratedRegex("""^\{\{\s*(?<root>value_json|value)(?<path>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|"[^"]*"|\d+)\s*\])*)\s*(?<filters>(?:\|\s*[a-z_]+\s*(?:\([^()]*\))?\s*)*)\}\}$""")]
+    [GeneratedRegex("""^\{\{\s*(?<root>value_json|value)(?<path>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|"[^"]*"|[0-9]+)\s*\])*)\s*(?<filters>(?:\|\s*[a-z_]+(?:\s*\([^()]*\))?\s*)*)\}\}$""", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex TemplatePattern();
 
-    [GeneratedRegex("""\.(?<name>[A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'(?<quoted>[^']*)'|"(?<dquoted>[^"]*)"|(?<index>\d+))\s*\]""")]
+    [GeneratedRegex("""\.(?<name>[A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'(?<quoted>[^']*)'|"(?<dquoted>[^"]*)"|(?<index>[0-9]+))\s*\]""", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex SegmentPattern();
 
-    [GeneratedRegex("""\|\s*(?<filter>[a-z_]+)\s*(?:\((?<arg>[^()]*)\))?""")]
+    [GeneratedRegex("""\|\s*(?<filter>[a-z_]+)\s*(?:\((?<arg>[^()]*)\))?""", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex FilterPattern();
 }
 

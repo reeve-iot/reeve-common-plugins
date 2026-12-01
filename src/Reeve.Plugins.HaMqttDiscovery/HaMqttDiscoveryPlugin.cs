@@ -42,6 +42,17 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly object _retainedConfigsLock = new();
     private readonly Dictionary<string, IReadOnlyList<HaDeviceComponent>> _deviceComponents = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<(string Type, string Node, string Object, string Payload)>> _retainedConfigs = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The number of configs in <see cref="_retainedConfigs"/>, kept under <see cref="_retainedConfigsLock"/>. Every
+    /// path that adds or removes an entry updates it; a device's list leaves the dictionary only once it is empty,
+    /// or with all others in a clear.
+    /// </summary>
+    private int _retainedConfigCount;
+    private bool _retainedOverflowLogged;
+
+    /// <summary>The most discovery configs buffered across all devices while retained bursts settle.</summary>
+    internal const int MaxRetainedConfigs = HaDeviceRegistry.MaxComponents;
     private readonly HashSet<string> _retainedRemovalTombstones = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RetainedBurst> _retainedBurstDevices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RetainedDevicePhase> _retainedDevicePhases = new(StringComparer.OrdinalIgnoreCase);
@@ -99,7 +110,6 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _timeProvider = timeProvider;
         _logger = hostServices.Logger;
         _settingsStore = hostServices.TryGet<ISettingsStoreAccess>();
-        _registry = new HaDeviceRegistry(_channelNumbers);
         _tenureCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
         _tenureToken = _tenureCts.Token;
 
@@ -113,6 +123,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                     ? "Host: a loopback address such as localhost is closed to plugin egress; enter the broker's network address."
                     : null;
         _discoveryPrefix = (config.TryGetValue("DiscoveryPrefix", out var dp) ? dp : "homeassistant").Trim('/');
+        _hostProblem ??= DiscoveryPrefixProblem(_discoveryPrefix);
+        _registry = new HaDeviceRegistry(_channelNumbers, _discoveryPrefix);
         _username = config.TryGetValue("Username", out var u) && !string.IsNullOrWhiteSpace(u) ? u : null;
         _password = config.TryGetValue("Password", out var pw) && !string.IsNullOrWhiteSpace(pw) ? pw : null;
         _ownership = hostServices.TryGet<IPluginConnectionOwnership>();
@@ -130,6 +142,11 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             ? TimeSpan.FromSeconds(maximumSeconds)
             : TimeSpan.FromSeconds(30);
     }
+
+    internal static string? DiscoveryPrefixProblem(string prefix) =>
+        prefix.IndexOfAny(['+', '#', '\0']) >= 0 || prefix.StartsWith('$')
+            ? "DiscoveryPrefix: enter a plain topic prefix such as homeassistant, without the MQTT wildcards + or # and not starting with $."
+            : null;
 
     private static bool IsLoopback(string address) =>
         string.Equals(address, "localhost", StringComparison.OrdinalIgnoreCase)
@@ -681,6 +698,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         lock (_retainedConfigsLock)
         {
             _retainedConfigs.Clear();
+            _retainedConfigCount = 0;
+            _retainedOverflowLogged = false;
             _retainedRemovalTombstones.Clear();
             _retainedBurstDevices.Clear();
             _retainedDevicePhases.Clear();
@@ -692,7 +711,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _deviceTopics.Clear();
         _deviceStateCache.Clear();
         _awaitingSave.Clear();
-        _registry = new HaDeviceRegistry(_channelNumbers);
+        _registry = new HaDeviceRegistry(_channelNumbers, _discoveryPrefix);
     }
 
     private async Task StopRetainedWorkAsync()
@@ -724,6 +743,26 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             : Task.CompletedTask;
 
     private string[] ConfigFilters() => [$"{_discoveryPrefix}/+/+/config", $"{_discoveryPrefix}/+/+/+/config"];
+
+    private async Task UnsubscribeDroppedTopicsAsync(CancellationToken cancellationToken)
+    {
+        var dropped = _registry.DrainDroppedTopics();
+        if (dropped.Count == 0) return;
+        foreach (var topic in dropped)
+            _deviceTopics.TryRemove(topic, out _);
+        if (_connection is not { } connection) return;
+        foreach (var topic in dropped)
+        {
+            try
+            {
+                await connection.UnsubscribeAsync(topic, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogDebug(ex, "[HaDiscovery:{Id}] Could not unsubscribe from topic {Topic}; the next reconnect drops it.", _instanceId, HaLogText.Safe(topic));
+            }
+        }
+    }
 
     private async Task SubscribeDeviceTopicAsync(IMqttConnection connection, string topic, CancellationToken cancellationToken)
     {
@@ -769,6 +808,15 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         if (IsDiscoveryTopic(topic, out var componentType, out var nodeId, out var objectId))
         {
+            var limit = string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase)
+                ? HaDiscoveryPayload.MaxPayloadChars
+                : HaDiscoveryPayload.MaxComponentConfigChars;
+            if (payload.Length > limit)
+            {
+                _logger.LogWarning("[HaDiscovery:{Id}] Ignored the discovery config on {Topic}: it is {Length} characters long, over the limit of {Limit}.",
+                    _instanceId, HaLogText.Safe(topic), payload.Length, limit);
+                return;
+            }
             if (string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase))
                 await ProcessDeviceDiscoveryMessageAsync(nodeId, objectId, payload, cancellationToken, retained);
             else
@@ -785,10 +833,14 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         IReadOnlyList<HaDeviceComponent> components = [];
         if (!string.IsNullOrWhiteSpace(payload) && payload.Trim() is not ("{}" or "null"))
         {
-            if (HaDiscoveryPayload.SplitDevice(payload) is not { } split)
+            if (HaDiscoveryPayload.SplitDevice(payload, out var refusal) is not { } split)
             {
-                _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse device discovery config {NodeId}/{ObjectId}: it needs a 'cmps' map whose components each name their platform.",
-                    _instanceId, nodeId, objectId);
+                if (refusal is not null)
+                    _logger.LogWarning("[HaDiscovery:{Id}] Ignored device discovery config {NodeId}/{ObjectId}: {Refusal}.",
+                        _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId), refusal);
+                else
+                    _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse device discovery config {NodeId}/{ObjectId}: it needs a 'cmps' map whose components each name their platform.",
+                        _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
                 return;
             }
             components = split;
@@ -798,20 +850,35 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         lock (_deviceComponents)
         {
             previous = _deviceComponents.GetValueOrDefault(deviceKey) ?? [];
-            var kept = components.Where(component => component.Config is not null).ToList();
+            var kept = components.Where(component => component.Config is not null)
+                .Select(component => component with { Config = null })
+                .ToList();
+            if (kept.Count > 0 && previous.Count == 0 && _deviceComponents.Count >= MaxDeviceConfigs)
+            {
+                _logger.LogWarning("[HaDiscovery:{Id}] Ignored device discovery config {NodeId}/{ObjectId}: an instance tracks at most {Limit} device configs.",
+                    _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId), MaxDeviceConfigs);
+                return;
+            }
             if (kept.Count > 0) _deviceComponents[deviceKey] = kept;
             else _deviceComponents.Remove(deviceKey);
         }
 
-        foreach (var gone in previous.Where(old => !components.Any(component => component.Config is not null && SameComponent(component, old))))
+        var current = components.Where(component => component.Config is not null)
+            .Select(ComponentIdentity)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var gone in previous.Where(old => !current.Contains(ComponentIdentity(old))))
             await ProcessDiscoveryMessageAsync(gone.Platform, deviceKey, gone.Id, string.Empty, cancellationToken, retained);
         foreach (var component in components.Where(component => component.Config is not null))
             await ProcessDiscoveryMessageAsync(component.Platform, deviceKey, component.Id, component.Config!, cancellationToken, retained);
     }
 
-    private static bool SameComponent(HaDeviceComponent left, HaDeviceComponent right) =>
-        string.Equals(left.Platform, right.Platform, StringComparison.OrdinalIgnoreCase)
-        && string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
+    /// <summary>
+    /// The most device-discovery configs an instance remembers. Only each config's component platforms and ids are
+    /// kept, which is all that is needed to tell which components a later config of the device dropped.
+    /// </summary>
+    internal const int MaxDeviceConfigs = 4096;
+
+    private static string ComponentIdentity(HaDeviceComponent component) => $"{component.Platform}\n{component.Id}";
 
     private async Task ProcessStateMessageAsync(
         IReadOnlyList<HaDeviceRegistry.StateSubscriptionEntry> entries, string payload, DateTimeOffset receivedAtUtc, bool retained,
@@ -887,9 +954,11 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             }
             if (removal.WasRemoved)
             {
+                await UnsubscribeDroppedTopicsAsync(cancellationToken);
                 if (removal.RemovedDeviceSourceId != null)
                 {
                     _logger.LogDebug("[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.", _instanceId, componentType, objectId, removal.RemovedDeviceSourceId);
+                    _deviceStateCache.TryRemove(removal.RemovedDeviceSourceId, out _);
                     await _hostServices.DeviceEvents.DeviceRemovedAsync(removal.RemovedDeviceSourceId, cancellationToken);
                 }
                 else if (removal.UpdatedDevice != null)
@@ -905,7 +974,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         if (component is null)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse discovery config for {ComponentType}/{NodeId}/{ObjectId}.",
-                _instanceId, componentType, nodeId, objectId);
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
             return;
         }
         if (component.ComponentType == "light" && string.Equals(component.Schema, "template", StringComparison.OrdinalIgnoreCase))
@@ -927,15 +996,23 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             var phase = _retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live);
             if (!fromRetainedFlush && (retained || phase != RetainedDevicePhase.Live))
             {
-                if (!_retainedConfigs.TryGetValue(deviceId, out var buffered))
-                    _retainedConfigs[deviceId] = buffered = [];
+                var existing = _retainedConfigs.GetValueOrDefault(deviceId);
+                var old = existing?.FindIndex(item => Matches(item, componentType, nodeId, objectId)) ?? -1;
+                if (old < 0 && !HasRetainedRoomLocked(componentType, nodeId, objectId)) return;
+                if (existing is null)
+                    _retainedConfigs[deviceId] = existing = [];
+                var buffered = existing;
                 if (!_retainedBurstDevices.TryGetValue(deviceId, out var burst))
                     _retainedBurstDevices[deviceId] = burst = new RetainedBurst(_timeProvider.GetUtcNow() + _retainedSettleMaximum);
                 _retainedDevicePhases[deviceId] = phase == RetainedDevicePhase.Flushing
                     ? RetainedDevicePhase.Flushing : RetainedDevicePhase.Buffering;
-                var old = buffered.FindIndex(item => item.Type.Equals(componentType, StringComparison.OrdinalIgnoreCase) && item.Node.Equals(nodeId, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(objectId, StringComparison.OrdinalIgnoreCase));
                 var value = (componentType, nodeId, objectId, payload);
-                if (old >= 0) buffered[old] = value; else buffered.Add(value);
+                if (old >= 0) buffered[old] = value;
+                else
+                {
+                    buffered.Add(value);
+                    _retainedConfigCount++;
+                }
                 burst.Unflushed = true;
                 if (phase != RetainedDevicePhase.Flushing)
                 {
@@ -947,11 +1024,22 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         }
         var beforeMap = _channelNumbers.Serialize();
         var result = _registry.AddOrUpdate(component);
-        if (result is null) return;
+        if (result is null)
+        {
+            _logger.LogWarning("[HaDiscovery:{Id}] Ignored {ComponentType}/{ObjectId} of {DeviceId}: a device may have at most {PerDevice} components and an instance at most {Total}.",
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(component.DeviceSourceId),
+                HaDeviceRegistry.MaxComponentsPerDevice, HaDeviceRegistry.MaxComponents);
+            return;
+        }
+        foreach (var refusedTopic in result.RefusedTopics ?? [])
+        {
+            _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the topic {Topic} is not subscribed to, because it holds an MQTT wildcard, starts with $ or is a discovery config topic.",
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(result.DeviceSourceId), HaLogText.Safe(refusedTopic));
+        }
         foreach (var refused in result.RefusedTemplates)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the template {Template} is not supported, so the value it covers is not read or sent.",
-                _instanceId, componentType, objectId, result.DeviceSourceId, refused);
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(result.DeviceSourceId), HaLogText.Safe(refused));
         }
 
         foreach (var newTopic in result.NewTopics)
@@ -966,6 +1054,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 await SubscribeDeviceTopicAsync(connection, newTopic, cancellationToken);
             }
         }
+
+        await UnsubscribeDroppedTopicsAsync(cancellationToken);
 
         if (!fromRetainedFlush && !string.Equals(beforeMap, _channelNumbers.Serialize(), StringComparison.Ordinal))
         {
@@ -989,10 +1079,17 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     {
         lock (_retainedConfigsLock)
         {
-            if (!_retainedConfigs.TryGetValue(deviceId, out var buffered))
-                _retainedConfigs[deviceId] = buffered = [];
-            var old = buffered.FindIndex(item => Matches(item, config.Type, config.Node, config.Object));
-            if (old >= 0) buffered[old] = config; else buffered.Add(config);
+            var existing = _retainedConfigs.GetValueOrDefault(deviceId);
+            var old = existing?.FindIndex(item => Matches(item, config.Type, config.Node, config.Object)) ?? -1;
+            if (old < 0 && !HasRetainedRoomLocked(config.Type, config.Node, config.Object)) return;
+            if (existing is null)
+                _retainedConfigs[deviceId] = existing = [];
+            if (old >= 0) existing[old] = config;
+            else
+            {
+                existing.Add(config);
+                _retainedConfigCount++;
+            }
             if (!_retainedBurstDevices.ContainsKey(deviceId))
                 _retainedBurstDevices[deviceId] = new RetainedBurst(_timeProvider.GetUtcNow()) { Settled = true };
             if (_retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live) != RetainedDevicePhase.Flushing)
@@ -1162,13 +1259,47 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private void RemoveQueuedComponent(string deviceId, string type, string node, string obj)
     {
         if (!_retainedConfigs.TryGetValue(deviceId, out var queued)) return;
-        queued.RemoveAll(item => item.Type.Equals(type, StringComparison.OrdinalIgnoreCase) &&
-            item.Node.Equals(node, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(obj, StringComparison.OrdinalIgnoreCase));
+        ForgetRetainedLocked(queued.RemoveAll(item => item.Type.Equals(type, StringComparison.OrdinalIgnoreCase) &&
+            item.Node.Equals(node, StringComparison.OrdinalIgnoreCase) && item.Object.Equals(obj, StringComparison.OrdinalIgnoreCase)));
         if (queued.Count > 0) return;
         _retainedConfigs.Remove(deviceId);
         if (_retainedDevicePhases.GetValueOrDefault(deviceId, RetainedDevicePhase.Live) != RetainedDevicePhase.Buffering) return;
         _retainedBurstDevices.Remove(deviceId);
         _retainedDevicePhases.Remove(deviceId);
+    }
+
+    private bool HasRetainedRoomLocked(string type, string node, string obj)
+    {
+        if (_retainedConfigCount < MaxRetainedConfigs) return true;
+        if (!_retainedOverflowLogged)
+        {
+            _retainedOverflowLogged = true;
+            _logger.LogWarning("[HaDiscovery:{Id}] Dropped discovery config {ComponentType}/{NodeId}/{ObjectId}: at most {Limit} configs are buffered while retained configs settle.",
+                _instanceId, HaLogText.Safe(type), HaLogText.Safe(node), HaLogText.Safe(obj), MaxRetainedConfigs);
+        }
+        return false;
+    }
+
+    private void ForgetRetainedLocked(int removed)
+    {
+        _retainedConfigCount -= removed;
+        if (_retainedConfigCount == 0) _retainedOverflowLogged = false;
+    }
+
+    internal int RetainedConfigCount
+    {
+        get
+        {
+            lock (_retainedConfigsLock) return _retainedConfigCount;
+        }
+    }
+
+    internal int RetainedConfigsActuallyBuffered
+    {
+        get
+        {
+            lock (_retainedConfigsLock) return _retainedConfigs.Values.Sum(list => list.Count);
+        }
     }
 
     private static bool Matches((string Type, string Node, string Object, string Payload) item, string type, string node, string obj) =>
@@ -1241,7 +1372,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 {
                     if (_retainedConfigs.TryGetValue(deviceId, out var buffered))
                     {
-                        foreach (var item in configSnapshot) buffered.Remove(item);
+                        foreach (var item in configSnapshot)
+                        {
+                            if (buffered.Remove(item)) ForgetRetainedLocked(1);
+                        }
                         if (buffered.Count == 0) _retainedConfigs.Remove(deviceId);
                     }
                     if (_retainedConfigs.ContainsKey(deviceId)) { completed = false; continue; }
