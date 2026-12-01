@@ -92,6 +92,8 @@ Health does not reflect deliveries; failed posts are in the backend log.
 | The setup form says Discord rejected the webhook (HTTP 401 or 404) | The webhook was deleted or the token in the URL is wrong. Copy the URL again from Discord. |
 | Alerts are not posted | Check that the instance is running and that `settings` and `http.outbound` are granted; the backend log names the alert and the reason. |
 | Alerts arrive late after a burst | Discord is rate-limiting the webhook; posts wait up to 30 seconds per attempt. |
+| A post fails with "WebhookUrl is not an https://discord.com/api/webhooks/... URL" | The stored URL was set outside the setup flow and does not match the webhook pattern, for example `http://`. Run the setup flow again. |
+| `@everyone` or a role mention in a message does not ping anyone | Intended: posts never ping. Mention text written by devices or automations must not notify the whole server. |
 
 ## How it works
 

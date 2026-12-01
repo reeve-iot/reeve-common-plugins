@@ -22,6 +22,8 @@ internal static class DiscordWebhookPoster
     {
         if (!config.TryGetValue("WebhookUrl", out var webhookUrl) || string.IsNullOrEmpty(webhookUrl))
             return new DiscordPostResult(false, "WebhookUrl is not configured.");
+        if (!DiscordWebhookPluginFactory.IsDiscordWebhookUrl(webhookUrl))
+            return new DiscordPostResult(false, DiscordWebhookPluginFactory.NotADiscordWebhookUrl);
 
         var displayName = config.TryGetValue("DisplayName", out var dn) && !string.IsNullOrEmpty(dn) ? dn : "Reeve";
         var avatarUrl = config.TryGetValue("AvatarUrl", out var av) && !string.IsNullOrEmpty(av) ? av : null;

@@ -19,7 +19,7 @@ public sealed class WireFormatGoldenTests
         string shape, string? avatarUrl, string? embedTitle, int? embedColor)
     {
         var handler = new BodyCapture();
-        var config = new Dictionary<string, string> { ["WebhookUrl"] = "https://discord.test/api/webhooks/1/t" };
+        var config = new Dictionary<string, string> { ["WebhookUrl"] = "https://discord.com/api/webhooks/1/t" };
         if (avatarUrl is not null) config["AvatarUrl"] = avatarUrl;
 
         var result = await DiscordWebhookPoster.PostAsync(new HttpClient(handler), config, Content, embedTitle, embedColor, CancellationToken.None);
@@ -37,7 +37,7 @@ public sealed class WireFormatGoldenTests
         var handler = new BodyCapture();
         var config = new Dictionary<string, string>
         {
-            ["WebhookUrl"] = "https://discord.test/api/webhooks/1/t",
+            ["WebhookUrl"] = "https://discord.com/api/webhooks/1/t",
             ["DisplayName"] = "",
             ["AvatarUrl"] = "",
         };
@@ -46,6 +46,36 @@ public sealed class WireFormatGoldenTests
 
         result.Success.Should().BeTrue();
         handler.Body.Should().Be(PosterGolden[shape]);
+    }
+
+    [Fact]
+    public async Task Mentions_in_the_text_ping_nobody()
+    {
+        var handler = new BodyCapture();
+        var config = new Dictionary<string, string> { ["WebhookUrl"] = "https://discord.com/api/webhooks/1/t" };
+
+        var result = await DiscordWebhookPoster.PostAsync(
+            new HttpClient(handler), config, "@everyone the door is open", null, null, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        handler.Body.Should().EndWith(@",""allowed_mentions"":{""parse"":[]}}");
+    }
+
+    [Theory]
+    [InlineData("http://discord.com/api/webhooks/1/t")]
+    [InlineData("https://discord.com.evil.test/api/webhooks/1/t")]
+    [InlineData("https://discord.com/api/webhooks/1/t?wait=true#x")]
+    [InlineData("https://example.com/api/webhooks/1/t")]
+    public async Task Poster_refuses_a_stored_url_that_is_not_a_discord_webhook(string webhookUrl)
+    {
+        var handler = new BodyCapture();
+        var config = new Dictionary<string, string> { ["WebhookUrl"] = webhookUrl };
+
+        var result = await DiscordWebhookPoster.PostAsync(new HttpClient(handler), config, Content, null, null, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Error.Should().Contain("nothing was posted");
+        handler.Body.Should().BeNull();
     }
 
     [Theory]
@@ -58,18 +88,18 @@ public sealed class WireFormatGoldenTests
         body.Should().Be(avatarUrl is null ? NullContentGolden : NullContentAvatarGolden);
     }
 
-    private const string NullContentGolden = @"{""username"":""Reeve"",""avatar_url"":null,""content"":null}";
-    private const string NullContentAvatarGolden = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""content"":null}";
+    private const string NullContentGolden = @"{""username"":""Reeve"",""avatar_url"":null,""content"":null,""allowed_mentions"":{""parse"":[]}}";
+    private const string NullContentAvatarGolden = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""content"":null,""allowed_mentions"":{""parse"":[]}}";
 
     private static readonly IReadOnlyDictionary<string, string> PosterGolden = new Dictionary<string, string>
     {
-        ["plain"] = @"{""username"":""Reeve"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}",
-        ["plain-avatar"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}",
-        ["embed"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}]}",
-        ["embed-avatar"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}]}",
-        ["embed-color"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}]}",
-        ["embed-avatar-color"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}]}",
-        ["embed-color-zero"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":0}]}",
+        ["plain"] = @"{""username"":""Reeve"",""avatar_url"":null,""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""allowed_mentions"":{""parse"":[]}}",
+        ["plain-avatar"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""content"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""allowed_mentions"":{""parse"":[]}}",
+        ["embed"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-avatar"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok""}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-color"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-avatar-color"] = @"{""username"":""Reeve"",""avatar_url"":""https://cdn.test/a.png"",""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":65280}],""allowed_mentions"":{""parse"":[]}}",
+        ["embed-color-zero"] = @"{""username"":""Reeve"",""avatar_url"":null,""embeds"":[{""title"":""Alert"",""description"":""h\u00E9 \u0022\u003Cb\u003E\u0022 \u0026 ok"",""color"":0}],""allowed_mentions"":{""parse"":[]}}",
     };
 
     internal sealed class BodyCapture : HttpMessageHandler

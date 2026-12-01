@@ -52,6 +52,8 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
 
         if (!config.TryGetValue("WebhookUrl", out var webhookUrl) || string.IsNullOrEmpty(webhookUrl))
             return Result(false, $"Discord webhook plugin instance '{instanceId}' has no WebhookUrl configured.");
+        if (!DiscordWebhookPluginFactory.IsDiscordWebhookUrl(webhookUrl))
+            return Result(false, DiscordWebhookPluginFactory.NotADiscordWebhookUrl);
 
         var displayName = config.TryGetValue("DisplayName", out var dn) && !string.IsNullOrEmpty(dn)
             ? dn : "Reeve";

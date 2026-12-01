@@ -16,6 +16,11 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
         RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex DiscordWebhookUrlRegex();
 
+    internal static bool IsDiscordWebhookUrl(string url) => DiscordWebhookUrlRegex().IsMatch(url);
+
+    internal const string NotADiscordWebhookUrl =
+        "WebhookUrl is not an https://discord.com/api/webhooks/... URL, so nothing was posted. Enter the webhook URL again.";
+
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
 
     public string PluginTypeId => TypeId;
