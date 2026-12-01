@@ -131,9 +131,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             ? "Host: enter the address of the MQTT broker your devices publish to."
             : Uri.CheckHostName(_host) == UriHostNameType.Unknown
                 ? "Host: enter just the broker's address, e.g. 192.168.1.20, with no mqtt://, port or path. The port goes in Port."
-                : IsLoopback(_host)
-                    ? "Host: a loopback address such as localhost names the Reeve backend itself, not a broker; enter the broker's network address."
-                    : null;
+                : null;
         _discoveryPrefix = (config.TryGetValue("DiscoveryPrefix", out var dp) ? dp : "homeassistant").Trim('/');
         _hostProblem ??= DiscoveryPrefixProblem(_discoveryPrefix);
         _commandTopics = HaCommandTopicPolicy.Create(
@@ -162,11 +160,6 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         prefix.IndexOfAny(['+', '#', '\0']) >= 0 || prefix.StartsWith('$')
             ? "DiscoveryPrefix: enter a plain topic prefix such as homeassistant, without the MQTT wildcards + or # and not starting with $."
             : null;
-
-    private static bool IsLoopback(string address) =>
-        string.Equals(address, "localhost", StringComparison.OrdinalIgnoreCase)
-        || address.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-        || (System.Net.IPAddress.TryParse(address, out var ip) && System.Net.IPAddress.IsLoopback(ip));
 
     private bool IsFollower => _ownership is not null && !_holdsLease;
 

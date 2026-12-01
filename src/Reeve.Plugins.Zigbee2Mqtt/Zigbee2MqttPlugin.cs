@@ -132,21 +132,9 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return null;
         }
 
-        var address = raw is ['[', .., ']'] ? raw[1..^1] : raw;
-        if (IsLoopback(address))
-        {
-            error = $"{Zigbee2MqttPluginFactory.HostKey}: a loopback address such as localhost names the Reeve backend itself, not a broker; enter the broker's network address.";
-            return null;
-        }
-
         error = null;
-        return address;
+        return raw is ['[', .., ']'] ? raw[1..^1] : raw;
     }
-
-    private static bool IsLoopback(string address) =>
-        string.Equals(address, "localhost", StringComparison.OrdinalIgnoreCase)
-        || address.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
-        || (System.Net.IPAddress.TryParse(address, out var ip) && System.Net.IPAddress.IsLoopback(ip));
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {

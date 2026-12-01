@@ -337,9 +337,6 @@ public sealed class Zigbee2MqttIngestLeaseTests
     [InlineData("")]
     [InlineData("mqtt://broker.local")]
     [InlineData("broker.local:1884")]
-    [InlineData("localhost")]
-    [InlineData("127.0.0.1")]
-    [InlineData("[::1]")]
     public async Task A_missing_or_malformed_broker_address_is_not_configured_and_takes_no_lease(string? host)
     {
         var config = new Dictionary<string, string> { ["TopicPrefix"] = "zigbee2mqtt" };
@@ -353,6 +350,19 @@ public sealed class Zigbee2MqttIngestLeaseTests
         health.Message.Should().Contain("Host");
         replica.Ownership.AcquireAttempts.Should().Be(0);
         replica.Egress.Created.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("localhost", "localhost")]
+    [InlineData("127.0.0.1", "127.0.0.1")]
+    [InlineData("[::1]", "::1")]
+    public async Task A_loopback_broker_the_owner_typed_is_connected_to(string host, string connected)
+    {
+        await using var replica = Create(config: new Dictionary<string, string> { ["Host"] = host });
+
+        await replica.Plugin.StartAsync(CancellationToken.None);
+
+        replica.Egress.Options.Single().Host.Should().Be(connected);
     }
 
     [Fact]

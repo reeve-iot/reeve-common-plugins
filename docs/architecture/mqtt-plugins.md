@@ -23,8 +23,8 @@ read. With TLS on, the broker's certificate is checked against the CA file when 
 the backend's trust (`IHostTlsTrust`). The backend process never resumes a TLS session, so neither does the client.
 
 Both plugins connect to the broker the owner typed into `Host`. They request no permission and no host for it: the
-connection is the plugin's own socket, so neither the backend's host list nor its address check applies. A loopback
-`Host` is still refused by the plugin.
+connection is the plugin's own socket, so neither the backend's host list nor its address check applies. The plugin
+connects to whatever address the owner typed, a loopback one included.
 
 ## Who connects and ingests
 

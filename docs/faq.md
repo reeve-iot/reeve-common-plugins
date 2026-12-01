@@ -16,9 +16,9 @@ requires Reeve 1.0.0; releases built against the 1.1.0 SDK require Reeve 1.1.0.
 
 ### An HTTP or MQTT plugin cannot reach a service on the Reeve machine
 
-**Cause.** Loopback addresses such as `localhost` and `127.0.0.1` are closed to plugin HTTP and MQTT. Zigbee2MQTT and
-Home Assistant discovery refuse a loopback `Host` as not configured, and the backend refuses the connection for the
-others.
+**Cause.** Loopback addresses such as `localhost` and `127.0.0.1` are closed to plugin HTTP. An MQTT plugin connects
+to a loopback broker, but `localhost` names the replica itself, so it reaches a broker only where one runs beside
+every replica.
 
 **Fix.** Enter the service's network address, one every backend replica can reach, and grant its host.
 

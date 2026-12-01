@@ -313,10 +313,7 @@ public sealed class IngestOwnershipTests
     [InlineData("")]
     [InlineData("mqtt://broker.local")]
     [InlineData("broker.local:1883")]
-    [InlineData("localhost")]
-    [InlineData("127.0.0.1")]
-    [InlineData("[::1]")]
-    public async Task A_broker_host_that_is_missing_loopback_or_not_a_bare_address_is_not_configured(string? host)
+    public async Task A_broker_host_that_is_missing_or_not_a_bare_address_is_not_configured(string? host)
     {
         var board = new LeaseBoard();
         await using var replica = Replica.Create(board, host: host);

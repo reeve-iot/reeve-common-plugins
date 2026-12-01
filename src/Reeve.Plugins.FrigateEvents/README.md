@@ -10,8 +10,8 @@ One instance follows one Frigate camera.
 ## Requirements
 
 - Reeve 1.1.0 or later, with the camera already added.
-- A Frigate that publishes to an MQTT broker the Reeve backend can reach. Give the broker's network
-  name or IP: a loopback address such as `localhost` names the backend itself.
+- A Frigate that publishes to an MQTT broker the Reeve backend can reach. A loopback address such
+  as `localhost` names the backend replica itself.
 - For sounds: the Frigate camera's stream has the `audio` role, with the sounds you want under `listen`.
 - For motion: Frigate's `motion.mqtt_off_delay` set to about 5 seconds (Frigate's default is 30).
 

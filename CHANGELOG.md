@@ -16,8 +16,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   host, so an install or update asks for neither. The client keeps what the backend's did: a client id per replica,
   instance and role, reconnects with back-off, resubscription, the birth after resubscription, and an answer to a
   late will on the status topic. The broker connection is now the plugin's own socket, which the backend's host list
-  and address check do not cover; a loopback broker address is still refused by Zigbee2MQTT and Home Assistant
-  discovery.
+  and address check do not cover. Zigbee2MQTT and Home Assistant discovery accept a loopback `Host` and connect to
+  it.
 
 ## 1.1.0 - 2026-12-01
 

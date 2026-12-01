@@ -11,8 +11,8 @@ One instance is one bridge, identified by its topic prefix on one broker.
 
 - Reeve 1.1.0 or later.
 - A running Zigbee2MQTT bridge and the MQTT broker it publishes to. Reeve ships no broker of its own.
-- The Reeve backend must reach the broker over the network. A loopback address such as `localhost` is refused,
-  so the broker has to be addressed by its network name or IP.
+- Every Reeve backend replica must reach the broker at the address in `Host`. A loopback address such as `localhost`
+  names the replica itself.
 
 ## Installation
 
@@ -37,7 +37,7 @@ How long a missing device is kept before it is removed (see [Removed devices](#r
 minutes. The plugin reads `RemovalGraceMinutes` (whole minutes above 0) when the instance configuration holds
 that key, but the form does not offer it.
 
-An empty `Host`, a `Host` with a scheme, port or path, or a loopback `Host` makes the instance NotConfigured
+An empty `Host`, or a `Host` with a scheme, port or path, makes the instance NotConfigured
 with a message naming the problem; it then connects to nothing.
 
 ## Permissions
@@ -93,7 +93,7 @@ A device deleted in Reeve comes back on the next Resync or plugin restart while 
 
 | State | When |
 |---|---|
-| NotConfigured | `Host` is empty, not a bare address, or loopback |
+| NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.`, `Stopped.`, or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
@@ -119,7 +119,7 @@ Healthy standby and say nothing about the bridge.
 
 | Symptom | Fix |
 |---|---|
-| NotConfigured: `Host` | Enter the broker's network address. `localhost` and other loopback addresses are refused. |
+| NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
 | Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | Unhealthy: `Bridge state reported 'offline'` | Zigbee2MQTT itself is down or disconnected from the broker. |
