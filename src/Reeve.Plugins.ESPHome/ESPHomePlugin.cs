@@ -31,6 +31,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
     private readonly int mdnsScanIntervalMinutes;
     private readonly bool exportUnknownDevices;
     private readonly ConcurrentDictionary<string, DeviceConnection> instanceConnections = new();
+    internal const int MaxDiscoveredNodes = 256;
     private readonly ConnectionLeaseRetry<NodeEndpoint> leaseRetry;
     private readonly ESPHomeDiscoveryService discoveryService;
     private CancellationTokenSource? cts;
@@ -81,7 +82,15 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
 
         discoveryService = new ESPHomeDiscoveryService(hostServices, exportUnknownDevices);
         discoveryService.OnDeviceDiscovered += node =>
-            ConnectToDeviceAsync(node.SourceId, node.Host, node.Port, null, node.ApiEncryptionAdvertised, node.Name);
+        {
+            if (!instanceConnections.ContainsKey(node.SourceId) && instanceConnections.Count >= MaxDiscoveredNodes)
+            {
+                logger.LogWarning("[ESPHome:{InstanceId}] Already connected to {Max} nodes; ignoring the newly advertised node.", instanceId, MaxDiscoveredNodes);
+                return Task.CompletedTask;
+            }
+
+            return ConnectToDeviceAsync(node.SourceId, node.Host, node.Port, null, node.ApiEncryptionAdvertised, node.Name);
+        };
 
         var storage = hostServices.TryGet<IObjectStorageAccess>()?.Storage;
         bindkeyStore = new ObjectStorageBindkeyStore(storage, logger);
@@ -584,7 +593,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
         foreach (var o in observations.OrderBy(o => o.NodeId, StringComparer.Ordinal))
         {
             var status = StatusLabel(o);
-            sb.AppendLine($"| `{o.NodeId}` | {Escape(o.NodeName ?? "—")} | {status} |");
+            sb.AppendLine($"| `{EscapeCode(o.NodeId)}` | {Escape(o.NodeName ?? "—")} | {status} |");
         }
         sb.AppendLine();
 
@@ -601,7 +610,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
             foreach (var e in entities)
             {
                 var imported = e.IsUnknown ? "No — unmapped/unknown type" : "Yes";
-                sb.AppendLine($"| `{Escape(e.SourceId)}` | {Escape(e.FriendlyName)} | {e.TypeLabel} | {imported} |");
+                sb.AppendLine($"| `{EscapeCode(e.SourceId)}` | {Escape(e.FriendlyName)} | {e.TypeLabel} | {imported} |");
             }
         }
         sb.AppendLine();
@@ -617,7 +626,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
             sb.AppendLine("|---|---|");
             foreach (var c in candidates.OrderBy(c => c.Mac, StringComparer.Ordinal))
             {
-                sb.AppendLine($"| `{Escape(c.Mac)}` | {Escape(c.Name ?? "—")} |");
+                sb.AppendLine($"| `{EscapeCode(c.Mac)}` | {Escape(c.Name ?? "—")} |");
             }
         }
 
@@ -641,7 +650,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
         var i = 1;
         foreach (var mac in macs)
         {
-            sb.AppendLine($"| {i++} | `{Escape(mac)}` |");
+            sb.AppendLine($"| {i++} | `{EscapeCode(mac)}` |");
         }
         return sb.ToString();
     }
@@ -678,7 +687,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
         var i = 1;
         foreach (var node in nodes)
         {
-            sb.AppendLine($"| {i++} | `{Escape(node)}` |");
+            sb.AppendLine($"| {i++} | `{EscapeCode(node)}` |");
         }
         return sb.ToString();
     }
@@ -691,7 +700,46 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
         return n.Length == 0 ? "Unknown" : n;
     }
 
-    private static string Escape(string s) => s.Replace("|", "\\|").Replace("`", "'");
+    internal const int MaxViewTextLength = 80;
+    internal const int MaxViewCodeLength = 200;
+
+    // Values shown in views come from nodes, mDNS and BLE adverts. Text cells escape markdown and HTML so a crafted
+    // name cannot add links, images, markup or new rows; code cells only need the delimiters neutralised.
+    internal static string Escape(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var c in Truncate(s, MaxViewTextLength))
+        {
+            switch (c)
+            {
+                case '<': sb.Append("&lt;"); break;
+                case '>': sb.Append("&gt;"); break;
+                case '&': sb.Append("&amp;"); break;
+                case '\\' or '`' or '*' or '_' or '[' or ']' or '(' or ')' or '!' or '#' or '|' or '~':
+                    sb.Append('\\').Append(c);
+                    break;
+                default: sb.Append(char.IsControl(c) ? ' ' : c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    internal static string EscapeCode(string s)
+    {
+        var sb = new System.Text.StringBuilder(s.Length);
+        foreach (var c in Truncate(s, MaxViewCodeLength))
+        {
+            switch (c)
+            {
+                case '`': sb.Append('\''); break;
+                case '|': sb.Append("\\|"); break;
+                default: sb.Append(char.IsControl(c) ? ' ' : c); break;
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string Truncate(string s, int max) => s.Length > max ? s[..max] + "…" : s;
 }
 
 internal sealed class DeviceConnection : IAsyncDisposable
@@ -730,12 +778,15 @@ internal sealed class DeviceConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<uint, IMessage> states = new();
     private readonly ConcurrentDictionary<(int Generation, uint Key), byte> statesDumpedSinceConnect = new();
     private readonly ConcurrentDictionary<string, TypedDiscoveredDevice> deviceRegistry = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> bleLastSeen = new(StringComparer.Ordinal);
     private DeviceInfoResponse? deviceInfo;
     private Task unavailableReport = Task.CompletedTask;
 
     private const string MiServiceUuid = "0000fe95-0000-1000-8000-00805f9b34fb";
     private readonly ConcurrentDictionary<string, (ObservedBleCandidate Candidate, DateTimeOffset LastSeen)> bleNeedsBindkey = new(StringComparer.Ordinal);
     internal const int MaxBindkeyCandidates = 64;
+    internal const int MaxEntitiesPerNode = 1024;
+    internal const int MaxBleDevicesPerNode = BleSensorTable.DefaultCapacity;
 
     public string SourceId => sourceId;
     public (string Host, int Port) Address => (host, port);
@@ -972,15 +1023,15 @@ internal sealed class DeviceConnection : IAsyncDisposable
                 pendingEntities.Clear();
                 await client.SendMessageAsync(new ListEntitiesRequest(), default);
                 break;
-            case ListEntitiesBinarySensorResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesCoverResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesFanResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesLightResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesSensorResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesSwitchResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesTextSensorResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesClimateResponse m: pendingEntities[m.Key] = m; break;
-            case ListEntitiesLockResponse m: pendingEntities[m.Key] = m; break;
+            case ListEntitiesBinarySensorResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesCoverResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesFanResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesLightResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesSensorResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesSwitchResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesTextSensorResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesClimateResponse m: AddPendingEntity(m.Key, m); break;
+            case ListEntitiesLockResponse m: AddPendingEntity(m.Key, m); break;
             case ListEntitiesDoneResponse:
                 await CompleteListingAsync();
                 break;
@@ -1013,11 +1064,41 @@ internal sealed class DeviceConnection : IAsyncDisposable
         }
     }
 
+    private void AddPendingEntity(uint key, IMessage entity)
+    {
+        if (Volatile.Read(ref listingActive) == 0)
+        {
+            logger.LogDebug("[ESPHome:{Host}] Ignored an entity sent outside a listing.", host);
+            return;
+        }
+
+        if (GetObjectId(entity) is { Length: > 0 } objectId && !ESPHomeDiscoveryMapper.IsValidObjectId(objectId))
+        {
+            logger.LogWarning("[ESPHome:{Host}] Skipped an entity whose object id is not a valid ESPHome object id.", host);
+            return;
+        }
+
+        if (!pendingEntities.ContainsKey(key) && pendingEntities.Count >= MaxEntitiesPerNode)
+        {
+            logger.LogWarning("[ESPHome:{Host}] The node listed more than {Max} entities; dropping the connection.", host, MaxEntitiesPerNode);
+            Volatile.Write(ref listingActive, 0);
+            pendingEntities.Clear();
+            client.DropConnection();
+            return;
+        }
+
+        pendingEntities[key] = entity;
+    }
+
     private async Task CompleteListingAsync()
     {
         if (Interlocked.Exchange(ref listingActive, 0) == 0) return;
 
         var listed = pendingEntities.ToDictionary(pair => pair.Key, pair => pair.Value);
+        foreach (var stale in states.Keys)
+        {
+            if (!listed.ContainsKey(stale)) states.TryRemove(stale, out _);
+        }
         var numbers = await channelNumbers.ResolveAsync(
             sourceId, listed.Values.OfType<ListEntitiesSwitchResponse>().Select(e => e.ObjectId).Where(id => id.Length > 0), default);
         entities = listed;
@@ -1079,6 +1160,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
         bleNeedsBindkey.TryRemove(adv.Address, out _);
 
         var bleSourceId = $"{sourceId}/ble/{adv.Address}";
+        bleLastSeen[bleSourceId] = Environment.TickCount64;
 
         if (isNew || merged.CapsGrew || !deviceRegistry.ContainsKey(bleSourceId))
         {
@@ -1086,6 +1168,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
                 EspHomeBleCanonicalMapper.ToDiscoveredDevice(bleSourceId, sourceId, data.FriendlyName ?? adv.Address, merged.Capabilities),
                 deviceRegistry.GetValueOrDefault(bleSourceId));
             deviceRegistry[bleSourceId] = device;
+            TrimBleDevices();
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(device, default);
         }
 
@@ -1094,9 +1177,22 @@ internal sealed class DeviceConnection : IAsyncDisposable
             bleSourceId, rawJson, adv.Timestamp, new HashSet<string>(data.Telemetry.Keys, StringComparer.Ordinal));
     }
 
+    private void TrimBleDevices()
+    {
+        while (bleLastSeen.Count > MaxBleDevicesPerNode)
+        {
+            var oldest = bleLastSeen.MinBy(kv => kv.Value);
+            if (!bleLastSeen.TryRemove(oldest)) continue;
+            deviceRegistry.TryRemove(oldest.Key, out _);
+        }
+    }
+
+    internal int BleDeviceCount => bleLastSeen.Count;
+
     private async Task HandleStateAsync(uint key, IMessage state, int connectionGeneration)
     {
         var receivedAtUtc = DateTimeOffset.UtcNow;
+        if (!entities.ContainsKey(key) && !pendingEntities.ContainsKey(key)) return;
         states[key] = state;
 
         if (!IsInitialized) return;

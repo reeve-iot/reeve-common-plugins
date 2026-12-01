@@ -73,8 +73,9 @@ The plugin makes no HTTP calls; the native API is raw TCP.
 
 ## Devices and capabilities
 
-The node id is the `mac` value of the node's mDNS record (its advertised name when the record has none),
-or the host for a static node. Entities appear as devices with the source id `<node>/<object_id>`:
+The node id is the `mac` value of the node's mDNS record, lower-cased (its advertised name when the record has
+none or the value is not 12 hex digits; `/`, `#`, `+` and control characters in the name become `_`), or the host
+for a static node. Entities appear as devices with the source id `<node>/<object_id>`:
 
 | ESPHome entity | Reeve device |
 |---|---|
@@ -86,6 +87,11 @@ or the host for a static node. Entities appear as devices with the source id `<n
 | `fan` | Fan: on/off, preset modes, and a speed percentage when the fan has speed levels |
 | `climate` | Thermostat: current temperature when reported, a target or a heating/cooling setpoint pair, and the modes the entity lists |
 | `lock` | Lock: locked, unlocked, jammed |
+
+Limits that keep a misbehaving node, or an attacker on the LAN or in Bluetooth range, from exhausting the host:
+an entity whose object id has characters outside `A-Z a-z 0-9 _ -` (or is longer than 128) is skipped; a node that
+lists more than 1024 entities is disconnected before it is initialised; each Bluetooth proxy keeps at most 512 BLE
+devices, dropping the least recently heard one; and at most 256 mDNS-discovered nodes are connected per instance.
 
 Sensors and binary sensors of another device class are not imported but stay listed in *Observed devices*,
 and `ExportUnknownDevices` imports them as *Unknown* devices. Text sensors and other entity types are ignored.

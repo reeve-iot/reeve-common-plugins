@@ -277,6 +277,14 @@ public static class ESPHomeDiscoveryMapper
         _ => "Unknown"
     };
 
+    internal const int MaxObjectIdLength = 128;
+
+    // ESPHome derives object ids from entity names as snake_case [a-z0-9_-]; upper case is tolerated for older firmware.
+    // Anything else (notably '/', ':' or '#') could forge another device's source id, so such entities are skipped.
+    internal static bool IsValidObjectId(string objectId) =>
+        objectId.Length is > 0 and <= MaxObjectIdLength
+        && objectId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
     public static string? GetObjectId(IMessage entity) => entity switch
     {
         ListEntitiesBinarySensorResponse m => m.ObjectId,

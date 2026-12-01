@@ -25,8 +25,12 @@ public sealed class ESPHomeDiscoveryService
         logger.LogInformation("Starting ESPHome mDNS discovery...");
 
         var results = await ZeroconfResolver.ResolveAsync(ServiceType, cancellationToken: cancellationToken);
+        if (results.Count > MaxResultsPerScan)
+        {
+            logger.LogWarning("mDNS returned {Count} ESPHome nodes; only the first {Max} are processed.", results.Count, MaxResultsPerScan);
+        }
 
-        foreach (var result in results)
+        foreach (var result in results.Take(MaxResultsPerScan))
         {
             try
             {
@@ -49,7 +53,7 @@ public sealed class ESPHomeDiscoveryService
             port = service.Port;
         }
 
-        logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", host.DisplayName, ip, port);
+        logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", SanitizeName(host.DisplayName), ip, port);
 
         var properties = service?.Properties.FirstOrDefault() ?? new Dictionary<string, string>();
 
@@ -58,8 +62,8 @@ public sealed class ESPHomeDiscoveryService
         properties.TryGetValue("platform", out var platform);
         properties.TryGetValue("board", out var board);
 
-        var sourceId = mac ?? host.DisplayName;
-        var name = host.DisplayName;
+        var sourceId = SourceIdOf(mac, host.DisplayName);
+        var name = SanitizeName(host.DisplayName);
 
         if (exportUnknownDevices)
         {
@@ -80,6 +84,32 @@ public sealed class ESPHomeDiscoveryService
         {
             await OnDeviceDiscovered(new DiscoveredNode(sourceId, ip, port, name, AdvertisesApiEncryption(properties)));
         }
+    }
+
+    internal const int MaxResultsPerScan = 256;
+    private const int MaxNameLength = 64;
+
+    internal static string SourceIdOf(string? mac, string displayName)
+    {
+        if (mac is { Length: 12 } && mac.All(char.IsAsciiHexDigit))
+        {
+            return mac.ToLowerInvariant();
+        }
+
+        return SanitizeName(displayName);
+    }
+
+    internal static string SanitizeName(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return "unnamed";
+        var chars = name.Length > MaxNameLength ? name[..MaxNameLength].ToCharArray() : name.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is '/' or '#' or '+' || char.IsControl(chars[i])) chars[i] = '_';
+        }
+
+        var sanitized = new string(chars).Trim();
+        return sanitized is "" or "." or ".." ? "unnamed" : sanitized;
     }
 
     internal static bool AdvertisesApiEncryption(IReadOnlyDictionary<string, string> txt) =>
