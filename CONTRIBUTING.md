@@ -135,7 +135,9 @@ The release workflow (`.github/workflows/release.yml`) then:
 
 1. Runs the full CI.
 2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key, as
-   `--signed-by reeve`. A release without that key fails; there are no unsigned releases.
+   `--signed-by reeve`. Since `Reeve.PluginDev` 1.1.0 the signature covers a digest of every file in the build
+   (`reeve-build-v1:`), not only the entry DLL, which Reeve 1.1.0 verifies. A release without that key fails; there
+   are no unsigned releases.
 3. Pushes each plugin to `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:X.Y.Z` with oras. The config blob
    (`application/vnd.reeve.plugin.config.v1+json`) is the packed `reeve-plugin.json`, and the layer
    (`application/vnd.reeve.plugin.layer.v1.tar`) holds `net11.0/` with the plugin assembly, its dependencies and its
@@ -166,7 +168,7 @@ test fixtures are bumped by hand.
 A fork cannot sign with the official key. To build a plugin artifact yourself, pack it unsigned:
 
 ```bash
-dotnet tool install --global Reeve.PluginDev --version 1.0.0
+dotnet tool install --global Reeve.PluginDev --version 1.1.0
 reeve-plugindev pack --project src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj \
     --manifest src/Reeve.Plugins.Nut/reeve-plugin.json --out pack-out --version 1.0.0 --unsigned
 ```

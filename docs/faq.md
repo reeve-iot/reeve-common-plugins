@@ -10,7 +10,7 @@ section for the rest.
 **Cause.** The release needs a newer backend. Every build declares the lowest backend it accepts
 (`minBackendVersion`, refused as `incompatible_host_version`), and a build that references a newer Reeve SDK
 assembly than the backend provides is refused at pre-flight (`preflight_assembly_missing`). Every 1.0.0 release
-requires Reeve 1.0.0.
+requires Reeve 1.0.0; releases built against the 1.1.0 SDK require Reeve 1.1.0.
 
 **Fix.** Upgrade Reeve.
 

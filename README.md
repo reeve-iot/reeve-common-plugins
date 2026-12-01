@@ -26,8 +26,8 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 ## Requirements
 
-Reeve 1.0.0 or later. Every plugin is built against the Reeve 1.0.0 SDK packages and declares
-`minBackendVersion` 1.0.0, so an older backend refuses to install it.
+Reeve 1.1.0 or later for releases built against the Reeve 1.1.0 SDK packages, which declare `minBackendVersion`
+1.1.0, so an older backend refuses to install them. The 1.0.0 releases require Reeve 1.0.0 or later.
 
 ## Installation
 

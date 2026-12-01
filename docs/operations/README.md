@@ -6,8 +6,8 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 ## Requirements
 
-- Reeve 1.0.0 or later. Every plugin build declares `minBackendVersion` 1.0.0, and an older backend refuses the
-  install with `incompatible_host_version`.
+- Reeve 1.1.0 or later (1.0.0 for the 1.0.0 releases). Every plugin build declares the `minBackendVersion` of the
+  SDK it was built against, and an older backend refuses the install with `incompatible_host_version`.
 - Network reachability from every backend replica to the device or service the plugin talks to. Any replica may
   become the one that holds the connection.
 - For HTTP and MQTT plugins, a target the backend's egress check allows; see
