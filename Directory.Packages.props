@@ -4,7 +4,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
     <ReeveSdkVersion>1.1.0</ReeveSdkVersion>
-    <ReeveTestKitVersion>1.0.0</ReeveTestKitVersion>
+    <ReeveTestKitVersion>1.1.0</ReeveTestKitVersion>
     <ReeveWorkflowVersion>1.2.0</ReeveWorkflowVersion>
   </PropertyGroup>
 
