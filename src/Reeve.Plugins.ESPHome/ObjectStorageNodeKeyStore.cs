@@ -127,7 +127,10 @@ internal sealed class ObjectStorageNodeKeyStore
     private readonly record struct CachedKey(long Version, byte[]? Key);
 
     internal static string Normalize(string nodeId) =>
-        StorageSegmentRegex.Replace(nodeId.Trim().ToLowerInvariant(), "_");
+        NoDotSegment(StorageSegmentRegex.Replace(nodeId.Trim().ToLowerInvariant(), "_"));
+
+    // "." and ".." would address the parent prefix in a key-path store.
+    private static string NoDotSegment(string segment) => segment is "." or ".." ? segment.Replace('.', '_') : segment;
 }
 
 internal sealed class ApiKeyUnavailableException(string message) : Exception(message);

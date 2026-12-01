@@ -80,5 +80,8 @@ internal sealed class ObjectStorageBindkeyStore : IBindkeyStore
         cache.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
     internal static string Normalize(string mac) =>
-        StorageSegmentRegex.Replace(mac.ToUpperInvariant(), "_");
+        NoDotSegment(StorageSegmentRegex.Replace(mac.ToUpperInvariant(), "_"));
+
+    // "." and ".." would address the parent prefix in a key-path store.
+    private static string NoDotSegment(string segment) => segment is "." or ".." ? segment.Replace('.', '_') : segment;
 }

@@ -1,0 +1,37 @@
+using System.Xml;
+using System.Xml.Linq;
+
+namespace Reeve.Plugins.DLNA;
+
+/// <summary>
+/// Parses XML that renderers send (device descriptions, SCPDs, SOAP replies, DIDL-Lite). Any host that answers SSDP
+/// can serve these, so DTDs are ignored (no entity can expand, nothing external is resolved) and the document size
+/// is capped.
+/// </summary>
+internal static class DlnaXml
+{
+    internal const long MaxCharactersInDocument = 1024 * 1024;
+
+    private static readonly XmlReaderSettings Settings = new()
+    {
+        DtdProcessing = DtdProcessing.Ignore,
+        XmlResolver = null,
+        MaxCharactersInDocument = MaxCharactersInDocument,
+        MaxCharactersFromEntities = 1024,
+        IgnoreComments = true,
+        IgnoreProcessingInstructions = true,
+    };
+
+    public static XDocument? TryParse(string xml)
+    {
+        try
+        {
+            using var reader = XmlReader.Create(new StringReader(xml), Settings);
+            return XDocument.Load(reader);
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+}

@@ -25,8 +25,12 @@ public sealed class ESPHomeDiscoveryService
         logger.LogInformation("Starting ESPHome mDNS discovery...");
 
         var results = await ZeroconfResolver.ResolveAsync(ServiceType, cancellationToken: cancellationToken);
+        if (results.Count > MaxResultsPerScan)
+        {
+            logger.LogWarning("mDNS returned {Count} ESPHome nodes; only the first {Max} are processed.", results.Count, MaxResultsPerScan);
+        }
 
-        foreach (var result in results)
+        foreach (var result in results.Take(MaxResultsPerScan))
         {
             try
             {
@@ -49,7 +53,7 @@ public sealed class ESPHomeDiscoveryService
             port = service.Port;
         }
 
-        logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", host.DisplayName, ip, port);
+        logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", SanitizeName(host.DisplayName), ip, port);
 
         var properties = service?.Properties.FirstOrDefault() ?? new Dictionary<string, string>();
 
@@ -58,8 +62,8 @@ public sealed class ESPHomeDiscoveryService
         properties.TryGetValue("platform", out var platform);
         properties.TryGetValue("board", out var board);
 
-        var sourceId = mac ?? host.DisplayName;
-        var name = host.DisplayName;
+        var sourceId = SourceIdOf(mac, host.DisplayName);
+        var name = SanitizeName(host.DisplayName);
 
         if (exportUnknownDevices)
         {
@@ -80,6 +84,43 @@ public sealed class ESPHomeDiscoveryService
         {
             await OnDeviceDiscovered(new DiscoveredNode(sourceId, ip, port, name, AdvertisesApiEncryption(properties)));
         }
+    }
+
+    internal const int MaxResultsPerScan = 256;
+    private const int MaxNameLength = 64;
+
+    // A MAC in any usual form (12 hex digits, optionally with ':' or '-' between bytes) is kept as advertised, so a
+    // node keeps the id it had before. Anything else, which could carry '/' or '#' into derived source ids, falls back
+    // to the sanitised display name.
+    internal static string SourceIdOf(string? mac, string displayName) =>
+        mac is not null && IsMac(mac) ? mac : SanitizeName(displayName);
+
+    internal static bool IsMac(string value)
+    {
+        if (value.Length == 12) return value.All(char.IsAsciiHexDigit);
+        if (value.Length != 17) return false;
+        var separator = value[2];
+        if (separator is not (':' or '-')) return false;
+        for (var i = 0; i < value.Length; i++)
+        {
+            var ok = i % 3 == 2 ? value[i] == separator : char.IsAsciiHexDigit(value[i]);
+            if (!ok) return false;
+        }
+
+        return true;
+    }
+
+    internal static string SanitizeName(string? name)
+    {
+        if (string.IsNullOrEmpty(name)) return "unnamed";
+        var chars = name.Length > MaxNameLength ? name[..MaxNameLength].ToCharArray() : name.ToCharArray();
+        for (var i = 0; i < chars.Length; i++)
+        {
+            if (chars[i] is '/' or '#' or '+' || char.IsControl(chars[i])) chars[i] = '_';
+        }
+
+        var sanitized = new string(chars).Trim();
+        return sanitized is "" or "." or ".." ? "unnamed" : sanitized;
     }
 
     internal static bool AdvertisesApiEncryption(IReadOnlyDictionary<string, string> txt) =>

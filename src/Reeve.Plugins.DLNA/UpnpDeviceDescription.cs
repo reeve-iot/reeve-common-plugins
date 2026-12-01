@@ -18,9 +18,7 @@ internal static class UpnpDeviceDescription
     public static bool TryParse(string xml, string baseUrl, out RendererDescription? description)
     {
         description = null;
-        XDocument doc;
-        try { doc = XDocument.Parse(xml); }
-        catch (System.Xml.XmlException) { return false; }
+        if (DlnaXml.TryParse(xml) is not { } doc) return false;
 
         var device = doc.Descendants(D + "device").FirstOrDefault(e =>
             (string?)e.Element(D + "deviceType") is { } t && t.Contains("MediaRenderer", StringComparison.OrdinalIgnoreCase))
@@ -38,17 +36,32 @@ internal static class UpnpDeviceDescription
 
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var @base))
             return false;
+        var avControl = Resolve(@base, (string?)av.Element(D + "controlURL"));
+        if (avControl.Length == 0) return false;
+        var rcControl = rc is null ? "" : Resolve(@base, (string?)rc.Element(D + "controlURL"));
         description = new RendererDescription(
-            udn.Trim(), name.Trim(),
-            Resolve(@base, (string?)av.Element(D + "controlURL")),
-            rc is null ? "" : Resolve(@base, (string?)rc.Element(D + "controlURL")),
-            rc is null ? "" : Resolve(@base, (string?)rc.Element(D + "SCPDURL")));
+            udn.Trim(), Cap(name.Trim(), MaxFriendlyNameLength),
+            avControl,
+            rcControl,
+            rcControl.Length == 0 ? "" : Resolve(@base, (string?)rc!.Element(D + "SCPDURL")));
         return true;
     }
+
+    internal const int MaxFriendlyNameLength = 256;
+
+    private static string Cap(string value, int max) => value.Length > max ? value[..max] : value;
 
     private static bool ServiceTypeIs(XElement s, string type) =>
         string.Equals((string?)s.Element(D + "serviceType"), type, StringComparison.OrdinalIgnoreCase);
 
-    private static string Resolve(Uri @base, string? relativeOrAbsolute) =>
-        string.IsNullOrWhiteSpace(relativeOrAbsolute) ? "" : new Uri(@base, relativeOrAbsolute).ToString();
+    // Only http(s) URLs are kept here. Whether they stay on the renderer's host is checked by DlnaHostGuard, which
+    // may need DNS to tell that a hostname and an address are the same machine.
+    private static string Resolve(Uri @base, string? relativeOrAbsolute)
+    {
+        if (string.IsNullOrWhiteSpace(relativeOrAbsolute)
+            || !Uri.TryCreate(@base, relativeOrAbsolute.Trim(), out var resolved)
+            || resolved.Scheme is not ("http" or "https"))
+            return "";
+        return resolved.ToString();
+    }
 }
