@@ -10,7 +10,7 @@ One instance is one discovery prefix on one broker.
 
 ## Requirements
 
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later.
 - An MQTT broker that the devices publish to, reachable from the Reeve backend over the network. A loopback
   address such as `localhost` is closed to plugin egress.
 - Devices with discovery enabled, publishing under the same prefix as `DiscoveryPrefix`.

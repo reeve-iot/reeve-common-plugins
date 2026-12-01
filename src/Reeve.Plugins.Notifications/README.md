@@ -7,7 +7,7 @@ select.
 
 ## Requirements
 
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later.
 - For email, an SMTP server the Reeve backend can reach.
 - For push, a client app that registers its own push token with Reeve for the user being notified
   (`POST /api/users/me/push-devices` with `platform` `Android`, `iOS` or `Web` and the `token`), built against

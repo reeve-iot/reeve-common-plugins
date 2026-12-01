@@ -9,7 +9,7 @@ One instance is one bridge, identified by its topic prefix on one broker.
 
 ## Requirements
 
-- Reeve 1.0.0 or later.
+- Reeve 1.1.0 or later.
 - A running Zigbee2MQTT bridge and the MQTT broker it publishes to. Reeve ships no broker of its own.
 - The Reeve backend must reach the broker over the network. A loopback address such as `localhost` is
   closed to plugin egress, so the broker has to be addressed by its network name or IP.
