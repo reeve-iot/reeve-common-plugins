@@ -8,7 +8,7 @@ namespace Reeve.Plugins.MqttClients.IntegrationTests;
 
 public sealed class MosquittoFixture : IAsyncLifetime
 {
-    private const string Image = "eclipse-mosquitto:2.1.4";
+    private const string Image = "eclipse-mosquitto:2";
 
     private readonly IContainer container = new ContainerBuilder(Image)
         .WithCommand("mosquitto", "-c", "/mosquitto-no-auth.conf")
