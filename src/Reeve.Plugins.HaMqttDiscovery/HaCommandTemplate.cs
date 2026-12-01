@@ -12,7 +12,25 @@ public sealed partial class HaCommandTemplate
     public static bool TryParse(string template, out HaCommandTemplate? parsed) =>
         TryParse(template, ["value"], out parsed);
 
+    private const int MatchTimeoutMilliseconds = 250;
+
     public static bool TryParse(string template, IReadOnlyCollection<string> variables, out HaCommandTemplate? parsed)
+    {
+        parsed = null;
+        if (template.Length > HaValueTemplate.MaxTemplateLength)
+            return false;
+        try
+        {
+            return TryParseCore(template, variables, out parsed);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            parsed = null;
+            return false;
+        }
+    }
+
+    private static bool TryParseCore(string template, IReadOnlyCollection<string> variables, out HaCommandTemplate? parsed)
     {
         parsed = null;
         if (template.Contains("{%", StringComparison.Ordinal) || template.Contains("{#", StringComparison.Ordinal))
@@ -74,12 +92,12 @@ public sealed partial class HaCommandTemplate
 
     private sealed record Part(string? Literal, HaValueTemplate? Filters);
 
-    [GeneratedRegex(@"\{\{.*?\}\}", RegexOptions.Singleline)]
+    [GeneratedRegex(@"\{\{.*?\}\}", RegexOptions.Singleline, MatchTimeoutMilliseconds)]
     private static partial Regex ExpressionPattern();
 
-    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?\d+(?:\.\d+)?|None|none)?\s*\)\s*")]
+    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?\d+(?:\.\d+)?|None|none)?\s*\)\s*", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex DefaultFilterPattern();
 
-    [GeneratedRegex(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$")]
+    [GeneratedRegex(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$", RegexOptions.None, MatchTimeoutMilliseconds)]
     private static partial Regex PlaceholderPattern();
 }

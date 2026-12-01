@@ -6,7 +6,15 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 public sealed class HaDeviceRegistry
 {
+    /// <summary>The most components one device may have; further new components of it are ignored.</summary>
+    public const int MaxComponentsPerDevice = 512;
+
+    /// <summary>The most components one instance tracks across all devices; further new components are ignored.</summary>
+    public const int MaxComponents = 8192;
+
     private readonly HaChannelNumberMap _channelNumbers;
+    private readonly string? _discoveryTopicPrefix;
+    private int _componentCount;
     private readonly ConcurrentDictionary<string, List<HaComponentConfig>> _deviceComponents = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImmutableArray<StateSubscriptionEntry>> _stateTopicMap = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, AvailabilityEntry> _availabilityTopicMap = new(StringComparer.Ordinal);
@@ -16,7 +24,25 @@ public sealed class HaDeviceRegistry
 
     private readonly ConcurrentDictionary<string, TypedDiscoveredDevice> _discoveredDevices = new(StringComparer.OrdinalIgnoreCase);
 
-    internal HaDeviceRegistry(HaChannelNumberMap? channelNumbers = null) => _channelNumbers = channelNumbers ?? new HaChannelNumberMap();
+    internal HaDeviceRegistry(HaChannelNumberMap? channelNumbers = null, string? discoveryPrefix = null)
+    {
+        _channelNumbers = channelNumbers ?? new HaChannelNumberMap();
+        _discoveryTopicPrefix = string.IsNullOrEmpty(discoveryPrefix) ? null : discoveryPrefix + "/";
+    }
+
+    /// <summary>
+    /// Whether a state or availability topic from a discovery config may be subscribed to. Wildcards would subscribe
+    /// the plugin to traffic of other devices, a leading '$' reaches broker-internal and shared-subscription topics,
+    /// and a config topic under the discovery prefix would make another device's discovery config read as state.
+    /// State topics under the discovery prefix that are not config topics stay allowed: devices commonly set "~" to
+    /// their discovery node.
+    /// </summary>
+    internal static bool IsSubscribableTopic(string topic, string? discoveryTopicPrefix) =>
+        topic.IndexOfAny(['+', '#', '\0']) < 0
+        && !topic.StartsWith('$')
+        && !(discoveryTopicPrefix is not null
+             && topic.StartsWith(discoveryTopicPrefix, StringComparison.OrdinalIgnoreCase)
+             && topic.EndsWith("/config", StringComparison.OrdinalIgnoreCase));
 
     internal sealed record StateSubscriptionEntry(
         string DeviceSourceId,
@@ -39,7 +65,8 @@ public sealed class HaDeviceRegistry
         string DeviceSourceId,
         TypedDiscoveredDevice DiscoveredDevice,
         IReadOnlyList<string> NewTopics,
-        IReadOnlyList<string> RefusedTemplates);
+        IReadOnlyList<string> RefusedTemplates,
+        IReadOnlyList<string>? RefusedTopics = null);
 
     public sealed record RemovalResult(
         bool WasRemoved,
@@ -51,12 +78,18 @@ public sealed class HaDeviceRegistry
         var deviceSourceId = component.DeviceSourceId!;
         var friendlyName = component.DeviceName ?? component.Name ?? deviceSourceId;
 
-        var components = _deviceComponents.GetOrAdd(deviceSourceId, _ => []);
+        if (!_deviceComponents.TryGetValue(deviceSourceId, out var components))
+        {
+            if (Volatile.Read(ref _componentCount) >= MaxComponents)
+                return null;
+            components = _deviceComponents.GetOrAdd(deviceSourceId, _ => []);
+        }
 
         lock (components)
         {
             var existingIndex = components.FindIndex(c =>
-                string.Equals(c.UniqueId, component.UniqueId, StringComparison.OrdinalIgnoreCase) ||
+                (!string.IsNullOrEmpty(component.UniqueId)
+                 && string.Equals(c.UniqueId, component.UniqueId, StringComparison.OrdinalIgnoreCase)) ||
                 (string.Equals(c.ComponentType, component.ComponentType, StringComparison.OrdinalIgnoreCase) &&
                  string.Equals(c.ObjectId, component.ObjectId, StringComparison.OrdinalIgnoreCase)));
 
@@ -65,18 +98,28 @@ public sealed class HaDeviceRegistry
                 components[existingIndex] = component;
             }
             else
+            {
+                if (components.Count >= MaxComponentsPerDevice || Volatile.Read(ref _componentCount) >= MaxComponents)
+                {
+                    if (components.Count == 0)
+                        _deviceComponents.TryRemove(KeyValuePair.Create(deviceSourceId, components));
+                    return null;
+                }
                 components.Add(component);
+                Interlocked.Increment(ref _componentCount);
+            }
 
             if (string.Equals(component.ComponentType, "switch", StringComparison.OrdinalIgnoreCase))
                 _channelNumbers.GetOrAssign(deviceSourceId, ChannelIdentity(component));
 
             var refusedTemplates = new List<string>();
+            var refusedTopics = new List<string>();
             var readingKeys = HaDeviceMapper.ReadingStateKeys(components);
-            var newTopics = BuildRoutesForComponent(component, deviceSourceId, refusedTemplates, readingKeys);
+            var newTopics = BuildRoutesForComponent(component, deviceSourceId, refusedTemplates, readingKeys, refusedTopics);
             newTopics.AddRange(RekeyReadings(deviceSourceId, readingKeys, except: component));
             var discovered = HaDeviceMapper.Map(deviceSourceId, friendlyName, deviceSourceId, components.AsReadOnly(), _channelNumbers.ForDevice(deviceSourceId));
             _discoveredDevices[deviceSourceId] = discovered;
-            return new RegistrationResult(deviceSourceId, discovered, newTopics, refusedTemplates);
+            return new RegistrationResult(deviceSourceId, discovered, newTopics, refusedTemplates, refusedTopics);
         }
     }
 
@@ -87,8 +130,13 @@ public sealed class HaDeviceRegistry
 
         if (_deviceComponents.TryRemove(deviceSourceId, out var components))
         {
-            foreach (var c in components)
-                RemoveComponentTopics(deviceSourceId, ComponentKey(deviceSourceId, c));
+            lock (components)
+            {
+                Interlocked.Add(ref _componentCount, -components.Count);
+                foreach (var c in components)
+                    RemoveComponentTopics(deviceSourceId, ComponentKey(deviceSourceId, c));
+                components.Clear();
+            }
         }
     }
 
@@ -147,6 +195,7 @@ public sealed class HaDeviceRegistry
                 if (existingIndex >= 0)
                 {
                     components.RemoveAt(existingIndex);
+                    Interlocked.Decrement(ref _componentCount);
 
                     RemoveComponentTopics(deviceId, ComponentKey(deviceId, componentType, objectId));
                     RekeyReadings(deviceId, HaDeviceMapper.ReadingStateKeys(components), except: null);
@@ -211,7 +260,8 @@ public sealed class HaDeviceRegistry
     }
 
     private List<string> BuildRoutesForComponent(
-        HaComponentConfig c, string deviceSourceId, List<string> refusedTemplates, IReadOnlyDictionary<HaComponentConfig, string> readingKeys)
+        HaComponentConfig c, string deviceSourceId, List<string> refusedTemplates, IReadOnlyDictionary<HaComponentConfig, string> readingKeys,
+        List<string>? refusedTopics = null)
     {
         var newTopics = new List<string>();
         var compKey = ComponentKey(deviceSourceId, c);
@@ -231,6 +281,11 @@ public sealed class HaDeviceRegistry
             HaColorFormat colorFormat = HaColorFormat.None, HaBinaryPayloads? binary = null)
         {
             if (string.IsNullOrWhiteSpace(topic)) return;
+            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix))
+            {
+                refusedTopics?.Add(topic);
+                return;
+            }
 
             HaValueTemplate? template = null;
             var templateText = templateKey is null ? null
@@ -262,6 +317,11 @@ public sealed class HaDeviceRegistry
         void RegisterAvailabilityTopic(string? topic)
         {
             if (string.IsNullOrWhiteSpace(topic)) return;
+            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix))
+            {
+                refusedTopics?.Add(topic);
+                return;
+            }
             HaValueTemplate? template = null;
             if (c.AvailabilityTemplate is { } text && !HaValueTemplate.TryParse(text, out template))
             {

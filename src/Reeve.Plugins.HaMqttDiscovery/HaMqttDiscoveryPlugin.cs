@@ -99,7 +99,6 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _timeProvider = timeProvider;
         _logger = hostServices.Logger;
         _settingsStore = hostServices.TryGet<ISettingsStoreAccess>();
-        _registry = new HaDeviceRegistry(_channelNumbers);
         _tenureCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
         _tenureToken = _tenureCts.Token;
 
@@ -113,6 +112,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                     ? "Host: a loopback address such as localhost is closed to plugin egress; enter the broker's network address."
                     : null;
         _discoveryPrefix = (config.TryGetValue("DiscoveryPrefix", out var dp) ? dp : "homeassistant").Trim('/');
+        _hostProblem ??= DiscoveryPrefixProblem(_discoveryPrefix);
+        _registry = new HaDeviceRegistry(_channelNumbers, _discoveryPrefix);
         _username = config.TryGetValue("Username", out var u) && !string.IsNullOrWhiteSpace(u) ? u : null;
         _password = config.TryGetValue("Password", out var pw) && !string.IsNullOrWhiteSpace(pw) ? pw : null;
         _ownership = hostServices.TryGet<IPluginConnectionOwnership>();
@@ -130,6 +131,11 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             ? TimeSpan.FromSeconds(maximumSeconds)
             : TimeSpan.FromSeconds(30);
     }
+
+    internal static string? DiscoveryPrefixProblem(string prefix) =>
+        prefix.IndexOfAny(['+', '#', '\0']) >= 0 || prefix.StartsWith('$')
+            ? "DiscoveryPrefix: enter a plain topic prefix such as homeassistant, without the MQTT wildcards + or # and not starting with $."
+            : null;
 
     private static bool IsLoopback(string address) =>
         string.Equals(address, "localhost", StringComparison.OrdinalIgnoreCase)
@@ -692,7 +698,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _deviceTopics.Clear();
         _deviceStateCache.Clear();
         _awaitingSave.Clear();
-        _registry = new HaDeviceRegistry(_channelNumbers);
+        _registry = new HaDeviceRegistry(_channelNumbers, _discoveryPrefix);
     }
 
     private async Task StopRetainedWorkAsync()
@@ -769,6 +775,12 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         if (IsDiscoveryTopic(topic, out var componentType, out var nodeId, out var objectId))
         {
+            if (payload.Length > HaDiscoveryPayload.MaxPayloadChars)
+            {
+                _logger.LogWarning("[HaDiscovery:{Id}] Ignored the discovery config on {Topic}: it is {Length} characters long, over the limit of {Limit}.",
+                    _instanceId, HaLogText.Safe(topic), payload.Length, HaDiscoveryPayload.MaxPayloadChars);
+                return;
+            }
             if (string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase))
                 await ProcessDeviceDiscoveryMessageAsync(nodeId, objectId, payload, cancellationToken, retained);
             else
@@ -785,10 +797,14 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         IReadOnlyList<HaDeviceComponent> components = [];
         if (!string.IsNullOrWhiteSpace(payload) && payload.Trim() is not ("{}" or "null"))
         {
-            if (HaDiscoveryPayload.SplitDevice(payload) is not { } split)
+            if (HaDiscoveryPayload.SplitDevice(payload, out var refusal) is not { } split)
             {
-                _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse device discovery config {NodeId}/{ObjectId}: it needs a 'cmps' map whose components each name their platform.",
-                    _instanceId, nodeId, objectId);
+                if (refusal is not null)
+                    _logger.LogWarning("[HaDiscovery:{Id}] Ignored device discovery config {NodeId}/{ObjectId}: {Refusal}.",
+                        _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId), refusal);
+                else
+                    _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse device discovery config {NodeId}/{ObjectId}: it needs a 'cmps' map whose components each name their platform.",
+                        _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
                 return;
             }
             components = split;
@@ -890,6 +906,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 if (removal.RemovedDeviceSourceId != null)
                 {
                     _logger.LogDebug("[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.", _instanceId, componentType, objectId, removal.RemovedDeviceSourceId);
+                    _deviceStateCache.TryRemove(removal.RemovedDeviceSourceId, out _);
                     await _hostServices.DeviceEvents.DeviceRemovedAsync(removal.RemovedDeviceSourceId, cancellationToken);
                 }
                 else if (removal.UpdatedDevice != null)
@@ -905,7 +922,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         if (component is null)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse discovery config for {ComponentType}/{NodeId}/{ObjectId}.",
-                _instanceId, componentType, nodeId, objectId);
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
             return;
         }
         if (component.ComponentType == "light" && string.Equals(component.Schema, "template", StringComparison.OrdinalIgnoreCase))
@@ -947,11 +964,22 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         }
         var beforeMap = _channelNumbers.Serialize();
         var result = _registry.AddOrUpdate(component);
-        if (result is null) return;
+        if (result is null)
+        {
+            _logger.LogWarning("[HaDiscovery:{Id}] Ignored {ComponentType}/{ObjectId} of {DeviceId}: a device may have at most {PerDevice} components and an instance at most {Total}.",
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(component.DeviceSourceId),
+                HaDeviceRegistry.MaxComponentsPerDevice, HaDeviceRegistry.MaxComponents);
+            return;
+        }
+        foreach (var refusedTopic in result.RefusedTopics ?? [])
+        {
+            _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the topic {Topic} is not subscribed to, because it holds an MQTT wildcard, starts with $ or is a discovery config topic.",
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(result.DeviceSourceId), HaLogText.Safe(refusedTopic));
+        }
         foreach (var refused in result.RefusedTemplates)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the template {Template} is not supported, so the value it covers is not read or sent.",
-                _instanceId, componentType, objectId, result.DeviceSourceId, refused);
+                _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(result.DeviceSourceId), HaLogText.Safe(refused));
         }
 
         foreach (var newTopic in result.NewTopics)

@@ -10,6 +10,9 @@ internal static class HaStateIngest
     public const string GreenKey = "color_g";
     public const string BlueKey = "color_b";
 
+    /// <summary>The most state keys kept for one device; keys a device adds beyond it are dropped.</summary>
+    public const int MaxStateKeys = 256;
+
     public static bool Apply(
         HaDeviceRegistry.StateSubscriptionEntry entry, string payload, IDictionary<string, string> state, ISet<string>? reported)
     {
@@ -186,6 +189,8 @@ internal static class HaStateIngest
 
     private static void Set(IDictionary<string, string> state, ISet<string>? reported, string key, string rawJson)
     {
+        if (state.Count >= MaxStateKeys && !state.ContainsKey(key))
+            return;
         state[key] = rawJson;
         reported?.Add(key);
     }
