@@ -20,7 +20,7 @@
   <ItemGroup Label="Plugin runtime dependencies">
     <PackageVersion Include="Google.Apis.Auth" Version="1.78.0" />
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
-    <PackageVersion Include="Grpc.Tools" Version="2.85.0" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
     <PackageVersion Include="MailKit" Version="5.0.0" />
     <PackageVersion Include="MQTTnet" Version="5.2.0.1603" />
     <PackageVersion Include="Zeroconf" Version="3.7.16" />
