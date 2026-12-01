@@ -62,6 +62,14 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     /// <summary>The most devices a bridge/devices snapshot may list; a longer snapshot is ignored whole.</summary>
     internal const int MaxDevicesPerSnapshot = 4096;
 
+    /// <summary>
+    /// The most devices an instance tracks. A snapshot refused as a mass removal still adds the devices it introduces,
+    /// so without this bound a publisher could grow the device list with a stream of such snapshots.
+    /// </summary>
+    internal const int MaxKnownDevices = MaxDevicesPerSnapshot;
+
+    private bool _knownDeviceLimitLogged;
+
     private const int MaxInvalidSlashNamesRemembered = 256;
     private int _forceRediscovery;
     private bool _massDeletionWarningLogged;
@@ -459,6 +467,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         _slashSubscriptions.Clear();
         _invalidSlashNamesLogged.Clear();
         _massDeletionWarningLogged = false;
+        _knownDeviceLimitLogged = false;
     }
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
@@ -958,7 +967,8 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                 Volatile.Read(ref _latestBridgeDevices), StringComparer.Ordinal);
             foreach (var (_, discovered) in parsedDevices)
             {
-                if (_knownDevices.ContainsKey(discovered.SourceId)) merged[discovered.SourceId] = discovered;
+                if (merged.ContainsKey(discovered.SourceId) || merged.Count < MaxKnownDevices)
+                    merged[discovered.SourceId] = discovered;
             }
             Volatile.Write(ref _latestBridgeDevices, merged);
         }
@@ -973,7 +983,16 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         foreach (var (element, discovered) in parsedDevices)
         {
-            if (rejectRemoval && !_knownDevices.ContainsKey(discovered.SourceId)) continue;
+            if (!_knownDevices.ContainsKey(discovered.SourceId) && _knownDevices.Count >= MaxKnownDevices)
+            {
+                if (!_knownDeviceLimitLogged)
+                {
+                    _knownDeviceLimitLogged = true;
+                    logger.LogWarning("[{InstanceId}] Not adding Zigbee2MQTT device {SourceId}: an instance tracks at most {Limit} devices.",
+                        instanceId, discovered.SourceId, MaxKnownDevices);
+                }
+                continue;
+            }
             var fingerprint = CreateDiscoveryFingerprint(element, discovered);
             if (_discoveryFingerprints.TryGetValue(discovered.SourceId, out var previous) && CryptographicOperations.FixedTimeEquals(previous, fingerprint))
             {

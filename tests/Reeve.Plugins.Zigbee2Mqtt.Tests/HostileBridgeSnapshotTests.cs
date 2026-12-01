@@ -45,21 +45,44 @@ public sealed class HostileBridgeSnapshotTests
         await plugin.DisposeAsync();
     }
 
+    private static string Devices(IEnumerable<string> ids) =>
+        "[" + string.Join(",", ids.Select(id =>
+            "{\"ieee_address\":\"" + id + "\",\"friendly_name\":\"n" + id + "\",\"type\":\"EndDevice\",\"definition\":{\"model\":\"m\",\"exposes\":[]}}")) + "]";
+
     [Fact]
-    public async Task A_snapshot_refused_as_a_mass_removal_admits_no_new_device()
+    public async Task Devices_introduced_while_a_mass_removal_is_refused_are_still_admitted()
     {
         var (plugin, connection, events) = CreatePlugin();
         await plugin.StartAsync(CancellationToken.None);
-        const string known = """[{"ieee_address":"0x01","friendly_name":"a","type":"EndDevice","definition":{"model":"m","exposes":[]}},{"ieee_address":"0x02","friendly_name":"b","type":"EndDevice","definition":{"model":"m","exposes":[]}},{"ieee_address":"0x03","friendly_name":"c","type":"EndDevice","definition":{"model":"m","exposes":[]}}]""";
-        var fakes = string.Join(",", Enumerable.Range(0, 50).Select(i =>
-            "{\"ieee_address\":\"0xf" + i + "\",\"friendly_name\":\"fake" + i + "\",\"type\":\"EndDevice\",\"definition\":{\"model\":\"m\",\"exposes\":[]}}"));
-        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", known);
+
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(["0x01", "0x02", "0x03"]));
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(["0x03", "0x04"]));
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(["0x03", "0x04", "0x05"]));
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(["0x03", "0x04", "0x05", "0x06"]));
+
+        foreach (var id in new[] { "0x04", "0x05", "0x06" })
+        {
+            await events.Received(1).DeviceDiscoveredAsync(
+                Arg.Is<TypedDiscoveredDevice>(device => device.SourceId == id), Arg.Any<CancellationToken>());
+            (await plugin.RedescribeDeviceAsync(id, new RedescribeOptions(), default))
+                .Should().BeOfType<RedescribeResult.Described>();
+        }
+        await plugin.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Refused_snapshots_cannot_grow_the_devices_past_the_instance_limit()
+    {
+        var (plugin, connection, events) = CreatePlugin();
+        await plugin.StartAsync(CancellationToken.None);
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices",
+            Devices(Enumerable.Range(0, Zigbee2MqttPlugin.MaxKnownDevices).Select(i => $"0x{i:x}")));
         events.ClearReceivedCalls();
 
-        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", "[" + fakes + "]");
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(Enumerable.Range(0, 50).Select(i => $"0xf{i:x}0000")));
 
         await events.DidNotReceiveWithAnyArgs().DeviceDiscoveredAsync(default!, default);
-        (await plugin.RedescribeDeviceAsync("0xf1", new RedescribeOptions(), default))
+        (await plugin.RedescribeDeviceAsync("0xf10000", new RedescribeOptions(), default))
             .Should().BeOfType<RedescribeResult.Unreachable>();
         await plugin.DisposeAsync();
     }
