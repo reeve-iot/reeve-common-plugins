@@ -373,6 +373,57 @@ public sealed class UniFiPluginFetchTests
         return int.TryParse(uri.AsSpan(i, j - i), out var n) ? n : 0;
     }
 
+    [Theory]
+    [InlineData("[1, 2, 3]")]
+    [InlineData("\"just a string\"")]
+    [InlineData("""{ "data": [ 1, { "macAddress": 7 }, { "macAddress": "AA:BB:CC:11:22:33" } ], "totalCount": "x" }""")]
+    public async Task DiscoverAsync_survives_a_malformed_clients_page(string body)
+    {
+        var handler = new RoutingHandler { ClientsResponder = _ => body };
+        var plugin = MakePlugin(handler);
+
+        var discover = async () => await plugin.DiscoverAsync(CancellationToken.None);
+
+        var result = (await discover.Should().NotThrowAsync()).Subject;
+        result.Select(c => c.Identifier).Should().BeSubsetOf(["AA:BB:CC:11:22:33"]);
+    }
+
+    [Theory]
+    [InlineData("[1]")]
+    [InlineData("""{ "data": [ 1, { "id": 5, "name": "default" }, { "id": "site-abc", "name": 3 } ] }""")]
+    public async Task DiscoverAsync_survives_a_malformed_sites_page(string body)
+    {
+        var handler = new RoutingHandler { SitesResponder = () => body };
+        var plugin = MakePlugin(handler);
+
+        var discover = async () => await plugin.DiscoverAsync(CancellationToken.None);
+
+        await discover.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_escapes_the_site_id_in_the_clients_path()
+    {
+        var handler = new RoutingHandler { SitesResponder = () => """{ "data": [ { "id": "../x?y=1", "name": "default" } ] }""" };
+        var plugin = MakePlugin(handler);
+
+        await plugin.DiscoverAsync(CancellationToken.None);
+
+        handler.Requests.Should().Contain(r => r.Path.EndsWith("/sites/..%2Fx%3Fy%3D1/clients", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_does_not_buffer_an_oversized_response()
+    {
+        var huge = """{ "data": [ { "macAddress": "AA:BB:CC:11:22:33", "name": " """ + new string('x', (int)UniFiPlugin.MaxResponseBytes) + """ " } ] }""";
+        var handler = new RoutingHandler { ClientsResponder = _ => huge };
+        var plugin = MakePlugin(handler);
+
+        var result = await plugin.DiscoverAsync(CancellationToken.None);
+
+        result.Should().BeEmpty();
+    }
+
     private static UniFiPlugin MakePlugin(
         RoutingHandler handler,
         string? site = "default",

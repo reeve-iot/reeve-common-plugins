@@ -76,6 +76,7 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
         }
 
         using var http = egress.CreateHttpClient(BuildOptions(baseUri.Host));
+        if (http.MaxResponseContentBufferSize > MaxResponseBytes) http.MaxResponseContentBufferSize = MaxResponseBytes;
         http.DefaultRequestHeaders.Add("X-API-KEY", apiKey);
         http.DefaultRequestHeaders.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
 
@@ -109,7 +110,7 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
             JsonDocument doc;
             try
             {
-                using var resp = await http.GetAsync($"{baseUrl}/sites/{siteId}/clients?offset={offset}&limit={pageLimit}", ct);
+                using var resp = await http.GetAsync($"{baseUrl}/sites/{Uri.EscapeDataString(siteId)}/clients?offset={offset}&limit={pageLimit}", ct);
                 if (!resp.IsSuccessStatusCode)
                 {
                     logger.LogWarning("UniFi plugin {InstanceId}: clients page returned HTTP {Status}.", instanceId, (int)resp.StatusCode);
@@ -128,7 +129,8 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
 
             using (doc)
             {
-                if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) break;
+                if (doc.RootElement.ValueKind != JsonValueKind.Object
+                    || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) break;
                 var batch = 0;
                 foreach (var client in data.EnumerateArray())
                 {
@@ -138,7 +140,8 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
                 }
                 if (batch == 0) break;
                 offset += batch;
-                var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.TryGetInt32(out var t) ? t : 0;
+                var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.ValueKind == JsonValueKind.Number
+                    && tc.TryGetInt32(out var t) ? t : 0;
                 if (total > 0 && offset >= total) break;
             }
         }
@@ -148,6 +151,10 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
             : new DiscoveryOutcome(true, $"Discovered {results.Count} client(s) from the UniFi controller at {baseUri.Host}.");
         return results;
     }
+
+    // The controller (or anything on the path to an http:// controller) chooses how much it sends; never buffer more
+    // than this per response, and never raise a lower cap the host already set.
+    internal const long MaxResponseBytes = 8 * 1024 * 1024;
 
     private PluginHttpClientOptions BuildOptions(string pinnedHost)
     {
@@ -168,13 +175,16 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
         using var resp = await http.GetAsync($"{baseUrl}/sites", ct);
         resp.EnsureSuccessStatusCode();
         using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return null;
         string? firstId = null;
         foreach (var site in data.EnumerateArray())
         {
-            var id = site.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+            if (site.ValueKind != JsonValueKind.Object) continue;
+            var id = site.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : null;
+            if (string.IsNullOrEmpty(id)) continue;
             firstId ??= id;
-            var name = site.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
+            var name = site.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String ? nameEl.GetString() : null;
             if (string.Equals(name, siteName, StringComparison.OrdinalIgnoreCase) && id is not null) return id;
         }
         return firstId;
@@ -182,7 +192,8 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
 
     private static DiscoveredCandidate? MapClient(JsonElement client)
     {
-        var mac = client.TryGetProperty("macAddress", out var macEl) ? macEl.GetString() : null;
+        if (client.ValueKind != JsonValueKind.Object) return null;
+        var mac = client.TryGetProperty("macAddress", out var macEl) && macEl.ValueKind == JsonValueKind.String ? macEl.GetString() : null;
         if (string.IsNullOrWhiteSpace(mac)) return null;
         var meta = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
         {
