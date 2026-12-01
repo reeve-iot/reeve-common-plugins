@@ -117,7 +117,11 @@ public class MideaNetHomePlusCloudTests
     [InlineData("1.5")]
     [InlineData("1e12")]
     [InlineData("-9999999999")]
-    public async Task A_numeric_error_code_outside_int_is_a_cloud_error_not_a_format_exception(string code)
+    [InlineData("\"1.5\"")]
+    [InlineData("\"99999999999\"")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"\"")]
+    public async Task An_error_code_that_is_not_an_int_is_a_cloud_error_not_success(string code)
     {
         var handler = new StubHandler((_, _) => Json($$"""{"errorCode":{{code}},"msg":"odd"}"""));
 

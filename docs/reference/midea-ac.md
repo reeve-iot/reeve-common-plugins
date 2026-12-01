@@ -38,8 +38,11 @@ rejected credential. The plugin waits 1 second after the handshake before the fi
 silently drops a write sent sooner.
 
 Connect and response timeouts are 10 seconds each, the UDP discovery probe waits 5 seconds and cloud requests 20
-seconds. Only one exchange runs at a time, because replies carry nothing to match them to requests; a complete
-message already buffered when a request is sent arrived before it, so it is discarded rather than taken as the reply.
+seconds. Only one exchange runs at a time, because replies carry nothing to match them to requests. A complete
+message already buffered when a request is sent arrived before it and is discarded, and a reply whose command id is
+not the one the request expects (`0xC0` for a state query or a control command, `0xB5` for the capability query) is
+skipped until the expected one arrives or the response timeout ends. A stale message with the expected command id
+cannot be told apart from the real reply.
 A corrupt or truncated message faults the connection, which is then rebuilt. The discovery probe accepts replies
 only from the configured `DeviceIp`; a datagram from any other address is dropped and does not count against the
 probe.

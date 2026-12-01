@@ -133,6 +133,50 @@ public class MideaConnectionTests
         await connection.DisposeAsync();
     }
 
+    public static TheoryData<string> StaleArrivals => ["separate-read", "split-across-reads"];
+
+    [Theory]
+    [MemberData(nameof(StaleArrivals))]
+    public async Task A_stale_report_still_in_flight_is_skipped_for_a_reply_with_the_expected_command(string arrival)
+    {
+        var (connection, transport, sessionKey) = await OpenAsync();
+        var stateReply = FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(StateReplyFrameHex));
+        var extra = FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(StateReplyFrameHex));
+        transport.EndStreamWhenDrained = false;
+        transport.OnWrite = _ => arrival == "separate-read"
+            ? [stateReply, extra]
+            : [[.. stateReply, .. extra[..10]], extra[10..]];
+
+        var first = await connection.RequestAsync(
+            MideaFrameType.Query, 0x41, ReadOnlyMemory<byte>.Empty, CancellationToken.None, expectedReplyCommandId: 0xC0);
+        first.CommandId.Should().Be(0xC0);
+
+        transport.OnWrite = _ => [FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(CapabilitiesReplyFrameHex))];
+        var second = await connection.RequestAsync(
+            MideaFrameType.Query, 0xB5, ReadOnlyMemory<byte>.Empty, CancellationToken.None, expectedReplyCommandId: 0xB5);
+
+        second.CommandId.Should().Be(0xB5);
+        connection.IsFaulted.Should().BeFalse();
+
+        await connection.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Replies_with_the_wrong_command_do_not_extend_the_response_timeout()
+    {
+        var (connection, transport, sessionKey) = await OpenAsync(o => o with { ResponseTimeout = TimeSpan.FromMilliseconds(300) });
+        var unrelated = FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(StateReplyFrameHex));
+        transport.EndStreamWhenDrained = false;
+        transport.OnWrite = _ => Enumerable.Repeat(unrelated, 50);
+
+        var act = () => connection.RequestAsync(
+            MideaFrameType.Query, 0xB5, ReadOnlyMemory<byte>.Empty, CancellationToken.None, expectedReplyCommandId: 0xB5);
+
+        (await act.Should().ThrowAsync<MideaProtocolException>()).WithMessage("*did not answer*");
+
+        await connection.DisposeAsync();
+    }
+
     [Fact]
     public async Task A_request_before_the_handshake_is_refused()
     {
