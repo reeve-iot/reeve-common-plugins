@@ -1,7 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
 
@@ -79,12 +79,12 @@ internal sealed class FakeMqttConnection : IMqttConnection
     }
 }
 
-internal sealed class FakeMqttEgress : IMqttEgress
+internal sealed class FakeMqttBroker : IMqttBroker
 {
     private readonly Queue<FakeMqttConnection> prepared = new();
     private readonly List<FakeMqttConnection> created = new();
 
-    public FakeMqttEgress(params FakeMqttConnection[] connections)
+    public FakeMqttBroker(params FakeMqttConnection[] connections)
     {
         foreach (var connection in connections) prepared.Enqueue(connection);
     }
@@ -98,7 +98,7 @@ internal sealed class FakeMqttEgress : IMqttEgress
 
     public Exception? Failure { get; set; }
 
-    public IMqttConnection CreateMqttConnection(MqttConnectionOptions options)
+    public IMqttConnection Open(MqttConnectionOptions options)
     {
         lock (created)
         {

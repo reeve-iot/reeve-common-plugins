@@ -44,7 +44,7 @@ Some tests drive real hardware or your own services and are skipped unless their
 | DLNA, `RealDeviceDlnaE2ETests` | `DLNA_E2E_RENDERER_URL`, and `DLNA_E2E_MEDIA_URL` for playback |
 | ntfy, `LiveNtfyE2ETests` | `NTFY_E2E_SERVER_URL`, `NTFY_E2E_TOPIC`, optional `NTFY_E2E_TOKEN`, which must also be able to read the topic |
 | Midea, the real-device tests | `MIDEA_E2E_HOST`, `MIDEA_E2E_DEVICE_ID`, `MIDEA_E2E_TOKEN`, `MIDEA_E2E_KEY`; `MIDEA_E2E_ALLOW_WRITE=1` moves a setpoint and restores it, `MIDEA_E2E_ALLOW_CLOUD=1` fetches credentials from the cloud. The handshake test against a captured reply needs `MIDEA_TEST_TOKEN`, `MIDEA_TEST_KEY` and `MIDEA_TEST_HANDSHAKE_REPLY` |
-| Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
+| Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD`. The plugin refuses a loopback broker, so set `TEST_MQTT_HOST` to the broker's network address; its default, `localhost`, fails the tests |
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. One job builds the solution
 and runs each `tests/*.Tests` project in turn, aborting a test that hangs for more than five minutes. A second job

@@ -3,7 +3,7 @@ using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
@@ -18,7 +18,7 @@ public sealed class Zigbee2MqttIngestLeaseTests
 
     private sealed record Replica(
         Zigbee2MqttPlugin Plugin,
-        FakeMqttEgress Egress,
+        FakeMqttBroker Egress,
         FakeIngestOwnership Ownership,
         IDeviceEventSink Events,
         RecordingLogger Logger) : IAsyncDisposable
@@ -31,19 +31,18 @@ public sealed class Zigbee2MqttIngestLeaseTests
     private static Replica Create(
         bool grants = true,
         Dictionary<string, string>? config = null,
-        bool withEgress = true,
         bool withOwnership = true,
         TimeSpan? probeInterval = null,
         TimeSpan? retryInterval = null)
     {
-        var egress = new FakeMqttEgress();
+        var egress = new FakeMqttBroker();
         var ownership = new FakeIngestOwnership { Grants = grants };
         var events = Substitute.For<IDeviceEventSink>();
         var logger = new RecordingLogger();
         var host = Substitute.For<IPluginHostServices>();
         host.DeviceEvents.Returns(events);
         host.Logger.Returns(logger);
-        host.TryGet<IMqttEgress>().Returns(withEgress ? egress : null);
+        host.TryGet<IMqttBroker>().Returns(egress);
         host.TryGet<IPluginConnectionOwnership>().Returns(withOwnership ? ownership : null);
 
         config ??= new Dictionary<string, string>
@@ -73,8 +72,7 @@ public sealed class Zigbee2MqttIngestLeaseTests
         options.Host.Should().Be("broker.local");
         options.Port.Should().Be(1883);
         replica.Connection.ConnectCount.Should().Be(1);
-        replica.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "zigbee2mqtt/+")
-            .And.OnlyContain(s => s.ConsumeMode == MqttConsumeMode.Broadcast);
+        replica.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "zigbee2mqtt/+");
         replica.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
@@ -365,17 +363,6 @@ public sealed class Zigbee2MqttIngestLeaseTests
         await replica.Plugin.StartAsync(CancellationToken.None);
 
         replica.Egress.Options.Single().Host.Should().Be("fd00::20");
-    }
-
-    [Fact]
-    public async Task Without_the_mqtt_outbound_grant_the_start_fails_with_a_message_naming_it()
-    {
-        await using var replica = Create(withEgress: false);
-
-        var start = () => replica.Plugin.StartAsync(CancellationToken.None);
-
-        (await start.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("mqtt.outbound");
-        replica.Ownership.AcquireAttempts.Should().Be(0);
     }
 
     [Fact]

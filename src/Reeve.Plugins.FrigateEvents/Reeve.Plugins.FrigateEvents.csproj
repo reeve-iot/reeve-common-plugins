@@ -7,6 +7,13 @@
   <ItemGroup>
     <PackageReference Include="Reeve.PluginAbstractions" />
     <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="MQTTnet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.FrigateEvents.Tests" />
+    <InternalsVisibleTo Include="Reeve.Plugins.MqttClients.IntegrationTests.Docker" />
+    <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
   </ItemGroup>
 
 </Project>

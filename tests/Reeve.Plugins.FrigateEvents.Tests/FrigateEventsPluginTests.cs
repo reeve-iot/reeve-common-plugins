@@ -1,6 +1,6 @@
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.FrigateEvents.Mqtt;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.FrigateEvents.Frigate.Tests;
 
@@ -34,7 +34,7 @@ public class FrigateEventsPluginTests
         FakeEvents? events = null, FakeDevices? devices = null, FakeMqttAccess? mqtt = null)
     {
         var host = new FakePluginHostServices();
-        host.With<IMqttEgress>(mqtt ?? new FakeMqttAccess());
+        host.With<IMqttBroker>(mqtt ?? new FakeMqttAccess());
         host.With<IDeviceReadAccess>(devices ?? FakeDevices.WithCamera());
         host.With<IDeviceEventContribution>(events ?? new FakeEvents());
         return host;
@@ -132,7 +132,7 @@ public class FrigateEventsPluginTests
     {
         var host = new FakePluginHostServices();
         var mqtt = new FakeMqttAccess();
-        host.With<IMqttEgress>(mqtt);
+        host.With<IMqttBroker>(mqtt);
         host.With<IDeviceReadAccess>(FakeDevices.WithCamera());
 
         await using var plugin = Plugin(host);

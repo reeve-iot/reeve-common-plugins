@@ -12,7 +12,7 @@ One instance is one discovery prefix on one broker.
 
 - Reeve 1.1.0 or later.
 - An MQTT broker that the devices publish to, reachable from the Reeve backend over the network. A loopback
-  address such as `localhost` is closed to plugin egress.
+  address such as `localhost` is refused, because it names the backend itself.
 - Devices with discovery enabled, publishing under the same prefix as `DiscoveryPrefix`.
 
 ## Installation
@@ -45,7 +45,6 @@ NotConfigured with a message naming the problem; it then connects to nothing.
 
 | Permission | Why |
 |---|---|
-| `mqtt.outbound` with host `config:Host:host` | Connect to the broker named in `Host`, on any port. No other host is reachable. |
 | `settings` | Store the channel numbers of multi-channel switches, so they survive restarts and failovers. |
 
 ## Devices and capabilities
@@ -241,8 +240,8 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | Symptom | Fix |
 |---|---|
 | NotConfigured: `Host` | Enter the broker's network address. `localhost` and other loopback addresses are refused. |
-| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake, or `Host` resolves to an address closed to plugin egress. The backend log shows the failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
-| Unhealthy: `Could not connect to the MQTT broker …` | The backend refused to create the connection, usually because the `config:Host:host` host was not granted at install. |
+| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
+| Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | No devices appear, health `Connected to …` | `DiscoveryPrefix` does not match what the devices publish, or discovery is off on the devices. Run Resync to ask them to re-send. |
 | A control is read-only, and the log says a command topic `matches no pattern of AllowedCommandTopics` | Add a pattern for that topic to `AllowedCommandTopics`, or leave it out on purpose. |
 | NotConfigured: `AllowedCommandTopics: …` | A pattern is malformed: `+` and `#` must each fill a whole level, and `#` only the last one. |

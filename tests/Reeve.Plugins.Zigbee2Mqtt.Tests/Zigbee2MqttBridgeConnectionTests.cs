@@ -6,14 +6,14 @@ using Reeve.Adapters.Protocol;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
 
 public sealed class Zigbee2MqttBridgeConnectionTests
 {
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Zigbee2MqttPlugin, FakeMqttEgress> EgressByPlugin = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Zigbee2MqttPlugin, FakeMqttBroker> EgressByPlugin = new();
 
     private static MqttConnectionOptions CapturedOptionsOf(Zigbee2MqttPlugin plugin)
     {
@@ -294,8 +294,8 @@ public sealed class Zigbee2MqttBridgeConnectionTests
         if (timeProvider is not null) host.TryGet<TimeProvider>().Returns(timeProvider);
         host.TryGet<IPluginConnectionOwnership>().Returns(new FakeIngestOwnership());
 
-        var egress = new FakeMqttEgress(connection);
-        host.TryGet<IMqttEgress>().Returns(egress);
+        var egress = new FakeMqttBroker(connection);
+        host.TryGet<IMqttBroker>().Returns(egress);
 
         var config = new Dictionary<string, string>
         {
@@ -597,8 +597,7 @@ public sealed class Zigbee2MqttBridgeConnectionTests
             "zigbee2mqtt/+",
             "zigbee2mqtt/+/availability",
         });
-        connection.Subscriptions.Should().NotBeEmpty().And.OnlyContain(s =>
-            s.ConsumeMode == MqttConsumeMode.Broadcast && s.Reliability == MqttReliability.AtLeastOnce);
+        connection.Subscriptions.Should().NotBeEmpty().And.OnlyContain(s => s.Reliability == MqttReliability.AtLeastOnce);
 
         await plugin.DisposeAsync();
     }
@@ -632,10 +631,8 @@ public sealed class Zigbee2MqttBridgeConnectionTests
         await plugin.StartAsync(CancellationToken.None);
         await connection.DeliverAsync("zigbee2mqtt/bridge/devices", """[{"friendly_name":"living_room/lamp"}]""");
 
-        connection.Subscriptions.Single(s => s.TopicFilter == "zigbee2mqtt/living_room/lamp").ConsumeMode
-            .Should().Be(MqttConsumeMode.Broadcast);
-        connection.Subscriptions.Single(s => s.TopicFilter == "zigbee2mqtt/living_room/lamp/availability").ConsumeMode
-            .Should().Be(MqttConsumeMode.Broadcast);
+        connection.Subscriptions.Should().ContainSingle(s => s.TopicFilter == "zigbee2mqtt/living_room/lamp");
+        connection.Subscriptions.Should().ContainSingle(s => s.TopicFilter == "zigbee2mqtt/living_room/lamp/availability");
         await connection.DeliverAsync("zigbee2mqtt/living_room/lamp/availability", """{"state":"online"}""");
         await events.Received(1).DeviceAvailabilityChangedAsync("living_room/lamp", true, Arg.Any<CancellationToken>());
         await plugin.DisposeAsync();
@@ -869,18 +866,6 @@ public sealed class Zigbee2MqttBridgeConnectionTests
     }
 
     [Fact]
-    public async Task StartAsync_OnAMultiReplicaDeployment_StaysBroadcastByDefault()
-    {
-        var (plugin, connection, _) = CreatePlugin();
-
-        await plugin.StartAsync(CancellationToken.None);
-
-        connection.Subscriptions.Should().NotBeEmpty().And.OnlyContain(s => s.ConsumeMode == MqttConsumeMode.Broadcast);
-
-        await plugin.DisposeAsync();
-    }
-
-    [Fact]
     public async Task SendDeviceCommandAsync_PublishesToSetTopic_AtLeastOnce()
     {
         var (plugin, connection, _) = CreatePlugin();
@@ -926,7 +911,6 @@ public sealed class Zigbee2MqttBridgeConnectionTests
         connection.Subscriptions.Should().HaveCount(subsAfterStart);
         var resub = connection.Subscriptions.Last();
         resub.TopicFilter.Should().Be("zigbee2mqtt/bridge/devices");
-        resub.ConsumeMode.Should().Be(MqttConsumeMode.Broadcast);
         resub.Reliability.Should().Be(MqttReliability.AtLeastOnce);
 
         await plugin.DisposeAsync();

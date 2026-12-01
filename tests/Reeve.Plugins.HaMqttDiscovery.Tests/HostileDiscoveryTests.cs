@@ -1,3 +1,4 @@
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 using System.Diagnostics;
 using System.Text;
 using Reeve.Contracts.Devices.Canonical;
@@ -93,13 +94,13 @@ public sealed class HostileDiscoveryTests
     {
         var config = LoneReplica.Config();
         config["DiscoveryPrefix"] = prefix;
-        var mqtt = Substitute.For<IMqttEgress>();
+        var mqtt = Substitute.For<IMqttBroker>();
         var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), config, LoneReplica.Host(Substitute.For<IDeviceEventSink>(), mqtt: mqtt));
 
         await plugin.StartAsync(default);
         var health = plugin.GetHealth();
 
-        mqtt.DidNotReceiveWithAnyArgs().CreateMqttConnection(default!);
+        mqtt.DidNotReceiveWithAnyArgs().Open(default!);
 
         health.Status.Should().Be(PluginHealthStatus.NotConfigured);
         health.Message.Should().Contain("DiscoveryPrefix");

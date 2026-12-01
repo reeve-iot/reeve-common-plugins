@@ -8,8 +8,6 @@
   "capabilities": [ "input" ],
   "minBackendVersion": "1.1.0",
   "permissions": [
-    { "code": "mqtt.outbound", "required": true },
     { "code": "settings", "required": true }
-  ],
-  "hosts": [ "config:Host:host" ]
+  ]
 }

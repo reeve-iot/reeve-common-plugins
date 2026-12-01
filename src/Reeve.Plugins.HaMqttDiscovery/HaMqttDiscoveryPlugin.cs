@@ -7,7 +7,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Diagnostics;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -132,7 +132,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             : Uri.CheckHostName(_host) == UriHostNameType.Unknown
                 ? "Host: enter just the broker's address, e.g. 192.168.1.20, with no mqtt://, port or path. The port goes in Port."
                 : IsLoopback(_host)
-                    ? "Host: a loopback address such as localhost is closed to plugin egress; enter the broker's network address."
+                    ? "Host: a loopback address such as localhost names the Reeve backend itself, not a broker; enter the broker's network address."
                     : null;
         _discoveryPrefix = (config.TryGetValue("DiscoveryPrefix", out var dp) ? dp : "homeassistant").Trim('/');
         _hostProblem ??= DiscoveryPrefixProblem(_discoveryPrefix);
@@ -649,16 +649,14 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             ForgetIngestedState();
             await MergeStoredChannelNumbersAsync(cancellationToken);
 
-            var egress = _hostServices.TryGet<IMqttEgress>()
-                ?? throw new InvalidOperationException("HA MQTT Discovery plugin requires the 'mqtt.outbound' permission.");
-            var connection = egress.CreateMqttConnection(new MqttConnectionOptions(
+            var connection = (_hostServices.TryGet<IMqttBroker>() ?? new MqttNetBroker(_hostServices, _instanceId)).Open(new MqttConnectionOptions(
                 Role: "ha-mqtt-discovery",
+                Host: _host,
+                Port: _port,
                 Will: new MqttWill($"{_discoveryPrefix}/status", "offline", MqttReliability.AtLeastOnce, Retain: true),
                 Birth: new MqttBirth($"{_discoveryPrefix}/status", "online", MqttReliability.AtLeastOnce, Retain: true),
                 UseTls: _useTls,
                 UseMqtt5: _useMqtt5,
-                Host: _host,
-                Port: _port,
                 Username: _username,
                 Password: _password,
                 CaFilePath: _caFilePath));
@@ -750,7 +748,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         foreach (var filter in ConfigFilters())
         {
             await connection.SubscribeAsync(
-                new MqttSubscription(filter, MqttReliability.AtLeastOnce, MqttConsumeMode.Broadcast,
+                new MqttSubscription(filter, MqttReliability.AtLeastOnce,
                     (inbound, ct) => HandleAsync(connection, inbound, ct)),
                 cancellationToken);
         }
@@ -789,7 +787,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         {
             var isAvailabilityTopic = _registry.TryGetAvailabilityEntry(topic, out _);
             await connection.SubscribeAsync(
-                new MqttSubscription(topic, MqttReliability.AtLeastOnce, MqttConsumeMode.Broadcast,
+                new MqttSubscription(topic, MqttReliability.AtLeastOnce,
                     (inbound, ct) => HandleAsync(connection, inbound, ct)),
                 cancellationToken);
             _logger.LogDebug("[HaDiscovery:{Id}] Subscribed to {Kind} topic {Topic}.",

@@ -26,6 +26,7 @@
     <Project Path="tests/Reeve.Plugins.HaMqttDiscovery.Tests/Reeve.Plugins.HaMqttDiscovery.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MideaAc.Tests/Reeve.Plugins.MideaAc.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.FrigateEvents.Tests/Reeve.Plugins.FrigateEvents.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker/Reeve.Plugins.MqttClients.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker/Reeve.Plugins.Ntfy.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.Ntfy.Tests/Reeve.Plugins.Ntfy.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Nut.Tests/Reeve.Plugins.Nut.Tests.csproj" />

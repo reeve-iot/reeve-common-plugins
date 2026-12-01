@@ -1,21 +1,21 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
 
 internal static class LoneReplica
 {
     public static IPluginHostServices Host(
-        IDeviceEventSink sink, ISettingsStoreAccess? settings = null, IPluginConnectionOwnership? ownership = null, IMqttEgress? mqtt = null)
+        IDeviceEventSink sink, ISettingsStoreAccess? settings = null, IPluginConnectionOwnership? ownership = null, IMqttBroker? mqtt = null)
     {
         var host = Substitute.For<IPluginHostServices>();
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(sink);
         if (settings is not null) host.TryGet<ISettingsStoreAccess>().Returns(settings);
         host.TryGet<IPluginConnectionOwnership>().Returns(ownership ?? new GrantingOwnership());
-        if (mqtt is null) UseMqtt(host); else host.TryGet<IMqttEgress>().Returns(mqtt);
+        if (mqtt is null) UseMqtt(host); else host.TryGet<IMqttBroker>().Returns(mqtt);
         return host;
     }
 
@@ -26,15 +26,15 @@ internal static class LoneReplica
     public static void UseMqtt(IPluginHostServices host)
     {
         var mqtt = Mqtt();
-        host.TryGet<IMqttEgress>().Returns(mqtt);
+        host.TryGet<IMqttBroker>().Returns(mqtt);
     }
 
-    private static IMqttEgress Mqtt()
+    private static IMqttBroker Mqtt()
     {
-        var mqtt = Substitute.For<IMqttEgress>();
+        var mqtt = Substitute.For<IMqttBroker>();
         var connection = Substitute.For<IMqttConnection>();
         connection.IsConnected.Returns(true);
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection);
+        mqtt.Open(Arg.Any<MqttConnectionOptions>()).Returns(connection);
         return mqtt;
     }
 

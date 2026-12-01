@@ -25,9 +25,9 @@ others.
 ### Zigbee2MQTT or Home Assistant discovery stays Degraded with "Connecting to MQTT broker"
 
 **Cause.** The replica that holds the ingest lease cannot get a broker connection: the broker is unreachable, or it
-refuses the login or the TLS handshake. The backend keeps retrying, and logs `connect failed` warnings. Unhealthy
-with "Could not connect to the MQTT broker" instead means the backend refused to create the connection, usually
-because the `config:Host:host` host is not granted.
+refuses the login or the TLS handshake. The plugin keeps retrying, and logs `Connecting failed` warnings. Unhealthy
+with "Could not connect to the MQTT broker" instead means the plugin could not build its client, usually because the
+CA file in `CaFile` cannot be read.
 
 **Fix.** Check `Host`, `Port`, the credentials and the TLS settings against the broker, and that every replica can
 reach it. For Zigbee2MQTT, Unhealthy with "Bridge state reported '…'" means the broker works and Zigbee2MQTT itself

@@ -11,8 +11,8 @@ One instance is one bridge, identified by its topic prefix on one broker.
 
 - Reeve 1.1.0 or later.
 - A running Zigbee2MQTT bridge and the MQTT broker it publishes to. Reeve ships no broker of its own.
-- The Reeve backend must reach the broker over the network. A loopback address such as `localhost` is
-  closed to plugin egress, so the broker has to be addressed by its network name or IP.
+- The Reeve backend must reach the broker over the network. A loopback address such as `localhost` is refused,
+  so the broker has to be addressed by its network name or IP.
 
 ## Installation
 
@@ -42,9 +42,9 @@ with a message naming the problem; it then connects to nothing.
 
 ## Permissions
 
-| Permission | Why |
-|---|---|
-| `mqtt.outbound` with host `config:Host:host` | Connect to the broker named in `Host`, on any port. No other host is reachable. |
+The plugin requests no permission. It connects to the broker named in `Host` with its own MQTT client, so the
+backend's host list and address check do not apply to that connection
+([MQTT plugins](../../docs/architecture/mqtt-plugins.md#the-plugin-owns-the-connection)).
 
 ## Devices and capabilities
 
@@ -120,8 +120,8 @@ Healthy standby and say nothing about the bridge.
 | Symptom | Fix |
 |---|---|
 | NotConfigured: `Host` | Enter the broker's network address. `localhost` and other loopback addresses are refused. |
-| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake, or `Host` resolves to an address closed to plugin egress. The backend log shows the failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
-| Unhealthy: `Could not connect to the MQTT broker …` | The backend refused to create the connection, usually because the `config:Host:host` host was not granted at install. |
+| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
+| Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | Unhealthy: `Bridge state reported 'offline'` | Zigbee2MQTT itself is down or disconnected from the broker. |
 | No devices appear, health `Connected to …` | `TopicPrefix` does not match the bridge's base topic, or the bridge has not published `bridge/devices` yet. Run Resync. |
 | A command fails with "No replica ran the call" or "may have run" | See [replicas](../../docs/operations/configuration.md#replicas). |

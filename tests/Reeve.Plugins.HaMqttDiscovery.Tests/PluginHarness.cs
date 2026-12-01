@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
@@ -49,8 +49,8 @@ internal sealed class PluginHarness
         harness.Connection = connection;
         connection.When(c => c.PublishAsync(Arg.Any<MqttOutboundMessage>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (harness.published) harness.published.Add((MqttOutboundMessage)call[0]); });
-        var egress = Substitute.For<IMqttEgress>();
-        egress.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(call =>
+        var egress = Substitute.For<IMqttBroker>();
+        egress.Open(Arg.Any<MqttConnectionOptions>()).Returns(call =>
         {
             harness.Options = call.Arg<MqttConnectionOptions>();
             return connection;

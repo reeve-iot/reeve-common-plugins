@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.FrigateEvents.Mqtt;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.FrigateEvents.Frigate;
 using Reeve.Plugins.FrigateEvents.Frigate.Tests;
@@ -676,7 +676,7 @@ public class FrigateMotionReportingTests
     private static FakePluginHostServices Host(FakeEvents events, FakeMqttAccess mqtt)
     {
         var host = new FakePluginHostServices();
-        host.With<IMqttEgress>(mqtt);
+        host.With<IMqttBroker>(mqtt);
         host.With<IDeviceReadAccess>(FakeDevices.WithCamera());
         host.With<IDeviceEventContribution>(events);
         return host;

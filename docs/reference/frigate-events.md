@@ -10,8 +10,8 @@ plugin is neither consulted nor told.
 
 ## Connection model
 
-Every replica opens its own broker session through the host's MQTT egress, which handles reconnects and
-resubscription. The subscriptions use
+Every replica opens its own broker session with the plugin's own MQTT client, which handles reconnects and
+resubscription ([MQTT plugins](../architecture/mqtt-plugins.md#the-plugin-owns-the-connection)). The subscriptions use
 `Broadcast` consumption, so every replica receives every message and keeps its own copy of Frigate's state
 for its health report. Only the replica holding the instance's connection-ownership lease on `events`
 reports, or one detection would land on the camera once per replica.

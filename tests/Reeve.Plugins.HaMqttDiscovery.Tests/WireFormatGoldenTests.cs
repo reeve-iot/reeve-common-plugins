@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 using Xunit;
 
@@ -66,11 +66,11 @@ public sealed class WireFormatGoldenTests
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(sink);
         host.TryGet<ISettingsStoreAccess>().Returns(store);
-        var mqtt = Substitute.For<IMqttEgress>();
+        var mqtt = Substitute.For<IMqttBroker>();
         var connection = Substitute.For<IMqttConnection>();
         connection.IsConnected.Returns(true);
-        mqtt.CreateMqttConnection(Arg.Any<MqttConnectionOptions>()).Returns(connection);
-        host.TryGet<IMqttEgress>().Returns(mqtt);
+        mqtt.Open(Arg.Any<MqttConnectionOptions>()).Returns(connection);
+        host.TryGet<IMqttBroker>().Returns(mqtt);
         return host;
     }
 

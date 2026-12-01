@@ -7,7 +7,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Diagnostics;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 using Reeve.PluginAuthoring.Units;
 using Reeve.PluginAuthoring.Values;
 
@@ -74,7 +74,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private int _forceRediscovery;
     private bool _massDeletionWarningLogged;
 
-    private IMqttEgress? _egress;
+    private IMqttBroker? _broker;
     private IPluginConnectionOwnership? _ownership;
     private CancellationTokenSource? _lifetime;
     private Task? _leaseLoop;
@@ -135,7 +135,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var address = raw is ['[', .., ']'] ? raw[1..^1] : raw;
         if (IsLoopback(address))
         {
-            error = $"{Zigbee2MqttPluginFactory.HostKey}: a loopback address such as localhost is closed to plugin egress; enter the broker's network address.";
+            error = $"{Zigbee2MqttPluginFactory.HostKey}: a loopback address such as localhost names the Reeve backend itself, not a broker; enter the broker's network address.";
             return null;
         }
 
@@ -161,9 +161,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                 return;
             }
 
-            _egress = host_services.TryGet<IMqttEgress>()
-                ?? throw new InvalidOperationException(
-                    $"Zigbee2Mqtt plugin requires the '{PluginPermissions.MqttOutbound}' permission for the broker named in {Zigbee2MqttPluginFactory.HostKey}.");
+            _broker = host_services.TryGet<IMqttBroker>() ?? new MqttNetBroker(host_services, instanceId);
             _ownership = host_services.TryGet<IPluginConnectionOwnership>()
                 ?? throw new InvalidOperationException("Zigbee2Mqtt plugin requires a host that provides connection ownership.");
 
@@ -380,15 +378,15 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     {
         var opts = new MqttConnectionOptions(
             Role: $"zigbee2mqtt-{instanceId:N}",
+            Host: host!,
+            Port: port,
             UseTls: _useTls,
             UseMqtt5: _useMqtt5,
-            Host: host,
-            Port: port,
             Username: username,
             Password: password,
             CaFilePath: _caFilePath);
 
-        var connection = _egress!.CreateMqttConnection(opts);
+        var connection = _broker!.Open(opts);
         _connection = connection;
 
         var prefix = normalizedTopicPrefix;
@@ -405,7 +403,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                  })
         {
             await connection.SubscribeAsync(
-                new MqttSubscription(filter, MqttReliability.AtLeastOnce, MqttConsumeMode.Broadcast,
+                new MqttSubscription(filter, MqttReliability.AtLeastOnce,
                     (inbound, ct) => ProcessMessageAsync(inbound.Topic, inbound.Payload, inbound.Retain, ct)),
                 cancellationToken);
         }
@@ -490,7 +488,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         Interlocked.Exchange(ref _forceRediscovery, 1);
         await connection.UnsubscribeAsync(topic, cancellationToken);
         await connection.SubscribeAsync(
-            new MqttSubscription(topic, MqttReliability.AtLeastOnce, MqttConsumeMode.Broadcast,
+            new MqttSubscription(topic, MqttReliability.AtLeastOnce,
                 (inbound, ct) => ProcessMessageAsync(inbound.Topic, inbound.Payload, inbound.Retain, ct)),
             cancellationToken);
         logger.LogInformation("[Zigbee2Mqtt:{InstanceId}] Resync triggered — resubscribed to bridge/devices.", instanceId);
@@ -1164,10 +1162,8 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             try
             {
                 await connection.SubscribeAsync(new MqttSubscription($"{normalizedTopicPrefix}/{added}", MqttReliability.AtLeastOnce,
-                    MqttConsumeMode.Broadcast,
                     (inbound, ct) => ProcessMessageAsync(inbound.Topic, inbound.Payload, inbound.Retain, ct)), cancellationToken);
                 await connection.SubscribeAsync(new MqttSubscription($"{normalizedTopicPrefix}/{added}/availability", MqttReliability.AtLeastOnce,
-                    MqttConsumeMode.Broadcast,
                     (inbound, ct) => ProcessMessageAsync(inbound.Topic, inbound.Payload, inbound.Retain, ct)), cancellationToken);
                 _slashSubscriptions.Add(added);
             }

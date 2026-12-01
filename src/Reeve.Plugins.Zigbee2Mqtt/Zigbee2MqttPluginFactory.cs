@@ -11,9 +11,9 @@ public sealed class Zigbee2MqttPluginFactory : IPluginFactory
 
     public const string HostKey = "Host";
 
-    public IReadOnlyList<string> RequestedPermissions => new[] { PluginPermissions.MqttOutbound };
+    public IReadOnlyList<string> RequestedPermissions => [];
 
-    public IReadOnlyList<string> RequestedHosts => [PluginHostTokens.FromConfig(HostKey, PluginConfigHostMode.Host)];
+    public IReadOnlyList<string> RequestedHosts => [];
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
     [

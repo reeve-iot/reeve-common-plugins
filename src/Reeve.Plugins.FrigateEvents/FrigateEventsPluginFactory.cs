@@ -66,15 +66,13 @@ public sealed class FrigateEventsPluginFactory : IPluginFactory
 
     public IReadOnlyList<string> RequestedPermissions => new[]
     {
-        PluginPermissions.MqttOutbound,
         PluginPermissions.DevicesRead,
         PluginPermissions.DevicesEventsWrite,
     };
 
     public IReadOnlyList<string> RequestedDeviceTypes => ["Camera"];
 
-    public IReadOnlyList<string> RequestedHosts =>
-        [PluginHostTokens.FromConfig(CameraEventFeedConfiguration.MqttHostKey, PluginConfigHostMode.Host)];
+    public IReadOnlyList<string> RequestedHosts => [];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
         => new FrigateEventsPlugin(instanceId, config, host);

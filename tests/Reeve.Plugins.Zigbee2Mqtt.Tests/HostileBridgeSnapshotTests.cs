@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
 using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
@@ -22,8 +22,8 @@ public sealed class HostileBridgeSnapshotTests
         host.DeviceEvents.Returns(events);
         host.Logger.Returns(NullLogger.Instance);
         host.TryGet<IPluginConnectionOwnership>().Returns(new FakeIngestOwnership());
-        host.TryGet<IMqttEgress>().Returns(new FakeMqttEgress(connection));
         var config = new Dictionary<string, string> { ["Host"] = "broker.example", ["TopicPrefix"] = "zigbee2mqtt" };
+        host.TryGet<IMqttBroker>().Returns(new FakeMqttBroker(connection));
         return (new Zigbee2MqttPlugin(Guid.NewGuid(), config, host), connection, events);
     }
 

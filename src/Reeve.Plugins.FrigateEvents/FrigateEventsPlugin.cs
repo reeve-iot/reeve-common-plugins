@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.PluginAbstractions.Mqtt;
+using Reeve.Plugins.FrigateEvents.Mqtt;
 using Reeve.Plugins.FrigateEvents.Frigate;
 
 namespace Reeve.Plugins.FrigateEvents;
@@ -19,6 +19,7 @@ public sealed class FrigateEventsPlugin : IInputPlugin
     private readonly TimeProvider? _clock;
 
     private readonly SemaphoreSlim _bridgeGate = new(1, 1);
+    private readonly Guid _instanceId;
     private IMqttConnection? _connection;
     private FrigateMqttBridge? _bridge;
 
@@ -43,7 +44,7 @@ public sealed class FrigateEventsPlugin : IInputPlugin
         Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host,
         TimeProvider? clock = null)
     {
-        (_config, _host) = (config, host);
+        (_instanceId, _config, _host) = (instanceId, config, host);
         _ownership = host.TryGet<IPluginConnectionOwnership>();
         _clock = clock;
     }
@@ -128,19 +129,13 @@ public sealed class FrigateEventsPlugin : IInputPlugin
 
     private async Task OpenFeedAsync(CameraEventFeedConfiguration feed, CancellationToken cancellationToken)
     {
-        var mqtt = _host.TryGet<IMqttEgress>();
-        if (mqtt is null)
-        {
-            _feedFailure = "the MQTT permission was not granted, so there is no broker session";
-            _host.Logger.LogWarning("No MQTT permission — nothing will be reported for this camera.");
-            return;
-        }
+        var broker = _host.TryGet<IMqttBroker>() ?? new MqttNetBroker(_host, _instanceId);
 
         await _bridgeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         IMqttConnection? connection = null;
         try
         {
-            connection = mqtt.CreateMqttConnection(new MqttConnectionOptions(
+            connection = broker.Open(new MqttConnectionOptions(
                 Role: FeedRole,
                 Host: feed.MqttHost,
                 Port: feed.MqttPort,

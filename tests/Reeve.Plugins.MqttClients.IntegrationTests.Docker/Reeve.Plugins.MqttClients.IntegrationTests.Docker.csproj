@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="MQTTnet" />
+    <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reeve.Plugins.Zigbee2Mqtt\Reeve.Plugins.Zigbee2Mqtt.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.HaMqttDiscovery\Reeve.Plugins.HaMqttDiscovery.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.FrigateEvents\Reeve.Plugins.FrigateEvents.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+  </ItemGroup>
+
+</Project>

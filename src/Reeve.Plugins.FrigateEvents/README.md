@@ -10,8 +10,8 @@ One instance follows one Frigate camera.
 ## Requirements
 
 - Reeve 1.1.0 or later, with the camera already added.
-- A Frigate that publishes to an MQTT broker the Reeve backend can reach. A loopback address such as
-  `localhost` is closed to plugin egress, so give the broker's network name or IP.
+- A Frigate that publishes to an MQTT broker the Reeve backend can reach. Give the broker's network
+  name or IP: a loopback address such as `localhost` names the backend itself.
 - For sounds: the Frigate camera's stream has the `audio` role, with the sounds you want under `listen`.
 - For motion: Frigate's `motion.mqtt_off_delay` set to about 5 seconds (Frigate's default is 30).
 
@@ -44,7 +44,6 @@ path, a port out of range, or a switch that is not `true` or `false`.
 
 | Permission | Required | Used for |
 |---|---|---|
-| `mqtt.outbound` | yes | The broker session; the host list is `config:MqttHost:host`, so an instance reaches only the broker its own configuration names |
 | `devices.events.write` | yes | Reporting events onto the camera, for devices of type `Camera` only |
 | `devices.read` | no | Checking at start that the id names a camera, and naming it in the log |
 
@@ -97,7 +96,7 @@ motion mask silences this signal; object masks and zones do not, because they ac
 | NotConfigured | The configuration is invalid; the message lists every problem |
 | Degraded | The id names no camera visible to the plugin, or a device that is not a camera |
 | Degraded | Reeve refused an event or the motion heartbeat for the camera |
-| Degraded | `Nothing is arriving from Frigate: …`: the MQTT permission is missing, or the backend refused to create the broker connection at start (for example the broker host is not granted); nothing is reported until the instance is restarted |
+| Degraded | `Nothing is arriving from Frigate: …`: the plugin could not build its MQTT client at start; nothing is reported until the instance is restarted |
 | Degraded | `SoundDetection` is on but Frigate reports audio detection off for the camera |
 | Degraded | `Connected to <host>:<port>, but nothing has arrived from Frigate yet …`: no message has arrived, not even Frigate's retained status. The broker is unreachable, refuses the login or TLS, or Frigate publishes under another prefix |
 | Degraded | Frigate reports itself offline |
