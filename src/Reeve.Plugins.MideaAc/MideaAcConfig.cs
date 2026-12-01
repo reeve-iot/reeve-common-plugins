@@ -249,8 +249,18 @@ public sealed class MideaAcConfig
     public override string ToString() =>
         $"MideaAcConfig {{ DeviceIp = {DeviceIp}, Port = {Port}, FriendlyName = {FriendlyName}, " +
         $"PollInterval = {PollInterval.TotalSeconds}s, DeviceId = {DeviceId?.ToString(CultureInfo.InvariantCulture) ?? "(none)"}, " +
-        $"Token = {Redacted(Token)}, Key = {Redacted(Key)}, MideaAccount = {MideaAccount ?? "(none)"}, " +
+        $"Token = {Redacted(Token)}, Key = {Redacted(Key)}, MideaAccount = {Masked(MideaAccount)}, " +
         $"MideaPassword = {Redacted(MideaPassword)}, MideaRegion = {MideaRegion} }}";
 
     private static string Redacted(string? value) => value is null ? "(none)" : "(set, redacted)";
+
+    // The account is the operator's email address, and this string is logged at Information on every start: keep
+    // enough to tell accounts apart (first character and domain), not the address itself.
+    internal static string Masked(string? account)
+    {
+        if (account is null)
+            return "(none)";
+        var at = account.LastIndexOf('@');
+        return at > 0 ? $"{account[0]}***{account[at..]}" : "(set, redacted)";
+    }
 }

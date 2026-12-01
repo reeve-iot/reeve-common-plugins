@@ -38,8 +38,11 @@ rejected credential. The plugin waits 1 second after the handshake before the fi
 silently drops a write sent sooner.
 
 Connect and response timeouts are 10 seconds each, the UDP discovery probe waits 5 seconds and cloud requests 20
-seconds. Only one exchange runs at a time, because replies carry nothing to match them to requests. A corrupt or
-truncated message faults the connection, which is then rebuilt.
+seconds. Only one exchange runs at a time, because replies carry nothing to match them to requests; a complete
+message already buffered when a request is sent arrived before it, so it is discarded rather than taken as the reply.
+A corrupt or truncated message faults the connection, which is then rebuilt. The discovery probe accepts replies
+only from the configured `DeviceIp`; a datagram from any other address is dropped and does not count against the
+probe.
 
 ## State mapping
 

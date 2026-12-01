@@ -99,4 +99,13 @@ public class MideaDiscoveryProtocolTests
         device.Should().BeNull();
         error.Should().Contain("device id 0");
     }
+
+    [Theory]
+    [InlineData("net_ac_EEFF", "net_ac_EEFF")]
+    [InlineData("net_ac\r\nFORGED log line", "net_ac??FORGED log line")]
+    [InlineData("net\u001b[31m_ac", "net?[31m_ac")]
+    public void Control_characters_in_an_ssid_are_replaced_before_it_reaches_logs(string raw, string expected)
+    {
+        MideaDiscoveryProtocol.Printable(raw).Should().Be(expected);
+    }
 }

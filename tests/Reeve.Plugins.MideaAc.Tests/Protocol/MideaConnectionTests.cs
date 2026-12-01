@@ -13,6 +13,7 @@ public class MideaConnectionTests
     private static readonly byte[] Token = RandomNumberGenerator.GetBytes(64);
 
     private const string StateReplyFrameHex = "aa22ac00000000000303c00146507f7f003000000065670000000000000000008bbc94";
+    private const string CapabilitiesReplyFrameHex = "aa29ac00000000000303b5071202010113020101140201011502010116020101170201001a020101dedb";
 
     [Fact]
     public async Task A_successful_handshake_authenticates_the_connection()
@@ -108,6 +109,26 @@ public class MideaConnectionTests
         reply.CommandId.Should().Be(0xC0);
         reply.DeviceType.Should().Be(MideaFrame.AirConditionerDeviceType);
         connection.LastExchangeUtc.Should().NotBeNull("a successful exchange is the only trustworthy liveness signal");
+
+        await connection.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_message_left_over_from_an_earlier_reply_is_not_taken_as_the_next_reply()
+    {
+        var (connection, transport, sessionKey) = await OpenAsync();
+        var stateReply = FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(StateReplyFrameHex));
+        var extra = FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(StateReplyFrameHex));
+        transport.EndStreamWhenDrained = false;
+        transport.OnWrite = _ => [[.. stateReply, .. extra]];
+
+        var first = await connection.RequestAsync(MideaFrameType.Query, 0x41, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
+        first.CommandId.Should().Be(0xC0);
+
+        transport.OnWrite = _ => [FakeMideaDevice.Reply(sessionKey, DeviceId, Convert.FromHexString(CapabilitiesReplyFrameHex))];
+        var second = await connection.RequestAsync(MideaFrameType.Query, 0xB5, ReadOnlyMemory<byte>.Empty, CancellationToken.None);
+
+        second.CommandId.Should().Be(0xB5, "the buffered state report arrived before the request and cannot answer it");
 
         await connection.DisposeAsync();
     }

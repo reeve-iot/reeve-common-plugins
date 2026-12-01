@@ -134,6 +134,8 @@ internal sealed class MideaConnection : IAsyncDisposable
         {
             ThrowIfUnusable();
 
+            DiscardBufferedMessages(key);
+
             var frame = MideaFrame.Build(frameType, commandId, body.Span, unchecked(messageId++));
             var packet = Midea5a5aPacket.Build(frame, options.DeviceId, timeProvider.GetLocalNow());
             var envelope = Midea8370Codec.Encode(packet, Midea8370MessageType.EncryptedRequest, NextCorrelation(), key);
@@ -223,6 +225,24 @@ internal sealed class MideaConnection : IAsyncDisposable
             }
 
             receiveBuffer.AddRange(readChunk.AsSpan(0, read));
+        }
+    }
+
+    // A complete message already buffered before the request is written cannot be its answer: it arrived together
+    // with an earlier reply (an unsolicited report, or a message an on-path attacker replayed). Taking it as the reply
+    // would hand the caller the wrong frame. The device does not echo the 8370 correlation, so this ordering is the
+    // only pairing available. A trailing partial message stays: dropping its bytes would lose the stream's framing.
+    private void DiscardBufferedMessages(byte[] key)
+    {
+        var discarded = 0;
+        while (TryTakeBufferedMessage(key, out _))
+        {
+            discarded++;
+        }
+
+        if (discarded > 0)
+        {
+            logger.LogDebug("Discarded {Count} message(s) the device sent before this request.", discarded);
         }
     }
 

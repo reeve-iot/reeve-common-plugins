@@ -243,6 +243,9 @@ internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
         }
     }
 
+    // A numeric errorCode that is not a 32-bit integer (1.5, 1e12) is still an error answer, not success.
+    internal const int UnreadableErrorCode = -1;
+
     private static int ErrorCodeOf(JsonElement root)
     {
         if (!root.TryGetProperty("errorCode", out var code))
@@ -252,7 +255,7 @@ internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
 
         return code.ValueKind switch
         {
-            JsonValueKind.Number => code.GetInt32(),
+            JsonValueKind.Number => code.TryGetInt32(out var number) ? number : UnreadableErrorCode,
             JsonValueKind.String when int.TryParse(code.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) => parsed,
             _ => 0,
         };

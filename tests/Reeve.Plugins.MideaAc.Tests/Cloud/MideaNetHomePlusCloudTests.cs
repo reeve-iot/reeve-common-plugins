@@ -113,6 +113,20 @@ public class MideaNetHomePlusCloudTests
         thrown.Which.ErrorCode.Should().Be(40001);
     }
 
+    [Theory]
+    [InlineData("1.5")]
+    [InlineData("1e12")]
+    [InlineData("-9999999999")]
+    public async Task A_numeric_error_code_outside_int_is_a_cloud_error_not_a_format_exception(string code)
+    {
+        var handler = new StubHandler((_, _) => Json($$"""{"errorCode":{{code}},"msg":"odd"}"""));
+
+        var act = async () => await NewClient(handler).GetTokensAsync(DeviceId, CancellationToken.None);
+
+        var thrown = await act.Should().ThrowAsync<MideaCloudApiException>();
+        thrown.Which.ErrorCode.Should().Be(MideaNetHomePlusCloud.UnreadableErrorCode);
+    }
+
     [Fact]
     public async Task A_transport_failure_is_a_cloud_error_not_an_authentication_error()
     {
