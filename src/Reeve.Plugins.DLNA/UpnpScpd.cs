@@ -6,9 +6,7 @@ internal static class UpnpScpd
 {
     public static int? ParseVolumeMax(string scpdXml)
     {
-        XDocument doc;
-        try { doc = XDocument.Parse(scpdXml); }
-        catch (System.Xml.XmlException) { return null; }
+        if (DlnaXml.TryParse(scpdXml) is not { } doc) return null;
 
         foreach (var sv in doc.Descendants().Where(e => e.Name.LocalName == "stateVariable"))
         {

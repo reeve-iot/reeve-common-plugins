@@ -13,15 +13,39 @@ internal sealed class DlnaDiscoveryService(
     private const string MediaRenderer = "urn:schemas-upnp-org:device:MediaRenderer:1";
     public event Func<RendererDescription, int, Task>? OnRendererDiscovered;
 
+    internal const int MaxLocationsPerScan = 64;
+
     public static async Task<IReadOnlyList<string>> SearchLanAsync(CancellationToken ct)
     {
         var devices = await LanDiscoveryHelper.SearchSsdpAsync(MediaRenderer, TimeSpan.FromSeconds(3), ct);
-        return devices.Select(d => d.Location).OfType<string>().ToList();
+        return devices
+            .Where(d => d.Location is not null && LocationMatchesResponder(d.Location, d.Address))
+            .Select(d => d.Location!)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    // A responder may only announce a description on its own address; otherwise any LAN host could make the plugin
+    // fetch, and later POST to, URLs on other hosts.
+    internal static bool LocationMatchesResponder(string location, string? responder)
+    {
+        if (!Uri.TryCreate(location, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+            return false;
+        if (string.IsNullOrEmpty(responder)) return true;
+        if (!System.Net.IPAddress.TryParse(uri.IdnHost.Trim('[', ']'), out var host)
+            || !System.Net.IPAddress.TryParse(responder, out var from))
+            return false;
+        return Normalize(host).Equals(Normalize(from));
+
+        static System.Net.IPAddress Normalize(System.Net.IPAddress a) => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a;
     }
 
     public async Task DiscoverAsync(CancellationToken ct)
     {
-        foreach (var location in await searchLocations(ct))
+        var locations = await searchLocations(ct);
+        if (locations.Count > MaxLocationsPerScan)
+            host.Logger.LogWarning("[dlna] {Count} renderers answered the search; only the first {Max} are resolved.", locations.Count, MaxLocationsPerScan);
+        foreach (var location in locations.Take(MaxLocationsPerScan))
         {
             var resolved = await ResolveAsync(location, ct);
             if (resolved is not null && OnRendererDiscovered is not null)

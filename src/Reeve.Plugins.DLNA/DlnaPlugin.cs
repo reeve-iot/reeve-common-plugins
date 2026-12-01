@@ -34,6 +34,7 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
 
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
+    internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
     internal Func<CancellationToken, Task<IReadOnlyList<string>>> SsdpSearch { get; init; } = DlnaDiscoveryService.SearchLanAsync;
 
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -81,7 +82,7 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = cts.Token;
 
-        http = egress?.CreateHttpClient();
+        http = egress?.CreateHttpClient(new PluginHttpClientOptions { Timeout = HttpTimeout });
         if (http is null)
         {
             logger.LogWarning("[dlna:{Id}] no http.outbound egress granted; the plugin cannot reach renderers.", instanceId);

@@ -34,26 +34,23 @@ internal static class DlnaSoap
 
     public static string? ReadResponseValue(string responseXml, string elementLocalName)
     {
-        XDocument doc;
-        try { doc = XDocument.Parse(responseXml); }
-        catch (System.Xml.XmlException) { return null; }
+        if (DlnaXml.TryParse(responseXml) is not { } doc) return null;
         return doc.Descendants().FirstOrDefault(e => e.Name.LocalName == elementLocalName)?.Value;
     }
 
     public static DidlMeta ParseDidlLite(string didl)
     {
-        var doc = TryParse(didl) ?? TryParse(System.Net.WebUtility.HtmlDecode(didl));
+        var doc = DlnaXml.TryParse(didl) ?? DlnaXml.TryParse(System.Net.WebUtility.HtmlDecode(didl));
         if (doc is null) return new DidlMeta(null, null);
 
-        string? Local(string name) => doc.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value;
+        string? Local(string name) => Cap(doc.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value);
         return new DidlMeta(Local("title"), Local("artist") ?? Local("creator"));
-
-        static XDocument? TryParse(string xml)
-        {
-            try { return XDocument.Parse(xml); }
-            catch (System.Xml.XmlException) { return null; }
-        }
     }
+
+    internal const int MaxMetadataLength = 512;
+
+    private static string? Cap(string? value) =>
+        value is { Length: > MaxMetadataLength } ? value[..MaxMetadataLength] : value;
 
     public static double? ParseUpnpDuration(string? upnp)
     {
