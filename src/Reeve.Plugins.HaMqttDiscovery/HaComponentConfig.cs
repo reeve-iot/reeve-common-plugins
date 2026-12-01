@@ -46,6 +46,9 @@ public sealed class HaComponentConfig
 
     public IReadOnlyList<string> RefusedCommandTemplates { get; init; } = [];
 
+    /// <summary>Command topics the <see cref="HaCommandTopicPolicy"/> refused; each is left out, as if the config had not named it.</summary>
+    public IReadOnlyList<HaRefusedCommandTopic> RefusedCommandTopics { get; init; } = [];
+
     public string? CurrentTemperatureTopic { get; init; }
     public string? TemperatureStateTopic { get; init; }
     public string? TemperatureCommandTopic { get; init; }
@@ -115,7 +118,12 @@ public sealed class HaComponentConfig
 
     public string? Template(string templateKey) => ValueTemplates.GetValueOrDefault(templateKey);
 
-    public static HaComponentConfig? Parse(string componentType, string nodeId, string objectId, string json)
+    /// <summary>
+    /// Reads one component config. With a <paramref name="commandTopics"/> policy, a command topic the policy refuses
+    /// is dropped and listed in <see cref="RefusedCommandTopics"/>, so the feature it serves is not offered as
+    /// controllable and no route is built for it.
+    /// </summary>
+    public static HaComponentConfig? Parse(string componentType, string nodeId, string objectId, string json, HaCommandTopicPolicy? commandTopics = null)
     {
         if (string.IsNullOrWhiteSpace(json) || json == "null")
             return null;
@@ -201,9 +209,15 @@ public sealed class HaComponentConfig
             var (colorStateTopic, colorStateFormat) = ReadColorTopic(root, "state");
             var commandTemplates = new Dictionary<string, HaCommandTemplate>(StringComparer.Ordinal);
             var refusedCommandTemplates = new List<string>();
+            var refusedCommandTopics = new List<HaRefusedCommandTopic>();
             string? Command(string topicKey)
             {
                 var topic = ReadString(root, topicKey);
+                if (topic is not null && commandTopics is not null && !commandTopics.IsAllowed(topic, out var reason))
+                {
+                    refusedCommandTopics.Add(new HaRefusedCommandTopic(topicKey, topic, reason));
+                    return null;
+                }
                 if (topic is null || CommandTemplateKey(componentType, topicKey) is not { } templateKey
                     || ReadString(root, templateKey) is not { } text)
                     return topic;
@@ -218,7 +232,23 @@ public sealed class HaComponentConfig
 
             var (colorCommandTopic, colorCommandFormat) = ReadColorTopic(root, "command");
             if (colorCommandTopic is not null)
-                colorCommandTopic = Command($"{ColorTopicFormats.First(pair => pair.Format == colorCommandFormat).Prefix}_command_topic");
+            {
+                // The first colour format the config names is used. One whose topic the policy refuses gives way to
+                // the next named one, so an allowed xy topic still serves when the hs topic is refused.
+                colorCommandTopic = null;
+                foreach (var (prefix, format) in ColorTopicFormats)
+                {
+                    var key = $"{prefix}_command_topic";
+                    if (ReadString(root, key) is null)
+                        continue;
+                    var refusedBefore = refusedCommandTopics.Count;
+                    colorCommandTopic = Command(key);
+                    if (colorCommandTopic is not null)
+                        colorCommandFormat = format;
+                    if (colorCommandTopic is not null || refusedCommandTopics.Count == refusedBefore)
+                        break;
+                }
+            }
             var schema = ReadString(root, "schema");
             var colorTempKelvin = ReadBool(root, "color_temp_kelvin");
 
@@ -272,6 +302,7 @@ public sealed class HaComponentConfig
                 ValueTemplates = ReadTemplates(root),
                 CommandTemplates = commandTemplates,
                 RefusedCommandTemplates = refusedCommandTemplates,
+                RefusedCommandTopics = refusedCommandTopics,
                 CurrentTemperatureTopic = ReadString(root, "current_temperature_topic"),
                 TemperatureStateTopic = ReadString(root, "temperature_state_topic"),
                 TemperatureCommandTopic = Command("temperature_command_topic"),
@@ -454,3 +485,6 @@ public enum HaColorFormat
     Xy,
     Rgb,
 }
+
+/// <summary>A command topic a config named under <paramref name="Key"/> that the plugin will not publish to, and why.</summary>
+public sealed record HaRefusedCommandTopic(string Key, string Topic, string Reason);

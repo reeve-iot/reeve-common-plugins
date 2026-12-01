@@ -202,6 +202,29 @@ public sealed class HostileDiscoveryTests
         harness.LatestState("lamp").Should().BeOfType<LightDevice>().Which.IsOn.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("a\u2028b")]
+    [InlineData("a\u2029b")]
+    [InlineData("a\u202Eb")]
+    [InlineData("a\u0085b")]
+    public void Unicode_line_separators_and_bidirectional_overrides_are_replaced_in_log_text(string value) =>
+        HaLogText.Safe(value).Should().Be("a?b");
+
+    [Fact]
+    public void A_format_character_outside_the_basic_plane_is_replaced_whole_and_other_pairs_are_kept()
+    {
+        HaLogText.Safe("a\U000E0041b").Should().Be("a??b");
+        HaLogText.Safe("a\U0001F600b").Should().Be("a\U0001F600b");
+    }
+
+    [Fact]
+    public void A_lone_surrogate_is_replaced_in_log_text() =>
+        HaLogText.Safe("a" + (char)0xDC00 + "b").Should().Be("a?b");
+
+    [Fact]
+    public void A_surrogate_pair_cut_by_the_length_limit_leaves_no_lone_surrogate() =>
+        HaLogText.Safe("ab\U0001F600", 3).Should().Be("ab?…");
+
     [Fact]
     public void Log_text_from_a_device_loses_line_breaks_and_is_cut_short()
     {

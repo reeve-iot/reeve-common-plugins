@@ -24,6 +24,12 @@ public sealed class HaDeviceRegistry
     private readonly ConcurrentDictionary<string, AvailabilityEntry> _availabilityTopicMap = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Dictionary<string, HaCommandRoute>> _commandRoutes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImmutableHashSet<string>> _componentTopics = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The command routes each component registered, by component key, so a component that is re-published without
+    /// one of its command topics, or removed, takes that route with it instead of leaving it behind.
+    /// </summary>
+    private readonly ConcurrentDictionary<string, Dictionary<string, HaCommandRoute>> _componentRoutes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, string> _readingStateKeys = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<string, TypedDiscoveredDevice> _discoveredDevices = new(StringComparer.OrdinalIgnoreCase);
@@ -163,6 +169,7 @@ public sealed class HaDeviceRegistry
 
     private void RemoveComponentTopics(string deviceSourceId, string compKey)
     {
+        RemoveComponentRoutes(deviceSourceId, compKey);
         _readingStateKeys.TryRemove(compKey, out _);
         if (_componentTopics.TryRemove(compKey, out var topics))
         {
@@ -181,6 +188,35 @@ public sealed class HaDeviceRegistry
                     else
                     {
                         _availabilityTopicMap[topic] = availEntry with { DeviceSourceIds = updatedIds.AsReadOnly() };
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Removes the routes the component registered, unless another component has since replaced one. When another
+    /// component of the device registered the same command key earlier, its route takes the place again.
+    /// </summary>
+    private void RemoveComponentRoutes(string deviceSourceId, string compKey)
+    {
+        if (!_componentRoutes.TryRemove(compKey, out var owned) || !_commandRoutes.TryGetValue(deviceSourceId, out var routes))
+            return;
+        var devicePrefix = deviceSourceId + "|";
+        lock (routes)
+        {
+            foreach (var (commandKey, route) in owned)
+            {
+                if (!routes.TryGetValue(commandKey, out var current) || !ReferenceEquals(current, route))
+                    continue;
+                routes.Remove(commandKey);
+                foreach (var (otherKey, otherRoutes) in _componentRoutes)
+                {
+                    if (otherKey.StartsWith(devicePrefix, StringComparison.OrdinalIgnoreCase)
+                        && otherRoutes.TryGetValue(commandKey, out var other))
+                    {
+                        routes[commandKey] = other;
+                        break;
                     }
                 }
             }
@@ -311,6 +347,7 @@ public sealed class HaDeviceRegistry
                 RemoveStateEntries(topic, compKey);
         }
 
+        RemoveComponentRoutes(deviceSourceId, compKey);
         refusedTemplates.AddRange(c.RefusedCommandTemplates);
 
         void TrackTopic(string topic) =>
@@ -402,8 +439,17 @@ public sealed class HaDeviceRegistry
             if (string.IsNullOrWhiteSpace(commandTopic)) return;
             var routes = _commandRoutes.GetOrAdd(deviceSourceId, _ => new Dictionary<string, HaCommandRoute>(StringComparer.OrdinalIgnoreCase));
             var template = templateKey is null ? null : c.CommandTemplates.GetValueOrDefault(templateKey);
+            var route = new HaCommandRoute(commandTopic, payloadOn, payloadOff, payloadStop, jsonLight, colorFormat, fahrenheit, template);
             lock (routes)
-                routes[commandKey] = new HaCommandRoute(commandTopic, payloadOn, payloadOff, payloadStop, jsonLight, colorFormat, fahrenheit, template);
+                routes[commandKey] = route;
+            _componentRoutes.AddOrUpdate(
+                compKey,
+                _ => new Dictionary<string, HaCommandRoute>(StringComparer.OrdinalIgnoreCase) { [commandKey] = route },
+                (_, owned) =>
+                {
+                    owned[commandKey] = route;
+                    return owned;
+                });
         }
 
         string ReadingKey()

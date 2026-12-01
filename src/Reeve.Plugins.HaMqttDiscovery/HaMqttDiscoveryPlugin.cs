@@ -27,6 +27,18 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly bool _useMqtt5;
     private readonly string? _caFilePath;
     private readonly int? _commandExpirySeconds;
+    private readonly HaCommandTopicPolicy? _commandTopics;
+    private readonly object _refusedCommandTopicsLock = new();
+    private readonly List<string> _recentRefusedCommandTopics = [];
+    private long _refusedCommandTopicCount;
+
+    private const int MaxLoggedPayloadLength = 4096;
+
+    /// <summary>
+    /// The most distinct refusals kept for the diagnostics, newest last; a refusal seen again moves to the end
+    /// instead of taking a second place.
+    /// </summary>
+    internal const int MaxRecentRefusedCommandTopics = 32;
     private readonly IPluginHostServices _hostServices;
     private readonly ILogger _logger;
     private HaDeviceRegistry _registry;
@@ -124,6 +136,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                     : null;
         _discoveryPrefix = (config.TryGetValue("DiscoveryPrefix", out var dp) ? dp : "homeassistant").Trim('/');
         _hostProblem ??= DiscoveryPrefixProblem(_discoveryPrefix);
+        _commandTopics = HaCommandTopicPolicy.Create(
+            config.GetValueOrDefault(HaCommandTopicPolicy.ConfigKey), _discoveryPrefix, out var commandTopicsProblem);
+        _hostProblem ??= commandTopicsProblem;
         _registry = new HaDeviceRegistry(_channelNumbers, _discoveryPrefix);
         _username = config.TryGetValue("Username", out var u) && !string.IsNullOrWhiteSpace(u) ? u : null;
         _password = config.TryGetValue("Password", out var pw) && !string.IsNullOrWhiteSpace(pw) ? pw : null;
@@ -350,6 +365,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         if (commands.Count == 0)
             throw new NotSupportedException($"The command for HA device '{deviceSourceId}' carries no value, so nothing was published.");
+        EnsureCommandTopicsAllowed(deviceSourceId, commands.Select(command => command.CommandTopic));
 
         await _publishLock.WaitAsync(cancellationToken);
         try
@@ -357,8 +373,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             foreach (var (topic, mqttPayload) in commands)
             {
                 await PublishCommandAsync(connection, topic, mqttPayload, cancellationToken);
-                _logger.LogDebug("[HaDiscovery:{Id}] Published raw command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, deviceSourceId, topic, mqttPayload);
+                if (_logger.IsEnabled(LogLevel.Debug))
+                    _logger.LogDebug("[HaDiscovery:{Id}] Published raw command for {DeviceId} to {Topic}: {Payload}.",
+                        _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(mqttPayload, MaxLoggedPayloadLength));
             }
         }
         finally
@@ -395,6 +412,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var commands = HaMqttCommandTranslator.Translate(command, discovered, routes);
+        EnsureCommandTopicsAllowed(deviceSourceId, commands.Select(c => c.CommandTopic));
 
         await _publishLock.WaitAsync(cancellationToken);
         try
@@ -402,8 +420,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             foreach (var (topic, payload) in commands)
             {
                 await PublishCommandAsync(connection, topic, payload, cancellationToken);
-                _logger.LogDebug("[HaDiscovery:{Id}] Published typed command for {DeviceId} to {Topic}: {Payload}.",
-                    _instanceId, deviceSourceId, topic, payload);
+                if (_logger.IsEnabled(LogLevel.Debug))
+                    _logger.LogDebug("[HaDiscovery:{Id}] Published typed command for {DeviceId} to {Topic}: {Payload}.",
+                        _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), HaLogText.Safe(payload, MaxLoggedPayloadLength));
             }
         }
         finally
@@ -970,7 +989,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             return;
         }
 
-        var component = HaComponentConfig.Parse(componentType, nodeId, objectId, payload);
+        var component = HaComponentConfig.Parse(componentType, nodeId, objectId, payload, _commandTopics);
         if (component is null)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse discovery config for {ComponentType}/{NodeId}/{ObjectId}.",
@@ -980,7 +999,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         if (component.ComponentType == "light" && string.Equals(component.Schema, "template", StringComparison.OrdinalIgnoreCase))
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Skipped light {NodeId}/{ObjectId}: the template light schema is not supported.",
-                _instanceId, nodeId, objectId);
+                _instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId));
             return;
         }
 
@@ -1036,6 +1055,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the topic {Topic} is not subscribed to, because it holds an MQTT wildcard, starts with $ or is a discovery config topic.",
                 _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(result.DeviceSourceId), HaLogText.Safe(refusedTopic));
         }
+        foreach (var refused in component.RefusedCommandTopics)
+            RecordRefusedCommandTopic(componentType, objectId, result.DeviceSourceId, refused);
         foreach (var refused in result.RefusedTemplates)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the template {Template} is not supported, so the value it covers is not read or sent.",
@@ -1073,6 +1094,41 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         if (publish) await _hostServices.DeviceEvents.DeviceDiscoveredAsync(result.DiscoveredDevice, cancellationToken);
+    }
+
+    private void RecordRefusedCommandTopic(string componentType, string objectId, string deviceSourceId, HaRefusedCommandTopic refused)
+    {
+        _logger.LogWarning("[HaDiscovery:{Id}] {ComponentType}/{ObjectId} of {DeviceId}: the {Key} {Topic} is not used, because {Reason}; the command it carries is not offered.",
+            _instanceId, HaLogText.Safe(componentType), HaLogText.Safe(objectId), HaLogText.Safe(deviceSourceId),
+            refused.Key, HaLogText.Safe(refused.Topic), refused.Reason);
+        var entry = $"{HaLogText.Safe(deviceSourceId)} {HaLogText.Safe(componentType)}/{HaLogText.Safe(objectId)} {refused.Key} {HaLogText.Safe(refused.Topic)}: {refused.Reason}";
+        lock (_refusedCommandTopicsLock)
+        {
+            _refusedCommandTopicCount++;
+            _recentRefusedCommandTopics.Remove(entry);
+            _recentRefusedCommandTopics.Add(entry);
+            if (_recentRefusedCommandTopics.Count > MaxRecentRefusedCommandTopics)
+                _recentRefusedCommandTopics.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// The last check before a publish: every route was built from topics the policy allowed, so this refuses only if
+    /// that ever stops holding. Nothing is published when one topic is refused.
+    /// </summary>
+    internal void EnsureCommandTopicsAllowed(string deviceSourceId, IEnumerable<string> topics)
+    {
+        if (_commandTopics is null)
+            throw new InvalidOperationException("The instance is not configured, so no command is published.");
+        foreach (var topic in topics)
+        {
+            if (_commandTopics.IsAllowed(topic, out var reason))
+                continue;
+            _logger.LogWarning("[HaDiscovery:{Id}] Refused a command for {DeviceId} to {Topic}, because {Reason}; nothing was published.",
+                _instanceId, HaLogText.Safe(deviceSourceId), HaLogText.Safe(topic), reason);
+            throw new NotSupportedException(
+                $"The command topic {HaLogText.Safe(topic)} of HA device '{HaLogText.Safe(deviceSourceId)}' is not used, because {reason}; nothing was published.");
+        }
     }
 
     private void HoldUntilChannelNumbersSaved(string deviceId, (string Type, string Node, string Object, string Payload) config)
@@ -1530,12 +1586,18 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
     public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
     {
-        IReadOnlyDictionary<string, object?> data = new Dictionary<string, object?>
+        var data = new Dictionary<string, object?>
         {
-            ["topicsSubscribed"] = (object?)_registry.TopicsSubscribed,
-            ["configsParsed"] = (object?)_registry.ConfigsParsed,
+            ["topicsSubscribed"] = _registry.TopicsSubscribed,
+            ["configsParsed"] = _registry.ConfigsParsed,
+            ["allowedCommandTopics"] = _commandTopics?.Patterns ?? [],
         };
+        lock (_refusedCommandTopicsLock)
+        {
+            data["refusedCommandTopicCount"] = _refusedCommandTopicCount;
+            data["recentRefusedCommandTopics"] = _recentRefusedCommandTopics.ToArray();
+        }
 
-        return Task.FromResult(data);
+        return Task.FromResult<IReadOnlyDictionary<string, object?>>(data);
     }
 }

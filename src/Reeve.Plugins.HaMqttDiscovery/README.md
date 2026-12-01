@@ -36,6 +36,7 @@ it, then add an instance under Integrations. The release artifact is
 | `CaFile` | Text | no | — | Path, on the Reeve server, of the CA certificate the broker's certificate chains to; used only with TLS |
 | `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5; needed for `CommandExpirySeconds` to reach the broker |
 | `CommandExpirySeconds` | Integer | no | `60` | Message expiry on command publishes, so a command the broker could not deliver in time is dropped instead of acting later; `0` or less disables it |
+| `AllowedCommandTopics` | Text | no | `*` | Topic patterns that a device's command topics must match; see [Allowed command topics](#allowed-command-topics) |
 
 An empty `Host`, a `Host` with a scheme, port or path, or a loopback `Host` makes the instance
 NotConfigured with a message naming the problem; it then connects to nothing.
@@ -135,6 +136,58 @@ the number after the device's highest one. Removing a component does not free it
 same key restores it. Scenes, automations and blueprint inputs bind to these numbers, and a switch keeps its
 number across restarts and failovers.
 
+### Allowed command topics
+
+A discovery config names the topics its commands go to, and anything that can publish under the discovery prefix
+can write a config. `AllowedCommandTopics` limits where those commands may go. It covers every topic the plugin
+publishes a command to: `command_topic`, `set_position_topic` and each `…_command_topic` it reads
+(`brightness_`, `color_temp_`, `rgb_`, `hs_`, `xy_`, `effect_`, `temperature_`, `temperature_low_`,
+`temperature_high_`, `mode_`, `fan_mode_`, `preset_mode_` and `percentage_command_topic`), after `~` is expanded.
+The plugin publishes to no other device-supplied topic.
+
+The value is a list of patterns separated by commas or line breaks; spaces around a pattern are ignored, so a
+pattern cannot hold a comma or start or end with a space. A topic is allowed when it matches at least one pattern.
+Matching is case-sensitive, like MQTT, and covers the whole topic; every character other than the three
+wildcards matches only itself.
+
+| Wildcard | Matches | Example |
+|---|---|---|
+| `*` | any run of characters, `/` included, the empty run too; may stand anywhere, several times | `*` matches every topic. `a/*` matches `a/`, `a/b` and `a/b/c`, not `a`. `cmnd/tasmota_*/POWER` matches `cmnd/tasmota_1/POWER`, and also `cmnd/tasmota_a/b/POWER` |
+| `+` | exactly one level, which may be empty; must fill a whole level | `a/+/set` matches `a/b/set` and `a//set`, not `a/b/c/set` or `a/set` |
+| `#` | its parent level and any number of levels below it; must fill the last level | `a/#` matches `a`, `a/b` and `a/b/c`, not `ab`. `#` alone matches every topic |
+
+- A missing value, or one of white space only, means `*`, every topic. A value of separators only, such as a lone `,`
+  or a line break, is an empty list: no command topic is allowed, and every device is read-only.
+- At most 32 patterns of at most 256 characters each. A `+` or `#` that does not fill a level as above, a
+  pattern that is too long, or too many patterns make the instance NotConfigured with a message naming the
+  pattern.
+- Whatever the list says, a command topic is never used when it is empty, holds `+`, `#` or NUL, holds a control
+  character, a Unicode line or paragraph separator, a format character (category Cf: bidirectional controls,
+  zero-width joiners, the soft hyphen, tag characters) or a lone surrogate, starts with `$`, is a config topic under the discovery prefix (`<DiscoveryPrefix>/…/config`), or is
+  `<DiscoveryPrefix>/status`. These last two are compared ignoring case.
+
+A command topic that is refused is not used, as if the config had not named it: the device is still added and
+read, but the feature that topic serves is not offered as controllable, and a command for it fails with nothing
+published. This holds as well when a component that had an allowed topic is re-published with a refused one: its
+earlier topic is dropped too. Of the colour topics, the first of `hs_`, `xy_` and `rgb_command_topic` that the
+config names and the list allows is used.
+
+Each time a config with a refused topic is read, a warning names the component, the config key, the topic and the
+reason. The plugin's diagnostics list the allowed patterns (`allowedCommandTopics`), the number of refusals since
+start, where a config read again counts again (`refusedCommandTopicCount`), and the 32 most recent distinct
+refusals (`recentRefusedCommandTopics`).
+
+The default `*` keeps every existing install working. To tighten it, allow the topic prefixes your producers use,
+for example:
+
+| Producer | Pattern |
+|---|---|
+| Zigbee2MQTT (base topic `zigbee2mqtt`) | `zigbee2mqtt/+/set`, `zigbee2mqtt/+/set/+`; a friendly name with `/` in it needs `zigbee2mqtt/*/set` and `zigbee2mqtt/*/set/+`, which match any depth |
+| ESPHome over MQTT (topic prefix `kitchen-node`) | `kitchen-node/#` |
+| Tasmota (default full topic `%prefix%/%topic%/`) | `cmnd/#` |
+
+Check the warnings after a Resync: each refused topic is named there.
+
 ### Commands and Resync
 
 A command fails, with nothing published, when the device has no discovery record or no command topic for it,
@@ -179,7 +232,8 @@ Health is per replica. With several replicas, only one holds the broker connecti
   Text fields and templates longer than 4096 characters are treated as absent, and list fields such as modes
   and options keep at most 256 entries of at most 256 characters. A device keeps at most 1024 state keys.
 - A state or availability topic that holds `+` or `#`, starts with `$`, or is a config topic under the
-  discovery prefix is not subscribed to. `DiscoveryPrefix` itself cannot hold `+` or `#` or start with `$`.
+  discovery prefix is not subscribed to. A command topic is used only as
+  [Allowed command topics](#allowed-command-topics) describes. `DiscoveryPrefix` itself cannot hold `+` or `#` or start with `$`.
   The plugin unsubscribes from a topic once no component reads it any more.
 
 ## Troubleshooting
@@ -190,6 +244,8 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake, or `Host` resolves to an address closed to plugin egress. The backend log shows the failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The backend refused to create the connection, usually because the `config:Host:host` host was not granted at install. |
 | No devices appear, health `Connected to …` | `DiscoveryPrefix` does not match what the devices publish, or discovery is off on the devices. Run Resync to ask them to re-send. |
+| A control is read-only, and the log says a command topic `matches no pattern of AllowedCommandTopics` | Add a pattern for that topic to `AllowedCommandTopics`, or leave it out on purpose. |
+| NotConfigured: `AllowedCommandTopics: …` | A pattern is malformed: `+` and `#` must each fill a whole level, and `#` only the last one. |
 | A value never updates, and the log names a template | The component uses a template outside the supported grammar. Change it on the device if you can. |
 | A device appears only after up to 30 s | Its configs are still arriving; it is published when they settle or after `RetainedConfigSettleMaximumSeconds`. |
 | A command fails with `No Home Assistant discovery record with command topics for '…'` | The device is not registered yet, typically right after a failover while the retained configs settle. Send it again once the device appears. |
