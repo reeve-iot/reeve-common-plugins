@@ -11,3 +11,5 @@ pack-out/
 .idea/
 *.swp
 .DS_Store
+
+.claude/
