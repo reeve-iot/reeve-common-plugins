@@ -135,3 +135,6 @@ Every project targets `net11.0` and is compiled with runtime async, so the plugi
 .NET 11. `reeve-plugindev pack` strips the host-shared assemblies from the layer, as listed by
 `HostSharedAssemblies.txt` in the restored `Reeve.PluginAbstractions` package, and derives each build's
 `minBackendVersion` from the SDK version it was built against.
+It also writes the `declared` section of the packed manifest, which the backend registers a native plugin from.
+`permissions`, `hosts`, `deviceTypes` and the other hand-written members of the source manifest are not compared with
+the code, so keep them in step as listed in [CONTRIBUTING](../../CONTRIBUTING.md#writing-a-plugin).
