@@ -16,7 +16,7 @@ concurrency:
 env:
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
-  PLUGINDEV_VERSION: 1.1.0
+  PLUGINDEV_VERSION: 1.3.0-alpha.1
   OFFICIAL_PUBLIC_KEY: cBRVRW8USjsP1GEff8x7fynepDJlyamt4Y05VY2//I8=
 
 jobs:
@@ -132,7 +132,7 @@ jobs:
             --version "$VERSION" \
             --key "$RUNNER_TEMP/signing-key.pem" \
             --signed-by reeve
-          jq -e '(.builds | length > 0 and all(has("signature"))) and .signedBy == "reeve"' pack-out/reeve-plugin.json > /dev/null
+          jq -e '(.builds | length > 0 and all(has("signature"))) and .signedBy == "reeve" and .declared.schemaVersion == 1' pack-out/reeve-plugin.json > /dev/null
           cat pack-out/reeve-plugin.json
       - name: Remove the signing key
         if: always()
