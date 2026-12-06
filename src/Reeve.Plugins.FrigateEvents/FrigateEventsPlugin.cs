@@ -7,7 +7,7 @@ using Reeve.Plugins.FrigateEvents.Frigate;
 
 namespace Reeve.Plugins.FrigateEvents;
 
-public sealed class FrigateEventsPlugin : IInputPlugin
+public sealed partial class FrigateEventsPlugin : IInputPlugin
 {
     private const string EventsResource = "events";
 
@@ -114,8 +114,7 @@ public sealed class FrigateEventsPlugin : IInputPlugin
 
             _cameraName = device.FriendlyName;
             _bindingFailure = null;
-            _host.Logger.LogInformation(
-                "Now reporting Frigate's view of {CameraName} onto it.", device.FriendlyName);
+            LogReportingCamera(_host.Logger, device.FriendlyName);
         }
         catch (OperationCanceledException)
         {
@@ -123,7 +122,7 @@ public sealed class FrigateEventsPlugin : IInputPlugin
         }
         catch (Exception ex)
         {
-            _host.Logger.LogDebug("Could not read the camera this source reports on: {Reason}", ex.Message);
+            LogCameraReadFailed(_host.Logger, ex.Message);
         }
     }
 
@@ -441,4 +440,10 @@ public sealed class FrigateEventsPlugin : IInputPlugin
             $"This plugin owns no devices, so it cannot deliver {commandName} to {deviceSourceId}.");
 
     public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Now reporting Frigate's view of {CameraName} onto it.")]
+    private static partial void LogReportingCamera(ILogger logger, string cameraName);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not read the camera this source reports on: {Reason}")]
+    private static partial void LogCameraReadFailed(ILogger logger, string reason);
 }

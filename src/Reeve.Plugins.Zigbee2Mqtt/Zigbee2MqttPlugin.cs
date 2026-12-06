@@ -153,8 +153,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             _ownership = host_services.TryGet<IPluginConnectionOwnership>()
                 ?? throw new InvalidOperationException("Zigbee2Mqtt plugin requires a host that provides connection ownership.");
 
-            logger.LogInformation("[Zigbee2Mqtt:{InstanceId}] Starting plugin build {Version}.",
-                instanceId, BuildVersion);
+            LogStarting(logger, instanceId, BuildVersion);
 
             var lifetime = new CancellationTokenSource();
             try
@@ -252,8 +251,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return null;
         }
 
-        logger.LogInformation("[Zigbee2Mqtt:{InstanceId}] This replica holds the MQTT ingest lease and connects to {Host}:{Port}.",
-            instanceId, host, port);
+        LogHoldsIngestLease(logger, instanceId, host, port);
         return lease;
     }
 
@@ -479,7 +477,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             new MqttSubscription(topic, MqttReliability.AtLeastOnce,
                 (inbound, ct) => ProcessMessageAsync(inbound.Topic, inbound.Payload, inbound.Retain, ct)),
             cancellationToken);
-        logger.LogInformation("[Zigbee2Mqtt:{InstanceId}] Resync triggered — resubscribed to bridge/devices.", instanceId);
+        LogResyncTriggered(logger, instanceId);
     }
 
     public bool SupportsRedescribe => true;
@@ -537,9 +535,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         var wirePayload = Zigbee2MqttCommandTranslator.Translate(command, discovered);
         var payloadJson = JsonSerializer.Serialize(wirePayload, Zigbee2MqttJson.Default.IReadOnlyDictionaryStringObject);
-        logger.LogDebug(
-            "[Zigbee2Mqtt:{InstanceId}] SendDeviceCommandAsync (typed): sourceId={SourceId}, deviceType={DeviceType}, payload={Payload}",
-            instanceId, deviceSourceId, command.DeviceType, payloadJson);
+        LogTypedCommandSent(logger, instanceId, deviceSourceId, command.DeviceType, payloadJson);
 
         await PublishSetAsync(deviceSourceId, payloadJson, cancellationToken);
     }
@@ -2244,6 +2240,18 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         return Task.FromResult(data);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Zigbee2Mqtt:{InstanceId}] Starting plugin build {Version}.")]
+    private static partial void LogStarting(ILogger logger, Guid instanceId, string version);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Zigbee2Mqtt:{InstanceId}] This replica holds the MQTT ingest lease and connects to {Host}:{Port}.")]
+    private static partial void LogHoldsIngestLease(ILogger logger, Guid instanceId, string? host, int port);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Zigbee2Mqtt:{InstanceId}] Resync triggered — resubscribed to bridge/devices.")]
+    private static partial void LogResyncTriggered(ILogger logger, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Zigbee2Mqtt:{InstanceId}] SendDeviceCommandAsync (typed): sourceId={SourceId}, deviceType={DeviceType}, payload={Payload}")]
+    private static partial void LogTypedCommandSent(ILogger logger, Guid instanceId, string sourceId, DeviceType deviceType, string payload);
 }
 
 public sealed class MqttNotConnectedException(string message) : Exception(message);

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.MideaAc.Discovery;
 
-internal sealed class MideaDiscoveryClient(
+internal sealed partial class MideaDiscoveryClient(
     Func<IMideaDatagramTransport> transportFactory,
     ILogger logger)
 {
@@ -63,19 +63,23 @@ internal sealed class MideaDiscoveryClient(
 
             if (MideaDiscoveryProtocol.TryParseReply(reply, out var device, out var error))
             {
-                logger.LogInformation(
-                    "Discovery: device {DeviceId}, appliance type 0x{DeviceType:X2}, protocol V{Version}, at {Address}:{Port}, SSID {Ssid}.",
-                    device!.DeviceId, device.DeviceType, device.ProtocolVersion, device.ReportedAddress, device.Port, device.Ssid);
+                LogDeviceDiscovered(logger, device!.DeviceId, device.DeviceType, device.ProtocolVersion, device.ReportedAddress, device.Port, device.Ssid);
 
                 return device;
             }
 
             rejected.Add(error!);
-            logger.LogDebug("Discovery: skipped a {Length}-byte reply — {Error}", reply.Length, error);
+            LogReplySkipped(logger, reply.Length, error);
         }
 
         throw new MideaDiscoveryException(
             $"Device {address} answered, but no reply could be parsed as Midea discovery. " +
             $"Reasons: {string.Join("; ", rejected)}.");
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovery: device {DeviceId}, appliance type 0x{DeviceType:X2}, protocol V{Version}, at {Address}:{Port}, SSID {Ssid}.")]
+    private static partial void LogDeviceDiscovered(ILogger logger, ulong deviceId, byte deviceType, int version, IPAddress address, int port, string ssid);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Discovery: skipped a {Length}-byte reply — {Error}")]
+    private static partial void LogReplySkipped(ILogger logger, int length, string? error);
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Runtime.Loader;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
@@ -14,7 +15,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.MideaAc;
 
-public sealed class MideaAcPlugin : IInputPlugin
+public sealed partial class MideaAcPlugin : IInputPlugin
 {
     private readonly Guid instanceId;
     private readonly IPluginHostServices hostServices;
@@ -152,16 +153,11 @@ public sealed class MideaAcPlugin : IInputPlugin
     {
         if (config is null)
         {
-            logger.LogInformation(
-                "Midea AC plugin instance {InstanceId} is not configured yet: {Problem} " +
-                "Not starting the poll loop; complete the instance configuration.",
-                instanceId, configError);
+            LogNotConfigured(logger, instanceId, configError);
             return Task.CompletedTask;
         }
 
-        logger.LogInformation(
-            "Midea AC plugin {InstanceId} starting for {Config}.",
-            instanceId, config);
+        LogStarting(logger, instanceId, config);
 
         lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         started = true;
@@ -506,24 +502,18 @@ public sealed class MideaAcPlugin : IInputPlugin
 
             if (lastCapabilityFingerprint is null)
             {
-                logger.LogInformation(
-                    "Connected to the air conditioner at {Ip}. Capabilities: {Capabilities}",
-                    config!.DeviceIp,
-                    capabilities);
+                LogConnected(logger, config!.DeviceIp, capabilities);
             }
             else
             {
-                logger.LogInformation(
-                    "The air conditioner's capabilities changed; re-announcing {Ip}. Capabilities: {Capabilities}",
-                    config!.DeviceIp,
-                    capabilities);
+                LogCapabilitiesChanged(logger, config!.DeviceIp, capabilities);
             }
 
             lastCapabilityFingerprint = fingerprint;
         }
         else
         {
-            logger.LogDebug("Reconnected to the air conditioner at {Ip}; its capabilities are unchanged.", config!.DeviceIp);
+            LogReconnectedUnchanged(logger, config!.DeviceIp);
         }
     }
 
@@ -650,4 +640,19 @@ public sealed class MideaAcPlugin : IInputPlugin
 
     private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Midea AC plugin instance {InstanceId} is not configured yet: {Problem} Not starting the poll loop; complete the instance configuration.")]
+    private static partial void LogNotConfigured(ILogger logger, Guid instanceId, string? problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Midea AC plugin {InstanceId} starting for {Config}.")]
+    private static partial void LogStarting(ILogger logger, Guid instanceId, MideaAcConfig? config);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connected to the air conditioner at {Ip}. Capabilities: {Capabilities}")]
+    private static partial void LogConnected(ILogger logger, IPAddress ip, MideaAcCapabilities capabilities);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The air conditioner's capabilities changed; re-announcing {Ip}. Capabilities: {Capabilities}")]
+    private static partial void LogCapabilitiesChanged(ILogger logger, IPAddress ip, MideaAcCapabilities capabilities);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reconnected to the air conditioner at {Ip}; its capabilities are unchanged.")]
+    private static partial void LogReconnectedUnchanged(ILogger logger, IPAddress ip);
 }

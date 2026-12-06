@@ -101,8 +101,7 @@ internal sealed partial class NutPlugin : IInputPlugin
     {
         if (config is null)
         {
-            logger.LogInformation(
-                "NUT plugin instance {InstanceId} is not configured yet: {Problem}", instanceId, configError);
+            LogNotConfigured(logger, instanceId, configError);
             return Task.CompletedTask;
         }
 
@@ -111,7 +110,7 @@ internal sealed partial class NutPlugin : IInputPlugin
             return Task.CompletedTask;
         }
 
-        logger.LogInformation("NUT plugin {InstanceId} starting for {SourceId}.", instanceId, config.SourceId);
+        LogStarting(logger, instanceId, config.SourceId);
 
         var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var previous = abandonedWorker;
@@ -390,7 +389,7 @@ internal sealed partial class NutPlugin : IInputPlugin
             }
             else
             {
-                logger.LogDebug("Publishing the UPS reading failed again: {Reason}", ex.Message);
+                LogPublishFailedAgain(logger, ex.Message);
             }
 
             lock (healthGate)
@@ -661,4 +660,13 @@ internal sealed partial class NutPlugin : IInputPlugin
     private static TimeSpan Jitter(TimeSpan interval, double fraction) =>
         interval + TimeSpan.FromMilliseconds(
             RandomNumberGenerator.GetInt32(0, (int)(interval.TotalMilliseconds * fraction) + 1));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "NUT plugin instance {InstanceId} is not configured yet: {Problem}")]
+    private static partial void LogNotConfigured(ILogger logger, Guid instanceId, string? problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "NUT plugin {InstanceId} starting for {SourceId}.")]
+    private static partial void LogStarting(ILogger logger, Guid instanceId, string sourceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Publishing the UPS reading failed again: {Reason}")]
+    private static partial void LogPublishFailedAgain(ILogger logger, string reason);
 }

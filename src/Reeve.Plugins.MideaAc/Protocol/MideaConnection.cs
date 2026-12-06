@@ -16,7 +16,7 @@ internal sealed record MideaConnectionOptions
     public TimeSpan ResponseTimeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
-internal sealed class MideaConnection : IAsyncDisposable
+internal sealed partial class MideaConnection : IAsyncDisposable
 {
     private readonly IMideaTransport transport;
     private readonly MideaConnectionOptions options;
@@ -173,15 +173,13 @@ internal sealed class MideaConnection : IAsyncDisposable
 
                 if (expectedReplyCommandId is { } expected && parsed.CommandId != expected)
                 {
-                    logger.LogDebug(
-                        "Skipped a 0x{Got:X2} message while waiting for the 0x{Expected:X2} reply to command 0x{Command:X2}.",
-                        parsed.CommandId, expected, commandId);
+                    LogUnexpectedMessageSkipped(logger, parsed.CommandId, expected, commandId);
                     continue;
                 }
 
                 if (!parsed.PayloadCrcValid)
                 {
-                    logger.LogDebug("Reply to command 0x{Command:X2} carried a payload CRC that did not match.", commandId);
+                    LogPayloadCrcMismatch(logger, commandId);
                 }
 
                 LastExchangeUtc = timeProvider.GetUtcNow();
@@ -269,7 +267,7 @@ internal sealed class MideaConnection : IAsyncDisposable
 
         if (discarded > 0)
         {
-            logger.LogDebug("Discarded {Count} message(s) the device sent before this request.", discarded);
+            LogBufferedMessagesDiscarded(logger, discarded);
         }
     }
 
@@ -323,4 +321,13 @@ internal sealed class MideaConnection : IAsyncDisposable
                 "the protocol offers no way to resynchronise a broken stream.");
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Skipped a 0x{Got:X2} message while waiting for the 0x{Expected:X2} reply to command 0x{Command:X2}.")]
+    private static partial void LogUnexpectedMessageSkipped(ILogger logger, byte got, byte expected, byte command);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Reply to command 0x{Command:X2} carried a payload CRC that did not match.")]
+    private static partial void LogPayloadCrcMismatch(ILogger logger, byte command);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Discarded {Count} message(s) the device sent before this request.")]
+    private static partial void LogBufferedMessagesDiscarded(ILogger logger, int count);
 }

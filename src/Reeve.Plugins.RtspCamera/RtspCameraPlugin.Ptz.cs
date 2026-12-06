@@ -79,7 +79,7 @@ public sealed partial class RtspCameraPlugin
                 }
 
                 (_ptzRange, _ptzProblem, learnt) = (range, null, true);
-                _host.Logger.LogInformation("Pan and tilt are on for {CameraName}.", _camera?.CameraName);
+                LogPanTiltOn(_host.Logger, _camera?.CameraName);
             }
 
             _ptzStatus = await ptz.GetStatusAsync(cancellationToken).ConfigureAwait(false);
@@ -92,7 +92,7 @@ public sealed partial class RtspCameraPlugin
             }
 
             _ptzStatus = null;
-            _host.Logger.LogDebug("Could not read the camera's pan and tilt: {Reason}", ex.Message);
+            LogPanTiltReadFailed(_host.Logger, ex.Message);
         }
         finally
         {
@@ -186,7 +186,7 @@ public sealed partial class RtspCameraPlugin
                 }
                 catch (Exception ex)
                 {
-                    _host.Logger.LogDebug("Stopped following the camera's move: {Reason}", ex.Message);
+                    LogMoveFollowStopped(_host.Logger, ex.Message);
                     return;
                 }
             }
@@ -194,4 +194,13 @@ public sealed partial class RtspCameraPlugin
     }
 
     private void StopFollowingMove() => Interlocked.Exchange(ref _followCts, null)?.Cancel();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Pan and tilt are on for {CameraName}.")]
+    private static partial void LogPanTiltOn(ILogger logger, string? cameraName);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Could not read the camera's pan and tilt: {Reason}")]
+    private static partial void LogPanTiltReadFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Stopped following the camera's move: {Reason}")]
+    private static partial void LogMoveFollowStopped(ILogger logger, string reason);
 }

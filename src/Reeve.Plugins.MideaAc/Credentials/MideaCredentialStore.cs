@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Plugins.MideaAc.Credentials;
 
-internal sealed class MideaCredentialStore(IObjectStorage? storage, ILogger logger)
+internal sealed partial class MideaCredentialStore(IObjectStorage? storage, ILogger logger)
 {
     private const string KeyPrefix = "credentials/";
 
@@ -59,10 +59,7 @@ internal sealed class MideaCredentialStore(IObjectStorage? storage, ILogger logg
 
         if (storage is null)
         {
-            logger.LogInformation(
-                "Object storage is unavailable — the credentials for device {DeviceId} will be used, " +
-                "but will not survive a restart (they will be fetched again, under the same fuse).",
-                credentials.DeviceId);
+            LogStorageUnavailable(logger, credentials.DeviceId);
             return;
         }
 
@@ -79,7 +76,7 @@ internal sealed class MideaCredentialStore(IObjectStorage? storage, ILogger logg
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            logger.LogInformation("Stored the credentials for device {DeviceId} in object storage.", credentials.DeviceId);
+            LogCredentialsStored(logger, credentials.DeviceId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -97,7 +94,7 @@ internal sealed class MideaCredentialStore(IObjectStorage? storage, ILogger logg
         try
         {
             await storage.DeleteAsync(KeyPrefix + deviceId, cancellationToken).ConfigureAwait(false);
-            logger.LogInformation("Removed the rejected credentials for device {DeviceId} from storage.", deviceId);
+            LogRejectedCredentialsRemoved(logger, deviceId);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -111,4 +108,13 @@ internal sealed class MideaCredentialStore(IObjectStorage? storage, ILogger logg
 
         public string? Key { get; init; }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Object storage is unavailable — the credentials for device {DeviceId} will be used, but will not survive a restart (they will be fetched again, under the same fuse).")]
+    private static partial void LogStorageUnavailable(ILogger logger, ulong deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stored the credentials for device {DeviceId} in object storage.")]
+    private static partial void LogCredentialsStored(ILogger logger, ulong deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Removed the rejected credentials for device {DeviceId} from storage.")]
+    private static partial void LogRejectedCredentialsRemoved(ILogger logger, ulong deviceId);
 }

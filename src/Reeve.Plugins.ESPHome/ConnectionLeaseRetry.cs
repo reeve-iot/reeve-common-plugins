@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ConnectionLeaseRetry<TTarget>
+internal sealed partial class ConnectionLeaseRetry<TTarget>
 {
     private static readonly TimeSpan MinimumInterval = TimeSpan.FromMilliseconds(10);
 
@@ -45,7 +45,7 @@ internal sealed class ConnectionLeaseRetry<TTarget>
 
             var entry = new Entry(target);
             pending[id] = entry;
-            logger.LogDebug("[{Label}] Device {Id} has no lease yet; retrying every {Interval}.", label, id, Interval);
+            LogNoLeaseYet(logger, label, id, Interval);
             entry.Loop = Task.Run(() => RunAsync(id, entry, ct), CancellationToken.None);
         }
     }
@@ -112,4 +112,7 @@ internal sealed class ConnectionLeaseRetry<TTarget>
         public bool Again { get; set; }
         public Task? Loop { get; set; }
     }
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[{Label}] Device {Id} has no lease yet; retrying every {Interval}.")]
+    private static partial void LogNoLeaseYet(ILogger logger, string label, string id, TimeSpan interval);
 }

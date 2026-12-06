@@ -5,7 +5,7 @@ using Reeve.Plugins.MideaAc.Discovery;
 
 namespace Reeve.Plugins.MideaAc.Credentials;
 
-internal sealed class MideaCredentialSource
+internal sealed partial class MideaCredentialSource
 {
     public const string AcquisitionLeaseResourceId = "midea:cloud-credential";
 
@@ -86,7 +86,7 @@ internal sealed class MideaCredentialSource
             var stored = await store.TryLoadAsync(deviceId, cancellationToken).ConfigureAwait(false);
             if (stored is not null)
             {
-                logger.LogInformation("Using stored credentials for device {DeviceId}; no cloud call.", deviceId);
+                LogUsingStoredCredentials(logger, deviceId);
                 current = stored;
                 return current;
             }
@@ -294,7 +294,7 @@ internal sealed class MideaCredentialSource
         {
             if (await DeviceValidator!(credentials, cancellationToken).ConfigureAwait(false))
             {
-                logger.LogInformation("Device {DeviceId} accepted the credentials from the {Order} udpid.", credentials.DeviceId, order);
+                LogCredentialsAccepted(logger, credentials.DeviceId, order);
                 return true;
             }
 
@@ -315,9 +315,16 @@ internal sealed class MideaCredentialSource
     }
 
     private void LogQueuedBehindPeer(ulong deviceId) =>
-        logger.LogInformation(
-            "Another replica holds the {Lease} lease and is fetching credentials for device {DeviceId}; waiting, then re-checking storage.",
-            AcquisitionLeaseResourceId, deviceId);
+        LogWaitingForPeerFetch(logger, AcquisitionLeaseResourceId, deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Device {DeviceId} accepted the credentials from the {Order} udpid.")]
+    private static partial void LogCredentialsAccepted(ILogger logger, ulong deviceId, string order);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Using stored credentials for device {DeviceId}; no cloud call.")]
+    private static partial void LogUsingStoredCredentials(ILogger logger, ulong deviceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Another replica holds the {Lease} lease and is fetching credentials for device {DeviceId}; waiting, then re-checking storage.")]
+    private static partial void LogWaitingForPeerFetch(ILogger logger, string lease, ulong deviceId);
 }
 
 internal sealed class MideaCredentialException(string message, Exception? innerException = null)

@@ -1,3 +1,6 @@
+[src/**.cs]
+dotnet_diagnostic.CA1873.severity = warning
+
 [tests/**.cs]
 dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA1859.severity = none

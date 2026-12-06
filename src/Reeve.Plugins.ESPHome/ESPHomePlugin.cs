@@ -17,7 +17,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.ESPHome;
 
-public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IInstanceActionFlowProvider, IPluginViewProvider
+public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IInstanceActionFlowProvider, IPluginViewProvider
 {
     private readonly Meter esphomeMeter;
     private readonly Counter<long> messagesTotal;
@@ -184,7 +184,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
         {
             try { await discoveryLoop; }
             catch (OperationCanceledException) { }
-            catch (Exception ex) { logger.LogDebug(ex, "[ESPHome:{InstanceId}] Discovery loop completed with error on stop", instanceId); }
+            catch (Exception ex) { LogDiscoveryLoopStopFailed(logger, ex, instanceId); }
         }
 
         foreach (var connection in instanceConnections.Values)
@@ -424,7 +424,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
 
             nodeAdvertisedAt.TryRemove(id, out _);
             nodeConnectedAt.TryRemove(id, out _);
-            logger.LogInformation("[ESPHome:{InstanceId}] Dropping discovered node {SourceId}: it never completed a handshake and is no longer advertised.", instanceId, id);
+            LogDroppingUnhandshakenNode(logger, instanceId, id);
             await connection.DisposeAsync();
             return true;
         }
@@ -458,8 +458,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
                 return;
             }
 
-            logger.LogInformation("[ESPHome:{InstanceId}] {SourceId} moved from {OldHost}:{OldPort} to {Host}:{Port}; reconnecting.",
-                instanceId, sourceId, existing.Address.Host, existing.Address.Port, host, port);
+            LogNodeMoved(logger, instanceId, sourceId, existing.Address.Host, existing.Address.Port, host, port);
             await existing.DisposeAsync();
         }
 
@@ -501,7 +500,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
             lease = await ownership.TryAcquireAsync(sourceId, ct);
             if (lease is null)
             {
-                logger.LogDebug("[ESPHome:{InstanceId}] Device {SourceId} has no lease for this replica; not connecting.", instanceId, sourceId);
+                LogNoLease(logger, instanceId, sourceId);
                 return false;
             }
         }
@@ -792,9 +791,21 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
     }
 
     private static string Truncate(string s, int max) => s.Length > max ? s[..max] + "…" : s;
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[ESPHome:{InstanceId}] Discovery loop completed with error on stop")]
+    private static partial void LogDiscoveryLoopStopFailed(ILogger logger, Exception exception, Guid instanceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{InstanceId}] Dropping discovered node {SourceId}: it never completed a handshake and is no longer advertised.")]
+    private static partial void LogDroppingUnhandshakenNode(ILogger logger, Guid instanceId, string sourceId);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{InstanceId}] {SourceId} moved from {OldHost}:{OldPort} to {Host}:{Port}; reconnecting.")]
+    private static partial void LogNodeMoved(ILogger logger, Guid instanceId, string sourceId, string oldHost, int oldPort, string host, int port);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[ESPHome:{InstanceId}] Device {SourceId} has no lease for this replica; not connecting.")]
+    private static partial void LogNoLease(ILogger logger, Guid instanceId, string sourceId);
 }
 
-internal sealed class DeviceConnection : IAsyncDisposable
+internal sealed partial class DeviceConnection : IAsyncDisposable
 {
     private readonly string sourceId;
     private readonly string host;
@@ -1042,7 +1053,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
     private async Task HandleMessageAsync(IMessage message, int connectionGeneration, CancellationToken ct)
     {
-        logger.LogDebug("[ESPHome:{Host}] Handling {Message}", host, message.GetType().Name);
+        LogHandlingMessage(logger, host, message.GetType().Name);
 
         incrementMessageCounter("in", message.GetType().Name);
 
@@ -1066,10 +1077,10 @@ internal sealed class DeviceConnection : IAsyncDisposable
                 break;
             case DeviceInfoResponse m:
                 deviceInfo = m;
-                logger.LogInformation("[ESPHome:{Host}] Device info: {Name} ({Friendly})", host, m.Name, m.FriendlyName);
+                LogDeviceInfo(logger, host, m.Name, m.FriendlyName);
                 if ((m.BluetoothProxyFeatureFlags & RawAdvertisementsFeature) != 0)
                 {
-                    logger.LogInformation("[ESPHome:{Host}] BT proxy detected (flags={Flags}); subscribing to BLE advertisements.", host, m.BluetoothProxyFeatureFlags);
+                    LogBluetoothProxyDetected(logger, host, m.BluetoothProxyFeatureFlags);
                     await client.SendMessageAsync(new SubscribeBluetoothLEAdvertisementsRequest { Flags = RawAdvertisementsSubscription }, ct);
                 }
                 else if (m.BluetoothProxyFeatureFlags != 0)
@@ -1119,7 +1130,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
     {
         if (Volatile.Read(ref listingActive) == 0)
         {
-            logger.LogDebug("[ESPHome:{Host}] Ignored an entity sent outside a listing.", host);
+            LogEntityOutsideListingIgnored(logger, host);
             return;
         }
 
@@ -1155,7 +1166,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
         entities = listed;
         switchNumbers = numbers;
         switchChannels = new SwitchChannels(listed.Values, numbers);
-        logger.LogInformation("[ESPHome:{Host}] Finished listing entities. Total: {Count}", host, listed.Count);
+        LogEntityListingFinished(logger, host, listed.Count);
 
         if (Interlocked.Exchange(ref entityRefreshCompletion, null) is { } refresh)
         {
@@ -1185,7 +1196,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
         catch (Exception ex)
         {
             incrementBleDecodeFailures();
-            logger.LogDebug(ex, "[ESPHome:{Host}] Dropped a BLE advertisement that failed to decode", host);
+            LogBleAdvertisementDecodeFailed(logger, ex, host);
             return false;
         }
     }
@@ -1426,6 +1437,24 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
         fenceCts?.Dispose();
     }
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[ESPHome:{Host}] Handling {Message}")]
+    private static partial void LogHandlingMessage(ILogger logger, string host, string message);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{Host}] Device info: {Name} ({Friendly})")]
+    private static partial void LogDeviceInfo(ILogger logger, string host, string name, string friendly);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{Host}] BT proxy detected (flags={Flags}); subscribing to BLE advertisements.")]
+    private static partial void LogBluetoothProxyDetected(ILogger logger, string host, uint flags);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[ESPHome:{Host}] Ignored an entity sent outside a listing.")]
+    private static partial void LogEntityOutsideListingIgnored(ILogger logger, string host);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{Host}] Finished listing entities. Total: {Count}")]
+    private static partial void LogEntityListingFinished(ILogger logger, string host, int count);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Debug, Message = "[ESPHome:{Host}] Dropped a BLE advertisement that failed to decode")]
+    private static partial void LogBleAdvertisementDecodeFailed(ILogger logger, Exception exception, string host);
 }
 
 internal sealed record NodeEncryption(Func<CancellationToken, Task<byte[]?>> Key, bool Advertised, string? AdvertisedName);
