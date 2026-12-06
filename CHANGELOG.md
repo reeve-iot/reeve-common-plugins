@@ -9,7 +9,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
-## 1.3.0 - 2026-12-05
+## 1.3.0 - 2026-12-06
 
 ### Changed
 
