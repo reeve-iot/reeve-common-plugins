@@ -31,9 +31,9 @@ internal sealed class CastChannelClient : IAsyncDisposable
 
     public int NextRequestId() => Interlocked.Increment(ref requestIdSeq);
 
-    public event Func<string, Task>? OnReceiverStatus;
+    public event Func<string, CancellationToken, Task>? OnReceiverStatus;
 
-    public event Func<string, Task>? OnMediaStatus;
+    public event Func<string, CancellationToken, Task>? OnMediaStatus;
 
     public event Action? OnConnected;
 
@@ -51,7 +51,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
     public Task StartAsync(CancellationToken ct)
     {
         cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        loop = Task.Run(() => RunAsync(cts.Token));
+        loop = Task.Run(() => RunAsync(cts.Token), cts.Token);
         return Task.CompletedTask;
     }
 
@@ -197,7 +197,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
 
                     if (OnReceiverStatus is not null)
                     {
-                        try { await OnReceiverStatus(msg.PayloadUtf8); }
+                        try { await OnReceiverStatus(msg.PayloadUtf8, ct); }
                         catch (Exception ex)
                         {
                             logger.LogError(ex, "[Cast:{Host}] OnReceiverStatus handler threw", host);
@@ -209,7 +209,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
             case CastNamespaces.Media:
                 if (TypeOf(msg.PayloadUtf8) == "MEDIA_STATUS" && OnMediaStatus is not null)
                 {
-                    try { await OnMediaStatus(msg.PayloadUtf8); }
+                    try { await OnMediaStatus(msg.PayloadUtf8, ct); }
                     catch (Exception ex)
                     {
                         logger.LogError(ex, "[Cast:{Host}] OnMediaStatus handler threw", host);

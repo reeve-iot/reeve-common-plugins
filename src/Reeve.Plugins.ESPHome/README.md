@@ -122,7 +122,8 @@ because it disconnects between wake-ups.
 ### Bluetooth proxy sensors
 
 A node with Bluetooth proxy features enabled relays the BLE advertisements it hears on the same API
-connection. A peripheral appears as a sensor device only once a MiBeacon or BTHome advertisement from it
+connection, as raw advertisements; this needs ESPHome 2023.6 or later on the node, and an older proxy logs a
+warning and relays nothing. A peripheral appears as a sensor device only once a MiBeacon or BTHome advertisement from it
 decodes into a reading; phones, watches and beacons never become devices. Relayed sensors report
 temperature, humidity, illuminance and battery. Its source id is
 `<node>/ble/<MAC>`. An encrypted MiBeacon sensor without a bindkey is listed under *BLE peripherals

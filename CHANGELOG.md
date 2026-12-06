@@ -9,6 +9,13 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Changed
+
+- ESPHome: a Bluetooth proxy is subscribed to raw BLE advertisements only. A proxy on ESPHome older than 2023.6
+  cannot send them; it is no longer subscribed and logs a warning instead.
+- Cast and ESPHome: work done for a received message, such as reporting state or discovery, stops with the
+  connection that received it.
+
 ## 1.3.0 - 2026-12-06
 
 ### Changed

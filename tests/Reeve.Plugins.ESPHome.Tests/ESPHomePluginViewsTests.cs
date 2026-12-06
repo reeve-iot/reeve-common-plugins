@@ -1,10 +1,11 @@
 using AwesomeAssertions;
-using Google.Protobuf;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Xunit;
+
+using static Reeve.Plugins.ESPHome.Tests.RawAdverts;
 
 namespace Reeve.Plugins.ESPHome.Tests;
 
@@ -109,12 +110,7 @@ public sealed class ESPHomePluginViewsTests
         await TestWaits.WaitForHandshakeAsync(server);
 
         var encryptedFrame = new byte[] { 0x48, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00 };
-        await server.PushBleAdvertisementAsync(new BluetoothLEAdvertisementResponse
-        {
-            Address = 0xA4C138000001,
-            Rssi = -55,
-            ServiceData = { new BluetoothServiceData { Uuid = "fe95", Data = ByteString.CopyFrom(encryptedFrame) } },
-        });
+        await server.PushBleAdvertisementAsync(Raw(0xA4C138000001, Gap(ServiceData16(0xFE95, encryptedFrame)), rssi: -55));
 
         await TestWaits.WaitUntilAsync(
             async () => (await plugin.BuildViewAsync("observed", default))!.Payload.Contains("awaiting a bindkey"),

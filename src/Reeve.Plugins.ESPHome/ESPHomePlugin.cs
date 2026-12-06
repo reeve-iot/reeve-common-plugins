@@ -510,7 +510,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
             new NodeEncryption(ct => nodeKeyStore.GetKeyAsync(sourceId, ct), apiEncryptionAdvertised == true, advertisedName),
             bleParser, BleSensors, bindkeyStore, channelNumbers, HandshakeTimeout,
             IncrementMessageCounter, IncrementBleDecodeFailures,
-            async (c) =>
+            async (c, discoveryCt) =>
             {
                 foreach (var device in c.DescribeEntities())
                 {
@@ -518,7 +518,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
                     {
                         continue;
                     }
-                    await hostServices.DeviceEvents.DeviceDiscoveredAsync(device, default);
+                    await hostServices.DeviceEvents.DeviceDiscoveredAsync(device, discoveryCt);
                 }
             });
 
@@ -807,7 +807,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
     private readonly BleAdvertisementParser bleParser;
     private readonly BleSensorTable bleSensors;
     private readonly ObjectStorageBindkeyStore bindkeyStore;
-    private readonly Func<DeviceConnection, Task> onDiscovered;
+    private readonly Func<DeviceConnection, CancellationToken, Task> onDiscovered;
     private readonly Action<string, string> incrementMessageCounter;
     private readonly Action incrementBleDecodeFailures;
     private TimeSpan? fenceInterval;
@@ -835,6 +835,8 @@ internal sealed class DeviceConnection : IAsyncDisposable
     private Task unavailableReport = Task.CompletedTask;
 
     private const string MiServiceUuid = "0000fe95-0000-1000-8000-00805f9b34fb";
+    private const uint RawAdvertisementsFeature = 1 << 5;
+    private const uint RawAdvertisementsSubscription = 1;
     private readonly ConcurrentDictionary<string, (ObservedBleCandidate Candidate, DateTimeOffset LastSeen)> bleNeedsBindkey = new(StringComparer.Ordinal);
     internal const int MaxBindkeyCandidates = 64;
     internal const int MaxEntitiesPerNode = 1024;
@@ -894,7 +896,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
     public DeviceConnection(string sourceId, string host, int port, string? password, IPluginHostServices hostServices, ILogger logger, IPluginConnectionLease? ownershipLease,
         NodeEncryption encryption, BleAdvertisementParser bleParser, BleSensorTable bleSensors, ObjectStorageBindkeyStore bindkeyStore,
         ESPHomeChannelNumbers channelNumbers, TimeSpan handshakeTimeout, Action<string, string> incrementMessageCounter, Action incrementBleDecodeFailures,
-        Func<DeviceConnection, Task> onDiscovered)
+        Func<DeviceConnection, CancellationToken, Task> onDiscovered)
     {
         this.handshakeTimeout = handshakeTimeout;
         this.sourceId = sourceId;
@@ -1038,7 +1040,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
     private static bool SpeaksPlaintextAuth(HelloResponse hello) =>
         hello.ApiVersionMajor == 0 || (hello.ApiVersionMajor == 1 && hello.ApiVersionMinor < 15);
 
-    private async Task HandleMessageAsync(IMessage message, int connectionGeneration)
+    private async Task HandleMessageAsync(IMessage message, int connectionGeneration, CancellationToken ct)
     {
         logger.LogDebug("[ESPHome:{Host}] Handling {Message}", host, message.GetType().Name);
 
@@ -1052,28 +1054,32 @@ internal sealed class DeviceConnection : IAsyncDisposable
                     logger.LogWarning("[ESPHome:{Host}] API {Major}.{Minor} does not accept an API password; the configured one is ignored.",
                         host, hello.ApiVersionMajor, hello.ApiVersionMinor);
                 }
-                await client.SendMessageAsync(new DeviceInfoRequest(), default);
+                await client.SendMessageAsync(new DeviceInfoRequest(), ct);
                 break;
             case HelloResponse:
 #pragma warning disable CS0612
-                await client.SendMessageAsync(new AuthenticationRequest { Password = password ?? "" }, default);
+                await client.SendMessageAsync(new AuthenticationRequest { Password = password ?? "" }, ct);
                 break;
             case AuthenticationResponse:
 #pragma warning restore CS0612
-                await client.SendMessageAsync(new DeviceInfoRequest(), default);
+                await client.SendMessageAsync(new DeviceInfoRequest(), ct);
                 break;
             case DeviceInfoResponse m:
                 deviceInfo = m;
                 logger.LogInformation("[ESPHome:{Host}] Device info: {Name} ({Friendly})", host, m.Name, m.FriendlyName);
-                if (m.BluetoothProxyFeatureFlags != 0)
+                if ((m.BluetoothProxyFeatureFlags & RawAdvertisementsFeature) != 0)
                 {
                     logger.LogInformation("[ESPHome:{Host}] BT proxy detected (flags={Flags}); subscribing to BLE advertisements.", host, m.BluetoothProxyFeatureFlags);
-                    await client.SendMessageAsync(new SubscribeBluetoothLEAdvertisementsRequest { Flags = 0 }, default);
+                    await client.SendMessageAsync(new SubscribeBluetoothLEAdvertisementsRequest { Flags = RawAdvertisementsSubscription }, ct);
+                }
+                else if (m.BluetoothProxyFeatureFlags != 0)
+                {
+                    logger.LogWarning("[ESPHome:{Host}] BT proxy firmware cannot send raw BLE advertisements (flags={Flags}); its BLE sensors are not read. Update the node to ESPHome 2023.6 or later.", host, m.BluetoothProxyFeatureFlags);
                 }
                 Volatile.Write(ref entityRefreshCompletion, null);
                 Volatile.Write(ref listingActive, 1);
                 pendingEntities.Clear();
-                await client.SendMessageAsync(new ListEntitiesRequest(), default);
+                await client.SendMessageAsync(new ListEntitiesRequest(), ct);
                 break;
             case ListEntitiesBinarySensorResponse m: AddPendingEntity(m.Key, m); break;
             case ListEntitiesCoverResponse m: AddPendingEntity(m.Key, m); break;
@@ -1085,31 +1091,24 @@ internal sealed class DeviceConnection : IAsyncDisposable
             case ListEntitiesClimateResponse m: AddPendingEntity(m.Key, m); break;
             case ListEntitiesLockResponse m: AddPendingEntity(m.Key, m); break;
             case ListEntitiesDoneResponse:
-                await CompleteListingAsync();
+                await CompleteListingAsync(ct);
                 break;
-            case BinarySensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case CoverStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case FanStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case LightStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case SensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case SwitchStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case TextSensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case ClimateStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case LockStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration); break;
-            case BluetoothLEAdvertisementResponse m:
-                if (TryDecodeBleAdvert(m, static a => EspHomeAdvertisementMapper.CarriesSensorServiceData(a)
-                        ? EspHomeAdvertisementMapper.FromPerDeviceAdvertisement(a) : null, out var adv, out var data))
-                {
-                    await HandleBleAdvertAsync(adv, data);
-                }
-                break;
+            case BinarySensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case CoverStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case FanStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case LightStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case SensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case SwitchStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case TextSensorStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case ClimateStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
+            case LockStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
             case BluetoothLERawAdvertisementsResponse m:
                 foreach (var raw in m.Advertisements)
                 {
                     if (TryDecodeBleAdvert(raw, static a => EspHomeAdvertisementMapper.CarriesSensorServiceData(a.Data.Span)
                             ? EspHomeAdvertisementMapper.FromRaw(a) : null, out var rawAdv, out var rawData))
                     {
-                        await HandleBleAdvertAsync(rawAdv, rawData);
+                        await HandleBleAdvertAsync(rawAdv, rawData, ct);
                     }
                 }
                 break;
@@ -1142,7 +1141,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
         pendingEntities[key] = entity;
     }
 
-    private async Task CompleteListingAsync()
+    private async Task CompleteListingAsync(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref listingActive, 0) == 0) return;
 
@@ -1152,7 +1151,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
             if (!listed.ContainsKey(stale)) states.TryRemove(stale, out _);
         }
         var numbers = await channelNumbers.ResolveAsync(
-            sourceId, listed.Values.OfType<ListEntitiesSwitchResponse>().Select(e => e.ObjectId).Where(id => id.Length > 0), default);
+            sourceId, listed.Values.OfType<ListEntitiesSwitchResponse>().Select(e => e.ObjectId).Where(id => id.Length > 0), ct);
         entities = listed;
         switchNumbers = numbers;
         switchChannels = new SwitchChannels(listed.Values, numbers);
@@ -1166,9 +1165,9 @@ internal sealed class DeviceConnection : IAsyncDisposable
         }
 
         IsInitialized = true;
-        await onDiscovered(this);
+        await onDiscovered(this, ct);
         await Volatile.Read(ref unavailableReport);
-        await client.SendMessageAsync(new SubscribeStatesRequest(), default);
+        await client.SendMessageAsync(new SubscribeStatesRequest(), ct);
     }
 
     private bool TryDecodeBleAdvert<T>(T message, Func<T, BluetoothAdvertisement?> map,
@@ -1191,7 +1190,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
         }
     }
 
-    private async Task HandleBleAdvertAsync(BluetoothAdvertisement adv, DeviceData data)
+    private async Task HandleBleAdvertAsync(BluetoothAdvertisement adv, DeviceData data, CancellationToken ct)
     {
         if (bleSensors.Merge(adv.Address, data) is not { } admitted)
         {
@@ -1221,12 +1220,12 @@ internal sealed class DeviceConnection : IAsyncDisposable
                 deviceRegistry.GetValueOrDefault(bleSourceId));
             deviceRegistry[bleSourceId] = device;
             TrimBleDevices();
-            await hostServices.DeviceEvents.DeviceDiscoveredAsync(device, default);
+            await hostServices.DeviceEvents.DeviceDiscoveredAsync(device, ct);
         }
 
         var rawJson = EspHomeBleCanonicalMapper.ToRawStateJson(merged.Telemetry);
         await ProcessDeviceStateAsync(
-            bleSourceId, rawJson, adv.Timestamp, new HashSet<string>(data.Telemetry.Keys, StringComparer.Ordinal));
+            bleSourceId, rawJson, adv.Timestamp, new HashSet<string>(data.Telemetry.Keys, StringComparer.Ordinal), ct);
     }
 
     private void TrimBleDevices()
@@ -1241,7 +1240,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
     internal int BleDeviceCount => bleLastSeen.Count;
 
-    private async Task HandleStateAsync(uint key, IMessage state, int connectionGeneration)
+    private async Task HandleStateAsync(uint key, IMessage state, int connectionGeneration, CancellationToken ct)
     {
         var receivedAtUtc = DateTimeOffset.UtcNow;
         if (!entities.ContainsKey(key) && !pendingEntities.ContainsKey(key)) return;
@@ -1253,7 +1252,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
         if (entity is ListEntitiesSwitchResponse)
         {
-            await HandleSwitchStateAsync(key, connectionGeneration, receivedAtUtc);
+            await HandleSwitchStateAsync(key, connectionGeneration, receivedAtUtc, ct);
             return;
         }
 
@@ -1274,10 +1273,10 @@ internal sealed class DeviceConnection : IAsyncDisposable
             if (discovered != null) deviceRegistry[deviceSourceId] = discovered;
         }
 
-        await ProcessDeviceStateAsync(deviceSourceId, stateJson, receivedAtUtc, reportedStateKeys);
+        await ProcessDeviceStateAsync(deviceSourceId, stateJson, receivedAtUtc, reportedStateKeys, ct);
     }
 
-    private async Task HandleSwitchStateAsync(uint key, int connectionGeneration, DateTimeOffset receivedAtUtc)
+    private async Task HandleSwitchStateAsync(uint key, int connectionGeneration, DateTimeOffset receivedAtUtc, CancellationToken ct)
     {
         if (!switchChannels.TryGetNumber(key, out var number)) return;
 
@@ -1293,7 +1292,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
         if (!deviceRegistry.ContainsKey(deviceSourceId)) DescribeEntities();
 
-        await ProcessDeviceStateAsync(deviceSourceId, stateJson, receivedAtUtc, reportedStateKeys);
+        await ProcessDeviceStateAsync(deviceSourceId, stateJson, receivedAtUtc, reportedStateKeys, ct);
     }
 
     private bool InSwitchDump(int connectionGeneration)
@@ -1307,7 +1306,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
     }
 
     private async Task ProcessDeviceStateAsync(
-        string deviceSourceId, string stateJson, DateTimeOffset receivedAtUtc, IReadOnlySet<string>? reportedStateKeys = null)
+        string deviceSourceId, string stateJson, DateTimeOffset receivedAtUtc, IReadOnlySet<string>? reportedStateKeys, CancellationToken ct)
     {
         if (deviceRegistry.TryGetValue(deviceSourceId, out var discovered))
         {
@@ -1323,12 +1322,12 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
             if (canonical is not null)
             {
-                await hostServices.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, canonical, stateJson, default);
+                await hostServices.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, canonical, stateJson, ct);
                 return;
             }
         }
 
-        await hostServices.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, stateJson, default);
+        await hostServices.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, stateJson, ct);
     }
 
     internal IReadOnlyList<TypedDiscoveredDevice> DescribeEntities()
