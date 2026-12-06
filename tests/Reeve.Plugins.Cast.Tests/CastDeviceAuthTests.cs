@@ -26,11 +26,13 @@ public sealed class CastDeviceAuthTests
     }
 
     [Theory]
-    [InlineData(MockDeviceAuth.Uncertified, "does not chain")]
-    [InlineData(MockDeviceAuth.Silent, "did not answer")]
-    public async Task DeviceFailingAuthentication_IsRejectedBeforeAnyCastTraffic(MockDeviceAuth deviceAuth, string reason)
+    [InlineData(MockDeviceAuth.Uncertified, 2, "does not chain")]
+    [InlineData(MockDeviceAuth.Silent, 2, "did not answer")]
+    [InlineData(MockDeviceAuth.Certified, 30, "TLS certificate")]
+    public async Task DeviceFailingAuthentication_IsRejectedBeforeAnyCastTraffic(
+        MockDeviceAuth deviceAuth, int tlsValidForDays, string reason)
     {
-        await using var receiver = new MockCastReceiver(deviceAuth);
+        await using var receiver = new MockCastReceiver(deviceAuth, TimeSpan.FromDays(tlsValidForDays));
         receiver.Start();
         var logger = new WarningLogger();
         await using var client = NewClient(receiver, logger, allowUnverified: false);
@@ -62,10 +64,12 @@ public sealed class CastDeviceAuthTests
         receiver.ReceivedMessages.Should().Contain(m => m.Namespace == ConnectionNamespace);
     }
 
-    [Fact]
-    public async Task UncertifiedDeviceAcceptedUnverified_IsLogged()
+    [Theory]
+    [InlineData(MockDeviceAuth.Uncertified, "does not chain")]
+    [InlineData(MockDeviceAuth.Silent, "did not answer")]
+    public async Task DeviceAcceptedUnverified_IsLoggedWithTheReason(MockDeviceAuth deviceAuth, string reason)
     {
-        await using var receiver = new MockCastReceiver(MockDeviceAuth.Uncertified);
+        await using var receiver = new MockCastReceiver(deviceAuth);
         receiver.Start();
         var logger = new WarningLogger();
         await using var client = NewClient(receiver, logger, allowUnverified: true);
@@ -73,8 +77,32 @@ public sealed class CastDeviceAuthTests
         await client.StartAsync(CancellationToken.None);
 
         await WaitUntilAsync(
-            () => logger.Warnings.Any(w => w.Contains("Accepted unverified", StringComparison.Ordinal)),
+            () => logger.Warnings.Any(w => w.Contains("Accepted unverified", StringComparison.Ordinal)
+                && w.Contains(reason, StringComparison.Ordinal)),
             "the unverified acceptance to be logged");
+    }
+
+    [Fact]
+    public async Task CommandWhileTheDeviceIsStillBeingAuthenticated_IsNotSent()
+    {
+        await using var receiver = new MockCastReceiver(MockDeviceAuth.Silent);
+        receiver.Start();
+        await using var client = new CastChannelClient("127.0.0.1", receiver.Port, heartbeatSeconds: 5, new WarningLogger())
+        {
+            Authenticator = CastTestPki.Default.Authenticator(),
+            ConnectTimeout = TimeSpan.FromSeconds(30),
+        };
+
+        await client.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(
+            () => receiver.ReceivedMessages.Any(m => m.Namespace == DeviceAuthNamespace),
+            "the challenge to be sent");
+
+        var send = () => client.SendReceiverAsync("""{"type":"STOP","requestId":2}""", CancellationToken.None);
+
+        await send.Should().ThrowAsync<InvalidOperationException>();
+        receiver.ReceivedMessages.Should().ContainSingle(
+            "nothing but the challenge may reach a device that has not answered it");
     }
 
     private static CastChannelClient NewClient(MockCastReceiver receiver, ILogger logger, bool allowUnverified) =>

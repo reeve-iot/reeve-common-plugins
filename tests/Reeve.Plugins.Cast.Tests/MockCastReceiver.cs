@@ -90,10 +90,10 @@ public sealed class MockCastReceiver : IAsyncDisposable
         }
     }
 
-    public MockCastReceiver(MockDeviceAuth deviceAuth = MockDeviceAuth.Certified)
+    public MockCastReceiver(MockDeviceAuth deviceAuth = MockDeviceAuth.Certified, TimeSpan? tlsValidFor = null)
     {
         this.deviceAuth = deviceAuth;
-        serverCert = CastTestPki.TlsCertificate(TimeSpan.FromDays(2));
+        serverCert = CastTestPki.TlsCertificate(tlsValidFor ?? TimeSpan.FromDays(2));
 
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

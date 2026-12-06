@@ -47,12 +47,12 @@ internal sealed class CastTestPki
     public CastDeviceAuthenticator Authenticator(TimeProvider? time = null) =>
         new(new X509Certificate2Collection(Root), time ?? TimeProvider.System);
 
-    public static X509Certificate2 TlsCertificate(TimeSpan lifetime)
+    public static X509Certificate2 TlsCertificate(TimeSpan validFor, TimeSpan? issuedAgo = null)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=cast-tls", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var notBefore = DateTimeOffset.UtcNow.AddHours(-1);
-        using var certificate = request.CreateSelfSigned(notBefore, notBefore + lifetime);
+        var now = DateTimeOffset.UtcNow;
+        using var certificate = request.CreateSelfSigned(now - (issuedAgo ?? TimeSpan.FromHours(1)), now + validFor);
         return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null);
     }
 

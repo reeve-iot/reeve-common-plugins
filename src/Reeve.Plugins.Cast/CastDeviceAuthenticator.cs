@@ -16,6 +16,7 @@ internal abstract record CastDeviceAuthResult
 internal sealed class CastDeviceAuthenticator
 {
     private const int NonceBytes = 16;
+    private const int MinDeviceKeyBits = 2048;
     private const string GoogleRootsResource = "Reeve.Plugins.Cast.Certificates.google-cast-roots.pem";
 
     internal static readonly TimeSpan MaxTlsCertificateLifetime = TimeSpan.FromDays(4);
@@ -45,12 +46,11 @@ internal sealed class CastDeviceAuthenticator
         },
     };
 
-    public bool IsAcceptableTlsCertificate(X509Certificate2 certificate)
+    private bool IsAcceptableTlsCertificate(X509Certificate2 certificate)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        return certificate.NotAfter.ToUniversalTime() - certificate.NotBefore.ToUniversalTime() <= MaxTlsCertificateLifetime
-            && certificate.NotBefore.ToUniversalTime() <= now
-            && now <= certificate.NotAfter.ToUniversalTime();
+        var notAfter = certificate.NotAfter.ToUniversalTime();
+        return certificate.NotBefore.ToUniversalTime() <= now && now <= notAfter && notAfter <= now + MaxTlsCertificateLifetime;
     }
 
     public CastDeviceAuthResult Verify(DeviceAuthMessage reply, ReadOnlySpan<byte> nonce, X509Certificate2 tlsCertificate)
@@ -63,7 +63,7 @@ internal sealed class CastDeviceAuthenticator
 
         if (!IsAcceptableTlsCertificate(tlsCertificate))
             return new CastDeviceAuthResult.Rejected(
-                $"its TLS certificate is not current or is valid for longer than {MaxTlsCertificateLifetime.TotalDays} days");
+                $"its TLS certificate is not current or stays valid for more than {MaxTlsCertificateLifetime.TotalDays} days");
 
         if (!response.SenderNonce.IsEmpty && !response.SenderNonce.Span.SequenceEqual(nonce))
             return new CastDeviceAuthResult.Rejected("the response answers a different challenge");
@@ -71,35 +71,39 @@ internal sealed class CastDeviceAuthenticator
         if (Padding(response.SignatureAlgorithm) is not { } padding)
             return new CastDeviceAuthResult.Rejected($"unsupported signature algorithm {response.SignatureAlgorithm}");
 
-        X509Certificate2 deviceCertificate;
         try
         {
-            deviceCertificate = X509CertificateLoader.LoadCertificate(response.ClientAuthCertificate.Span);
+            return VerifySignedSession(response, padding, tlsCertificate);
         }
         catch (CryptographicException ex)
         {
-            return new CastDeviceAuthResult.Rejected($"its device certificate cannot be read: {ex.Message}");
+            return new CastDeviceAuthResult.Rejected($"its credentials cannot be read: {ex.Message}");
         }
+    }
 
-        using (deviceCertificate)
-        {
-            if (ChainFailure(deviceCertificate, response) is { } chainFailure)
-                return new CastDeviceAuthResult.Rejected(chainFailure);
+    private CastDeviceAuthResult VerifySignedSession(AuthResponse response, RSASignaturePadding padding, X509Certificate2 tlsCertificate)
+    {
+        using var deviceCertificate = X509CertificateLoader.LoadCertificate(response.ClientAuthCertificate.Span);
+        if (deviceCertificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault() is { } usage
+            && !usage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+            return new CastDeviceAuthResult.Rejected("its device certificate is not allowed to sign");
 
-            using var key = deviceCertificate.GetRSAPublicKey();
-            if (key is null)
-                return new CastDeviceAuthResult.Rejected("its device certificate has no RSA key");
+        if (ChainFailure(deviceCertificate, response) is { } chainFailure)
+            return new CastDeviceAuthResult.Rejected(chainFailure);
 
-            var signed = new byte[response.SenderNonce.Length + tlsCertificate.RawData.Length];
-            response.SenderNonce.Span.CopyTo(signed);
-            tlsCertificate.RawData.CopyTo(signed, response.SenderNonce.Length);
+        using var key = deviceCertificate.GetRSAPublicKey();
+        if (key is null || key.KeySize < MinDeviceKeyBits)
+            return new CastDeviceAuthResult.Rejected($"its device certificate has no RSA key of at least {MinDeviceKeyBits} bits");
 
-            var hash = response.HashAlgorithm == HashAlgorithm.Sha256 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1;
-            if (!key.VerifyData(signed, response.Signature.Span, hash, padding))
-                return new CastDeviceAuthResult.Rejected("its signature does not cover this TLS session");
+        var signed = new byte[response.SenderNonce.Length + tlsCertificate.RawData.Length];
+        response.SenderNonce.Span.CopyTo(signed);
+        tlsCertificate.RawData.CopyTo(signed, response.SenderNonce.Length);
 
-            return new CastDeviceAuthResult.Verified(deviceCertificate.Subject);
-        }
+        var hash = response.HashAlgorithm == HashAlgorithm.Sha256 ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA1;
+        if (!key.VerifyData(signed, response.Signature.Span, hash, padding))
+            return new CastDeviceAuthResult.Rejected("its signature does not cover this TLS session");
+
+        return new CastDeviceAuthResult.Verified(deviceCertificate.Subject);
     }
 
     private string? ChainFailure(X509Certificate2 deviceCertificate, AuthResponse response)

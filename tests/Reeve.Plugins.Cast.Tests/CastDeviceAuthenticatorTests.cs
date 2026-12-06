@@ -96,6 +96,17 @@ public sealed class CastDeviceAuthenticatorTests
     }
 
     [Fact]
+    public void TlsCertificateIssuedLongAgo_ThatExpiresWithinFourDays_IsVerified()
+    {
+        using var tls = CastTestPki.TlsCertificate(TimeSpan.FromDays(2), issuedAgo: TimeSpan.FromDays(10));
+        var nonce = CastDeviceAuthenticator.NewNonce();
+
+        var result = Pki.Authenticator().Verify(Pki.Respond(nonce, tls), nonce, tls);
+
+        result.Should().BeOfType<CastDeviceAuthResult.Verified>();
+    }
+
+    [Fact]
     public void LongLivedTlsCertificate_IsRejected()
     {
         using var tls = CastTestPki.TlsCertificate(TimeSpan.FromDays(30));

@@ -31,16 +31,17 @@ CASTV2 over TLS: each frame is a 4-byte big-endian length followed by a protobuf
 sends is treated as untrusted: a frame longer than 1 MiB drops the socket, and a frame that does not parse is
 skipped.
 
-The TLS certificate check accepts only a current certificate valid for at most 4 days, unless
-`AllowUnverifiedDevices` is on. After the handshake the plugin sends a binary `DeviceAuthMessage` on
+The TLS handshake accepts the device's self-signed certificate; device authentication then requires it to be
+current and to expire within 4 days, as Chrome does. After the handshake the plugin sends a binary `DeviceAuthMessage` on
 `urn:x-cast:com.google.cast.tp.deviceauth` with a 16-byte random nonce, SHA-256 and RSASSA-PKCS1-v1_5. The answer's
 device certificate must chain through its intermediates to the Cast Root CA or the Eureka Root CA embedded in the
 plugin, and its signature, PKCS1 or PSS over SHA-1 or SHA-256 as the answer states, must verify over the echoed
 nonce followed by the DER of the TLS certificate the device presented. An answer that echoes no nonce is verified
 over the certificate alone, as older devices sign it; one that echoes a different nonce is rejected. Without
-`AllowUnverifiedDevices`, the plugin reads frames until the answer arrives, within the connect timeout, and closes
-the connection on any failure. With it, the plugin goes on at once and checks the answer when the receive loop
-reads it.
+`AllowUnverifiedDevices`, the plugin reads frames until the answer arrives, within the connect timeout, sends nothing
+else meanwhile, and closes the connection on any failure; a command for the device fails as not connected until it
+passes. With it, the plugin goes on at once, checks the answer when the receive loop reads it, and warns if none
+arrives within the connect timeout.
 
 On connect the plugin sends `CONNECT` and `GET_STATUS` to `receiver-0`. When a receiver status names a running
 app with a new transport id, it sends `CONNECT` and a media `GET_STATUS` to that transport. The running app is the

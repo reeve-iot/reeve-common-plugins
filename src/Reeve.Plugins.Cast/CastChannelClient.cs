@@ -78,12 +78,21 @@ internal sealed class CastChannelClient : IAsyncDisposable
                     tcp = new TcpClient();
                     await tcp.ConnectAsync(host, port, connectCts.Token);
 
-                    ssl = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
-                        userCertificateValidationCallback: (_, certificate, _, _) => IsAcceptableTlsCertificate(certificate));
-                    await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
-                        connectCts.Token);
+                    var stream = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+                        userCertificateValidationCallback: (_, certificate, _, _) => certificate is not null);
+                    try
+                    {
+                        await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
+                            connectCts.Token);
+                        await AuthenticateDeviceAsync(stream, connectCts.Token, ct);
+                    }
+                    catch
+                    {
+                        await stream.DisposeAsync();
+                        throw;
+                    }
 
-                    await AuthenticateDeviceAsync(ssl, connectCts.Token, ct);
+                    ssl = stream;
                 }
 
                 connected = true;
@@ -133,25 +142,30 @@ internal sealed class CastChannelClient : IAsyncDisposable
         }
     }
 
-    private bool IsAcceptableTlsCertificate(X509Certificate? certificate) =>
-        certificate is X509Certificate2 presented
-        && (AllowUnverifiedDevices || Authenticator.IsAcceptableTlsCertificate(presented));
-
     private async Task AuthenticateDeviceAsync(SslStream stream, CancellationToken connectToken, CancellationToken ct)
     {
         var nonce = CastDeviceAuthenticator.NewNonce();
-        await SendBinaryAsync(CastNamespaces.DeviceAuth, CastDeviceAuthenticator.Challenge(nonce).ToByteArray(), connectToken);
+        await WriteAsync(stream, new CastMessage
+        {
+            ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
+            SourceId = CastNamespaces.PlatformSenderId,
+            DestinationId = CastNamespaces.PlatformReceiverId,
+            Namespace = CastNamespaces.DeviceAuth,
+            PayloadType = CastMessage.Types.PayloadType.Binary,
+            PayloadBinary = CastDeviceAuthenticator.Challenge(nonce).ToByteString(),
+        }, connectToken);
 
         if (AllowUnverifiedDevices)
         {
             pendingAuthNonce = nonce;
+            _ = WarnIfUnansweredAsync(nonce, ct);
             return;
         }
 
         CastDeviceAuthResult result;
         try
         {
-            result = await ReadDeviceAuthReplyAsync(connectToken) is { } reply
+            result = await ReadDeviceAuthReplyAsync(stream, connectToken) is { } reply
                 ? Verify(reply, nonce, stream)
                 : new CastDeviceAuthResult.Rejected("the connection closed before the device answered the challenge");
         }
@@ -194,23 +208,35 @@ internal sealed class CastChannelClient : IAsyncDisposable
             return;
         }
 
-        logger.LogWarning(
-            "[Cast:{Host}] Accepted unverified because AllowUnverifiedDevices is on: the device failed Cast device authentication: {Reason}.",
-            host, ((CastDeviceAuthResult.Rejected)result).Reason);
+        LogAcceptedUnverified(((CastDeviceAuthResult.Rejected)result).Reason);
     }
 
-    private async Task<DeviceAuthMessage?> ReadDeviceAuthReplyAsync(CancellationToken ct)
+    private async Task WarnIfUnansweredAsync(byte[] nonce, CancellationToken ct)
+    {
+        try { await Task.Delay(ConnectTimeout, ct); }
+        catch (OperationCanceledException) { return; }
+
+        if (Interlocked.CompareExchange(ref pendingAuthNonce, null, nonce) == nonce)
+            LogAcceptedUnverified("the device did not answer the challenge in time");
+    }
+
+    private void LogAcceptedUnverified(string reason) =>
+        logger.LogWarning(
+            "[Cast:{Host}] Accepted unverified because AllowUnverifiedDevices is on: the device failed Cast device authentication: {Reason}.",
+            host, reason);
+
+    private async Task<DeviceAuthMessage?> ReadDeviceAuthReplyAsync(SslStream stream, CancellationToken ct)
     {
         var lenBuf = new byte[4];
         while (true)
         {
-            if (!await ReadExactAsync(lenBuf, ct)) return null;
+            if (!await ReadExactAsync(lenBuf, ct, stream)) return null;
 
             var len = BinaryPrimitives.ReadUInt32BigEndian(lenBuf);
             if (len > MaxFrameBytes) return null;
 
             var msgBuf = new byte[len];
-            if (!await ReadExactAsync(msgBuf, ct)) return null;
+            if (!await ReadExactAsync(msgBuf, ct, stream)) return null;
 
             try
             {
@@ -352,7 +378,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
     }
 
     public Task SendAsync(string ns, string destinationId, string json, CancellationToken ct) =>
-        WriteAsync(new CastMessage
+        WriteAsync(ssl, new CastMessage
         {
             ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
             SourceId = CastNamespaces.PlatformSenderId,
@@ -362,25 +388,14 @@ internal sealed class CastChannelClient : IAsyncDisposable
             PayloadUtf8 = json,
         }, ct);
 
-    private Task SendBinaryAsync(string ns, byte[] payload, CancellationToken ct) =>
-        WriteAsync(new CastMessage
-        {
-            ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
-            SourceId = CastNamespaces.PlatformSenderId,
-            DestinationId = CastNamespaces.PlatformReceiverId,
-            Namespace = ns,
-            PayloadType = CastMessage.Types.PayloadType.Binary,
-            PayloadBinary = ByteString.CopyFrom(payload),
-        }, ct);
-
-    private async Task WriteAsync(CastMessage msg, CancellationToken ct)
+    private async Task WriteAsync(SslStream? target, CastMessage msg, CancellationToken ct)
     {
         var body = msg.ToByteArray();
         var frame = new byte[4 + body.Length];
         BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);
         body.CopyTo(frame, 4);
 
-        var stream = ssl ?? throw new InvalidOperationException("Not connected to Cast device.");
+        var stream = target ?? throw new InvalidOperationException("Not connected to Cast device.");
 
         await writeLock.WaitAsync(ct);
         try
@@ -402,13 +417,13 @@ internal sealed class CastChannelClient : IAsyncDisposable
             ? SendAsync(CastNamespaces.Media, tid, json, ct)
             : throw new InvalidOperationException("No running app on this Cast device to receive a media command.");
 
-    private async Task<bool> ReadExactAsync(byte[] buf, CancellationToken ct)
+    private async Task<bool> ReadExactAsync(byte[] buf, CancellationToken ct, SslStream? stream = null)
     {
         var read = 0;
         while (read < buf.Length)
         {
             int n;
-            try { n = await ssl!.ReadAsync(buf.AsMemory(read), ct); }
+            try { n = await (stream ?? ssl!).ReadAsync(buf.AsMemory(read), ct); }
             catch (OperationCanceledException) { throw; }
             catch { return false; }
 

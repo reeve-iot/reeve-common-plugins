@@ -42,8 +42,8 @@ The plugin sends Cast commands only to a device that passes. A device that fails
 and retried with backoff.
 
 With `AllowUnverifiedDevices` on, the plugin logs a warning when the instance starts, connects without waiting for
-the answer, and logs `Accepted unverified …` with the reason when a device fails. Certificate revocation lists are
-not checked.
+the answer, and logs `Accepted unverified …` with the reason when a device fails or does not answer within the
+connect timeout. Certificate revocation lists are not checked.
 
 ## Devices and capabilities
 
