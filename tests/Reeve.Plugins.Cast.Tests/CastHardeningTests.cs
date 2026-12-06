@@ -13,7 +13,8 @@ public sealed class CastHardeningTests
 {
     private static CastDeviceConnection NewConnection() => new(
         Guid.NewGuid(), "cast-1", "TV", "127.0.0.1", 8009, 5,
-        Substitute.For<IPluginHostServices>(), null, NullLogger.Instance, () => Task.CompletedTask);
+        Substitute.For<IPluginHostServices>(), null, NullLogger.Instance, () => Task.CompletedTask,
+        CastTestPki.Default.Authenticator(), allowUnverifiedDevices: false);
 
     private static string Status(params (object AppId, object Name)[] apps)
     {
@@ -73,6 +74,7 @@ public sealed class CastHardeningTests
 
         var client = new CastChannelClient("127.0.0.1", port, heartbeatSeconds: 5, NullLogger.Instance)
         {
+            Authenticator = CastTestPki.Default.Authenticator(),
             ConnectTimeout = TimeSpan.FromMilliseconds(300),
         };
         await client.StartAsync(CancellationToken.None);

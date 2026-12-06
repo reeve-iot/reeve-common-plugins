@@ -11,8 +11,19 @@ using Reeve.Plugins.Cast.Protocol;
 
 namespace Reeve.Plugins.Cast.Tests;
 
+public enum MockDeviceAuth
+{
+    Certified,
+    Uncertified,
+    Silent,
+}
+
 public sealed class MockCastReceiver : IAsyncDisposable
 {
+    private static readonly Lazy<CastTestPki> UncertifiedPki = new(() => new CastTestPki(HashAlgorithmName.SHA256));
+
+    private readonly MockDeviceAuth deviceAuth;
+
     private static readonly string ReceiverStatusJson = JsonSerializer.Serialize(new
     {
         type = "RECEIVER_STATUS",
@@ -79,13 +90,10 @@ public sealed class MockCastReceiver : IAsyncDisposable
         }
     }
 
-    public MockCastReceiver()
+    public MockCastReceiver(MockDeviceAuth deviceAuth = MockDeviceAuth.Certified, TimeSpan? tlsValidFor = null)
     {
-        using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=mock-cast", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var raw = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
-
-        serverCert = X509CertificateLoader.LoadPkcs12(raw.Export(X509ContentType.Pfx), password: null);
+        this.deviceAuth = deviceAuth;
+        serverCert = CastTestPki.TlsCertificate(tlsValidFor ?? TimeSpan.FromDays(2));
 
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -214,6 +222,10 @@ public sealed class MockCastReceiver : IAsyncDisposable
 
         switch (msg.Namespace)
         {
+            case "urn:x-cast:com.google.cast.tp.deviceauth":
+                await AnswerDeviceAuthAsync(ssl, msg, ct);
+                return;
+
             case "urn:x-cast:com.google.cast.tp.connection":
                 return;
 
@@ -293,11 +305,34 @@ public sealed class MockCastReceiver : IAsyncDisposable
         catch (JsonException) { return null; }
     }
 
-    private async Task SendAsync(SslStream ssl, string ns, string destinationId, string sourceId, string json, CancellationToken ct)
+    private async Task AnswerDeviceAuthAsync(SslStream ssl, CastMessage msg, CancellationToken ct)
+    {
+        var pki = deviceAuth switch
+        {
+            MockDeviceAuth.Certified => CastTestPki.Default,
+            MockDeviceAuth.Uncertified => UncertifiedPki.Value,
+            _ => null,
+        };
+        if (pki is null) return;
+
+        var challenge = DeviceAuthMessage.Parser.ParseFrom(msg.PayloadBinary).Challenge;
+        var reply = pki.Respond(challenge.SenderNonce.Span, serverCert);
+        await WriteFrameAsync(ssl, new CastMessage
+        {
+            ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
+            SourceId = "receiver-0",
+            DestinationId = msg.SourceId,
+            Namespace = msg.Namespace,
+            PayloadType = CastMessage.Types.PayloadType.Binary,
+            PayloadBinary = reply.ToByteString(),
+        }, ct);
+    }
+
+    private Task SendAsync(SslStream ssl, string ns, string destinationId, string sourceId, string json, CancellationToken ct)
     {
         Console.WriteLine($"[MockCastReceiver] Sending ns={ns} dst={destinationId} payload={json[..Math.Min(120, json.Length)]}");
 
-        var msg = new CastMessage
+        return WriteFrameAsync(ssl, new CastMessage
         {
             ProtocolVersion = CastMessage.Types.ProtocolVersion.Castv210,
             SourceId = sourceId,
@@ -305,8 +340,11 @@ public sealed class MockCastReceiver : IAsyncDisposable
             Namespace = ns,
             PayloadType = CastMessage.Types.PayloadType.String,
             PayloadUtf8 = json,
-        };
+        }, ct);
+    }
 
+    private async Task WriteFrameAsync(SslStream ssl, CastMessage msg, CancellationToken ct)
+    {
         var body = msg.ToByteArray();
         var frame = new byte[4 + body.Length];
         BinaryPrimitives.WriteUInt32BigEndian(frame, (uint)body.Length);

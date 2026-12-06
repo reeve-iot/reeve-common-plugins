@@ -23,6 +23,7 @@ public sealed class CastFollowerForwardingTests
         host.TryGet<IPluginConnectionOwnership>().Returns(replica);
         var plugin = new CastPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["MdnsEnabled"] = "false" }, host)
         {
+            DeviceAuthenticator = CastTestPki.Default.Authenticator(),
             LeaseRetryInterval = TimeSpan.FromMilliseconds(50),
         };
         replica.Plugin = plugin;

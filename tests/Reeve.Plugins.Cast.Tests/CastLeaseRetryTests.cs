@@ -92,6 +92,7 @@ public sealed class CastLeaseRetryTests
 
         var plugin = new CastPlugin(Guid.NewGuid(), config, host)
         {
+            DeviceAuthenticator = CastTestPki.Default.Authenticator(),
             LeaseRetryInterval = Interval,
             OwnershipFenceInterval = TimeSpan.FromMilliseconds(50),
         };

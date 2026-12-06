@@ -19,6 +19,7 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
     private readonly int mdnsIntervalMinutes;
     private readonly int heartbeatSeconds;
     private readonly IReadOnlyList<(string Host, int Port)> staticDevices;
+    private readonly bool allowUnverifiedDevices;
 
     private readonly CastDiscoveryService discovery;
     private readonly ConcurrentDictionary<string, CastDeviceConnection> connections = new();
@@ -28,6 +29,8 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
     private Task? discoveryLoop;
 
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal CastDeviceAuthenticator DeviceAuthenticator { get; init; } = CastDeviceAuthenticator.Google;
 
     internal TimeSpan LeaseRetryInterval
     {
@@ -51,6 +54,8 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
             config.TryGetValue("HeartbeatSeconds", out var hs) && int.TryParse(hs, out var h) ? h : 5,
             1, 600);
         staticDevices = ParseStatic(config.GetValueOrDefault("StaticDevices"));
+        allowUnverifiedDevices = config.TryGetValue("AllowUnverifiedDevices", out var au)
+            && bool.TryParse(au, out var auParsed) && auParsed;
 
         discovery = new CastDiscoveryService(host);
         discovery.OnDeviceDiscovered += (sourceId, h, p, fn) => SafeConnectAsync(sourceId, h, p, fn);
@@ -62,6 +67,11 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
     {
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = cts.Token;
+
+        if (allowUnverifiedDevices)
+            logger.LogWarning(
+                "[Cast:{Id}] AllowUnverifiedDevices is on: receivers that fail Cast device authentication are accepted.",
+                instanceId);
 
         foreach (var (h, p) in staticDevices)
             _ = SafeConnectAsync($"{h}:{p}", h, p, h);
@@ -163,7 +173,9 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
         var conn = new CastDeviceConnection(
             instanceId, sourceId, endpoint.FriendlyName, endpoint.Host, endpoint.Port, heartbeatSeconds,
             host, lease, logger,
-            onLeaseLost: () => EvictAsync(sourceId, endpoint));
+            onLeaseLost: () => EvictAsync(sourceId, endpoint),
+            DeviceAuthenticator,
+            allowUnverifiedDevices);
 
         conn.FenceInterval = OwnershipFenceInterval;
 

@@ -30,6 +30,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Certificates\google-cast-roots.pem" LogicalName="Reeve.Plugins.Cast.Certificates.google-cast-roots.pem" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
   </ItemGroup>
 
@@ -40,5 +44,11 @@
                          LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Chromium-cast_channel.txt"
                          ShippedAs="cast_channel.proto, compiled into Reeve.Plugins.Cast.dll"
                          Source="https://chromium.googlesource.com/chromium/src" />
+    <ReeveThirdPartyWork Include="Open Screen Cast root certificates"
+                         License="BSD-3-Clause"
+                         Copyright="Copyright 2019 The Chromium Authors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Chromium-cast_channel.txt"
+                         ShippedAs="Cast Root CA and Eureka Root CA, embedded in Reeve.Plugins.Cast.dll"
+                         Source="https://chromium.googlesource.com/openscreen" />
   </ItemGroup>
 </Project>
