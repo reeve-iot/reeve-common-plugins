@@ -84,8 +84,8 @@ internal sealed class CastDeviceAuthenticator
     private CastDeviceAuthResult VerifySignedSession(AuthResponse response, RSASignaturePadding padding, X509Certificate2 tlsCertificate)
     {
         using var deviceCertificate = X509CertificateLoader.LoadCertificate(response.ClientAuthCertificate.Span);
-        if (deviceCertificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault() is { } usage
-            && !usage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+        if (deviceCertificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault() is not { } usage
+            || !usage.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
             return new CastDeviceAuthResult.Rejected("its device certificate is not allowed to sign");
 
         if (ChainFailure(deviceCertificate, response) is { } chainFailure)

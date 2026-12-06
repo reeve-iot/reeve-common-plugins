@@ -12,7 +12,10 @@ internal sealed class CastTestPki
 
     private readonly RSA deviceKey;
 
-    public CastTestPki(HashAlgorithmName chainHash)
+    public CastTestPki(
+        HashAlgorithmName chainHash,
+        X509KeyUsageFlags deviceKeyUsage = X509KeyUsageFlags.DigitalSignature,
+        int deviceKeyBits = 2048)
     {
         var now = DateTimeOffset.UtcNow;
 
@@ -31,9 +34,10 @@ internal sealed class CastTestPki
             Root.SubjectName, Signer(rootKey, chainHash), now.AddYears(-1), now.AddYears(5), [1]);
         Intermediate = intermediatePublic.CopyWithPrivateKey(intermediateKey);
 
-        deviceKey = RSA.Create(2048);
+        deviceKey = RSA.Create(deviceKeyBits);
         var deviceRequest = new CertificateRequest("CN=test-cast-device", deviceKey, chainHash, RSASignaturePadding.Pkcs1);
         deviceRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        deviceRequest.CertificateExtensions.Add(new X509KeyUsageExtension(deviceKeyUsage, true));
         Device = deviceRequest.Create(
             Intermediate.SubjectName, Signer(intermediateKey, chainHash), now.AddYears(-1), now.AddYears(2), [2]);
     }

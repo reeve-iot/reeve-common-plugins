@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
 using Google.Protobuf;
 using Reeve.Plugins.Cast.Protocol;
@@ -116,6 +117,20 @@ public sealed class CastDeviceAuthenticatorTests
 
         result.Should().BeOfType<CastDeviceAuthResult.Rejected>()
             .Which.Reason.Should().Contain("TLS certificate");
+    }
+
+    [Theory]
+    [InlineData(X509KeyUsageFlags.KeyEncipherment, 2048, "not allowed to sign")]
+    [InlineData(X509KeyUsageFlags.DigitalSignature, 1024, "at least 2048 bits")]
+    public void DeviceCertificateUnfitToSign_IsRejected(X509KeyUsageFlags usage, int keyBits, string reason)
+    {
+        var weakPki = new CastTestPki(HashAlgorithmName.SHA256, usage, keyBits);
+        using var tls = CastTestPki.TlsCertificate(TimeSpan.FromDays(2));
+        var nonce = CastDeviceAuthenticator.NewNonce();
+
+        var result = weakPki.Authenticator().Verify(weakPki.Respond(nonce, tls), nonce, tls);
+
+        result.Should().BeOfType<CastDeviceAuthResult.Rejected>().Which.Reason.Should().Contain(reason);
     }
 
     [Fact]
