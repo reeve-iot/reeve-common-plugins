@@ -170,7 +170,7 @@ test fixtures are bumped by hand.
 A fork cannot sign with the official key. To build a plugin artifact yourself, pack it unsigned:
 
 ```bash
-dotnet tool install --global Reeve.PluginDev --version 1.3.0-alpha.1
+dotnet tool install --global Reeve.PluginDev --version 1.3.0
 reeve-plugindev pack --project src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj \
     --manifest src/Reeve.Plugins.Nut/reeve-plugin.json --out pack-out --version 1.0.0 --unsigned
 ```
