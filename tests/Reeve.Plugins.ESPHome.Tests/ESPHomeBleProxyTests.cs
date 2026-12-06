@@ -1,12 +1,13 @@
 using System.Diagnostics.Metrics;
 using AwesomeAssertions;
-using Google.Protobuf;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Ble.Decoding;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Xunit;
+
+using static Reeve.Plugins.ESPHome.Tests.RawAdverts;
 
 namespace Reeve.Plugins.ESPHome.Tests;
 
@@ -15,18 +16,13 @@ public sealed class ESPHomeBleProxyTests
     private const string Node = "esphome-proxy";
     private const ulong Address = 0xA4C138000001;
     private const string BleSourceId = Node + "/ble/A4:C1:38:00:00:01";
-    private const string MiUuid = "fe95";
 
     private static readonly byte[] TempFrame = { 0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00 };
     private static readonly byte[] HumidityFrame = { 0x40, 0x20, 0x5B, 0x05, 0x02, 0x06, 0x10, 0x02, 0xD3, 0x01 };
     private static readonly byte[] BatteryFrame = { 0x40, 0x20, 0x5B, 0x05, 0x03, 0x0A, 0x10, 0x01, 0x64 };
 
-    private static BluetoothLEAdvertisementResponse Advert(byte[] fe95, ulong address = Address) => new()
-    {
-        Address = address,
-        Rssi = -58,
-        ServiceData = { new BluetoothServiceData { Uuid = MiUuid, Data = ByteString.CopyFrom(fe95) } },
-    };
+    private static BluetoothLERawAdvertisement Advert(byte[] fe95, ulong address = Address) =>
+        Raw(address, Gap(ServiceData16(0xFE95, fe95)), rssi: -58);
 
     private static ESPHomePlugin NewPlugin(MockESPHomeServer server, out IPluginHostServices host,
         BleSensorTable? sensors = null, params IBleDecoder[] leadingDecoders)
@@ -53,7 +49,8 @@ public sealed class ESPHomeBleProxyTests
         await plugin.ConnectToDeviceAsync(Node, "127.0.0.1", server.Port, null);
         await TestWaits.WaitForHandshakeAsync(server);
 
-        server.ReceivedMessages.OfType<SubscribeBluetoothLEAdvertisementsRequest>().Should().NotBeEmpty();
+        server.ReceivedMessages.OfType<SubscribeBluetoothLEAdvertisementsRequest>().Should().ContainSingle()
+            .Which.Flags.Should().Be(1u, "the plugin decodes only the raw advertisement format");
 
         await server.PushBleAdvertisementAsync(Advert(TempFrame));
         await server.PushBleAdvertisementAsync(Advert(HumidityFrame));
@@ -93,12 +90,8 @@ public sealed class ESPHomeBleProxyTests
         await plugin.ConnectToDeviceAsync(Node, "127.0.0.1", server.Port, null);
         await TestWaits.WaitForHandshakeAsync(server);
 
-        await server.PushBleAdvertisementAsync(new BluetoothLEAdvertisementResponse
-        {
-            Address = 0x001122334455,
-            Rssi = -70,
-            ManufacturerData = { new BluetoothServiceData { Uuid = "004C", Data = ByteString.CopyFrom(0x02, 0x15) } },
-        });
+        await server.PushBleAdvertisementAsync(
+            Raw(0x001122334455, Gap(ManufacturerData(0x004C, new byte[] { 0x02, 0x15 }))));
 
         await server.PushBleAdvertisementAsync(Advert(TempFrame));
         await emitted.WaitForDiscoveryAsync(d => d.SourceId == BleSourceId, "the following decodable beacon");
@@ -126,12 +119,7 @@ public sealed class ESPHomeBleProxyTests
         await plugin.ConnectToDeviceAsync(Node, "127.0.0.1", server.Port, null);
         await TestWaits.WaitForHandshakeAsync(server);
 
-        await server.PushBleAdvertisementAsync(new BluetoothLEAdvertisementResponse
-        {
-            Address = FaultyAddress,
-            Rssi = -70,
-            ServiceData = { new BluetoothServiceData { Uuid = "fcd2", Data = ByteString.CopyFrom(TruncatedBTHome) } },
-        });
+        await server.PushBleAdvertisementAsync(Raw(FaultyAddress, Gap(ServiceData16(0xFCD2, TruncatedBTHome))));
         await server.PushBleAdvertisementAsync(Advert(TempFrame));
         await emitted.WaitForStateAsync(BleSourceId, raw => HasNumber(raw, "temperature", 25.0));
 
@@ -292,6 +280,22 @@ public sealed class ESPHomeBleProxyTests
     }
 
     [Fact]
+    public async Task ProxyFirmwareWithoutRawAdvertisements_IsNotSubscribed()
+    {
+        await using var server = new MockESPHomeServer(bluetoothProxy: true, rawAdvertisements: false);
+        server.Start();
+        var plugin = NewPlugin(server, out _);
+
+        await plugin.StartAsync(default);
+        await plugin.ConnectToDeviceAsync(Node, "127.0.0.1", server.Port, null);
+        await TestWaits.WaitForHandshakeAsync(server);
+
+        server.ReceivedMessages.OfType<SubscribeBluetoothLEAdvertisementsRequest>().Should().BeEmpty();
+
+        await plugin.StopAsync(default);
+    }
+
+    [Fact]
     public async Task NonProxyNode_DoesNotSubscribe()
     {
         await using var server = new MockESPHomeServer(bluetoothProxy: false);
@@ -314,19 +318,6 @@ public sealed class ESPHomeBleProxyTests
 
     private static ulong RandomResolvableAddress(int seed) =>
         0x4000_0000_0000UL | (unchecked((ulong)seed * 0x9E37_79B9_7F4A_7C15UL) & 0x3FFF_FFFF_FFFFUL);
-
-    private static BluetoothLERawAdvertisement Raw(ulong address, byte[] gap) => new()
-    {
-        Address = address,
-        Rssi = -70,
-        AddressType = 1,
-        Data = ByteString.CopyFrom(gap),
-    };
-
-    private static byte[] ServiceData16(ushort uuid, byte[] payload) =>
-        new byte[] { 0x16, (byte)uuid, (byte)(uuid >> 8) }.Concat(payload).ToArray();
-
-    private static byte[] Gap(byte[] record) => new[] { (byte)record.Length }.Concat(record).ToArray();
 
     private static bool IsSensor(TypedDiscoveredDevice d, string sourceId, bool temperature = false, bool humidity = false, bool battery = false) =>
         d is DiscoveredSensorDevice s && s.SourceId == sourceId

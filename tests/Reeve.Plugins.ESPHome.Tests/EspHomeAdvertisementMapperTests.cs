@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Ble.Decoding;
 using Xunit;
 
+using static Reeve.Plugins.ESPHome.Tests.RawAdverts;
+
 namespace Reeve.Plugins.ESPHome.Tests;
 
 public sealed class EspHomeAdvertisementMapperTests
@@ -20,42 +22,10 @@ public sealed class EspHomeAdvertisementMapperTests
         EspHomeAdvertisementMapper.FormatMac(0x0000000000FF).Should().Be("00:00:00:00:00:FF");
     }
 
-    [Theory]
-    [InlineData("FE95", "0000fe95-0000-1000-8000-00805f9b34fb")]
-    [InlineData("fe95", "0000fe95-0000-1000-8000-00805f9b34fb")]
-    [InlineData("0xFE95", "0000fe95-0000-1000-8000-00805f9b34fb")]
-    [InlineData("FCD2", "0000fcd2-0000-1000-8000-00805f9b34fb")]
-    [InlineData("0000FE95-0000-1000-8000-00805F9B34FB", "0000fe95-0000-1000-8000-00805f9b34fb")]
-    public void NormalizeUuid_ExpandsShortAndLowercases(string input, string expected)
-    {
-        EspHomeAdvertisementMapper.NormalizeUuid(input).Should().Be(expected);
-    }
-
     [Fact]
     public void NormalizeUuid_UShort_ExpandsToCanonicalBaseForm()
     {
         EspHomeAdvertisementMapper.NormalizeUuid((ushort)0xFE95).Should().Be("0000fe95-0000-1000-8000-00805f9b34fb");
-    }
-
-    [Fact]
-    public void FromPerDeviceAdvertisement_MapsAddressNameRssiServiceAndManufacturerData()
-    {
-        var m = new BluetoothLEAdvertisementResponse
-        {
-            Address = 0xA4C138000001,
-            Name = ByteString.CopyFromUtf8("LYWSD03"),
-            Rssi = -63,
-            ServiceData = { new BluetoothServiceData { Uuid = "FE95", Data = ByteString.CopyFrom(0x01, 0x02) } },
-            ManufacturerData = { new BluetoothServiceData { Uuid = "0499", Data = ByteString.CopyFrom(0x0A, 0x0B) } },
-        };
-
-        var adv = EspHomeAdvertisementMapper.FromPerDeviceAdvertisement(m);
-
-        adv.Address.Should().Be("A4:C1:38:00:00:01");
-        adv.Name.Should().Be("LYWSD03");
-        adv.Rssi.Should().Be((short)-63);
-        adv.ServiceData.Should().ContainKey("0000fe95-0000-1000-8000-00805f9b34fb");
-        adv.ManufacturerData.Should().ContainKey((ushort)0x0499);
     }
 
     [Fact]
@@ -85,14 +55,7 @@ public sealed class EspHomeAdvertisementMapperTests
             0x95, 0xEF, 0x58, 0x76, 0x3C, 0x26, 0x00, 0x00, 0x97, 0xE2, 0xAB, 0xB5,
         };
 
-        var response = new BluetoothLEAdvertisementResponse
-        {
-            Address = 0xA4C1380283F4,
-            Rssi = -60,
-            ServiceData = { new BluetoothServiceData { Uuid = "fe95", Data = ByteString.CopyFrom(fe95) } },
-        };
-
-        var adv = EspHomeAdvertisementMapper.FromPerDeviceAdvertisement(response);
+        var adv = EspHomeAdvertisementMapper.FromRaw(Raw(0xA4C1380283F4, Gap(ServiceData16(0xFE95, fe95)), rssi: -60));
         adv.Address.Should().Be(mac);
 
         var parser = new BleAdvertisementParser(new IBleDecoder[]
@@ -124,20 +87,5 @@ public sealed class EspHomeAdvertisementMapperTests
 
         var parsed = GapAdvertisementParser.Parse(gap).ServiceData.Keys;
         parsed.Any(u => u is 0xFE95 or 0xFCD2).Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("FE95", true)]
-    [InlineData("0xFE95", true)]
-    [InlineData("0000fcd2-0000-1000-8000-00805f9b34fb", true)]
-    [InlineData("180F", false)]
-    public void CarriesSensorServiceData_PerDeviceAdvertisement_MatchesAnyUuidForm(string uuid, bool expected)
-    {
-        var m = new BluetoothLEAdvertisementResponse
-        {
-            ServiceData = { new BluetoothServiceData { Uuid = uuid, Data = ByteString.CopyFrom(0x40) } },
-        };
-
-        EspHomeAdvertisementMapper.CarriesSensorServiceData(m).Should().Be(expected);
     }
 }

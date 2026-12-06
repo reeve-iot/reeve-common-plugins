@@ -15,7 +15,7 @@ public sealed class ConnectionGenerationTests
         server.Start();
         var generations = new ConcurrentQueue<int>();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, NullLogger.Instance);
-        client.OnMessageReceived += (_, generation) =>
+        client.OnMessageReceived += (_, generation, _) =>
         {
             generations.Enqueue(generation);
             return Task.CompletedTask;

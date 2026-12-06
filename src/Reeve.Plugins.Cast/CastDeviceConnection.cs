@@ -63,17 +63,17 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
 
         client = new CastChannelClient(deviceHost, port, heartbeatSeconds, logger);
 
-        client.OnReceiverStatus += async json =>
+        client.OnReceiverStatus += async (json, ct) =>
         {
             latestReceiverJson = json;
             var grew = UpdateSeenApps(json);
-            await EmitAsync(grew);
+            await EmitAsync(grew, ct);
         };
 
-        client.OnMediaStatus += async json =>
+        client.OnMediaStatus += async (json, ct) =>
         {
             latestMediaJson = json;
-            await EmitAsync(grew: false);
+            await EmitAsync(grew: false, ct);
         };
 
         client.OnConnected += () =>
@@ -137,7 +137,7 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
         }
     }
 
-    private async Task EmitAsync(bool grew = false)
+    private async Task EmitAsync(bool grew, CancellationToken ct)
     {
         if (latestReceiverJson is null) return;
 
@@ -145,19 +145,19 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
         {
             if (!discoveredEmitted)
             {
-                await host.DeviceEvents.DeviceDiscoveredAsync(BuildDiscovered(), default);
+                await host.DeviceEvents.DeviceDiscoveredAsync(BuildDiscovered(), ct);
                 discoveredEmitted = true;
             }
             else if (grew)
             {
                 try
                 {
-                    await host.DeviceEvents.DeviceCapabilitiesChangedAsync(sourceId, BuildDescriptor(), default);
+                    await host.DeviceEvents.DeviceCapabilitiesChangedAsync(sourceId, BuildDescriptor(), ct);
                     logger.LogDebug(
                         "[Cast:{Source}] Descriptor re-declared; mediaplayer.source now has {Count} options.",
                         sourceId, seenApps.Count);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
                     logger.LogError(ex, "[Cast:{Source}] DeviceCapabilitiesChangedAsync threw", sourceId);
                 }
@@ -172,8 +172,11 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
                 ActiveApp = canonical.Source;
 
                 var rawCombined = BuildRawCombined();
-                await host.DeviceEvents.DeviceStateChangedAsync(sourceId, canonical, rawCombined, default);
+                await host.DeviceEvents.DeviceStateChangedAsync(sourceId, canonical, rawCombined, ct);
             }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {

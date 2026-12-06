@@ -22,7 +22,7 @@ public sealed class ESPHomeApiClientReconnectTests
         {
             if (client.Generation == 1) server.AcceptBytesWritten.Wait(TimeSpan.FromSeconds(10));
         };
-        client.OnMessageReceived += async (message, generation) =>
+        client.OnMessageReceived += async (message, generation, _) =>
         {
             delivered.Enqueue((message, generation));
             if (generation != 1) return;
@@ -76,7 +76,7 @@ public sealed class ESPHomeApiClientReconnectTests
         var connectedAt = new ConcurrentQueue<DateTime>();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, "wrong", new RecordingLogger());
         client.OnConnected += () => connectedAt.Enqueue(DateTime.UtcNow);
-        client.OnMessageReceived += async (message, _) =>
+        client.OnMessageReceived += async (message, _, _) =>
         {
 #pragma warning disable CS0612
             if (message is HelloResponse)

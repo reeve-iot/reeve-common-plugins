@@ -25,7 +25,7 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
 
     private bool isConnected;
 
-    public event Func<IMessage, int, Task>? OnMessageReceived;
+    public event Func<IMessage, int, CancellationToken, Task>? OnMessageReceived;
     public event Action? OnConnected;
 
     public event Action? OnDisconnected;
@@ -107,7 +107,7 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
     public Task StartAsync(CancellationToken cancellationToken)
     {
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        connectionLoop = Task.Run(() => RunConnectionLoopAsync(cts.Token));
+        connectionLoop = Task.Run(() => RunConnectionLoopAsync(cts.Token), cts.Token);
         return Task.CompletedTask;
     }
 
@@ -414,7 +414,7 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
 
                     if (OnMessageReceived != null)
                     {
-                        await OnMessageReceived(message, connection.Generation);
+                        await OnMessageReceived(message, connection.Generation, token);
                     }
                 }
             }
@@ -486,7 +486,6 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
         47 => ClimateStateResponse.Parser.ParseFrom(data),
         58 => ListEntitiesLockResponse.Parser.ParseFrom(data),
         59 => LockStateResponse.Parser.ParseFrom(data),
-        67 => BluetoothLEAdvertisementResponse.Parser.ParseFrom(data),
         93 => BluetoothLERawAdvertisementsResponse.Parser.ParseFrom(data),
         _ => null
     };

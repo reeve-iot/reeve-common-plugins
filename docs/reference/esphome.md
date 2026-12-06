@@ -34,8 +34,10 @@ Channel numbers are append-only (see [plugin conventions](../architecture/plugin
 Each node connection sends `HelloRequest` (API 1.10, client info `Reeve Native Plugin`). A node below API
 1.15 then gets the older `AuthenticationRequest` step with an empty password; a node that answers it with
 `invalid_password` is marked *Auth failed*. Then come `DeviceInfoRequest`, a BLE advertisement
-subscription when `bluetooth_proxy_feature_flags` is nonzero, `ListEntitiesRequest` and, once the listing
-is done, `SubscribeStatesRequest`.
+subscription for raw advertisements (flags `1`) when `bluetooth_proxy_feature_flags` has the raw advertisements
+feature (`0x20`), `ListEntitiesRequest` and, once the listing is done, `SubscribeStatesRequest`. A proxy without
+that feature (ESPHome before 2023.6) is not subscribed and logs a warning; the per-device advertisement message is
+not decoded.
 
 - The client pings every 15 seconds and drops a connection that has received nothing for 60 seconds. A
   watchdog checks every 60 seconds and drops a connection that has not finished its entity listing.

@@ -27,7 +27,7 @@ public sealed class ESPHomeApiClientFramingTests
         server.Start();
         var delivered = new ConcurrentQueue<(IMessage Message, int Generation)>();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, NullLogger.Instance);
-        client.OnMessageReceived += (message, generation) =>
+        client.OnMessageReceived += (message, generation, _) =>
         {
             delivered.Enqueue((message, generation));
             return Task.CompletedTask;
@@ -50,7 +50,7 @@ public sealed class ESPHomeApiClientFramingTests
         server.Start();
         var delivered = new ConcurrentQueue<(IMessage Message, int Generation)>();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, NullLogger.Instance);
-        client.OnMessageReceived += (message, generation) =>
+        client.OnMessageReceived += (message, generation, _) =>
         {
             delivered.Enqueue((message, generation));
             return Task.CompletedTask;

@@ -51,7 +51,7 @@ public sealed class ESPHomeApiClientTeardownTests
         var logger = new RecordingLogger();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
         var handshakeAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.OnMessageReceived += (message, _) =>
+        client.OnMessageReceived += (message, _, _) =>
         {
             if (message is HelloResponse) handshakeAnswered.TrySetResult();
             return Task.CompletedTask;
@@ -73,7 +73,7 @@ public sealed class ESPHomeApiClientTeardownTests
         server.Start();
         var logger = new RecordingLogger();
         await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
-        client.OnMessageReceived += (_, _) => throw new InvalidDataException("handler bug");
+        client.OnMessageReceived += (_, _, _) => throw new InvalidDataException("handler bug");
 
         await client.StartAsync(CancellationToken.None);
         await TestWaits.WaitUntilAsync(() => logger.ReportedFaults.Count > 0, "the handler fault to be reported");

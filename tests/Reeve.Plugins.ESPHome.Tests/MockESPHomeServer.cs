@@ -18,6 +18,7 @@ public sealed class MockESPHomeServer : IAsyncDisposable
     private readonly ConcurrentBag<TcpClient> clients = new();
     private readonly ConcurrentBag<IMessage> receivedMessages = new();
     private readonly bool bluetoothProxy;
+    private readonly bool rawAdvertisements;
     private readonly bool includeUnknownEntity;
     private readonly uint apiVersionMinor;
     private readonly bool stallAfterHello;
@@ -71,7 +72,7 @@ public sealed class MockESPHomeServer : IAsyncDisposable
 
     public MockESPHomeServer(bool bluetoothProxy = false, bool includeUnknownEntity = false, uint apiVersionMinor = 10,
         bool stallAfterHello = false, byte[]? bytesOnAccept = null, bool closeOnHello = false, bool answerNothing = false,
-        bool rejectPassword = false, byte[]? noisePsk = null, bool deepSleep = false)
+        bool rejectPassword = false, byte[]? noisePsk = null, bool deepSleep = false, bool rawAdvertisements = true)
     {
         this.deepSleep = deepSleep;
         this.noisePsk = noisePsk;
@@ -81,6 +82,7 @@ public sealed class MockESPHomeServer : IAsyncDisposable
         this.rejectPassword = rejectPassword;
         this.stallAfterHello = stallAfterHello;
         this.bluetoothProxy = bluetoothProxy;
+        this.rawAdvertisements = rawAdvertisements;
         this.includeUnknownEntity = includeUnknownEntity;
         this.apiVersionMinor = apiVersionMinor;
         listener = new TcpListener(IPAddress.Loopback, 0);
@@ -88,13 +90,8 @@ public sealed class MockESPHomeServer : IAsyncDisposable
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    public async Task PushBleAdvertisementAsync(BluetoothLEAdvertisementResponse advert, CancellationToken ct = default)
-    {
-        foreach (var peer in peers)
-        {
-            await SendMessageAsync(peer, advert, 67, ct);
-        }
-    }
+    public Task PushBleAdvertisementAsync(BluetoothLERawAdvertisement advert, CancellationToken ct = default) =>
+        PushBleRawAdvertisementsAsync(new BluetoothLERawAdvertisementsResponse { Advertisements = { advert } }, ct);
 
     public async Task PushBleRawAdvertisementsAsync(BluetoothLERawAdvertisementsResponse batch, CancellationToken ct = default)
     {
@@ -137,7 +134,7 @@ public sealed class MockESPHomeServer : IAsyncDisposable
     public void Start(CancellationToken cancellationToken = default)
     {
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        listenTask = Task.Run(ListenLoopAsync);
+        listenTask = Task.Run(ListenLoopAsync, cts.Token);
     }
 
     private async Task ListenLoopAsync()
@@ -253,7 +250,7 @@ public sealed class MockESPHomeServer : IAsyncDisposable
                         FriendlyName = "Mock ESPHome Device",
                         MacAddress = "00:11:22:33:44:55",
                         EsphomeVersion = "2024.1.0",
-                        BluetoothProxyFeatureFlags = bluetoothProxy ? 1u : 0u,
+                        BluetoothProxyFeatureFlags = bluetoothProxy ? (rawAdvertisements ? 0x21u : 0x01u) : 0u,
                         HasDeepSleep = deepSleep
                     }, 10, token);
                 }

@@ -1,10 +1,11 @@
 using AwesomeAssertions;
-using Google.Protobuf;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Xunit;
+
+using static Reeve.Plugins.ESPHome.Tests.RawAdverts;
 
 namespace Reeve.Plugins.ESPHome.Tests;
 
@@ -13,7 +14,6 @@ public sealed class ReportedKeysTests
     private const string Node = "esphome-proxy";
     private const ulong Address = 0xA4C138000001;
     private const string BleSourceId = Node + "/ble/A4:C1:38:00:00:01";
-    private const string MiUuid = "fe95";
 
     private static readonly byte[] TempFrame = { 0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00 };
     private static readonly byte[] BatteryFrame = { 0x40, 0x20, 0x5B, 0x05, 0x03, 0x0A, 0x10, 0x01, 0x64 };
@@ -140,12 +140,8 @@ public sealed class ReportedKeysTests
         return host;
     }
 
-    private static BluetoothLEAdvertisementResponse Advert(byte[] fe95) => new()
-    {
-        Address = Address,
-        Rssi = -58,
-        ServiceData = { new BluetoothServiceData { Uuid = MiUuid, Data = ByteString.CopyFrom(fe95) } },
-    };
+    private static BluetoothLERawAdvertisement Advert(byte[] fe95) =>
+        Raw(Address, Gap(ServiceData16(0xFE95, fe95)), rssi: -58);
 
     private static CanonicalDevice? Parse(string payload, IReadOnlySet<string> reported) =>
         ESPHomeStateParser.Parse(

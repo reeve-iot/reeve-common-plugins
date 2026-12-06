@@ -1,9 +1,10 @@
 using AwesomeAssertions;
-using Google.Protobuf;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Xunit;
+
+using static Reeve.Plugins.ESPHome.Tests.RawAdverts;
 
 namespace Reeve.Plugins.ESPHome.Tests;
 
@@ -289,19 +290,8 @@ public sealed class ESPHomeHardeningTests
         var total = DeviceConnection.MaxBleDevicesPerNode + 20;
         for (var i = 0; i < total; i++)
         {
-            await server.PushBleAdvertisementAsync(new BluetoothLEAdvertisementResponse
-            {
-                Address = 0xA4C138000000UL + (ulong)i,
-                Rssi = -60,
-                ServiceData =
-                {
-                    new BluetoothServiceData
-                    {
-                        Uuid = "fe95",
-                        Data = ByteString.CopyFrom(0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00),
-                    },
-                },
-            });
+            await server.PushBleAdvertisementAsync(Raw(0xA4C138000000UL + (ulong)i,
+                Gap(ServiceData16(0xFE95, new byte[] { 0x40, 0x20, 0x5B, 0x05, 0x01, 0x04, 0x10, 0x02, 0xFA, 0x00 })), rssi: -60));
         }
 
         await TestWaits.WaitUntilAsync(
