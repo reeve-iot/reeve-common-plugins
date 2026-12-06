@@ -8,7 +8,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.Cast;
 
-internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
+internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
 {
     private readonly Guid instanceId;
     private readonly IPluginHostServices host;
@@ -110,7 +110,7 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
             try { await discoveryLoop; }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogDebug(ex, "[Cast:{Id}] Discovery loop completed with error on stop", instanceId);
+                LogDiscoveryLoopErrorOnStop(logger, ex, instanceId);
             }
         }
 
@@ -130,8 +130,7 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (existing.Address == (deviceHost, port)) return;
             if (!connections.TryRemove(KeyValuePair.Create(sourceId, existing))) return;
-            logger.LogInformation("[Cast:{Id}] {SourceId} moved from {OldHost}:{OldPort} to {Host}:{Port}; reconnecting.",
-                instanceId, sourceId, existing.Address.Host, existing.Address.Port, deviceHost, port);
+            LogDeviceMoved(logger, instanceId, sourceId, existing.Address.Host, existing.Address.Port, deviceHost, port);
             await existing.DisposeAsync();
         }
 
@@ -163,9 +162,7 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
             lease = await ownership.TryAcquireAsync(sourceId, ct);
             if (lease is null)
             {
-                logger.LogDebug(
-                    "[Cast:{Id}] Device {SourceId} has no lease for this replica; not connecting.",
-                    instanceId, sourceId);
+                LogNoLease(logger, instanceId, sourceId);
                 return false;
             }
         }
@@ -314,4 +311,13 @@ internal sealed class CastPlugin : IInputPlugin, IPluginDiagnostics
         }
         return list;
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Id}] Discovery loop completed with error on stop")]
+    private static partial void LogDiscoveryLoopErrorOnStop(ILogger logger, Exception ex, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Cast:{Id}] {SourceId} moved from {OldHost}:{OldPort} to {Host}:{Port}; reconnecting.")]
+    private static partial void LogDeviceMoved(ILogger logger, Guid id, string sourceId, string oldHost, int oldPort, string host, int port);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Id}] Device {SourceId} has no lease for this replica; not connecting.")]
+    private static partial void LogNoLease(ILogger logger, Guid id, string sourceId);
 }

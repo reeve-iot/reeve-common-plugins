@@ -4,7 +4,7 @@ using Zeroconf;
 
 namespace Reeve.Plugins.Cast;
 
-internal sealed class CastDiscoveryService
+internal sealed partial class CastDiscoveryService
 {
     private const string ServiceType = "_googlecast._tcp.local.";
     private readonly ILogger logger;
@@ -18,7 +18,7 @@ internal sealed class CastDiscoveryService
 
     public async Task DiscoverAsync(CancellationToken ct)
     {
-        logger.LogInformation("[Cast] Starting mDNS discovery for {ServiceType}", ServiceType);
+        LogStartingDiscovery(logger, ServiceType);
 
         var results = await ZeroconfResolver.ResolveAsync(ServiceType, cancellationToken: ct);
 
@@ -50,10 +50,15 @@ internal sealed class CastDiscoveryService
         var host = r.IPAddress;
         var port = svc.Port == 0 ? 8009 : svc.Port;
 
-        logger.LogInformation("[Cast] Discovered device '{Name}' ({SourceId}) at {Host}:{Port}",
-            friendlyName, sourceId, host, port);
+        LogDiscoveredDevice(logger, friendlyName, sourceId, host, port);
 
         if (OnDeviceDiscovered is not null)
             await OnDeviceDiscovered(sourceId, host, port, friendlyName);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Cast] Starting mDNS discovery for {ServiceType}")]
+    private static partial void LogStartingDiscovery(ILogger logger, string serviceType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Cast] Discovered device '{Name}' ({SourceId}) at {Host}:{Port}")]
+    private static partial void LogDiscoveredDevice(ILogger logger, string name, string sourceId, string host, int port);
 }

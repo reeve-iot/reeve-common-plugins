@@ -9,7 +9,7 @@ using Reeve.Plugins.Cast.Protocol;
 
 namespace Reeve.Plugins.Cast;
 
-internal sealed class CastChannelClient : IAsyncDisposable
+internal sealed partial class CastChannelClient : IAsyncDisposable
 {
     private const int MaxFrameBytes = 1 << 20;
 
@@ -71,7 +71,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
         {
             try
             {
-                logger.LogInformation("[Cast:{Host}] Connecting on port {Port}...", host, port);
+                LogConnecting(logger, host, port);
                 using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     connectCts.CancelAfter(ConnectTimeout);
@@ -186,7 +186,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
             : new CastDeviceAuthResult.Rejected("the device presented no TLS certificate");
 
     private void LogVerified(CastDeviceAuthResult.Verified verified) =>
-        logger.LogDebug("[Cast:{Host}] Authenticated as certified Cast device {Subject}.", host, verified.DeviceSubject);
+        LogAuthenticated(logger, host, verified.DeviceSubject);
 
     private void CompleteUnverifiedAuthentication(CastMessage msg)
     {
@@ -353,7 +353,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
                 return;
 
             default:
-                logger.LogDebug("[Cast:{Host}] Ignored message on namespace '{Ns}'", host, msg.Namespace);
+                LogIgnoredNamespace(logger, host, msg.Namespace);
                 return;
         }
     }
@@ -371,7 +371,7 @@ internal sealed class CastChannelClient : IAsyncDisposable
         if (tid == MediaTransportId) return;
 
         MediaTransportId = tid;
-        logger.LogDebug("[Cast:{Host}] Running app changed — connecting media namespace to {TransportId}", host, tid);
+        LogRunningAppChanged(logger, host, tid);
 
         await SendAsync(CastNamespaces.Connection, tid, """{"type":"CONNECT"}""", ct);
         await SendAsync(CastNamespaces.Media, tid, """{"type":"GET_STATUS","requestId":1}""", ct);
@@ -501,6 +501,18 @@ internal sealed class CastChannelClient : IAsyncDisposable
         cts?.Dispose();
         writeLock.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Cast:{Host}] Connecting on port {Port}...")]
+    private static partial void LogConnecting(ILogger logger, string host, int port);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Host}] Authenticated as certified Cast device {Subject}.")]
+    private static partial void LogAuthenticated(ILogger logger, string host, string subject);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Host}] Ignored message on namespace '{Ns}'")]
+    private static partial void LogIgnoredNamespace(ILogger logger, string host, string ns);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Host}] Running app changed — connecting media namespace to {TransportId}")]
+    private static partial void LogRunningAppChanged(ILogger logger, string host, string transportId);
 }
 
 internal sealed class CastDeviceRejectedException(string reason) : Exception(reason);

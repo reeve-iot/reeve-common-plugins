@@ -1624,5 +1624,5 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
     private static partial void LogComponentRemovedDeviceUpdated(ILogger logger, Guid id, string componentType, string objectId, string deviceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Discovered HA component {ComponentType} for device {DeviceId} ({Name}).")]
-    private static partial void LogComponentDiscovered(ILogger logger, Guid id, string componentType, string deviceId, string? name);
+    private static partial void LogComponentDiscovered(ILogger logger, Guid id, string componentType, string? deviceId, string? name);
 }
