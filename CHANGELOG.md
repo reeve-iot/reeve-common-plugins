@@ -9,6 +9,16 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-05
+
+### Changed
+
+- Every plugin is packed with `Reeve.PluginDev` 1.3.0, so its packed `reeve-plugin.json` carries the `declared`
+  section (the factory, the workflow blocks and the alert subscribers as the code answers them) that the Reeve 1.3.0
+  platform requires to register a native plugin. The source manifests are unchanged, and the SDK packages and
+  `minBackendVersion` stay at 1.1.0.
+- The release workflow refuses a packed manifest without `declared.schemaVersion` 1.
+
 ## zigbee2mqtt 1.2.0 - 2026-12-01
 
 ### Changed
