@@ -12,7 +12,10 @@ public sealed class CastChannelClientTeardownTests
         await using var receiver = new MockCastReceiver();
         receiver.Start();
         var logger = new RecordingLogger();
-        var client = new CastChannelClient("127.0.0.1", receiver.Port, heartbeatSeconds: 5, logger);
+        var client = new CastChannelClient("127.0.0.1", receiver.Port, heartbeatSeconds: 5, logger)
+        {
+            Authenticator = CastTestPki.Default.Authenticator(),
+        };
         client.OnDisconnected += () => throw new InvalidOperationException("subscriber blew up");
 
         await client.StartAsync(CancellationToken.None);
@@ -32,7 +35,10 @@ public sealed class CastChannelClientTeardownTests
         await using var receiver = new MockCastReceiver();
         receiver.Start();
         var logger = new RecordingLogger();
-        var client = new CastChannelClient("127.0.0.1", receiver.Port, heartbeatSeconds: 5, logger);
+        var client = new CastChannelClient("127.0.0.1", receiver.Port, heartbeatSeconds: 5, logger)
+        {
+            Authenticator = CastTestPki.Default.Authenticator(),
+        };
 
         await client.StartAsync(CancellationToken.None);
         await WaitUntilConnectedAsync(client);

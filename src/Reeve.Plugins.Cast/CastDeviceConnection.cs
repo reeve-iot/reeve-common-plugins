@@ -50,7 +50,9 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
         IPluginHostServices pluginHost,
         IPluginConnectionLease? lease,
         ILogger logger,
-        Func<Task> onLeaseLost)
+        Func<Task> onLeaseLost,
+        CastDeviceAuthenticator authenticator,
+        bool allowUnverifiedDevices)
     {
         this.instanceId = instanceId;
         this.sourceId = sourceId;
@@ -61,7 +63,11 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
         this.onLeaseLost = onLeaseLost;
         Address = (deviceHost, port);
 
-        client = new CastChannelClient(deviceHost, port, heartbeatSeconds, logger);
+        client = new CastChannelClient(deviceHost, port, heartbeatSeconds, logger)
+        {
+            Authenticator = authenticator,
+            AllowUnverifiedDevices = allowUnverifiedDevices,
+        };
 
         client.OnReceiverStatus += async (json, ct) =>
         {

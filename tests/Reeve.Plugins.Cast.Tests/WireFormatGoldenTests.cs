@@ -42,7 +42,7 @@ public sealed class WireFormatGoldenTests
         host.Logger.Returns(NullLogger.Instance);
         var events = Substitute.For<IDeviceEventSink>();
         host.DeviceEvents.Returns(events);
-        var plugin = new CastPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["MdnsEnabled"] = "false" }, host);
+        var plugin = new CastPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["MdnsEnabled"] = "false" }, host) { DeviceAuthenticator = CastTestPki.Default.Authenticator() };
         await plugin.StartAsync(default);
 
         await plugin.ConnectToDeviceAsync("cast-uuid", "127.0.0.1", receiver.Port, "Living Room TV");

@@ -25,7 +25,7 @@ public sealed class CastPluginTests
         var plugin = new CastPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string> { ["MdnsEnabled"] = "false" },
-            host);
+            host) { DeviceAuthenticator = CastTestPki.Default.Authenticator() };
 
         await plugin.StartAsync(default);
         await plugin.ConnectToDeviceAsync("cast-uuid", "127.0.0.1", receiver.Port, "Living Room TV");
@@ -68,7 +68,7 @@ public sealed class CastPluginTests
         var plugin = new CastPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string> { ["MdnsEnabled"] = "false" },
-            host);
+            host) { DeviceAuthenticator = CastTestPki.Default.Authenticator() };
 
         await plugin.StartAsync(default);
         await plugin.ConnectToDeviceAsync("cast-uuid", "127.0.0.1", receiver.Port, "Living Room TV");
@@ -112,7 +112,7 @@ public sealed class CastPluginTests
         var plugin = new CastPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string> { ["MdnsEnabled"] = "false", ["HeartbeatSeconds"] = "1" },
-            host);
+            host) { DeviceAuthenticator = CastTestPki.Default.Authenticator() };
 
         await plugin.StartAsync(default);
         await plugin.ConnectToDeviceAsync("cast-uuid", "127.0.0.1", receiver.Port, "Living Room TV");
@@ -148,7 +148,7 @@ public sealed class CastPluginTests
         var plugin = new CastPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string> { ["MdnsEnabled"] = "false" },
-            host);
+            host) { DeviceAuthenticator = CastTestPki.Default.Authenticator() };
 
         await plugin.StartAsync(default);
 

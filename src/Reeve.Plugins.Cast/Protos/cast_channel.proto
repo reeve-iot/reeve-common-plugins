@@ -13,3 +13,45 @@ message CastMessage {
   string payload_utf8 = 6;
   bytes payload_binary = 7;
 }
+
+enum SignatureAlgorithm {
+  UNSPECIFIED = 0;
+  RSASSA_PKCS1v15 = 1;
+  RSASSA_PSS = 2;
+}
+
+enum HashAlgorithm {
+  SHA1 = 0;
+  SHA256 = 1;
+}
+
+message AuthChallenge {
+  optional SignatureAlgorithm signature_algorithm = 1;
+  optional bytes sender_nonce = 2;
+  optional HashAlgorithm hash_algorithm = 3;
+}
+
+message AuthResponse {
+  bytes signature = 1;
+  bytes client_auth_certificate = 2;
+  repeated bytes intermediate_certificate = 3;
+  optional SignatureAlgorithm signature_algorithm = 4;
+  optional bytes sender_nonce = 5;
+  optional HashAlgorithm hash_algorithm = 6;
+  optional bytes crl = 7;
+}
+
+message AuthError {
+  enum ErrorType {
+    INTERNAL_ERROR = 0;
+    NO_TLS = 1;
+    SIGNATURE_ALGORITHM_UNAVAILABLE = 2;
+  }
+  ErrorType error_type = 1;
+}
+
+message DeviceAuthMessage {
+  optional AuthChallenge challenge = 1;
+  optional AuthResponse response = 2;
+  optional AuthError error = 3;
+}

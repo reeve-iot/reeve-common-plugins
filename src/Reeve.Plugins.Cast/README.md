@@ -25,14 +25,25 @@ instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-co
 | `MdnsScanIntervalMinutes` | Integer | yes | `5` | How often to browse again for new or moved devices, 1–1440; values outside are clamped. |
 | `StaticDevices` | Text | no | empty | Comma-separated `host` or `host:port` entries for devices mDNS cannot see, where `host` is an IPv4 address or a host name. IPv6 literals are not supported. A missing or unparsable port becomes 8009. |
 | `HeartbeatSeconds` | Integer | no | `5` | PING interval, 1–600; values outside are clamped. A connection that receives nothing for three intervals is dropped and reconnected. |
+| `AllowUnverifiedDevices` | Boolean | no | `false` | Also connect to receivers that fail Cast device authentication, such as software receivers that are not certified Google Cast hardware. While it is on, anyone on the network can pose as a Cast device. |
 
 ## Permissions
 
 None. The plugin speaks raw TLS over TCP and mDNS, which are not subject to the host's outbound HTTP host
 list.
 
-The plugin accepts the device's self-signed certificate without verifying it, so it is meant for control on a
-trusted local network.
+## Device authentication
+
+A Cast device presents a short-lived self-signed TLS certificate, so the plugin authenticates the device the way
+Chrome does: right after the handshake it sends a challenge, and the device answers with a signature over the
+challenge and its TLS certificate, made with a device certificate that chains to Google's Cast root certificates.
+The plugin sends Cast commands only to a device that passes. A device that fails, or does not answer within the
+10 s connect timeout, is disconnected, logged as `Rejected: the device failed Cast device authentication: <reason>`,
+and retried with backoff.
+
+With `AllowUnverifiedDevices` on, the plugin logs a warning when the instance starts, connects without waiting for
+the answer, and logs `Accepted unverified …` with the reason when a device fails. Certificate revocation lists are
+not checked.
 
 ## Devices and capabilities
 
@@ -87,6 +98,7 @@ Each replica counts only the devices it holds.
 | A device appears twice | It is both in `StaticDevices` and found over mDNS. Remove the static entry. |
 | `The Cast device has no active media session, so the PLAY command cannot be sent.` | Nothing is loaded in the running app. Start playback on the device or launch an app first. |
 | `The Cast device has not reported an app named '…'` | Launch the app once from a phone so the device reports it; it then appears in the source list until the connection is rebuilt on another replica or after a restart. |
+| `Rejected: the device failed Cast device authentication` | The receiver is not certified Google Cast hardware, or something on the network intercepts the connection. Turn on `AllowUnverifiedDevices` only for a receiver you know is not certified. |
 | Degraded for good after a device was unplugged or retired | The plugin keeps trying to reach every device it has seen. Restart the instance. |
 
 ## How it works

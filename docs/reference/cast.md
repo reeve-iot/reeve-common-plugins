@@ -16,8 +16,8 @@ mDNS browsing runs on every replica at `MdnsScanIntervalMinutes`. When a known d
 or port, the old connection is closed, its lease released, and the device dialled at the new address.
 
 A dropped connection reconnects on the same lease, starting after about 1.25 s and doubling up to 37.5 s
-(the 30 s base plus 25 %). The device is marked online after the TLS handshake and the initial `CONNECT` and
-`GET_STATUS`. It is marked offline once per connection when it is torn down: by the receive loop on end of stream, an
+(the 30 s base plus 25 %). The device is marked online after the TLS handshake, device authentication and the
+initial `CONNECT` and `GET_STATUS`. It is marked offline once per connection when it is torn down: by the receive loop on end of stream, an
 oversized frame or a read error, or by the heartbeat after three silent intervals or a failed PING.
 
 Resync asks each connection this replica holds for its receiver status. The holders keep their devices current
@@ -30,6 +30,17 @@ The plugin does not retry a command the host forwarded to the lease holder.
 CASTV2 over TLS: each frame is a 4-byte big-endian length followed by a protobuf `CastMessage`. Everything the peer
 sends is treated as untrusted: a frame longer than 1 MiB drops the socket, and a frame that does not parse is
 skipped.
+
+The TLS certificate check accepts only a current certificate valid for at most 4 days, unless
+`AllowUnverifiedDevices` is on. After the handshake the plugin sends a binary `DeviceAuthMessage` on
+`urn:x-cast:com.google.cast.tp.deviceauth` with a 16-byte random nonce, SHA-256 and RSASSA-PKCS1-v1_5. The answer's
+device certificate must chain through its intermediates to the Cast Root CA or the Eureka Root CA embedded in the
+plugin, and its signature, PKCS1 or PSS over SHA-1 or SHA-256 as the answer states, must verify over the echoed
+nonce followed by the DER of the TLS certificate the device presented. An answer that echoes no nonce is verified
+over the certificate alone, as older devices sign it; one that echoes a different nonce is rejected. Without
+`AllowUnverifiedDevices`, the plugin reads frames until the answer arrives, within the connect timeout, and closes
+the connection on any failure. With it, the plugin goes on at once and checks the answer when the receive loop
+reads it.
 
 On connect the plugin sends `CONNECT` and `GET_STATUS` to `receiver-0`. When a receiver status names a running
 app with a new transport id, it sends `CONNECT` and a media `GET_STATUS` to that transport. The running app is the

@@ -9,6 +9,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- Cast: devices are authenticated with the Cast device-auth challenge, against Google's Cast root certificates,
+  before any command is sent. A receiver that fails is rejected unless the new `AllowUnverifiedDevices` option,
+  off by default, is turned on.
+
 ### Changed
 
 - ESPHome: a Bluetooth proxy is subscribed to raw BLE advertisements only. A proxy on ESPHome older than 2023.6
