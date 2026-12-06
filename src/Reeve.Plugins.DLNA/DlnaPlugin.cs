@@ -8,7 +8,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.DLNA;
 
-internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
+internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
 {
     private readonly Guid instanceId;
     private readonly IPluginHostServices host;
@@ -126,8 +126,7 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (existing.Description == desc) return;
             if (!renderers.TryRemove(KeyValuePair.Create(desc.Udn, existing))) return;
-            logger.LogInformation("[dlna:{Id}] {Udn} moved from {OldUrl} to {Url}; reconnecting.",
-                instanceId, desc.Udn, existing.Description.AvTransportControlUrl, desc.AvTransportControlUrl);
+            LogRendererMoved(logger, instanceId, desc.Udn, existing.Description.AvTransportControlUrl, desc.AvTransportControlUrl);
             await existing.DisposeAsync();
         }
         if (soap is null)
@@ -166,7 +165,7 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
             lease = await ownership.TryAcquireAsync(udn, ct);
             if (lease is null)
             {
-                logger.LogDebug("[dlna:{Id}] renderer {Udn} has no lease for this replica; not connecting.", instanceId, udn);
+                LogNoLease(logger, instanceId, udn);
                 return false;
             }
         }
@@ -293,12 +292,12 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
             try { await discoveryLoop; }
             catch (OperationCanceledException) { }
             catch (Exception ex)
-            { logger.LogDebug(ex, "[dlna:{Id}] discovery loop ended with error on stop", instanceId); }
+            { LogDiscoveryLoopStopFailed(logger, ex, instanceId); }
         }
         foreach (var r in renderers.Values) await r.DisposeAsync();
         renderers.Clear();
         try { await Task.WhenAll(evictions.Keys); }
-        catch (Exception ex) { logger.LogDebug(ex, "[dlna:{Id}] eviction ended with error on stop", instanceId); }
+        catch (Exception ex) { LogEvictionStopFailed(logger, ex, instanceId); }
         http?.Dispose();
     }
 
@@ -307,4 +306,16 @@ internal sealed class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         await StopAsync(CancellationToken.None);
         cts?.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[dlna:{Id}] {Udn} moved from {OldUrl} to {Url}; reconnecting.")]
+    private static partial void LogRendererMoved(ILogger logger, Guid id, string udn, string oldUrl, string url);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Id}] renderer {Udn} has no lease for this replica; not connecting.")]
+    private static partial void LogNoLease(ILogger logger, Guid id, string udn);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Id}] discovery loop ended with error on stop")]
+    private static partial void LogDiscoveryLoopStopFailed(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Id}] eviction ended with error on stop")]
+    private static partial void LogEvictionStopFailed(ILogger logger, Exception exception, Guid id);
 }

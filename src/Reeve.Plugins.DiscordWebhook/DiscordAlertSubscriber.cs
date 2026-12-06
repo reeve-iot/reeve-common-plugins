@@ -6,7 +6,7 @@ using Reeve.PluginAbstractions.Repairs;
 
 namespace Reeve.Plugins.DiscordWebhook;
 
-public sealed class DiscordAlertSubscriber : ISystemAlertSubscriber
+public sealed partial class DiscordAlertSubscriber : ISystemAlertSubscriber
 {
     internal const int QueueCapacity = 256;
 
@@ -138,11 +138,9 @@ public sealed class DiscordAlertSubscriber : ISystemAlertSubscriber
             }
 
             if (result.Success)
-                logger.LogInformation("DiscordAlertSubscriber: posted {AlertCode} ({Severity}) to instance {InstanceId}.",
-                    alert.Code, alert.Severity, instanceId);
+                LogAlertPosted(logger, alert.Code, alert.Severity, instanceId);
             else
-                logger.LogWarning("DiscordAlertSubscriber: could not post {AlertCode} to instance {InstanceId}: {Error}",
-                    alert.Code, instanceId, result.Error);
+                LogAlertPostFailed(logger, alert.Code, instanceId, result.Error);
         }
     }
 
@@ -160,8 +158,17 @@ public sealed class DiscordAlertSubscriber : ISystemAlertSubscriber
             if (result.Success || result.RetryAfter is not { } wait || wait > MaxRateLimitWait || attempt == MaxAttempts)
                 return result;
 
-            logger.LogDebug("DiscordAlertSubscriber: rate-limited on {AlertCode}; retrying in {Wait}.", title, wait);
+            LogRateLimited(logger, title, wait);
             await Task.Delay(wait, timeProvider).ConfigureAwait(false);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "DiscordAlertSubscriber: posted {AlertCode} ({Severity}) to instance {InstanceId}.")]
+    private static partial void LogAlertPosted(ILogger logger, string alertCode, string severity, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "DiscordAlertSubscriber: could not post {AlertCode} to instance {InstanceId}: {Error}")]
+    private static partial void LogAlertPostFailed(ILogger logger, string alertCode, Guid instanceId, string? error);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "DiscordAlertSubscriber: rate-limited on {AlertCode}; retrying in {Wait}.")]
+    private static partial void LogRateLimited(ILogger logger, string alertCode, TimeSpan wait);
 }

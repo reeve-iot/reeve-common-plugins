@@ -9,7 +9,7 @@ using Reeve.PluginAuthoring.Building;
 
 namespace Reeve.Plugins.Cast;
 
-internal sealed class CastDeviceConnection : IAsyncDisposable
+internal sealed partial class CastDeviceConnection : IAsyncDisposable
 {
     private readonly Guid instanceId;
     private readonly string sourceId;
@@ -159,9 +159,7 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
                 try
                 {
                     await host.DeviceEvents.DeviceCapabilitiesChangedAsync(sourceId, BuildDescriptor(), ct);
-                    logger.LogDebug(
-                        "[Cast:{Source}] Descriptor re-declared; mediaplayer.source now has {Count} options.",
-                        sourceId, seenApps.Count);
+                    LogDescriptorRedeclared(logger, sourceId, seenApps.Count);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -323,4 +321,7 @@ internal sealed class CastDeviceConnection : IAsyncDisposable
         if (lease is not null)
             await lease.DisposeAsync();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Source}] Descriptor re-declared; mediaplayer.source now has {Count} options.")]
+    private static partial void LogDescriptorRedeclared(ILogger logger, string source, int count);
 }

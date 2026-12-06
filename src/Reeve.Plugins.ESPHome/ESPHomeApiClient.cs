@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.ESPHome;
 
-public sealed class ESPHomeApiClient : IAsyncDisposable
+public sealed partial class ESPHomeApiClient : IAsyncDisposable
 {
     private readonly string host;
     private readonly int port;
@@ -143,7 +143,7 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
                         encryptionStatus = ApiEncryptionStatus.None;
                     }
 
-                    logger.LogInformation("[ESPHome:{Host}] Connecting ({Mode})...", host, choice == ApiTransportChoice.Encrypted ? "encrypted" : "plaintext");
+                    LogConnecting(logger, host, choice == ApiTransportChoice.Encrypted ? "encrypted" : "plaintext");
                     tcp = new TcpClient();
                     await tcp.ConnectAsync(host, port, attempt.Token);
                     var stream = tcp.GetStream();
@@ -275,7 +275,7 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
                     $"The node at {host} identifies as {transport.NodeMac}, not the expected node");
             }
 
-            logger.LogInformation("[ESPHome:{Host}] Encrypted session established with node {Node}", host, transport.NodeName ?? "(unnamed)");
+            LogEncryptedSessionEstablished(logger, host, transport.NodeName ?? "(unnamed)");
             return transport;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -539,6 +539,12 @@ public sealed class ESPHomeApiClient : IAsyncDisposable
             set => Volatile.Write(ref lastMessageTicks, value);
         }
     }
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{Host}] Connecting ({Mode})...")]
+    private static partial void LogConnecting(ILogger logger, string host, string mode);
+
+    [LoggerMessage(Level = Microsoft.Extensions.Logging.LogLevel.Information, Message = "[ESPHome:{Host}] Encrypted session established with node {Node}")]
+    private static partial void LogEncryptedSessionEstablished(ILogger logger, string host, string node);
 }
 
 internal enum ApiTransportChoice

@@ -11,7 +11,7 @@ using Reeve.Plugins.HaMqttDiscovery.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
+public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 {
     private static readonly HashSet<string> JsonLightKeys = new(StringComparer.Ordinal) { "state", "brightness", "color_temp", "color", "effect", "transition", "flash", "white" };
 
@@ -254,10 +254,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             throw new ChannelMapUnreadableException(ex);
         }
         if (string.IsNullOrWhiteSpace(json))
-            _logger.LogInformation("[HaDiscovery:{Id}] No saved channel-number map; initializing channel numbers from discovery.", _instanceId);
+            LogNoSavedChannelMap(_logger, _instanceId);
         var stored = HaChannelNumberMap.Deserialize(json, out var corrupt);
         if (corrupt)
-            _logger.LogWarning("[HaDiscovery:{Id}] Saved channel-number map is corrupt; initializing a new map.", _instanceId);
+            LogCorruptChannelMap(_logger, _instanceId);
         _channelNumbers.MergeFrom(stored);
     }
 
@@ -304,7 +304,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private async Task RepublishBirthAsync(IMqttConnection? candidate, CancellationToken cancellationToken)
     {
         var connection = Connected(candidate);
-        _logger.LogInformation("[HaDiscovery:{Id}] Resync triggered — re-publishing discovery birth.", _instanceId);
+        LogResyncTriggered(_logger, _instanceId);
         await connection.PublishAsync(
             new MqttOutboundMessage($"{_discoveryPrefix}/status", "online", MqttReliability.AtLeastOnce, Retain: true),
             cancellationToken);
@@ -584,7 +584,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 return false;
             }
 
-            _logger.LogInformation("[HaDiscovery:{Id}] This replica holds the MQTT ingest lease and connects to {Host}:{Port}.", _instanceId, _host, _port);
+            LogHoldsIngestLease(_logger, _instanceId, _host, _port);
 
             while (true)
             {
@@ -627,8 +627,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _standbyHealth = Standby(PluginHealthStatus.Healthy, "Standby: this replica lost the ingest lease and holds no broker connection.");
         var level = _leaseLossLogged ? LogLevel.Debug : LogLevel.Warning;
         if (probeFailure is not null)
-            _logger.Log(level, probeFailure, "[HaDiscovery:{Id}] The MQTT ingest lease probe failed; treating the lease as lost.", _instanceId);
-        _logger.Log(level, "[HaDiscovery:{Id}] The MQTT ingest lease was lost; this replica closes its broker connection.", _instanceId);
+            LogLeaseProbeFailed(_logger, level, probeFailure, _instanceId);
+        LogLeaseLostNotice(_logger, level, _instanceId);
         _leaseLossLogged = true;
     }
 
@@ -769,7 +769,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogDebug(ex, "[HaDiscovery:{Id}] Could not unsubscribe from topic {Topic}; the next reconnect drops it.", _instanceId, HaLogText.Safe(topic));
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug(ex, "[HaDiscovery:{Id}] Could not unsubscribe from topic {Topic}; the next reconnect drops it.", _instanceId, HaLogText.Safe(topic));
+                }
             }
         }
     }
@@ -783,8 +786,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 new MqttSubscription(topic, MqttReliability.AtLeastOnce,
                     (inbound, ct) => HandleAsync(connection, inbound, ct)),
                 cancellationToken);
-            _logger.LogDebug("[HaDiscovery:{Id}] Subscribed to {Kind} topic {Topic}.",
-                _instanceId, isAvailabilityTopic ? "availability" : "state", topic);
+            LogTopicSubscribed(_logger, _instanceId, isAvailabilityTopic ? "availability" : "state", topic);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -800,7 +802,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (HaStateIngest.Availability(availEntry, payload) is not { } online)
             {
-                _logger.LogDebug("[HaDiscovery:{Id}] Availability payload on {Topic} matches neither available nor not-available; ignored.", _instanceId, topic);
+                LogAvailabilityPayloadIgnored(_logger, _instanceId, topic);
                 return;
             }
             foreach (var deviceSourceId in availEntry.DeviceSourceIds)
@@ -967,13 +969,13 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 await UnsubscribeDroppedTopicsAsync(cancellationToken);
                 if (removal.RemovedDeviceSourceId != null)
                 {
-                    _logger.LogDebug("[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.", _instanceId, componentType, objectId, removal.RemovedDeviceSourceId);
+                    LogComponentRemovedWithDevice(_logger, _instanceId, componentType, objectId, removal.RemovedDeviceSourceId);
                     _deviceStateCache.TryRemove(removal.RemovedDeviceSourceId, out _);
                     await _hostServices.DeviceEvents.DeviceRemovedAsync(removal.RemovedDeviceSourceId, cancellationToken);
                 }
                 else if (removal.UpdatedDevice != null)
                 {
-                    _logger.LogDebug("[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Device updated: {DeviceId}.", _instanceId, componentType, objectId, removal.UpdatedDevice.SourceId);
+                    LogComponentRemovedDeviceUpdated(_logger, _instanceId, componentType, objectId, removal.UpdatedDevice.SourceId);
                     await _hostServices.DeviceEvents.DeviceDiscoveredAsync(removal.UpdatedDevice, cancellationToken);
                 }
             }
@@ -994,8 +996,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             return;
         }
 
-        _logger.LogDebug("[HaDiscovery:{Id}] Discovered HA component {ComponentType} for device {DeviceId} ({Name}).",
-            _instanceId, componentType, component.DeviceSourceId, component.Name);
+        LogComponentDiscovered(_logger, _instanceId, componentType, component.DeviceSourceId, component.Name);
 
         lock (_retainedConfigsLock)
         {
@@ -1591,4 +1592,37 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         return Task.FromResult<IReadOnlyDictionary<string, object?>>(data);
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[HaDiscovery:{Id}] No saved channel-number map; initializing channel numbers from discovery.")]
+    private static partial void LogNoSavedChannelMap(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[HaDiscovery:{Id}] Saved channel-number map is corrupt; initializing a new map.")]
+    private static partial void LogCorruptChannelMap(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[HaDiscovery:{Id}] Resync triggered — re-publishing discovery birth.")]
+    private static partial void LogResyncTriggered(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[HaDiscovery:{Id}] This replica holds the MQTT ingest lease and connects to {Host}:{Port}.")]
+    private static partial void LogHoldsIngestLease(ILogger logger, Guid id, string host, int port);
+
+    [LoggerMessage(Message = "[HaDiscovery:{Id}] The MQTT ingest lease probe failed; treating the lease as lost.")]
+    private static partial void LogLeaseProbeFailed(ILogger logger, LogLevel level, Exception exception, Guid id);
+
+    [LoggerMessage(Message = "[HaDiscovery:{Id}] The MQTT ingest lease was lost; this replica closes its broker connection.")]
+    private static partial void LogLeaseLostNotice(ILogger logger, LogLevel level, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Subscribed to {Kind} topic {Topic}.")]
+    private static partial void LogTopicSubscribed(ILogger logger, Guid id, string kind, string topic);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Availability payload on {Topic} matches neither available nor not-available; ignored.")]
+    private static partial void LogAvailabilityPayloadIgnored(ILogger logger, Guid id, string topic);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.")]
+    private static partial void LogComponentRemovedWithDevice(ILogger logger, Guid id, string componentType, string objectId, string deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Device updated: {DeviceId}.")]
+    private static partial void LogComponentRemovedDeviceUpdated(ILogger logger, Guid id, string componentType, string objectId, string deviceId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Discovered HA component {ComponentType} for device {DeviceId} ({Name}).")]
+    private static partial void LogComponentDiscovered(ILogger logger, Guid id, string componentType, string? deviceId, string? name);
 }

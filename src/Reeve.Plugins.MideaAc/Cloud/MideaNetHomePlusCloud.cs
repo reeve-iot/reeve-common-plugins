@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.MideaAc.Cloud;
 
-internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
+internal sealed partial class MideaNetHomePlusCloud : IMideaCloudClient
 {
     public const string Host = "mapp.appsmb.com";
 
@@ -71,9 +71,7 @@ internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
 
     public async Task<IReadOnlyList<MideaCloudToken>> GetTokensAsync(ulong deviceId, CancellationToken cancellationToken)
     {
-        logger.LogInformation(
-            "Fetching credentials from the NetHome Plus cloud for device {DeviceId} ({AccountKind} account).",
-            deviceId, usingServiceAccount ? "service" : "operator");
+        LogFetchingCredentials(logger, deviceId, usingServiceAccount ? "service" : "operator");
 
         await LoginAsync(cancellationToken).ConfigureAwait(false);
 
@@ -126,7 +124,7 @@ internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
                 "or enter the token and key manually in the configuration.");
         }
 
-        logger.LogInformation("The cloud returned credentials for device {DeviceId}.", deviceId);
+        LogCredentialsReturned(logger, deviceId);
         return found;
     }
 
@@ -270,4 +268,10 @@ internal sealed class MideaNetHomePlusCloud : IMideaCloudClient
         && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Fetching credentials from the NetHome Plus cloud for device {DeviceId} ({AccountKind} account).")]
+    private static partial void LogFetchingCredentials(ILogger logger, ulong deviceId, string accountKind);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The cloud returned credentials for device {DeviceId}.")]
+    private static partial void LogCredentialsReturned(ILogger logger, ulong deviceId);
 }

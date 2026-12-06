@@ -23,7 +23,7 @@ internal sealed class MqttNetBroker(IPluginHostServices host, Guid instanceId) :
             host.TryGet<TimeProvider>() ?? TimeProvider.System);
 }
 
-internal sealed class MqttNetConnection : IMqttConnection
+internal sealed partial class MqttNetConnection : IMqttConnection
 {
     private static readonly TimeSpan BaseReconnectDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxReconnectDelay = TimeSpan.FromSeconds(60);
@@ -142,7 +142,7 @@ internal sealed class MqttNetConnection : IMqttConnection
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _logger.LogDebug(ex, "[Mqtt:{ClientId}] The connect loop ended with an exception.", _clientId);
+                LogConnectLoopFailed(_logger, ex, _clientId);
             }
             catch (OperationCanceledException)
             {
@@ -159,7 +159,7 @@ internal sealed class MqttNetConnection : IMqttConnection
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "[Mqtt:{ClientId}] The disconnect did not complete.", _clientId);
+                LogDisconnectIncomplete(_logger, ex, _clientId);
             }
         }
 
@@ -200,7 +200,7 @@ internal sealed class MqttNetConnection : IMqttConnection
                     if (result.ResultCode != MqttClientConnectResultCode.Success)
                         throw new InvalidOperationException($"The broker refused the connection ({result.ResultCode}).");
                     connectedAt = _time.GetTimestamp();
-                    _logger.LogInformation("[Mqtt:{ClientId}] Connected to the broker.", _clientId);
+                    LogConnected(_logger, _clientId);
                 }
                 else
                 {
@@ -271,7 +271,7 @@ internal sealed class MqttNetConnection : IMqttConnection
     private Task OnDisconnectedAsync(MqttClientDisconnectedEventArgs args)
     {
         if (args.ClientWasConnected && _disposed == 0)
-            _logger.LogInformation(args.Exception, "[Mqtt:{ClientId}] Disconnected from the broker ({Reason}).", _clientId, args.Reason);
+            LogDisconnected(_logger, args.Exception, _clientId, args.Reason);
         Wake();
         return Task.CompletedTask;
     }
@@ -487,4 +487,16 @@ internal sealed class MqttNetConnection : IMqttConnection
     };
 
     private readonly record struct SubscribeRetry(int Failures, long DueAt);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Mqtt:{ClientId}] The connect loop ended with an exception.")]
+    private static partial void LogConnectLoopFailed(ILogger logger, Exception exception, string clientId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Mqtt:{ClientId}] The disconnect did not complete.")]
+    private static partial void LogDisconnectIncomplete(ILogger logger, Exception exception, string clientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Mqtt:{ClientId}] Connected to the broker.")]
+    private static partial void LogConnected(ILogger logger, string clientId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[Mqtt:{ClientId}] Disconnected from the broker ({Reason}).")]
+    private static partial void LogDisconnected(ILogger logger, Exception? exception, string clientId, MqttClientDisconnectReason reason);
 }

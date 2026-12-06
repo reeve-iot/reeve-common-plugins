@@ -6,7 +6,7 @@ using MimeKit;
 
 namespace Reeve.Plugins.Notifications;
 
-public sealed class SmtpNotifier
+public sealed partial class SmtpNotifier
 {
     private readonly ILogger logger;
     private readonly Func<ISmtpClient> clientFactory;
@@ -58,7 +58,7 @@ public sealed class SmtpNotifier
             await client.SendAsync(new SendRequest(mimeMessage), cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
-            logger.LogDebug("Successfully sent email notification to {To}", to);
+            LogEmailSent(logger, to);
         }
         catch (Exception ex)
         {
@@ -70,4 +70,7 @@ public sealed class SmtpNotifier
             logger.LogError(ex, "Failed to send email notification to {To}", to);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Successfully sent email notification to {To}")]
+    private static partial void LogEmailSent(ILogger logger, string to);
 }

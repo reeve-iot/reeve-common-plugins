@@ -53,7 +53,10 @@ public sealed class ESPHomeDiscoveryService
             port = service.Port;
         }
 
-        logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", SanitizeName(host.DisplayName), ip, port);
+        if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
+        {
+            logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", SanitizeName(host.DisplayName), ip, port);
+        }
 
         var properties = (service?.Properties.Count > 0 ? service.Properties[0] : null) ?? new Dictionary<string, string>();
 

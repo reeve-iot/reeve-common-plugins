@@ -6,7 +6,7 @@ namespace Reeve.Plugins.DLNA;
 
 internal sealed record ResolvedRenderer(RendererDescription Desc, int VolumeMax);
 
-internal sealed class DlnaDiscoveryService(
+internal sealed partial class DlnaDiscoveryService(
     IPluginHostServices host, System.Net.Http.HttpClient http,
     Func<CancellationToken, Task<IReadOnlyList<string>>> searchLocations,
     DlnaHostGuard? hostGuard = null)
@@ -94,7 +94,7 @@ internal sealed class DlnaDiscoveryService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            host.Logger.LogDebug(ex, "[dlna] failed to read RenderingControl SCPD at {Url}; defaulting volumeMax=100", desc.RenderingControlScpdUrl);
+            LogScpdReadFailed(host.Logger, ex, desc.RenderingControlScpdUrl);
             return 100;
         }
     }
@@ -107,4 +107,7 @@ internal sealed class DlnaDiscoveryService(
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(ct);
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna] failed to read RenderingControl SCPD at {Url}; defaulting volumeMax=100")]
+    private static partial void LogScpdReadFailed(ILogger logger, Exception exception, string url);
 }

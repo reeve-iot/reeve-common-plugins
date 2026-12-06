@@ -76,8 +76,7 @@ public sealed partial class RtspCameraPlugin : IPeerCallHandler
                 live?.ProviderInstanceId == caller.CallerInstanceId ? live.State : new CameraEventSourceState());
         }
 
-        _host.Logger.LogInformation(
-            "Plugin instance {ProviderInstanceId} now reports events for this camera.", caller.CallerInstanceId);
+        LogEventSourceAttached(_host.Logger, caller.CallerInstanceId);
 
         await RepublishAsync(ct).ConfigureAwait(false);
         return Accept(attached: true, cameraName: _camera?.CameraName);
@@ -260,4 +259,7 @@ public sealed partial class RtspCameraPlugin : IPeerCallHandler
     private static string Accept(bool attached, string? cameraName = null)
         => CameraEventSourceContract.Write(
             new CameraEventSourceReply(Accepted: true, Attached: attached, CameraName: cameraName));
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Plugin instance {ProviderInstanceId} now reports events for this camera.")]
+    private static partial void LogEventSourceAttached(ILogger logger, Guid providerInstanceId);
 }

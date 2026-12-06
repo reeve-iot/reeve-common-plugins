@@ -113,12 +113,7 @@ public sealed partial class Zigbee2MqttPlugin
     {
         if (_degradedDiscoveryFidelityWarned.TryAdd(instanceId, 0))
         {
-            logger.LogDebug(
-                "[Zigbee2Mqtt:{InstanceId}] Discovery fidelity degraded: a discovery frame carried no "
-                + "raw z2m bridge/devices element in Metadata, so the device was synthesized with empty exposes "
-                + "(DiscoveredUnknownDevice) instead of a full typed device. Suppressing further such signals for this "
-                + "instance.",
-                instanceId);
+            LogDiscoveryFidelityDegraded(logger, instanceId);
         }
     }
 
@@ -193,4 +188,7 @@ public sealed partial class Zigbee2MqttPlugin
             ["definition"] = def,
         };
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Zigbee2Mqtt:{InstanceId}] Discovery fidelity degraded: a discovery frame carried no raw z2m bridge/devices element in Metadata, so the device was synthesized with empty exposes (DiscoveredUnknownDevice) instead of a full typed device. Suppressing further such signals for this instance.")]
+    private static partial void LogDiscoveryFidelityDegraded(ILogger logger, Guid instanceId);
 }
