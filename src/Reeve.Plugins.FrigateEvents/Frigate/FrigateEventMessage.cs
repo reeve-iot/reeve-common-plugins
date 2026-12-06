@@ -8,7 +8,7 @@ public sealed record FrigateTrackedObject(
     bool FalsePositive = false, string? Plate = null, double? PlateScore = null,
     DateTimeOffset? FrameTimeUtc = null)
 {
-    public string? Zone => CurrentZones.FirstOrDefault() ?? EnteredZones.FirstOrDefault();
+    public string? Zone => CurrentZones.Count > 0 ? CurrentZones[0] : EnteredZones.Count > 0 ? EnteredZones[0] : null;
 }
 
 public sealed record FrigateEventMessage(string Type, FrigateTrackedObject After)

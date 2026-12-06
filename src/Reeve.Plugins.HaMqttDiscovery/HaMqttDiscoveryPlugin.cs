@@ -489,7 +489,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         _stopped = true;
-        _lifetimeCts.Cancel();
+        await _lifetimeCts.CancelAsync();
         _publishLock.Dispose();
         _startLock.Dispose();
         _tenureCts.Dispose();
@@ -1197,7 +1197,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             _flushRetryCts = null;
             flush = _flushRetryLoop;
         }
-        cts?.Cancel();
+        if (cts is not null) await cts.CancelAsync();
         if (flush is not null) await AwaitShutdownTaskAsync(flush, "retained flush retry");
         cts?.Dispose();
     }

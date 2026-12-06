@@ -47,7 +47,7 @@ public sealed class IngestOwnershipTests
         await a.DeliverAsync(TemperatureTopic, "21.5");
         await a.DeliverAsync(HumidityTopic, "40");
 
-        var state = a.EmittedStates.Last();
+        var state = a.EmittedStates[^1];
         state.Should().Contain("temperature").And.Contain("humidity",
             "the replica that heard the humidity reading also heard the temperature one");
         b.EmittedStates.Should().BeEmpty();
@@ -627,7 +627,7 @@ public sealed class IngestOwnershipTests
         await a.DeliverAsync(TemperatureTopic, "21.5");
         await a.DeliverAsync(HumidityTopic, "40");
 
-        a.EmittedReportedKeys.Last().Should().BeEquivalentTo(["sensor.humidity"],
+        a.EmittedReportedKeys[^1].Should().BeEquivalentTo(["sensor.humidity"],
             "the temperature in that same published state came out of the accumulated cache, not out of this message");
     }
 
@@ -640,7 +640,7 @@ public sealed class IngestOwnershipTests
 
         await a.DeliverAsync(TemperatureTopic, "21.5", retained: true);
 
-        a.EmittedReportedKeys.Last().Should().NotBeNull().And.BeEmpty();
+        a.EmittedReportedKeys[^1].Should().NotBeNull().And.BeEmpty();
     }
 
     private static Dictionary<string, int> Numbers(TypedDiscoveredDevice device) =>

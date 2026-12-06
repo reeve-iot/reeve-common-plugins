@@ -10,6 +10,8 @@ public static class ESPHomeDiscoveryMapper
 {
     public const string SwitchesEntityId = "#switches";
 
+    private static readonly string[] LockStateNames = { "Locked", "Unlocked", "Jammed" };
+
     public static string SwitchesSourceId(string nodeId) => $"{nodeId}/{SwitchesEntityId}";
 
     public static IReadOnlyList<TypedDiscoveredDevice> MapEntitiesToDevices(
@@ -81,7 +83,7 @@ public static class ESPHomeDiscoveryMapper
 
             ListEntitiesLockResponse l => new DiscoveredLockDevice(
                 deviceSourceId, name, sourceId,
-                MapEnum("state", "State", new[] { "Locked", "Unlocked", "Jammed" }, ESPHomeCanonicalMaps.LockState)
+                MapEnum("state", "State", LockStateNames, ESPHomeCanonicalMaps.LockState)
                     ?? new DiscoveredEnumFeature("state", "State", true, new[] { LockStateTokens.Locked, LockStateTokens.Unlocked })),
 
             _ => null

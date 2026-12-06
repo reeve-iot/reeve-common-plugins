@@ -4,8 +4,9 @@ using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Cast;
-using Reeve.Plugins.Cast.Tests;
 using Xunit;
+
+namespace Reeve.Plugins.Cast.Tests;
 
 public sealed class CastSourceListTests
 {

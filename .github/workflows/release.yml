@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           version="${ORAS_VERSION#v}"
-          curl -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/${ORAS_VERSION}/oras_${version}_linux_amd64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSLo "$RUNNER_TEMP/oras.tar.gz" "https://github.com/oras-project/oras/releases/download/${ORAS_VERSION}/oras_${version}_linux_amd64.tar.gz"
           echo "$ORAS_SHA256  $RUNNER_TEMP/oras.tar.gz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/oras"
           tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP/oras" oras

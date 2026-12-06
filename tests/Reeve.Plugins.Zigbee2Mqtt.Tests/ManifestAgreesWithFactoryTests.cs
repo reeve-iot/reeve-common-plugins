@@ -12,7 +12,7 @@ public class ManifestAgreesWithFactoryTests
         var path = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
             "src", "Reeve.Plugins.Zigbee2Mqtt", "reeve-plugin.json");
         File.Exists(path).Should().BeTrue("the manifest must be findable at '{0}'", path);
-        return JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+        return JsonElement.Parse(File.ReadAllText(path));
     }
 
     [Fact]

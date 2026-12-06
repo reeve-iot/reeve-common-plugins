@@ -144,7 +144,7 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
                 if (batch == 0) break;
                 if (results.Count >= MaxClients)
                 {
-                    logger.LogWarning("UniFi plugin {InstanceId}: the controller lists more than {Max} clients; only the first {Max} are offered.", instanceId, MaxClients, MaxClients);
+                    logger.LogWarning("UniFi plugin {InstanceId}: the controller lists more than {Max} clients; only the first {Offered} are offered.", instanceId, MaxClients, MaxClients);
                     break;
                 }
                 offset += batch;

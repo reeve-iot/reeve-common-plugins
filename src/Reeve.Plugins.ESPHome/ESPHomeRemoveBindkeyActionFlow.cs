@@ -5,12 +5,13 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ESPHomeRemoveBindkeyActionFlow : IInstanceActionFlow
+internal sealed partial class ESPHomeRemoveBindkeyActionFlow : IInstanceActionFlow
 {
     internal const string StepForm = "remove-bindkey-form";
     internal const string FieldMac = "Mac";
 
-    private static readonly Regex MacRegex = new("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
+    [GeneratedRegex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MacRegex();
 
     private readonly ObjectStorageBindkeyStore store;
 
@@ -35,7 +36,7 @@ internal sealed class ESPHomeRemoveBindkeyActionFlow : IInstanceActionFlow
         string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken ct)
     {
         var macRaw = answers.TryGetValue(FieldMac, out var m) ? m?.ToString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(macRaw) || !MacRegex.IsMatch(macRaw))
+        if (string.IsNullOrWhiteSpace(macRaw) || !MacRegex().IsMatch(macRaw))
         {
             return new ConfigFlowResult.Retry("Enter a valid device MAC address (six colon-separated hex bytes, e.g. AA:BB:CC:DD:EE:FF).");
         }

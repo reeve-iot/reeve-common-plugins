@@ -16,7 +16,7 @@ public class MideaPacketLayerTests
         foreach (var vector in sent)
         {
             var packet = vector.Bytes;
-            var frame = MideaSecurity.DecryptCommandBody(packet[40..^16]);
+            var frame = MideaSecurity.DecryptCommandBody(packet.AsSpan(40..^16));
 
             var rebuilt = Midea5a5aPacket.Build(frame, DeviceIdOf(packet), TimestampOf(packet));
 

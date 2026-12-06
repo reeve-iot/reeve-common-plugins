@@ -39,7 +39,7 @@ internal sealed class CastDiscoveryService
     {
         if (!r.Services.TryGetValue(ServiceType, out var svc)) return;
 
-        var props = svc.Properties.FirstOrDefault()
+        var props = (svc.Properties.Count > 0 ? svc.Properties[0] : null)
                     ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         props.TryGetValue("id", out var id);

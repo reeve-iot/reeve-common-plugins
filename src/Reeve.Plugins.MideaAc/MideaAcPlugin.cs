@@ -504,12 +504,20 @@ public sealed class MideaAcPlugin : IInputPlugin
             var descriptor = MideaCanonicalMapper.BuildDescriptor(SourceId, config!.FriendlyName, capabilities, lastState);
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(descriptor, cancellationToken).ConfigureAwait(false);
 
-            logger.LogInformation(
-                lastCapabilityFingerprint is null
-                    ? "Connected to the air conditioner at {Ip}. Capabilities: {Capabilities}"
-                    : "The air conditioner's capabilities changed; re-announcing {Ip}. Capabilities: {Capabilities}",
-                config!.DeviceIp,
-                capabilities);
+            if (lastCapabilityFingerprint is null)
+            {
+                logger.LogInformation(
+                    "Connected to the air conditioner at {Ip}. Capabilities: {Capabilities}",
+                    config!.DeviceIp,
+                    capabilities);
+            }
+            else
+            {
+                logger.LogInformation(
+                    "The air conditioner's capabilities changed; re-announcing {Ip}. Capabilities: {Capabilities}",
+                    config!.DeviceIp,
+                    capabilities);
+            }
 
             lastCapabilityFingerprint = fingerprint;
         }

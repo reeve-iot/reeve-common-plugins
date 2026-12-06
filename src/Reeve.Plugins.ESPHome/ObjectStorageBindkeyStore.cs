@@ -6,10 +6,9 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ObjectStorageBindkeyStore : IBindkeyStore
+internal sealed partial class ObjectStorageBindkeyStore : IBindkeyStore
 {
     private const string KeyPrefix = "bindkey/";
-    private static readonly Regex StorageSegmentRegex = new("[^A-Za-z0-9._-]", RegexOptions.Compiled);
 
     private readonly IObjectStorage? storage;
     private readonly ILogger logger;
@@ -80,8 +79,11 @@ internal sealed class ObjectStorageBindkeyStore : IBindkeyStore
         cache.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
     internal static string Normalize(string mac) =>
-        NoDotSegment(StorageSegmentRegex.Replace(mac.ToUpperInvariant(), "_"));
+        NoDotSegment(StorageSegmentRegex().Replace(mac.ToUpperInvariant(), "_"));
 
     // "." and ".." would address the parent prefix in a key-path store.
     private static string NoDotSegment(string segment) => segment is "." or ".." ? segment.Replace('.', '_') : segment;
+
+    [GeneratedRegex("[^A-Za-z0-9._-]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StorageSegmentRegex();
 }

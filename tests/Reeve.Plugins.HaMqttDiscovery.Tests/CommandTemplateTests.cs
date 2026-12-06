@@ -77,7 +77,7 @@ public sealed class CommandTemplateTests
              "bri_stat_t":"lamp/bri","bri_cmd_tpl":"{% if value > 0 %}{{ value }}{% endif %}","dev":{"ids":"lamp"}}
             """, retained: false, default);
 
-        harness.Discovered.Last().Should().BeOfType<DiscoveredLightDevice>().Which.Brightness!.IsControllable.Should().BeFalse();
+        harness.Discovered[^1].Should().BeOfType<DiscoveredLightDevice>().Which.Brightness!.IsControllable.Should().BeFalse();
         var send = () => harness.Plugin.SendDeviceCommandAsync("lamp", new DeviceCommand(DeviceType.Light,
             [DeviceCommandValue.Toggle("light.isOn", true), DeviceCommandValue.Number("light.brightness", 50)]), default);
         await send.Should().ThrowAsync<NotSupportedException>();

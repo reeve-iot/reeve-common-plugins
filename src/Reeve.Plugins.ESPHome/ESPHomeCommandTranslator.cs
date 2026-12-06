@@ -52,7 +52,7 @@ public static class ESPHomeCommandTranslator
         };
     }
 
-    private static IMessage TranslateLight(DeviceCommandReader reader, ListEntitiesLightResponse entity)
+    private static LightCommandRequest TranslateLight(DeviceCommandReader reader, ListEntitiesLightResponse entity)
     {
         var request = new LightCommandRequest { Key = entity.Key };
 
@@ -91,7 +91,7 @@ public static class ESPHomeCommandTranslator
         return request;
     }
 
-    private static IMessage TranslateCover(DeviceCommandReader reader, ListEntitiesCoverResponse entity)
+    private static CoverCommandRequest TranslateCover(DeviceCommandReader reader, ListEntitiesCoverResponse entity)
     {
         var request = new CoverCommandRequest { Key = entity.Key };
 
@@ -131,7 +131,7 @@ public static class ESPHomeCommandTranslator
         return request;
     }
 
-    private static IMessage TranslateFan(DeviceCommandReader reader, ListEntitiesFanResponse entity)
+    private static FanCommandRequest TranslateFan(DeviceCommandReader reader, ListEntitiesFanResponse entity)
     {
         var request = new FanCommandRequest { Key = entity.Key };
 
@@ -180,7 +180,7 @@ public static class ESPHomeCommandTranslator
         return clamped <= 0d ? 0 : Math.Clamp((int)Math.Round(clamped * speedCount / 100d), 1, speedCount);
     }
 
-    private static IMessage TranslateLock(DeviceCommandReader reader, ListEntitiesLockResponse entity)
+    private static LockCommandRequest TranslateLock(DeviceCommandReader reader, ListEntitiesLockResponse entity)
     {
         var wire = reader.GetTokenWire(LockStateKey, LockCommandWireMap)
             ?? throw new InvalidOperationException($"The command for ESPHome lock '{entity.ObjectId}' carries no lock state.");
@@ -188,7 +188,7 @@ public static class ESPHomeCommandTranslator
         return new LockCommandRequest { Key = entity.Key, Command = Enum.Parse<LockCommand>(wire) };
     }
 
-    private static IMessage TranslateClimate(DeviceCommandReader reader, ListEntitiesClimateResponse entity)
+    private static ClimateCommandRequest TranslateClimate(DeviceCommandReader reader, ListEntitiesClimateResponse entity)
     {
         var request = new ClimateCommandRequest { Key = entity.Key };
 

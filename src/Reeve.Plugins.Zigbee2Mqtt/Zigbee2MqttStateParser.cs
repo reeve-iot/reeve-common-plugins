@@ -65,7 +65,7 @@ public static class Zigbee2MqttStateParser
         }
     }
 
-    private static CanonicalDevice ParseLight(
+    private static LightDevice ParseLight(
         DiscoveredLightDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var builder = CanonicalDeviceBuilder.Light(id, sourceId, friendlyName).Online(online).LastUpdated(ts);
@@ -114,7 +114,7 @@ public static class Zigbee2MqttStateParser
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
     }
 
-    private static CanonicalDevice ParseSwitch(
+    private static SwitchDevice ParseSwitch(
         DiscoveredSwitchDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var channels = d.Channels
@@ -132,7 +132,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p), childLock, indicatorMode);
     }
 
-    private static CanonicalDevice ParseOutlet(
+    private static OutletDevice ParseOutlet(
         DiscoveredOutletDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var builder = CanonicalDeviceBuilder.Outlet(id, sourceId, friendlyName).Online(online).LastUpdated(ts);
@@ -160,7 +160,7 @@ public static class Zigbee2MqttStateParser
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
     }
 
-    private static CanonicalDevice ParseSensor(
+    private static SensorDevice ParseSensor(
         DiscoveredSensorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         bool? contactOpen = d.ContactOpen is { } c
@@ -208,7 +208,7 @@ public static class Zigbee2MqttStateParser
             GasDetected: d.GasDetected is { } gas ? p.GetToggle(gas.StateKey) : null);
     }
 
-    private static CanonicalDevice ParseClimate(
+    private static ClimateDevice ParseClimate(
         DiscoveredClimateDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var builder = CanonicalDeviceBuilder.Climate(id, sourceId, friendlyName).Online(online).LastUpdated(ts);
@@ -244,7 +244,7 @@ public static class Zigbee2MqttStateParser
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
     }
 
-    private static CanonicalDevice ParseCover(
+    private static CoverDevice ParseCover(
         DiscoveredCoverDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var position = p.GetInt(d.Position.StateKey) ?? 0;
@@ -260,7 +260,7 @@ public static class Zigbee2MqttStateParser
             TiltPercent: tiltPercent is { } tp2 ? UnitConverters.ClampInt(tp2, 0, 100) : null);
     }
 
-    private static CanonicalDevice ParseLock(
+    private static LockDevice ParseLock(
         DiscoveredLockDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var raw = p.GetString(d.LockState.StateKey);
@@ -275,7 +275,7 @@ public static class Zigbee2MqttStateParser
             doorState, changedBy);
     }
 
-    private static CanonicalDevice ParseFan(
+    private static FanDevice ParseFan(
         DiscoveredFanDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var isOn = p.GetToggle(d.State.StateKey) ?? false;
@@ -288,7 +288,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p), Direction: direction);
     }
 
-    private static CanonicalDevice ParseSmokeCo(
+    private static SmokeCoDetectorDevice ParseSmokeCo(
         DiscoveredSmokeCoDetectorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var smoke = d.Smoke is { } sm ? p.GetToggle(sm.StateKey) : null;
@@ -308,7 +308,7 @@ public static class Zigbee2MqttStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseGasDetector(
+    private static GasDetectorDevice ParseGasDetector(
         DiscoveredGasDetectorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var gas = d.GasDetected is { } g ? p.GetToggle(g.StateKey) : null;
@@ -326,7 +326,7 @@ public static class Zigbee2MqttStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseValve(
+    private static ValveDevice ParseValve(
         DiscoveredValveDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var rawState = p.GetString(d.IsOpen.StateKey);
@@ -344,7 +344,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseSiren(
+    private static SirenDevice ParseSiren(
         DiscoveredSirenDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         if (d.WarningComposite)
@@ -376,7 +376,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p), Strobe: strobe);
     }
 
-    private static CanonicalDevice ParseHumidifier(
+    private static HumidifierDevice ParseHumidifier(
         DiscoveredHumidifierDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var isOn = p.GetToggle(d.IsOn.StateKey) ?? false;
@@ -393,7 +393,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseWaterHeater(
+    private static WaterHeaterDevice ParseWaterHeater(
         DiscoveredWaterHeaterDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var isOn = p.GetToggle(d.IsOn.StateKey) ?? false;
@@ -407,7 +407,7 @@ public static class Zigbee2MqttStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseVacuum(
+    private static VacuumDevice ParseVacuum(
         DiscoveredVacuumDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var activity = d.Activity is { } a ? p.GetMapped(a.StateKey, VacuumActivityMap) : null;
@@ -422,7 +422,7 @@ public static class Zigbee2MqttStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseMediaPlayer(
+    private static MediaPlayerDevice ParseMediaPlayer(
         DiscoveredMediaPlayerDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var state = d.State is { } st ? p.GetMapped(st.StateKey, MediaPlayerStateMap) : null;
@@ -438,7 +438,7 @@ public static class Zigbee2MqttStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseAlarmControlPanel(
+    private static AlarmControlPanelDevice ParseAlarmControlPanel(
         DiscoveredAlarmControlPanelDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var raw = p.GetString(d.State.StateKey);

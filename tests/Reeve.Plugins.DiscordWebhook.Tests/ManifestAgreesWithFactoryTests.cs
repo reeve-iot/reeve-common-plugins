@@ -11,7 +11,7 @@ public sealed class ManifestAgreesWithFactoryTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "reeve-plugin.json");
         File.Exists(path).Should().BeTrue("the test project links the shipped manifest into its output ({0})", path);
-        return JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+        return JsonElement.Parse(File.ReadAllText(path));
     }
 
     [Fact]

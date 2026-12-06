@@ -30,7 +30,7 @@ public class RtspUrlTests
     [Fact]
     public void Does_not_echo_the_password_in_the_error()
     {
-        RtspUrl.TryParse("rtsp://admin:secret@cam/s", out _, out var error);
+        _ = RtspUrl.TryParse("rtsp://admin:secret@cam/s", out _, out var error);
         error.Should().NotContain("secret");
     }
 

@@ -23,7 +23,7 @@ public sealed class Zigbee2MqttIngestLeaseTests
         IDeviceEventSink Events,
         RecordingLogger Logger) : IAsyncDisposable
     {
-        public FakeMqttConnection Connection => Egress.Created.Last();
+        public FakeMqttConnection Connection => Egress.Created[^1];
 
         public ValueTask DisposeAsync() => Plugin.DisposeAsync();
     }

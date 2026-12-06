@@ -217,7 +217,7 @@ public sealed class CommandTopicAllowlistTests
                "bad":{"p":"switch","uniq_id":"box_bad","stat_t":"~/bad"}}}
             """, retained: false, default);
 
-        var channels = harness.Discovered.Last().Should().BeOfType<DiscoveredSwitchDevice>().Subject.Channels;
+        var channels = harness.Discovered[^1].Should().BeOfType<DiscoveredSwitchDevice>().Subject.Channels;
         channels.Should().HaveCount(2);
         channels.Count(c => c.IsControllable).Should().Be(1);
         harness.Warnings.Should().ContainSingle().Which.Should().Contain("elsewhere/set");

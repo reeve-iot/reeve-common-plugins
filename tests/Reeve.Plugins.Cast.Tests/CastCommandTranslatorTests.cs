@@ -4,6 +4,8 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.Plugins.Cast;
 using Xunit;
 
+namespace Reeve.Plugins.Cast.Tests;
+
 public sealed class CastCommandTranslatorTests
 {
     private static readonly CastAppCatalog Apps = new(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -22,7 +24,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Enum("mediaplayer.command", token));
         var wire = CastCommandTranslator.Translate(cmd, Apps, mediaSessionId: 7);
         wire.Namespace.Should().Be(CastNamespaces.Media);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be(expectedType);
         root.GetProperty("mediaSessionId").GetInt32().Should().Be(7);
     }
@@ -46,7 +48,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.volume", 60));
         var wire = CastCommandTranslator.Translate(cmd, Apps);
         wire.Namespace.Should().Be(CastNamespaces.Receiver);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be("SET_VOLUME");
         root.GetProperty("volume").GetProperty("level").GetDouble().Should().BeApproximately(0.6, 1e-9);
     }
@@ -56,7 +58,7 @@ public sealed class CastCommandTranslatorTests
     {
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Toggle("mediaplayer.isMuted", true));
         var wire = CastCommandTranslator.Translate(cmd, Apps);
-        JsonDocument.Parse(wire.Json).RootElement.GetProperty("volume").GetProperty("muted").GetBoolean().Should().BeTrue();
+        JsonElement.Parse(wire.Json).GetProperty("volume").GetProperty("muted").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
@@ -65,7 +67,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.position", 45));
         var wire = CastCommandTranslator.Translate(cmd, Apps, mediaSessionId: 7);
         wire.Namespace.Should().Be(CastNamespaces.Media);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be("SEEK");
         root.GetProperty("currentTime").GetDouble().Should().Be(45.0);
         root.GetProperty("mediaSessionId").GetInt32().Should().Be(7);
@@ -85,7 +87,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.OpenEnum("mediaplayer.source", "YouTube"));
         var wire = CastCommandTranslator.Translate(cmd, Apps);
         wire.Namespace.Should().Be(CastNamespaces.Receiver);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be("LAUNCH");
         root.GetProperty("appId").GetString().Should().Be("233637DE");
     }
@@ -115,7 +117,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.OpenEnum("mediaplayer.source", rawInput));
         var wire = CastCommandTranslator.Translate(cmd, catalog);
         wire.Namespace.Should().Be(CastNamespaces.Receiver);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be("LAUNCH");
         root.GetProperty("appId").GetString().Should().Be("233637DE");
     }
@@ -142,7 +144,7 @@ public sealed class CastCommandTranslatorTests
         RequestId(seek).Should().Be(45);
 
         static int RequestId(CastWireCommand wire) =>
-            JsonDocument.Parse(wire.Json).RootElement.GetProperty("requestId").GetInt32();
+            JsonElement.Parse(wire.Json).GetProperty("requestId").GetInt32();
     }
 
     [Theory]
@@ -154,7 +156,7 @@ public sealed class CastCommandTranslatorTests
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.volume", inputPct));
         var wire = CastCommandTranslator.Translate(cmd, Apps);
         wire.Namespace.Should().Be(CastNamespaces.Receiver);
-        var root = JsonDocument.Parse(wire.Json).RootElement;
+        var root = JsonElement.Parse(wire.Json);
         root.GetProperty("type").GetString().Should().Be("SET_VOLUME");
         root.GetProperty("volume").GetProperty("level").GetDouble().Should().BeApproximately(expectedLevel, 1e-9);
     }

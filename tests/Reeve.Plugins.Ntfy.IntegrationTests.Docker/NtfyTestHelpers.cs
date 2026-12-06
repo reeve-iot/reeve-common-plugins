@@ -22,7 +22,7 @@ internal static class NtfySubscriber
         response.EnsureSuccessStatusCode();
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         return body.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => JsonDocument.Parse(line).RootElement.Clone())
+            .Select(line => JsonElement.Parse(line))
             .Where(e => e.GetProperty("event").GetString() == "message")
             .ToList();
     }

@@ -6,7 +6,7 @@ public sealed class NtfySettingsTests
 {
     private static (NtfySettings? Settings, string? Error) Parse(Dictionary<string, string> config)
     {
-        NtfySettings.TryParse(config, out var settings, out var error);
+        _ = NtfySettings.TryParse(config, out var settings, out var error);
         return (settings, error);
     }
 

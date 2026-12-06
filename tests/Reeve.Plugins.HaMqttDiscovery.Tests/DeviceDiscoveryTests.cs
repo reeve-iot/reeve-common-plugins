@@ -42,7 +42,7 @@ public sealed class DeviceDiscoveryTests
 
         await harness.Plugin.ProcessMessageAsync(ConfigTopic, TemperatureOnly, retained: false, default);
 
-        var sensor = harness.Discovered.Last().Should().BeOfType<DiscoveredSensorDevice>().Subject;
+        var sensor = harness.Discovered[^1].Should().BeOfType<DiscoveredSensorDevice>().Subject;
         sensor.Temperature.Should().NotBeNull();
         sensor.Humidity.Should().BeNull("the humidity component was removed from the device config");
     }
@@ -55,7 +55,7 @@ public sealed class DeviceDiscoveryTests
 
         await harness.Plugin.ProcessMessageAsync(ConfigTopic, TemperatureOnly.Replace(""","h":{"p":"sensor"}""", "", StringComparison.Ordinal), retained: false, default);
 
-        harness.Discovered.Last().Should().BeOfType<DiscoveredSensorDevice>().Which.Humidity.Should().BeNull();
+        harness.Discovered[^1].Should().BeOfType<DiscoveredSensorDevice>().Which.Humidity.Should().BeNull();
     }
 
     [Fact]

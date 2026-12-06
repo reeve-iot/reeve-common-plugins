@@ -4,10 +4,9 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ObjectStorageNodeKeyStore
+internal sealed partial class ObjectStorageNodeKeyStore
 {
     private const string KeyPrefix = "api-key/";
-    private static readonly Regex StorageSegmentRegex = new("[^a-z0-9._-]", RegexOptions.Compiled);
 
     private readonly IObjectStorage? storage;
     private readonly ILogger logger;
@@ -127,10 +126,13 @@ internal sealed class ObjectStorageNodeKeyStore
     private readonly record struct CachedKey(long Version, byte[]? Key);
 
     internal static string Normalize(string nodeId) =>
-        NoDotSegment(StorageSegmentRegex.Replace(nodeId.Trim().ToLowerInvariant(), "_"));
+        NoDotSegment(StorageSegmentRegex().Replace(nodeId.Trim().ToLowerInvariant(), "_"));
 
     // "." and ".." would address the parent prefix in a key-path store.
     private static string NoDotSegment(string segment) => segment is "." or ".." ? segment.Replace('.', '_') : segment;
+
+    [GeneratedRegex("[^a-z0-9._-]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex StorageSegmentRegex();
 }
 
 internal sealed class ApiKeyUnavailableException(string message) : Exception(message);

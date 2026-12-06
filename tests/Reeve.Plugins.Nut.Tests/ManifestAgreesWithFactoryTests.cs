@@ -16,7 +16,7 @@ public class ManifestAgreesWithFactoryTests
         }
 
         File.Exists(path).Should().BeTrue("the manifest must be findable at '{0}'", path);
-        return JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+        return JsonElement.Parse(File.ReadAllText(path));
     }
 
     [Fact]
