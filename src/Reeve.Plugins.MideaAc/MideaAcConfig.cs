@@ -170,7 +170,7 @@ public sealed class MideaAcConfig
             if (seconds < MinPollSeconds)
             {
                 logger?.LogWarning(
-                    "PollIntervalSeconds={Requested} is below the device floor of {Floor}s and was raised to {Floor}s. " +
+                    "PollIntervalSeconds={Requested} is below the device floor of {Floor}s and was raised to {RaisedTo}s. " +
                     "Polling a Midea WiFi module faster than that drops it off the network until it is power-cycled.",
                     seconds, MinPollSeconds, MinPollSeconds);
                 seconds = MinPollSeconds;

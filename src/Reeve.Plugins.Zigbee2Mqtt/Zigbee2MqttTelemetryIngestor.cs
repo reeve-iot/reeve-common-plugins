@@ -89,7 +89,7 @@ public sealed partial class Zigbee2MqttPlugin
         }
     }
 
-    private JsonNode BuildZ2MDeviceElement(DiscoveredDeviceMessage message)
+    private JsonObject BuildZ2MDeviceElement(DiscoveredDeviceMessage message)
     {
         var raw = TryExtractRawZ2MDeviceNode(message);
         if (raw is not null)

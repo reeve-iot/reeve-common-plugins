@@ -43,7 +43,7 @@ internal sealed class FakeNtfyServer : HttpMessageHandler
 
 internal sealed record RecordedRequest(HttpMethod Method, Uri Uri, string? Authorization, string? Body)
 {
-    public JsonElement Json => JsonDocument.Parse(Body!).RootElement;
+    public JsonElement Json => JsonElement.Parse(Body!);
 
     public bool Has(string property) => Json.TryGetProperty(property, out _);
 

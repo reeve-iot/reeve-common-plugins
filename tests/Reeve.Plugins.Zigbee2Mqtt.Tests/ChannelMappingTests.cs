@@ -154,7 +154,7 @@ public sealed class ChannelMappingTests
             """);
 
         d.Channels.Select(c => c.StateKey).Should().Equal("state_l1", "state_l2");
-        d.UnmappedProperties.Select(p => p.Key).Should().Contain("state_reversal");
+        d.UnmappedProperties!.Select(p => p.Key).Should().Contain("state_reversal");
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed class ChannelMappingTests
             """);
 
         d.Channels.Select(c => c.StateKey).Should().Equal("state");
-        d.UnmappedProperties.Select(p => p.Key).Should().Contain("auto_lock");
+        d.UnmappedProperties!.Select(p => p.Key).Should().Contain("auto_lock");
     }
 
     [Fact]

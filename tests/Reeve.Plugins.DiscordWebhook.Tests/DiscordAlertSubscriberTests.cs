@@ -277,7 +277,7 @@ public sealed class DiscordAlertSubscriberTests
         Instance();
         var provider = new GrantScopedActivationProvider(Host(new FakeSettings(configs), new FakeEgress(discord)));
 
-        var subscriber = (DiscordAlertSubscriber)ActivatorUtilities.CreateInstance(provider, typeof(DiscordAlertSubscriber));
+        var subscriber = ActivatorUtilities.CreateInstance<DiscordAlertSubscriber>(provider);
         await Raise(subscriber, Alert());
 
         discord.Requests.Should().HaveCount(1);
@@ -341,7 +341,7 @@ public sealed class DiscordAlertSubscriberTests
 
     private sealed record Posted(Uri Uri, string Body)
     {
-        public JsonElement Embed => JsonDocument.Parse(Body).RootElement.GetProperty("embeds")[0];
+        public JsonElement Embed => JsonElement.Parse(Body).GetProperty("embeds")[0];
     }
 
     private sealed class FakeEgress(HttpMessageHandler handler) : IHttpEgress

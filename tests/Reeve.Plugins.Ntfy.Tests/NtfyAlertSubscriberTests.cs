@@ -120,7 +120,7 @@ public sealed class NtfyAlertSubscriberTests
     public async Task An_instance_in_its_own_load_context_receives_alerts()
     {
         var isolated = InstanceInOwnContext(Config.Valid((NtfySettings.TopicKey, "isolated")));
-        isolated.Plugin.GetType().Should().NotBe(typeof(NtfyPlugin), "the test needs a genuinely foreign type");
+        isolated.Plugin.GetType().Should().NotBe<NtfyPlugin>("the test needs a genuinely foreign type");
         running.Add(isolated);
         configs[isolated.Id] = Config.Valid((NtfySettings.TopicKey, "isolated"));
 
@@ -212,7 +212,7 @@ public sealed class NtfyAlertSubscriberTests
         Instance();
         var provider = new GrantScopedActivationProvider(Host(new FakeSettings(configs)));
 
-        var subscriber = (NtfyAlertSubscriber)ActivatorUtilities.CreateInstance(provider, typeof(NtfyAlertSubscriber));
+        var subscriber = ActivatorUtilities.CreateInstance<NtfyAlertSubscriber>(provider);
         await Raise(subscriber, Alert());
 
         server.Requests.Should().HaveCount(1);

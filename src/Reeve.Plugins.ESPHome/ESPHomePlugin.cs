@@ -328,7 +328,7 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
 
         var result = new List<StaticHost>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var entries = raw.Split(new[] { '\n', '\r', ',', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var entries = raw.Split(HostListSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         foreach (var entry in entries)
         {
             if (!TryParseHostPort(entry, out var host, out var port))
@@ -344,6 +344,8 @@ public sealed class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnost
 
         return result;
     }
+
+    private static readonly char[] HostListSeparators = { '\n', '\r', ',', ';' };
 
     private static bool TryParseHostPort(string entry, out string host, out int port)
     {
@@ -1362,7 +1364,7 @@ internal sealed class DeviceConnection : IAsyncDisposable
 
     private static string? GetObjectId(IMessage entity) => ESPHomeDiscoveryMapper.GetObjectId(entity);
 
-    private static object? GetStateValue(IMessage entity, IMessage state) => ESPHomeStateValues.From(entity, state);
+    private static Dictionary<string, object?>? GetStateValue(IMessage entity, IMessage state) => ESPHomeStateValues.From(entity, state);
 
     public async Task SendSwitchChannelCommandAsync(string commandName, string payloadJson, CancellationToken ct)
     {

@@ -2,6 +2,8 @@ using AwesomeAssertions;
 using Reeve.Plugins.Cast;
 using Xunit;
 
+namespace Reeve.Plugins.Cast.Tests;
+
 public sealed class CastStateMapperTests
 {
     private const string Receiver = """

@@ -108,7 +108,7 @@ public class RtspCameraPluginPtzTests
         var host = new FakePluginHostServices();
         var camera = new FakeOnvifCamera { Absolute = true, Hold = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         await using var plugin = await Start(camera, host);
-        await WaitUntil(() => camera.Requests.Any(), "the camera is being asked");
+        await WaitUntil(() => camera.Requests.Count > 0, "the camera is being asked");
 
         await plugin.TriggerResyncAsync(CancellationToken.None);
 

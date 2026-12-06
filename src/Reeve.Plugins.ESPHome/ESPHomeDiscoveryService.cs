@@ -55,7 +55,7 @@ public sealed class ESPHomeDiscoveryService
 
         logger.LogInformation("Discovered ESPHome device: {Name} at {IP}:{Port}", SanitizeName(host.DisplayName), ip, port);
 
-        var properties = service?.Properties.FirstOrDefault() ?? new Dictionary<string, string>();
+        var properties = (service?.Properties.Count > 0 ? service.Properties[0] : null) ?? new Dictionary<string, string>();
 
         properties.TryGetValue("mac", out var mac);
         properties.TryGetValue("version", out var version);

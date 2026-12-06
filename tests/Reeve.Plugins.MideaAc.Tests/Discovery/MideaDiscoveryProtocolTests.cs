@@ -45,7 +45,7 @@ public class MideaDiscoveryProtocolTests
     {
         var vector = GoldenVectors.DiscoveryReply.Single();
 
-        MideaDiscoveryProtocol.TryParseReply(vector.Bytes, out var device, out _);
+        _ = MideaDiscoveryProtocol.TryParseReply(vector.Bytes, out var device, out _);
 
         device!.Ssid.Split('_')[1].Should().BeEquivalentTo("ac");
         device.DeviceType.Should().Be(0xAC, "'ac' read as hex is the appliance type");
@@ -72,10 +72,10 @@ public class MideaDiscoveryProtocolTests
 
         for (var length = 0; length < full.Length; length++)
         {
-            var act = () => MideaDiscoveryProtocol.TryParseReply(full[..length], out _, out _);
+            var act = () => MideaDiscoveryProtocol.TryParseReply(full.AsSpan(..length), out _, out _);
 
             act.Should().NotThrow("truncation at {0} bytes must be handled, not thrown", length);
-            MideaDiscoveryProtocol.TryParseReply(full[..length], out var device, out var error)
+            MideaDiscoveryProtocol.TryParseReply(full.AsSpan(..length), out var device, out var error)
                 .Should().BeFalse("a {0}-byte prefix is not a complete reply", length);
             device.Should().BeNull();
             error.Should().NotBeNullOrWhiteSpace();

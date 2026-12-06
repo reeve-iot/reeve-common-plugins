@@ -41,7 +41,7 @@ public static class ESPHomeStateParser
 
             var payload = new VendorPayload(document.RootElement);
 
-            var canonical = discovered switch
+            CanonicalDevice? canonical = discovered switch
             {
                 DiscoveredLightDevice light => ParseLight(light, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
                 DiscoveredSwitchDevice sw => ParseSwitch(sw, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
@@ -64,7 +64,7 @@ public static class ESPHomeStateParser
         }
     }
 
-    private static CanonicalDevice ParseLight(
+    private static LightDevice ParseLight(
         DiscoveredLightDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var builder = CanonicalDeviceBuilder.Light(id, sourceId, friendlyName).Online(online).LastUpdated(ts);
@@ -106,7 +106,7 @@ public static class ESPHomeStateParser
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
     }
 
-    private static CanonicalDevice ParseClimate(
+    private static ClimateDevice ParseClimate(
         DiscoveredClimateDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var builder = CanonicalDeviceBuilder.Climate(id, sourceId, friendlyName).Online(online).LastUpdated(ts);
@@ -136,7 +136,7 @@ public static class ESPHomeStateParser
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
     }
 
-    private static CanonicalDevice ParseLock(
+    private static LockDevice ParseLock(
         DiscoveredLockDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var raw = p.GetString(d.LockState.StateKey);
@@ -148,7 +148,7 @@ public static class ESPHomeStateParser
             MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseSwitch(
+    private static SwitchDevice ParseSwitch(
         DiscoveredSwitchDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var channels = d.Channels
@@ -162,7 +162,7 @@ public static class ESPHomeStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseSensor(
+    private static SensorDevice ParseSensor(
         DiscoveredSensorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var energy = PowerMetricConverters.EnergyToWattHours(
@@ -206,7 +206,7 @@ public static class ESPHomeStateParser
             GasDetected: d.GasDetected is { } gas ? p.GetToggle(gas.StateKey) : null);
     }
 
-    private static CanonicalDevice ParseSmokeCo(
+    private static SmokeCoDetectorDevice ParseSmokeCo(
         DiscoveredSmokeCoDetectorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var smoke = d.Smoke is { } sm ? p.GetToggle(sm.StateKey) : null;
@@ -226,7 +226,7 @@ public static class ESPHomeStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseGasDetector(
+    private static GasDetectorDevice ParseGasDetector(
         DiscoveredGasDetectorDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var gas = d.GasDetected is { } g ? p.GetToggle(g.StateKey) : null;
@@ -244,7 +244,7 @@ public static class ESPHomeStateParser
             UnmappedProperties: MapUnmappedOrNull(d.UnmappedProperties, p));
     }
 
-    private static CanonicalDevice ParseFan(
+    private static FanDevice ParseFan(
         DiscoveredFanDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var isOn = p.GetToggle(d.State.StateKey) ?? false;
@@ -260,7 +260,7 @@ public static class ESPHomeStateParser
             PresetMode: d.PresetMode is { } preset ? p.GetString(preset.StateKey) : null);
     }
 
-    private static CanonicalDevice ParseCover(
+    private static CoverDevice ParseCover(
         DiscoveredCoverDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var position = Percent(p, d.Position.StateKey);

@@ -39,12 +39,12 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
         InstanceActionContext context,
         CancellationToken cancellationToken) => stepId switch
     {
-        StepIntro => Task.FromResult(HandleIntro()),
+        StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
         StepForm => HandleFormAsync(answers, context, cancellationToken),
         _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
     };
 
-    private static ConfigFlowResult HandleIntro()
+    private static ConfigFlowResult.NextStep HandleIntro()
     {
         var nodeField = new PluginConfigField(
             FieldNode, "Node id", PluginConfigFieldType.Text,

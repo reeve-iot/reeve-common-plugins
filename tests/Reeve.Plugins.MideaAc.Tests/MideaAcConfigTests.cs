@@ -244,7 +244,7 @@ public class MideaAcConfigTests
         var cfg = MideaAcConfig.Parse(c, logger);
 
         cfg.PollInterval.Should().Be(TimeSpan.FromSeconds(MideaAcConfig.MinPollSeconds));
-        logger.ReceivedWithAnyArgs(1).Log(default, default, default!, default, default!);
+        logger.ReceivedCalls().Where(call => call.GetMethodInfo().Name == nameof(ILogger.Log)).Should().ContainSingle();
     }
 
     [Fact]

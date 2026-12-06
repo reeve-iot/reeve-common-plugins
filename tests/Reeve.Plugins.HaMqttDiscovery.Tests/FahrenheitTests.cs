@@ -31,7 +31,7 @@ public sealed class FahrenheitTests
         var harness = await PluginHarness.StartAsync();
         await harness.Plugin.ProcessMessageAsync("homeassistant/climate/hall/config", FahrenheitThermostat, retained: false, default);
 
-        var target = harness.Discovered.Last().Should().BeOfType<DiscoveredClimateDevice>().Which.TargetTemperature!;
+        var target = harness.Discovered[^1].Should().BeOfType<DiscoveredClimateDevice>().Which.TargetTemperature!;
         target.MinValue.Should().BeApproximately(7.2, 0.001);
         target.MaxValue.Should().BeApproximately(35, 0.001);
     }

@@ -60,7 +60,7 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
         };
     }
 
-    private static ConfigFlowResult HandleInfoStep()
+    private static ConfigFlowResult.NextStep HandleInfoStep()
     {
         return new ConfigFlowResult.NextStep(ConfigFlowStep.Form(
             id: "step-form",

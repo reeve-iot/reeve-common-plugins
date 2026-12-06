@@ -5,8 +5,9 @@ using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Cast;
-using Reeve.Plugins.Cast.Tests;
 using Xunit;
+
+namespace Reeve.Plugins.Cast.Tests;
 
 public sealed class CastPluginTests
 {
@@ -89,7 +90,7 @@ public sealed class CastPluginTests
             "media PLAY reaching mock");
 
         var play = receiver.ReceivedMessages.First(m => m.Namespace == CastNamespaces.Media && TypeOf(m.PayloadUtf8) == "PLAY");
-        var root = JsonDocument.Parse(play.PayloadUtf8).RootElement;
+        var root = JsonElement.Parse(play.PayloadUtf8);
         root.TryGetProperty("mediaSessionId", out var sid).Should().BeTrue(
             "real Cast receivers reject media session commands that omit mediaSessionId");
         sid.GetInt32().Should().Be(1, "the active media session id from MEDIA_STATUS");

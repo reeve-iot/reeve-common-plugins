@@ -5,15 +5,18 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ESPHomeSetBindkeyActionFlow : IInstanceActionFlow
+internal sealed partial class ESPHomeSetBindkeyActionFlow : IInstanceActionFlow
 {
     internal const string StepIntro = "set-bindkey-intro";
     internal const string StepForm = "set-bindkey-form";
     internal const string FieldMac = "Mac";
     internal const string FieldBindkey = "Bindkey";
 
-    private static readonly Regex MacRegex = new("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.Compiled);
-    private static readonly Regex BindkeyRegex = new("^[0-9A-Fa-f]{32}$", RegexOptions.Compiled);
+    [GeneratedRegex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MacRegex();
+
+    [GeneratedRegex("^[0-9A-Fa-f]{32}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BindkeyRegex();
 
     private readonly ObjectStorageBindkeyStore store;
 
@@ -37,12 +40,12 @@ internal sealed class ESPHomeSetBindkeyActionFlow : IInstanceActionFlow
         InstanceActionContext context,
         CancellationToken cancellationToken) => stepId switch
     {
-        StepIntro => Task.FromResult(HandleIntro()),
+        StepIntro => Task.FromResult<ConfigFlowResult>(HandleIntro()),
         StepForm => HandleFormAsync(answers, context, cancellationToken),
         _ => Task.FromResult<ConfigFlowResult>(new ConfigFlowResult.Error($"Unknown action flow step '{stepId}'.")),
     };
 
-    private static ConfigFlowResult HandleIntro()
+    private static ConfigFlowResult.NextStep HandleIntro()
     {
         var macField = new PluginConfigField(
             FieldMac, "Device MAC address", PluginConfigFieldType.Text,
@@ -63,13 +66,13 @@ internal sealed class ESPHomeSetBindkeyActionFlow : IInstanceActionFlow
         IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken ct)
     {
         var macRaw = answers.TryGetValue(FieldMac, out var m) ? m?.ToString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(macRaw) || !MacRegex.IsMatch(macRaw))
+        if (string.IsNullOrWhiteSpace(macRaw) || !MacRegex().IsMatch(macRaw))
         {
             return new ConfigFlowResult.Retry("Enter a valid device MAC address (six colon-separated hex bytes, e.g. AA:BB:CC:DD:EE:FF).");
         }
 
         var bindkeyRaw = answers.TryGetValue(FieldBindkey, out var bk) ? bk?.ToString()?.Trim() : null;
-        if (string.IsNullOrWhiteSpace(bindkeyRaw) || !BindkeyRegex.IsMatch(bindkeyRaw))
+        if (string.IsNullOrWhiteSpace(bindkeyRaw) || !BindkeyRegex().IsMatch(bindkeyRaw))
         {
             return new ConfigFlowResult.Retry("The bindkey must be exactly 32 hexadecimal characters (16 bytes).");
         }

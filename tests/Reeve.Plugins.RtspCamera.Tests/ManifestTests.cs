@@ -11,7 +11,7 @@ public class ManifestTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "reeve-plugin.json");
         File.Exists(path).Should().BeTrue(because: $"the manifest must be copied to the build output ({path})");
-        return JsonDocument.Parse(File.ReadAllText(path)).RootElement;
+        return JsonElement.Parse(File.ReadAllText(path));
     }
 
     [Fact]
