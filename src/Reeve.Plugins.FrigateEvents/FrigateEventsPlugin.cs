@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.Plugins.FrigateEvents.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Reeve.Plugins.FrigateEvents.Frigate;
 
 namespace Reeve.Plugins.FrigateEvents;

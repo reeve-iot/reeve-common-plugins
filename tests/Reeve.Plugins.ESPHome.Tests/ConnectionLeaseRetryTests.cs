@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Reeve.Plugins.Shared;
 using Xunit;
 
 namespace Reeve.Plugins.ESPHome.Tests;

@@ -1,7 +1,7 @@
 using Reeve.PluginAbstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
 

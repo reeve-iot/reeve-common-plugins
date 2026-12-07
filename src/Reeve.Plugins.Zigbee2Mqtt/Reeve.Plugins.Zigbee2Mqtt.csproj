@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)../Shared/ColorSpace.cs" Link="Shared/ColorSpace.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/Mqtt/MqttModels.cs" Link="Shared/Mqtt/MqttModels.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/Mqtt/MqttNetBroker.cs" Link="Shared/Mqtt/MqttNetBroker.cs" />
   </ItemGroup>
 
 </Project>

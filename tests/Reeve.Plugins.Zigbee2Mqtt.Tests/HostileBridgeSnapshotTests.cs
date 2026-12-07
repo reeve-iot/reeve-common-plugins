@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;

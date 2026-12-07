@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
-namespace Reeve.Plugins.DLNA;
+namespace Reeve.Plugins.Shared;
 
 internal sealed partial class ConnectionLeaseRetry<TTarget>
 {

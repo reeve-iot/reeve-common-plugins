@@ -1,4 +1,4 @@
-namespace Reeve.Plugins.Zigbee2Mqtt.Mqtt;
+namespace Reeve.Plugins.Shared.Mqtt;
 
 internal enum MqttReliability
 {

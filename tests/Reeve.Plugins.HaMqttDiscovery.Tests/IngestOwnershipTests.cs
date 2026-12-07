@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.Plugins.HaMqttDiscovery.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;

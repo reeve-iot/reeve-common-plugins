@@ -1,6 +1,6 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.Plugins.HaMqttDiscovery.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
 

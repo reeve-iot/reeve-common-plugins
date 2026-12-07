@@ -1,4 +1,4 @@
-using Reeve.Plugins.HaMqttDiscovery.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using System.Diagnostics;
 using System.Text;
 using Reeve.Contracts.Devices.Canonical;

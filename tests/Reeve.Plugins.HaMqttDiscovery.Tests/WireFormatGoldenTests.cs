@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
-using Reeve.Plugins.HaMqttDiscovery.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 using Xunit;
 

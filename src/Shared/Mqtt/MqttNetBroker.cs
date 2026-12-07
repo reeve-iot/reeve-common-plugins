@@ -9,7 +9,7 @@ using MQTTnet.Formatter;
 using MQTTnet.Protocol;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Plugins.HaMqttDiscovery.Mqtt;
+namespace Reeve.Plugins.Shared.Mqtt;
 
 internal sealed class MqttNetBroker(IPluginHostServices host, Guid instanceId) : IMqttBroker
 {

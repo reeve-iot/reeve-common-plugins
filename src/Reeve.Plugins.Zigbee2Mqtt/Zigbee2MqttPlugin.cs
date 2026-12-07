@@ -7,7 +7,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Diagnostics;
-using Reeve.Plugins.Zigbee2Mqtt.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Reeve.PluginAuthoring.Units;
 using Reeve.PluginAuthoring.Values;
 
