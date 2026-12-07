@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/ConnectionLeaseRetry.cs" Link="Shared/ConnectionLeaseRetry.cs" />
   </ItemGroup>
 
 </Project>

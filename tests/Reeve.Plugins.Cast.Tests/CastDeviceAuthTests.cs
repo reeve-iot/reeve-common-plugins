@@ -20,8 +20,9 @@ public sealed class CastDeviceAuthTests
 
         await client.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => client.IsConnected, "the certified device to be connected");
+        await WaitUntilAsync(() => receiver.ReceivedMessages.Any(m => m.Namespace == ConnectionNamespace),
+            "the certified device to receive CONNECT");
 
-        receiver.ReceivedMessages.Should().Contain(m => m.Namespace == ConnectionNamespace);
         logger.Warnings.Should().BeEmpty();
     }
 
@@ -60,8 +61,8 @@ public sealed class CastDeviceAuthTests
 
         await client.StartAsync(CancellationToken.None);
         await WaitUntilAsync(() => client.IsConnected, "the unverified device to be connected");
-
-        receiver.ReceivedMessages.Should().Contain(m => m.Namespace == ConnectionNamespace);
+        await WaitUntilAsync(() => receiver.ReceivedMessages.Any(m => m.Namespace == ConnectionNamespace),
+            "the unverified device to receive CONNECT");
     }
 
     [Theory]

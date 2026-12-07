@@ -1,4 +1,4 @@
-using Reeve.Plugins.FrigateEvents.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.FrigateEvents.Frigate.Tests;
 

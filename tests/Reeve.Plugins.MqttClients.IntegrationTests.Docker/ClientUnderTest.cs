@@ -1,8 +1,12 @@
+extern alias Z2mPlugin;
+extern alias HaPlugin;
+extern alias FrigatePlugin;
+
 using Microsoft.Extensions.Logging.Abstractions;
 using MQTTnet;
-using Z2m = Reeve.Plugins.Zigbee2Mqtt.Mqtt;
-using Ha = Reeve.Plugins.HaMqttDiscovery.Mqtt;
-using Frigate = Reeve.Plugins.FrigateEvents.Mqtt;
+using Z2m = Z2mPlugin::Reeve.Plugins.Shared.Mqtt;
+using Ha = HaPlugin::Reeve.Plugins.Shared.Mqtt;
+using Frigate = FrigatePlugin::Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.MqttClients.IntegrationTests;
 

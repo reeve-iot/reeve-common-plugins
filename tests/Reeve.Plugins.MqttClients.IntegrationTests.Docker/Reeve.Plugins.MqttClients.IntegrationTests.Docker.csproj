@@ -17,9 +17,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Reeve.Plugins.Zigbee2Mqtt\Reeve.Plugins.Zigbee2Mqtt.csproj" />
-    <ProjectReference Include="..\..\src\Reeve.Plugins.HaMqttDiscovery\Reeve.Plugins.HaMqttDiscovery.csproj" />
-    <ProjectReference Include="..\..\src\Reeve.Plugins.FrigateEvents\Reeve.Plugins.FrigateEvents.csproj" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.Zigbee2Mqtt\Reeve.Plugins.Zigbee2Mqtt.csproj" Aliases="Z2mPlugin" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.HaMqttDiscovery\Reeve.Plugins.HaMqttDiscovery.csproj" Aliases="HaPlugin" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.FrigateEvents\Reeve.Plugins.FrigateEvents.csproj" Aliases="FrigatePlugin" />
     <PackageReference Include="Reeve.PluginAbstractions" />
   </ItemGroup>
 

@@ -2,7 +2,7 @@ using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
-using Reeve.Plugins.FrigateEvents.Mqtt;
+using Reeve.Plugins.Shared.Mqtt;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.FrigateEvents.Frigate;
 using Reeve.Plugins.FrigateEvents.Frigate.Tests;
