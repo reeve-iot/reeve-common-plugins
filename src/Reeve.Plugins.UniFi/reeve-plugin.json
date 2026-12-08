@@ -6,7 +6,7 @@
   "dllAssetName": "Reeve.Plugins.UniFi.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input" ],
-  "minBackendVersion": "1.1.0",
+  "minSdkVersion": "1.4.0",
   "permissions": [
     { "code": "http.outbound", "required": true }
   ],

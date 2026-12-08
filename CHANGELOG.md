@@ -9,6 +9,11 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-08
+
+Built on Reeve SDK 1.4.0 and signed with the new ML-DSA-65 publisher key. Every plugin needs a Reeve host with
+SDK 1.4.0 support.
+
 ### Added
 
 - Cast: devices are authenticated with the Cast device-auth challenge, against Google's Cast root certificates,
@@ -17,6 +22,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ### Changed
 
+- Every plugin declares `minSdkVersion` 1.4.0 in place of `minBackendVersion`, is built against the Reeve SDK 1.4.0
+  packages and is packed with `Reeve.PluginDev` 1.4.0.
+- The release workflow signs on `ubuntu-26.04`, checks the key against the ML-DSA-65 publisher key and requires
+  every packed build to carry the committed `minSdkVersion`.
 - ESPHome: a Bluetooth proxy is subscribed to raw BLE advertisements only. A proxy on ESPHome older than 2023.6
   cannot send them; it is no longer subscribed and logs a warning instead.
 - Cast and ESPHome: work done for a received message, such as reporting state or discovery, stops with the

@@ -10,7 +10,7 @@ One instance is one discovery prefix on one broker.
 
 ## Requirements
 
-- Reeve 1.1.0 or later.
+- A Reeve host with Reeve SDK 1.4.0 support.
 - An MQTT broker that the devices publish to, reachable from every Reeve backend replica at the address in
   `Host`. A loopback address such as `localhost` names the replica itself.
 - Devices with discovery enabled, publishing under the same prefix as `DiscoveryPrefix`.

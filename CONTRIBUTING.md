@@ -84,11 +84,13 @@ runtime. Keep these in step:
 at runtime: host lists, replicas, load contexts, state and source time.
 
 Package versions live only in `Directory.Packages.props`; do not set one in a plugin project. The Reeve SDK packages
-share `<ReeveSdkVersion>`, and the workflow contracts have `<ReeveWorkflowVersion>`. `reeve-plugindev pack` derives
-each build's `minBackendVersion` from the resolved `Reeve.PluginAbstractions`, so raising the SDK version raises the
-lowest backend the plugin installs on, and nothing fails in CI when that happens. Canonical tokens from
-`Reeve.Contracts` are `const string` values compiled into the plugin: when a Reeve release changes one, move the SDK
-version and release the affected plugins again.
+share `<ReeveSdkVersion>` (including `Reeve.PluginAuthoring.TestKit`), `Reeve.Ble.Decoding` has
+`<ReeveBleDecodingVersion>`, and the workflow contracts have `<ReeveWorkflowVersion>`. `reeve-plugindev pack` stamps
+each build's `minSdkVersion` as the higher of the committed value and the resolved `Reeve.PluginAbstractions`, so
+raising the SDK version raises the lowest host the plugin installs on. Move the pin and the `minSdkVersion` of every
+manifest together: the release fails its floor check when a build's `minSdkVersion` differs from the committed one.
+Canonical tokens from `Reeve.Contracts` are `const string` values compiled into the plugin: when a Reeve release
+changes one, move the SDK version and release the affected plugins again.
 
 ## Adding a plugin
 
@@ -134,12 +136,12 @@ tags at once: GitHub starts no workflow for a push that carries more.
 The release workflow (`.github/workflows/release.yml`) then:
 
 1. Runs the full CI.
-2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key, as
-   `--signed-by reeve`. Since `Reeve.PluginDev` 1.1.0 the signature covers a digest of every file in the build
-   (`reeve-build-v1:`), not only the entry DLL, which Reeve 1.1.0 verifies. A release without that key fails; there
-   are no unsigned releases. The packed manifest carries a `declared` section that `pack` writes from the built
-   assembly (the factory, the workflow blocks and the alert subscribers); the source manifest never has one, and the
-   release fails when the packed manifest lacks it.
+2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key
+   (ML-DSA-65), as `--signed-by reeve`. The signature covers a digest of every file in the build
+   (`reeve-build-v1:`), not only the entry DLL. A release without that key fails; there are no unsigned
+   releases. The packed manifest carries a `declared` section that `pack` writes from the built assembly (the
+   factory, the workflow blocks and the alert subscribers); the source manifest never has one, and the release fails
+   when the packed manifest lacks it.
 3. Pushes each plugin to `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:X.Y.Z` with oras. The config blob
    (`application/vnd.reeve.plugin.config.v1+json`) is the packed `reeve-plugin.json`, and the layer
    (`application/vnd.reeve.plugin.layer.v1.tar`) holds `net11.0/` with the plugin assembly, its dependencies and its
@@ -170,7 +172,7 @@ test fixtures are bumped by hand.
 A fork cannot sign with the official key. To build a plugin artifact yourself, pack it unsigned:
 
 ```bash
-dotnet tool install --global Reeve.PluginDev --version 1.3.0
+dotnet tool install --global Reeve.PluginDev --version 1.4.0
 reeve-plugindev pack --project src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj \
     --manifest src/Reeve.Plugins.Nut/reeve-plugin.json --out pack-out --version 1.0.0 --unsigned
 ```

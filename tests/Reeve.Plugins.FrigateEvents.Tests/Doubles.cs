@@ -1,4 +1,5 @@
 using Reeve.Contracts;
+using Reeve.Contracts.Devices;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Shared.Mqtt;
@@ -100,9 +101,9 @@ internal sealed class FakeSwitchOwnership : IPluginConnectionOwnership
 
 internal sealed class FakeDevices : IDeviceReadAccess
 {
-    private readonly TypedDeviceDetailResponse? _device;
+    private readonly DeviceDetail? _device;
 
-    private FakeDevices(TypedDeviceDetailResponse? device) => _device = device;
+    private FakeDevices(DeviceDetail? device) => _device = device;
 
     public static FakeDevices Empty() => new(null);
 
@@ -112,26 +113,61 @@ internal sealed class FakeDevices : IDeviceReadAccess
         string deviceType = "Camera")
     {
         var id = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
-        return new FakeDevices(new TypedDeviceDetailResponse(
-            id, sourceId, "Terrace", deviceType, "Online",
-            null, null, null, null, null, null, null, "fresh", null, false,
-            Array.Empty<DeviceCapabilityResponse>(),
-            new EffectiveDeviceAccessResponse(id, true, true, "test", null),
-            Array.Empty<UnmappedPropertyResponse>(),
-            Array.Empty<DeviceCommandLogResponse>(),
-            PluginTypeId: pluginTypeId));
+        return new FakeDevices(new DeviceDetail
+        {
+            Id = id,
+            SourceId = sourceId,
+            FriendlyName = "Terrace",
+            DeviceType = deviceType,
+            Availability = "Online",
+            RoomId = null,
+            RoomName = null,
+            CategoryId = null,
+            CategoryKey = null,
+            CategoryName = null,
+            CapturedAtUtc = null,
+            LastSeenAtUtc = null,
+            Freshness = "fresh",
+            State = null,
+            IsControllable = false,
+            Capabilities = Array.Empty<DeviceCapability>(),
+            EffectiveAccess = new EffectiveDeviceAccess
+            {
+                DeviceId = id,
+                CanView = true,
+                CanControl = true,
+                ResolutionSource = "test",
+                OverrideMode = null,
+                IsTimeRestricted = false,
+                IsWithinAllowedWindow = true
+            },
+            UnmappedProperties = Array.Empty<DeviceUnmappedProperty>(),
+            RecentCommands = Array.Empty<DeviceCommandLogEntry>(),
+            AvailabilityDescriptor = null,
+            CanonicalState = null,
+            PluginTypeId = pluginTypeId,
+            PluginDisplayName = null,
+            LocationSubject = null,
+            FreshnessTtlSecondsOverride = null,
+            FreshnessTtlSecondsEffective = null,
+            RetiredAtUtc = null,
+            ReplacedByDeviceId = null,
+            ReplacedByFriendlyName = null,
+            ReplacementRemoved = false,
+            ExcludeFromAverageTemperature = false
+        });
     }
 
-    public Task<TypedDeviceDetailResponse?> GetDeviceAsync(Guid deviceId, CancellationToken ct)
+    public Task<DeviceDetail?> GetDeviceAsync(Guid deviceId, CancellationToken ct)
         => Task.FromResult(_device);
 
-    public Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesAsync(CancellationToken ct)
+    public Task<IReadOnlyCollection<DeviceSummary>> GetVisibleDevicesAsync(CancellationToken ct)
         => throw new NotSupportedException();
 
-    public Task<IReadOnlyCollection<TypedDeviceSummaryResponse>> GetVisibleDevicesForUserAsync(Guid userId, CancellationToken ct)
+    public Task<IReadOnlyCollection<DeviceSummary>> GetVisibleDevicesForUserAsync(Guid userId, CancellationToken ct)
         => throw new NotSupportedException();
 
-    public Task<IReadOnlyCollection<TypedDeviceDetailResponse>> GetVisibleDevicesForUserAsync(
+    public Task<IReadOnlyCollection<DeviceDetail>> GetVisibleDevicesForUserAsync(
         Guid userId, IReadOnlyCollection<Guid> deviceIds, CancellationToken ct)
         => throw new NotSupportedException();
 

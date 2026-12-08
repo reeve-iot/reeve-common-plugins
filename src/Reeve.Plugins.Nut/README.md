@@ -14,7 +14,7 @@ instances.
   become the one that connects. By default `upsd` listens on localhost only: add a `LISTEN` line for an address
   the backend can reach in `upsd.conf`, and open the port (3493 by default) in any firewall in between.
 - No NUT account. Reading variables needs no `upsd.users` entry, and the plugin never logs in.
-- Reeve 1.1.0 or later.
+- A Reeve host with Reeve SDK 1.4.0 support.
 
 ## Installation
 

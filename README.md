@@ -26,8 +26,8 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 ## Requirements
 
-Reeve 1.1.0 or later for releases built against the Reeve 1.1.0 SDK packages, which declare `minBackendVersion`
-1.1.0, so an older backend refuses to install them. The 1.0.0 releases require Reeve 1.0.0 or later.
+A Reeve host with Reeve SDK 1.4.0 support. Every build declares `minSdkVersion` 1.4.0, so an older host refuses to
+install it, and a host verifies only ML-DSA-65 signatures.
 
 ## Installation
 
@@ -39,8 +39,8 @@ registry reference `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>` (no t
 is published as `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:<version>`, for example
 `ghcr.io/reeve-iot/reeve-common-plugins/nut:1.0.0`.
 
-Every release is signed with the official `reeve` publisher key, which Reeve trusts out of the box, so an install
-shows as Verified. The [operations guide](docs/operations/README.md) covers permissions, configuration,
+Every release is signed (ML-DSA-65) with the official `reeve` publisher key, which Reeve trusts out of the box, so
+an install shows as Verified. The [operations guide](docs/operations/README.md) covers permissions, configuration,
 upgrades and troubleshooting.
 
 ## Building and testing
