@@ -3,8 +3,8 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
-    <ReeveSdkVersion>1.1.0</ReeveSdkVersion>
-    <ReeveTestKitVersion>1.1.0</ReeveTestKitVersion>
+    <ReeveSdkVersion>1.4.0</ReeveSdkVersion>
+    <ReeveBleDecodingVersion>1.3.0</ReeveBleDecodingVersion>
     <ReeveWorkflowVersion>1.2.0</ReeveWorkflowVersion>
   </PropertyGroup>
 
@@ -13,8 +13,8 @@
     <PackageVersion Include="ReeveWorkflow.Abstractions" Version="$(ReeveWorkflowVersion)" />
     <PackageVersion Include="Reeve.PluginAuthoring" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.Contracts" Version="$(ReeveSdkVersion)" />
-    <PackageVersion Include="Reeve.Ble.Decoding" Version="$(ReeveSdkVersion)" />
-    <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveTestKitVersion)" />
+    <PackageVersion Include="Reeve.Ble.Decoding" Version="$(ReeveBleDecodingVersion)" />
+    <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveSdkVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Plugin runtime dependencies">

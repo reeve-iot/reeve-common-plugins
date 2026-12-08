@@ -8,9 +8,9 @@ section for the rest.
 ### A plugin refuses to install on my Reeve
 
 **Cause.** The release needs a newer backend. Every build declares the lowest backend it accepts
-(`minBackendVersion`, refused as `incompatible_host_version`), and a build that references a newer Reeve SDK
-assembly than the backend provides is refused at pre-flight (`preflight_assembly_missing`). Every 1.0.0 release
-requires Reeve 1.0.0; releases built against the 1.1.0 SDK require Reeve 1.1.0.
+(`minSdkVersion`, refused as `incompatible_host_version`), and a build that references a newer Reeve SDK
+assembly than the backend provides is refused at pre-flight (`preflight_assembly_missing`). Every release is built against
+Reeve SDK 1.4.0 and requires a host with SDK 1.4.0 support.
 
 **Fix.** Upgrade Reeve.
 

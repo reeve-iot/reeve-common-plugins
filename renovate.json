@@ -27,7 +27,7 @@
       "groupName": "GitHub Actions"
     },
     {
-      "description": "The Reeve SDK and workflow packages are bumped by hand, together with the plugins' minBackendVersion.",
+      "description": "The Reeve SDK and workflow packages are bumped by hand, together with the plugins' minSdkVersion.",
       "matchPackageNames": [
         "/^Reeve\\./",
         "/^ReeveWorkflow\\./"
