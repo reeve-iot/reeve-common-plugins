@@ -87,9 +87,10 @@ Package versions live only in `Directory.Packages.props`; do not set one in a pl
 share `<ReeveSdkVersion>` (including `Reeve.PluginAuthoring.TestKit`), `Reeve.Ble.Decoding` has
 `<ReeveBleDecodingVersion>`, and the workflow contracts have `<ReeveWorkflowVersion>`. `reeve-plugindev pack` stamps
 each build's `minSdkVersion` as the higher of the committed value and the resolved `Reeve.PluginAbstractions`, so
-raising the SDK version raises the lowest host the plugin installs on, and nothing fails in CI when that happens. Canonical tokens from
-`Reeve.Contracts` are `const string` values compiled into the plugin: when a Reeve release changes one, move the SDK
-version and release the affected plugins again.
+raising the SDK version raises the lowest host the plugin installs on. Move the pin and the `minSdkVersion` of every
+manifest together: the release fails its floor check when a build's `minSdkVersion` differs from the committed one.
+Canonical tokens from `Reeve.Contracts` are `const string` values compiled into the plugin: when a Reeve release
+changes one, move the SDK version and release the affected plugins again.
 
 ## Adding a plugin
 
@@ -135,9 +136,9 @@ tags at once: GitHub starts no workflow for a push that carries more.
 The release workflow (`.github/workflows/release.yml`) then:
 
 1. Runs the full CI.
-2. Packs each plugin with `reeve-plugindev pack` and signs every build (ML-DSA-65) with the official Reeve publisher key, as
-   `--signed-by reeve`. Since `Reeve.PluginDev` 1.1.0 the signature covers a digest of every file in the build
-   (`reeve-build-v1:`), not only the entry DLL, which Reeve 1.1.0 verifies. A release without that key fails; there
+2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key
+   (ML-DSA-65), as `--signed-by reeve`. The signature covers a digest of every file in the build
+   (`reeve-build-v1:`), not only the entry DLL. A release without that key fails; there
    are no unsigned releases. The packed manifest carries a `declared` section that `pack` writes from the built
    assembly (the factory, the workflow blocks and the alert subscribers); the source manifest never has one, and the
    release fails when the packed manifest lacks it.

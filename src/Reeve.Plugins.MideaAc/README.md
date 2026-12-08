@@ -9,7 +9,7 @@ app is NetHome Plus) use this protocol.
 
 ## Requirements
 
-- Reeve 1.1.0 or later.
+- A Reeve host with Reeve SDK 1.4.0 support.
 - An air conditioner on Midea LAN protocol V3 (token and key). Discovery refuses units on the older protocol and
   other Midea appliances, such as dehumidifiers, with a message naming what it found.
 - TCP port 6444 on the unit reachable from the Reeve backend, and UDP port 6445 unless you set `DeviceId`.

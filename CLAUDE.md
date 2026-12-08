@@ -25,7 +25,8 @@ The `*.IntegrationTests.Docker` suites need Docker. CI always covers all plugins
 `Directory.Packages.props` pins one Reeve SDK version for every plugin through Central Package Management. Canonical
 tokens are constants inlined into the plugin assembly, so when a Reeve release changes one, move the pin and release
 the affected plugins; a stale pin ships a literal the host no longer accepts and the plugin silently stops ingesting.
-Raising the pin also raises each build's `minSdkVersion`, and nothing in CI fails when it does.
+The pin and every manifest's `minSdkVersion` move together; the release fails its floor check when a build's
+`minSdkVersion` differs from the committed one.
 
 Tags and the release workflow are described in [CONTRIBUTING.md](CONTRIBUTING.md#releasing).
 

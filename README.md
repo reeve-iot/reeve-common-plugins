@@ -39,8 +39,8 @@ registry reference `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>` (no t
 is published as `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:<version>`, for example
 `ghcr.io/reeve-iot/reeve-common-plugins/nut:1.0.0`.
 
-Every release is signed (ML-DSA-65) with the official `reeve` publisher key, which Reeve trusts out of the box, so an install
-shows as Verified. The [operations guide](docs/operations/README.md) covers permissions, configuration,
+Every release is signed (ML-DSA-65) with the official `reeve` publisher key, which Reeve trusts out of the box, so
+an install shows as Verified. The [operations guide](docs/operations/README.md) covers permissions, configuration,
 upgrades and troubleshooting.
 
 ## Building and testing

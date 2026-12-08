@@ -10,8 +10,9 @@ plugin.
 
 ## Requirements
 
-- Reeve 1.1.0 or later with the media plane enabled: `cameras.mediaPlane.enabled` in the Helm chart, or the
-  `media-plane` Compose profile together with `Cameras__MediaPlane__Enabled`. See the
+- A Reeve host with Reeve SDK 1.4.0 support with the media plane enabled:
+  `cameras.mediaPlane.enabled` in the Helm chart, or the `media-plane` Compose profile together with
+  `Cameras__MediaPlane__Enabled`. See the
   [media plane guide](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/operations/media-plane.md).
 - A camera with an `rtsp://` or `rtsps://` stream that the media plane can reach.
 - For pan and tilt: an ONVIF service on the camera that the Reeve backend can reach over HTTP, and that offers an

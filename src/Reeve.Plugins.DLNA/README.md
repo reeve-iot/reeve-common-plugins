@@ -11,7 +11,7 @@ AVTransport and RenderingControl services and reads their state by polling.
 - The Reeve backend reaches the renderers' HTTP control URLs.
 - For SSDP discovery, the backend must receive SSDP multicast from the renderers' network. Where it does not
   cross, for example to another VLAN, list the renderers in `StaticRenderers`.
-- Reeve 1.1.0 or later.
+- A Reeve host with Reeve SDK 1.4.0 support.
 
 ## Installation
 
