@@ -138,10 +138,10 @@ The release workflow (`.github/workflows/release.yml`) then:
 1. Runs the full CI.
 2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key
    (ML-DSA-65), as `--signed-by reeve`. The signature covers a digest of every file in the build
-   (`reeve-build-v1:`), not only the entry DLL. A release without that key fails; there
-   are no unsigned releases. The packed manifest carries a `declared` section that `pack` writes from the built
-   assembly (the factory, the workflow blocks and the alert subscribers); the source manifest never has one, and the
-   release fails when the packed manifest lacks it.
+   (`reeve-build-v1:`), not only the entry DLL. A release without that key fails; there are no unsigned
+   releases. The packed manifest carries a `declared` section that `pack` writes from the built assembly (the
+   factory, the workflow blocks and the alert subscribers); the source manifest never has one, and the release fails
+   when the packed manifest lacks it.
 3. Pushes each plugin to `ghcr.io/reeve-iot/reeve-common-plugins/<pluginTypeId>:X.Y.Z` with oras. The config blob
    (`application/vnd.reeve.plugin.config.v1+json`) is the packed `reeve-plugin.json`, and the layer
    (`application/vnd.reeve.plugin.layer.v1.tar`) holds `net11.0/` with the plugin assembly, its dependencies and its

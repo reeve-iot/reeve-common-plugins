@@ -10,7 +10,7 @@ plugin.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.4.0 support with the media plane enabled:
+- A Reeve host with Reeve SDK 1.4.0 support, with the media plane enabled:
   `cameras.mediaPlane.enabled` in the Helm chart, or the `media-plane` Compose profile together with
   `Cameras__MediaPlane__Enabled`. See the
   [media plane guide](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/operations/media-plane.md).
