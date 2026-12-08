@@ -4,7 +4,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
 
     <ReeveSdkVersion>1.4.0</ReeveSdkVersion>
-    <ReeveBleDecodingVersion>1.3.0</ReeveBleDecodingVersion>
+    <ReeveBleDecodingVersion>1.4.0</ReeveBleDecodingVersion>
     <ReeveWorkflowVersion>1.2.0</ReeveWorkflowVersion>
   </PropertyGroup>
 
