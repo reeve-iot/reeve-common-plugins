@@ -41,10 +41,13 @@ The channel map is stored in the instance's settings under `ha-mqtt-discovery-ch
 and then by channel identity (`unique_id`, else object id). The numbering rule is in the README. The holder
 merges the stored map before every save, so a number another lease term wrote is kept.
 
-A settled device whose new numbers cannot be saved stays buffered and the holder reports Degraded
-(`<n> device(s) wait for their channel numbers to be saved`); its state still flows with the unsaved numbers.
-A save or a publication that fails is retried on a backoff from 100 ms doubling to 30 s, and a retry that makes
-progress starts the backoff again. A failed publication does not change health.
+A device is published only once its channel numbers match the last map the holder saved or read, whether it comes
+from a settled flush, a retried flush, a live config or a component removal. A settled device whose new numbers
+cannot be saved stays buffered and the holder reports Degraded
+(`<n> device(s) wait for their channel numbers to be saved`); its state still flows with the unsaved numbers. A
+device stops counting toward Degraded once any save stores its numbers. A save or a publication that fails is retried
+on a backoff from 100 ms doubling to 30 s, and a retry that makes progress starts the backoff again. A failed
+publication does not change health.
 
 ## Command routes
 
@@ -65,9 +68,11 @@ its own routes are dropped first. Where two components of a device register the 
 holds it; once that one drops it, an earlier component's route for the key takes its place again. A config that
 is skipped or fails to parse changes nothing, so the component keeps its earlier registration, routes included.
 
-A raw command, a vendor payload handed over as is, must be a JSON object. Each of its keys must name one of the
-device's command routes and is published to that route's topic through the route's template; a JSON light takes
-its light keys as one JSON command.
+A raw command, a vendor payload handed over as is, must be one JSON object that names no key twice, compared
+regardless of case; anything else is refused as a bad `payloadJson` argument that says what is wrong, by a follower
+before it forwards the command, and nothing is published. Each of its keys must name one of the device's command
+routes and is published to that route's topic through the route's template; a JSON light takes its light keys as
+one JSON command.
 
 ## Reported keys
 

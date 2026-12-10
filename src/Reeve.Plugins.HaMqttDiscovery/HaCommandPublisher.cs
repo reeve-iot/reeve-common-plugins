@@ -23,11 +23,11 @@ internal sealed class HaCommandPublisher(
 
     public async Task PublishRawAsync(IMqttConnection? candidate, string deviceSourceId, string payloadJson, CancellationToken cancellationToken)
     {
+        var payload = ReadRawPayload(deviceSourceId, payloadJson);
         var connection = HaBrokerLink.Connected(candidate);
         if (!ingest.Registry.TryGetCommandRoutes(deviceSourceId, out var routes) || routes is null)
             throw NoCommandRoutes(deviceSourceId);
 
-        var payload = ReadRawPayload(deviceSourceId, payloadJson);
         var commands = new List<HaMqttCommand>();
         lock (routes)
         {
@@ -57,18 +57,42 @@ internal sealed class HaCommandPublisher(
         await PublishAsync(connection, deviceSourceId, commands, raw: true, cancellationToken);
     }
 
+    public static void EnsureRawPayloadReadable(string deviceSourceId, string payloadJson) =>
+        _ = ReadRawPayload(deviceSourceId, payloadJson);
+
     private static Dictionary<string, JsonElement> ReadRawPayload(string deviceSourceId, string payloadJson)
     {
+        JsonDocument doc;
         try
         {
-            using var doc = JsonDocument.Parse(payloadJson);
-            return doc.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone());
+            doc = JsonDocument.Parse(payloadJson);
         }
         catch (JsonException ex)
         {
-            throw new ArgumentException($"The command payload for HA device '{deviceSourceId}' is not a JSON object.", nameof(payloadJson), ex);
+            throw new ArgumentException(NotAJsonObject(deviceSourceId, "it is not valid JSON"), nameof(payloadJson), ex);
+        }
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException(NotAJsonObject(deviceSourceId, $"it is {Describe(root.ValueKind)}"), nameof(payloadJson));
+            if (root.EnumerateObject().GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Skip(1).Any()) is { } repeated)
+                throw new ArgumentException(NotAJsonObject(deviceSourceId, $"it names the key '{repeated.Key}' more than once, and keys are matched regardless of case"), nameof(payloadJson));
+            return root.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.OrdinalIgnoreCase);
         }
     }
+
+    private static string Describe(JsonValueKind kind) => kind switch
+    {
+        JsonValueKind.Array => "a JSON array",
+        JsonValueKind.String => "a JSON string",
+        JsonValueKind.Number => "a JSON number",
+        JsonValueKind.True or JsonValueKind.False => "a JSON boolean",
+        _ => "JSON null",
+    };
+
+    private static string NotAJsonObject(string deviceSourceId, string reason) =>
+        $"The command payload for HA device '{deviceSourceId}' must be a JSON object that maps each command key to its value, such as {{\"state\":\"ON\"}}, but {reason}; nothing was published.";
 
     public async Task PublishTypedAsync(IMqttConnection? candidate, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
     {

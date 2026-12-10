@@ -10,6 +10,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     private readonly SemaphoreSlim _persistLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _awaitingSave = new(StringComparer.OrdinalIgnoreCase);
+    private volatile HaChannelNumberMap _saved = new();
 
     public HaChannelNumberMap Numbers { get; } = new();
 
@@ -23,10 +24,20 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     public void ForgetAwaitingSaves() => _awaitingSave.Clear();
 
-    public async Task SaveForFlushedDeviceAsync(string deviceId, string mapBeforeFlush, CancellationToken ct)
+    public bool HasUnsavedNumbers(string deviceId)
     {
-        if (!_awaitingSave.ContainsKey(deviceId) && string.Equals(mapBeforeFlush, Numbers.Serialize(), StringComparison.Ordinal))
+        if (settingsStore is null) return false;
+        var saved = _saved.ForDevice(deviceId);
+        return Numbers.ForDevice(deviceId).Any(pair => !saved.TryGetValue(pair.Key, out var number) || number != pair.Value);
+    }
+
+    public async Task SaveForFlushedDeviceAsync(string deviceId, CancellationToken ct)
+    {
+        if (!HasUnsavedNumbers(deviceId))
+        {
+            StopAwaitingSave(deviceId);
             return;
+        }
         try
         {
             await PersistAsync(ct);
@@ -50,9 +61,14 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
             var storedMap = HaChannelNumberMap.Deserialize(storedJson);
             Numbers.MergeFrom(storedMap);
             var json = Numbers.Serialize();
-            if (string.Equals(json, storedJson, StringComparison.Ordinal)) return;
-            await settingsStore.WithSettingsStoreAsync(
-                (store, token) => store.SaveValueAsync(instanceId.ToString("N"), ChannelMapSettingKey, json, HaJson.Default.String, DateTimeOffset.UtcNow, token), ct);
+            if (!string.Equals(json, storedJson, StringComparison.Ordinal))
+            {
+                await settingsStore.WithSettingsStoreAsync(
+                    (store, token) => store.SaveValueAsync(instanceId.ToString("N"), ChannelMapSettingKey, json, HaJson.Default.String, DateTimeOffset.UtcNow, token), ct);
+            }
+            _saved = HaChannelNumberMap.Deserialize(json);
+            foreach (var deviceId in _awaitingSave.Keys.Where(id => !HasUnsavedNumbers(id)))
+                StopAwaitingSave(deviceId);
         }
         finally
         {
@@ -78,6 +94,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         var stored = HaChannelNumberMap.Deserialize(json, out var corrupt);
         if (corrupt)
             LogCorruptChannelMap(logger, instanceId);
+        _saved = stored;
         Numbers.MergeFrom(stored);
     }
 

@@ -21,7 +21,6 @@ internal sealed partial class HaComponentIntake(
 
     public async Task<HaAppliedRetainedConfigs> ApplyRetainedAsync(string deviceId, HaBufferedConfig[] configs, CancellationToken cancellationToken)
     {
-        var mapBeforeFlush = channelNumbers.Numbers.Serialize();
         channelNumbers.Numbers.AssignInitialSorted(deviceId, configs
             .Where(x => x.Type.Equals("switch", StringComparison.OrdinalIgnoreCase))
             .Select(x => (x.Object, HaDeviceRegistry.ChannelIdentity(HaComponentConfig.Parse(x.Type, x.Node, x.Object, x.Payload)!))));
@@ -31,12 +30,12 @@ internal sealed partial class HaComponentIntake(
             await ProcessAsync(config, retained: false, fromRetainedFlush: true, cancellationToken);
             if (ingest.Registry.TryGetDiscoveredDevice(deviceId, out var found)) latest = found;
         }
-        return new HaAppliedRetainedConfigs(latest, mapBeforeFlush);
+        return new HaAppliedRetainedConfigs(latest);
     }
 
     public async Task PublishRetainedAsync(string deviceId, HaAppliedRetainedConfigs applied, CancellationToken cancellationToken)
     {
-        await channelNumbers.SaveForFlushedDeviceAsync(deviceId, applied.MapBeforeFlush, cancellationToken);
+        await channelNumbers.SaveForFlushedDeviceAsync(deviceId, cancellationToken);
         if (applied.Latest is not null)
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(applied.Latest, cancellationToken);
     }
@@ -77,7 +76,25 @@ internal sealed partial class HaComponentIntake(
         else if (removal.UpdatedDevice != null)
         {
             LogComponentRemovedDeviceUpdated(_logger, instanceId, config.Type, config.Object, removal.UpdatedDevice.SourceId);
+            if (!await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken)) return;
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(removal.UpdatedDevice, cancellationToken);
+        }
+    }
+
+    private async Task<bool> TrySaveBeforeRemovalAsync(string deviceId, HaBufferedConfig config, CancellationToken cancellationToken)
+    {
+        if (!channelNumbers.HasUnsavedNumbers(deviceId)) return true;
+        try
+        {
+            await channelNumbers.PersistAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "[HaDiscovery:{Id}] Could not save the channel numbers of device {DeviceId}, so the removal of {ComponentType}/{ObjectId} is published with the device once they are saved.",
+                instanceId, HaLogText.Safe(deviceId), HaLogText.Safe(config.Type), HaLogText.Safe(config.Object));
+            channelNumbers.AwaitSave(deviceId);
+            return false;
         }
     }
 
@@ -101,7 +118,6 @@ internal sealed partial class HaComponentIntake(
 
     private async Task RegisterAsync(HaComponentConfig component, HaBufferedConfig config, bool fromRetainedFlush, CancellationToken cancellationToken)
     {
-        var beforeMap = channelNumbers.Numbers.Serialize();
         var result = ingest.Registry.AddOrUpdate(component);
         if (result is null)
         {
@@ -115,7 +131,7 @@ internal sealed partial class HaComponentIntake(
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
 
         if (fromRetainedFlush) return;
-        if (!string.Equals(beforeMap, channelNumbers.Numbers.Serialize(), StringComparison.Ordinal)
+        if (channelNumbers.HasUnsavedNumbers(result.DeviceSourceId)
             && !await TrySaveChannelNumbersAsync(component, config, cancellationToken))
             return;
         await hostServices.DeviceEvents.DeviceDiscoveredAsync(result.DiscoveredDevice, cancellationToken);
