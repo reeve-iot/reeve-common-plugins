@@ -7,6 +7,19 @@ internal sealed record DiscordPostResult(bool Success, string? Error, TimeSpan? 
 
 internal static class DiscordWebhookPoster
 {
+    private static string? ReadDiscordMessage(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.TryGetProperty("message", out var message) ? message.GetString() : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     internal const int MaxEmbedTitle = 256;
@@ -39,14 +52,7 @@ internal static class DiscordWebhookPoster
                 return new DiscordPostResult(true, null);
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            string? discordMessage = null;
-            try
-            {
-                using var doc = JsonDocument.Parse(body);
-                if (doc.RootElement.TryGetProperty("message", out var m))
-                    discordMessage = m.GetString();
-            }
-            catch { }
+            var discordMessage = ReadDiscordMessage(body);
 
             var error = $"Discord returned HTTP {(int)response.StatusCode}" +
                         (discordMessage is not null ? $": {discordMessage}" : ".");

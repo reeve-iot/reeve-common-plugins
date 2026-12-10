@@ -3,7 +3,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Plugins.ESPHome;
 
-public sealed class ESPHomePluginFactory : IPluginFactory
+public sealed class EspHomePluginFactory : IPluginFactory
 {
     public string PluginTypeId => "esphome";
     public string DisplayName => "ESPHome";

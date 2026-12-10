@@ -186,7 +186,7 @@ public sealed class ESPHomeBleProxyTests
     {
         public string Name => "Faulty";
         public bool CanDecode(BluetoothAdvertisement advertisement) => advertisement.Address == "00:11:22:33:44:55";
-        public DeviceData Decode(BluetoothAdvertisement advertisement) => throw new ArgumentOutOfRangeException("data");
+        public DeviceData Decode(BluetoothAdvertisement advertisement) => throw new ArgumentOutOfRangeException(nameof(advertisement));
     }
 
     [Fact]

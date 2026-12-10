@@ -34,7 +34,7 @@ public sealed class HaCommandTopicPolicy
         _statusTopic = discoveryPrefix + "/status";
     }
 
-    public IReadOnlyList<string> Patterns => _patterns.Select(pattern => pattern.Text).ToArray();
+    public IReadOnlyList<string> GetPatterns() => _patterns.Select(pattern => pattern.Text).ToArray();
 
     /// <summary>
     /// Reads the configured value. A missing value, or one of white space only with no comma or line break, means

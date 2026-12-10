@@ -4,7 +4,7 @@ using Zeroconf;
 
 namespace Reeve.Plugins.ESPHome;
 
-public sealed class ESPHomeDiscoveryService
+public sealed class EspHomeDiscoveryService
 {
     private const string ServiceType = "_esphomelib._tcp.local.";
     private readonly IPluginHostServices hostServices;
@@ -13,7 +13,7 @@ public sealed class ESPHomeDiscoveryService
 
     public event Func<DiscoveredNode, Task>? OnDeviceDiscovered;
 
-    public ESPHomeDiscoveryService(IPluginHostServices hostServices, bool exportUnknownDevices = false)
+    public EspHomeDiscoveryService(IPluginHostServices hostServices, bool exportUnknownDevices = false)
     {
         this.hostServices = hostServices;
         this.logger = hostServices.Logger;

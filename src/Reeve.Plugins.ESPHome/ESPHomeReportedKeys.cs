@@ -3,7 +3,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal static class ESPHomeReportedKeys
+internal static class EspHomeReportedKeys
 {
     public static readonly IReadOnlySet<string> None = FrozenSet<string>.Empty;
 

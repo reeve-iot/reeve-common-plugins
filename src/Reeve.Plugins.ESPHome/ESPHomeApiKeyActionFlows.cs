@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions.Configuration;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
+internal sealed class EspHomeSetApiKeyActionFlow : IInstanceActionFlow
 {
     internal const string StepIntro = "set-api-key-intro";
     internal const string StepForm = "set-api-key-form";
@@ -15,7 +15,7 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
     private readonly ObjectStorageNodeKeyStore store;
     private readonly Action<string, bool> onKeyChanged;
 
-    public ESPHomeSetApiKeyActionFlow(ObjectStorageNodeKeyStore store, Action<string, bool> onKeyChanged)
+    public EspHomeSetApiKeyActionFlow(ObjectStorageNodeKeyStore store, Action<string, bool> onKeyChanged)
     {
         this.store = store;
         this.onKeyChanged = onKeyChanged;
@@ -64,13 +64,13 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
     private async Task<ConfigFlowResult> HandleFormAsync(
         IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
     {
-        var node = ESPHomeApiKeyInput.ReadNode(answers, FieldNode);
+        var node = EspHomeApiKeyInput.ReadNode(answers, FieldNode);
         if (node is null)
         {
             return new ConfigFlowResult.Retry("Enter the node id shown in the Observed devices view.");
         }
 
-        var key = ESPHomeApiKeyInput.ParseKey(answers.TryGetValue(FieldKey, out var k) ? k?.ToString() : null);
+        var key = EspHomeApiKeyInput.ParseKey(answers.TryGetValue(FieldKey, out var k) ? k?.ToString() : null);
         if (key is null)
         {
             return new ConfigFlowResult.Retry($"The key must be base64 that decodes to exactly {NoiseHandshake.PskLength} bytes.");
@@ -97,7 +97,7 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
     }
 }
 
-internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
+internal sealed class EspHomeRemoveApiKeyActionFlow : IInstanceActionFlow
 {
     internal const string StepForm = "remove-api-key-form";
     internal const string FieldNode = "Node";
@@ -105,7 +105,7 @@ internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
     private readonly ObjectStorageNodeKeyStore store;
     private readonly Action<string, bool> onKeyChanged;
 
-    public ESPHomeRemoveApiKeyActionFlow(ObjectStorageNodeKeyStore store, Action<string, bool> onKeyChanged)
+    public EspHomeRemoveApiKeyActionFlow(ObjectStorageNodeKeyStore store, Action<string, bool> onKeyChanged)
     {
         this.store = store;
         this.onKeyChanged = onKeyChanged;
@@ -129,7 +129,7 @@ internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
     public async Task<ConfigFlowResult> SubmitAsync(
         string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
     {
-        var node = ESPHomeApiKeyInput.ReadNode(answers, FieldNode);
+        var node = EspHomeApiKeyInput.ReadNode(answers, FieldNode);
         if (node is null)
         {
             return new ConfigFlowResult.Retry("Enter the node id shown in the Observed devices view.");
@@ -156,7 +156,7 @@ internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
     }
 }
 
-internal static class ESPHomeApiKeyInput
+internal static class EspHomeApiKeyInput
 {
     private const int MaxNodeIdLength = 253;
 

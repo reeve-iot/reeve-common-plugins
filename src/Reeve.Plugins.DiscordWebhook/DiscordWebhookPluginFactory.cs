@@ -155,8 +155,9 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
             if (doc.RootElement.TryGetProperty("message", out var msg))
                 return msg.GetString();
         }
-        catch
+        catch (Exception)
         {
+            return null;
         }
         return null;
     }

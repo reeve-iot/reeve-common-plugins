@@ -9,6 +9,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Changed
+
+- Cast, DLNA, ESPHome and Frigate events: a failure in a background task that was swallowed silently, such as the
+  ownership fence loop, the connection teardown or the motion heartbeat, is now logged.
+- Internal clean-up with no change in behaviour in Discord webhook, HA MQTT discovery, Midea AC, Notifications and UniFi.
+
 ## 1.4.0 - 2026-12-08
 
 Built on Reeve SDK 1.4.0 and signed with the new ML-DSA-65 publisher key. Every plugin needs a Reeve host with

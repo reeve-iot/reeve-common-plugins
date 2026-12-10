@@ -24,23 +24,27 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
     private static readonly TimeSpan AskEvery = TimeSpan.FromSeconds(4);
 
     private readonly TimeProvider _clock;
+    private readonly Action<Exception>? _backgroundFailed;
     private readonly object _askGate = new();
     private ITimer? _askTimer;
     private int _asksLeft;
 
     public FrigateMqttBridge(IMqttConnection connection, FrigateTopics topics,
         Func<DeviceEventOccurredEvent, DateTimeOffset?, Task> eventOccurred,
-        FrigateAudioOptions? audio = null, bool reportMotion = false, TimeProvider? clock = null)
+        FrigateAudioOptions? audio = null, bool reportMotion = false, TimeProvider? clock = null,
+        Action<Exception>? backgroundFailed = null)
     {
         this.connection = connection;
         this.topics = topics;
         this.eventOccurred = eventOccurred;
         this.reportMotion = reportMotion;
         _clock = clock ?? TimeProvider.System;
+        _backgroundFailed = backgroundFailed;
         _audio = audio ?? FrigateAudioOptions.Off;
         _heartbeat = reportMotion
             ? new FrigateMotionHeartbeat(_clock, CameraMotionReporting.RepeatEvery,
-                () => connection.IsConnected, () => Volatile.Write(ref _linkLost, 1), SendMotionAsync)
+                () => connection.IsConnected, () => Volatile.Write(ref _linkLost, 1), SendMotionAsync,
+                ReportBackgroundFailure)
             : null;
     }
 
@@ -184,8 +188,10 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
         }
 
         try { await RequestSeedAsync(CancellationToken.None).ConfigureAwait(false); }
-        catch (Exception) { }
+        catch (Exception ex) { ReportBackgroundFailure(ex); }
     }
+
+    private void ReportBackgroundFailure(Exception exception) => _backgroundFailed?.Invoke(exception);
 
     private async Task ApplyMotionAsync(MqttInboundMessage message)
     {

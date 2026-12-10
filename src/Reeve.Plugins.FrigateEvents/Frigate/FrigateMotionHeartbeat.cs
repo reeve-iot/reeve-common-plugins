@@ -1,7 +1,8 @@
 namespace Reeve.Plugins.FrigateEvents.Frigate;
 
 internal sealed class FrigateMotionHeartbeat(
-    TimeProvider clock, TimeSpan every, Func<bool> linkUp, Action linkLost, Func<Task> beat) : IDisposable
+    TimeProvider clock, TimeSpan every, Func<bool> linkUp, Action linkLost, Func<Task> beat,
+    Action<Exception> beatFailed) : IDisposable
 {
     private ITimer? _timer;
     private readonly object _gate = new();
@@ -21,7 +22,13 @@ internal sealed class FrigateMotionHeartbeat(
             _timer = clock.CreateTimer(tick => _ = TickAsync(), null, every, every);
         }
 
-        try { await beat().ConfigureAwait(false); } catch (Exception) { }
+        await BeatAsync().ConfigureAwait(false);
+    }
+
+    private async Task BeatAsync()
+    {
+        try { await beat().ConfigureAwait(false); }
+        catch (Exception ex) { beatFailed(ex); }
     }
 
     private async Task TickAsync()
@@ -32,10 +39,9 @@ internal sealed class FrigateMotionHeartbeat(
             if (!IsRunning) return;
             if (!linkUp()) { Stop(); linkLost(); return; }
 
-            try { await beat().ConfigureAwait(false); }
-            catch (Exception) { }
+            await BeatAsync().ConfigureAwait(false);
         }
-        catch (Exception) { }
+        catch (Exception ex) { beatFailed(ex); }
         finally { Volatile.Write(ref _ticking, 0); }
     }
 

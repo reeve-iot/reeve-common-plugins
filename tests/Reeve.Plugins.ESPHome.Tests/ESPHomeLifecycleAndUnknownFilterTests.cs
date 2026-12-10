@@ -97,7 +97,7 @@ public sealed class ESPHomeLifecycleAndUnknownFilterTests
     [Fact]
     public void Factory_ExposesExportUnknownDevicesConfigField_DefaultingOff()
     {
-        var factory = new ESPHomePluginFactory();
+        var factory = new EspHomePluginFactory();
 
         var field = factory.ConfigurationSchema.SingleOrDefault(f => f.Name == "ExportUnknownDevices");
 

@@ -1,11 +1,15 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Reeve.Plugins.DLNA.Tests;
 
-internal sealed class MockUpnpRenderer : IAsyncDisposable
+internal sealed partial class MockUpnpRenderer : IAsyncDisposable
 {
+    [GeneratedRegex(@"<DesiredVolume>(\d+)</DesiredVolume>")]
+    private static partial Regex DesiredVolumePattern();
+
     private readonly HttpListener listener = new();
     private readonly CancellationTokenSource cts = new();
     private readonly Task loopTask;
@@ -56,7 +60,7 @@ internal sealed class MockUpnpRenderer : IAsyncDisposable
             {
                 using var reader = new System.IO.StreamReader(ctx.Request.InputStream, ctx.Request.ContentEncoding);
                 var reqBody = reader.ReadToEnd();
-                var match = System.Text.RegularExpressions.Regex.Match(reqBody, @"<DesiredVolume>(\d+)</DesiredVolume>");
+                var match = DesiredVolumePattern().Match(reqBody);
                 if (match.Success) LastSetVolume = match.Groups[1].Value;
                 body = Soap("SetVolumeResponse", "urn:schemas-upnp-org:service:RenderingControl:1", "");
             }

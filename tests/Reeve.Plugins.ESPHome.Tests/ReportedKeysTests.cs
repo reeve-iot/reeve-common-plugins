@@ -36,7 +36,7 @@ public sealed class ReportedKeysTests
     [Fact]
     public void A_caller_that_says_nothing_about_the_message_leaves_the_keys_unknown()
     {
-        var canonical = ESPHomeStateParser.Parse(
+        var canonical = EspHomeStateParser.Parse(
             Meter, DeviceId, sourceId: "meter", friendlyName: "meter",
             rawPayload: """{"energy":5}""", online: true, lastUpdateUtc: null);
 
@@ -144,7 +144,7 @@ public sealed class ReportedKeysTests
         Raw(Address, Gap(ServiceData16(0xFE95, fe95)), rssi: -58);
 
     private static CanonicalDevice? Parse(string payload, IReadOnlySet<string> reported) =>
-        ESPHomeStateParser.Parse(
+        EspHomeStateParser.Parse(
             Meter, DeviceId, sourceId: "meter", friendlyName: "meter",
             rawPayload: payload, online: true, lastUpdateUtc: null, reportedStateKeys: reported);
 

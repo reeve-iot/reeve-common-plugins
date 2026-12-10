@@ -5,7 +5,7 @@ using Reeve.PluginAuthoring.Units;
 
 namespace Reeve.Plugins.ESPHome;
 
-public static class ESPHomeCommandTranslator
+public static class EspHomeCommandTranslator
 {
 
     private const string LightIsOnKey = "light.isOn";
@@ -143,7 +143,7 @@ public static class ESPHomeCommandTranslator
 
         if (reader.GetNumber(FanPercentKey) is { } percent)
         {
-            if (!ESPHomeDiscoveryMapper.HasSpeedLevels(entity))
+            if (!EspHomeDiscoveryMapper.HasSpeedLevels(entity))
                 throw new InvalidOperationException($"ESPHome fan '{entity.ObjectId}' has no speed levels.");
             var level = SpeedLevel(percent, entity.SupportedSpeedCount);
             if (level == 0)
@@ -204,18 +204,18 @@ public static class ESPHomeCommandTranslator
         if (reader.GetNumber(ClimateTargetTemperatureKey) is { } target)
         {
             request.HasTargetTemperature = true;
-            request.TargetTemperature = (float)ESPHomeTemperatureUnits.FromCelsius(target, entity.TemperatureUnit);
+            request.TargetTemperature = (float)EspHomeTemperatureUnits.FromCelsius(target, entity.TemperatureUnit);
         }
 
         if (reader.GetNumber(ClimateHeatingSetpointKey) is { } heating)
         {
             request.HasTargetTemperatureLow = true;
-            request.TargetTemperatureLow = (float)ESPHomeTemperatureUnits.FromCelsius(heating, entity.TemperatureUnit);
+            request.TargetTemperatureLow = (float)EspHomeTemperatureUnits.FromCelsius(heating, entity.TemperatureUnit);
         }
         if (reader.GetNumber(ClimateCoolingSetpointKey) is { } cooling)
         {
             request.HasTargetTemperatureHigh = true;
-            request.TargetTemperatureHigh = (float)ESPHomeTemperatureUnits.FromCelsius(cooling, entity.TemperatureUnit);
+            request.TargetTemperatureHigh = (float)EspHomeTemperatureUnits.FromCelsius(cooling, entity.TemperatureUnit);
         }
 
         return request;

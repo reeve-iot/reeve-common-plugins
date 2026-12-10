@@ -50,32 +50,32 @@ internal static class MideaCanonicalMapper
             SourceTopic: null,
 
             CurrentTemperature: new DiscoveredNumericFeature(
-                MideaCanonicalKeys.StateKeys.CurrentTemperature, "Current Temperature", IsControllable: false),
+                MideaStateKeys.CurrentTemperature, "Current Temperature", IsControllable: false),
 
             TargetTemperature: new DiscoveredNumericFeature(
-                MideaCanonicalKeys.StateKeys.TargetTemperature, "Target Temperature", IsControllable: true,
+                MideaStateKeys.TargetTemperature, "Target Temperature", IsControllable: true,
                 MinValue: capabilities.MinTargetTemperature,
                 MaxValue: capabilities.MaxTargetTemperature,
                 Step: TargetTemperatureStep),
 
             Mode: new DiscoveredEnumFeature(
-                MideaCanonicalKeys.StateKeys.Mode, "Mode", IsControllable: true, modeTokens),
+                MideaStateKeys.Mode, "Mode", IsControllable: true, modeTokens),
 
             FanMode: fanTokens.Count > 0
-                ? new DiscoveredEnumFeature(MideaCanonicalKeys.StateKeys.FanMode, "Fan Mode", IsControllable: true, fanTokens)
+                ? new DiscoveredEnumFeature(MideaStateKeys.FanMode, "Fan Mode", IsControllable: true, fanTokens)
                 : null,
 
             SwingMode: capabilities.SupportsVerticalSwing
-                ? new DiscoveredEnumFeature(MideaCanonicalKeys.StateKeys.SwingMode, "Swing", IsControllable: true, swingTokens)
+                ? new DiscoveredEnumFeature(MideaStateKeys.SwingMode, "Swing", IsControllable: true, swingTokens)
                 : null,
 
             SwingHorizontalMode: capabilities.SupportsHorizontalSwing
-                ? new DiscoveredEnumFeature(MideaCanonicalKeys.StateKeys.SwingHorizontalMode, "Swing (Horizontal)", IsControllable: true, swingTokens)
+                ? new DiscoveredEnumFeature(MideaStateKeys.SwingHorizontalMode, "Swing (Horizontal)", IsControllable: true, swingTokens)
                 : null,
 
             Preset: capabilities.SupportsEco
                 ? new DiscoveredEnumFeature(
-                    MideaCanonicalKeys.StateKeys.Preset, "Preset", IsControllable: true,
+                    MideaStateKeys.Preset, "Preset", IsControllable: true,
                     [ClimatePresetTokens.Manual, ClimatePresetTokens.Eco])
                 : null,
 

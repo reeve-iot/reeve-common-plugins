@@ -61,7 +61,7 @@ public sealed class HaDeviceRegistry
         string DeviceSourceId,
         string? StateKey,
         HaStateRead Read,
-        string ComponentKey,
+        string ComponentId,
         HaValueTemplate? Template = null,
         HaColorFormat ColorFormat = HaColorFormat.None,
         bool ColorTempKelvin = false,
@@ -230,7 +230,7 @@ public sealed class HaDeviceRegistry
     {
         while (_stateTopicMap.TryGetValue(topic, out var entries))
         {
-            var kept = entries.RemoveAll(e => string.Equals(e.ComponentKey, compKey, StringComparison.OrdinalIgnoreCase));
+            var kept = entries.RemoveAll(e => string.Equals(e.ComponentId, compKey, StringComparison.OrdinalIgnoreCase));
             if (kept.Length == entries.Length)
                 return;
             if (kept.IsEmpty)

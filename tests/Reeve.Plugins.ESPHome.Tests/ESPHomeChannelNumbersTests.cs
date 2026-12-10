@@ -11,7 +11,7 @@ public sealed class ESPHomeChannelNumbersTests
     [Fact]
     public async Task A_first_sight_numbers_switches_in_object_id_order_from_zero()
     {
-        var numbers = new ESPHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
 
         var map = await numbers.ResolveAsync("node", ["c", "a", "b"], default);
 
@@ -21,7 +21,7 @@ public sealed class ESPHomeChannelNumbersTests
     [Fact]
     public async Task A_new_switch_never_moves_an_existing_number_even_when_it_sorts_between_them()
     {
-        var numbers = new ESPHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
         await numbers.ResolveAsync("node", ["a", "c"], default);
 
         var map = await numbers.ResolveAsync("node", ["a", "b", "c"], default);
@@ -32,7 +32,7 @@ public sealed class ESPHomeChannelNumbersTests
     [Fact]
     public async Task A_removed_switchs_number_is_not_reused_and_is_returned_to_it_on_return()
     {
-        var numbers = new ESPHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
         await numbers.ResolveAsync("node", ["a", "b", "c"], default);
 
         var withoutB = await numbers.ResolveAsync("node", ["a", "c", "d"], default);
@@ -47,9 +47,9 @@ public sealed class ESPHomeChannelNumbersTests
     public async Task Numbers_survive_a_restart_through_object_storage()
     {
         var storage = new InMemoryObjectStorage();
-        await new ESPHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["a", "c"], default);
+        await new EspHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["a", "c"], default);
 
-        var afterRestart = await new ESPHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["a", "b", "c"], default);
+        var afterRestart = await new EspHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["a", "b", "c"], default);
 
         afterRestart.Should().Equal(new Dictionary<string, int> { ["a"] = 0, ["b"] = 2, ["c"] = 1 });
     }
@@ -58,8 +58,8 @@ public sealed class ESPHomeChannelNumbersTests
     public async Task A_replica_taking_over_a_node_adopts_the_numbers_the_previous_owner_stored()
     {
         var storage = new InMemoryObjectStorage();
-        var previousOwner = new ESPHomeChannelNumbers(storage, NullLogger.Instance);
-        var newOwner = new ESPHomeChannelNumbers(storage, NullLogger.Instance);
+        var previousOwner = new EspHomeChannelNumbers(storage, NullLogger.Instance);
+        var newOwner = new EspHomeChannelNumbers(storage, NullLogger.Instance);
         await newOwner.ResolveAsync("node", ["a"], default);
         await previousOwner.ResolveAsync("node", ["a", "b"], default);
 
@@ -72,10 +72,10 @@ public sealed class ESPHomeChannelNumbersTests
     public async Task An_id_numbered_during_a_failed_write_does_not_share_a_number_with_a_stored_one()
     {
         var storage = new InMemoryObjectStorage { FailWrites = true };
-        var unsaved = new ESPHomeChannelNumbers(storage, NullLogger.Instance);
+        var unsaved = new EspHomeChannelNumbers(storage, NullLogger.Instance);
         await unsaved.ResolveAsync("node", ["a"], default);
         storage.FailWrites = false;
-        await new ESPHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["x"], default);
+        await new EspHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["x"], default);
 
         var map = await unsaved.ResolveAsync("node", ["a", "x"], default);
 
@@ -86,7 +86,7 @@ public sealed class ESPHomeChannelNumbersTests
     [Fact]
     public async Task Nodes_are_numbered_independently()
     {
-        var numbers = new ESPHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(new InMemoryObjectStorage(), NullLogger.Instance);
         await numbers.ResolveAsync("one", ["a", "b"], default);
 
         var other = await numbers.ResolveAsync("two", ["b"], default);
@@ -98,14 +98,14 @@ public sealed class ESPHomeChannelNumbersTests
     public async Task A_storage_fault_neither_throws_nor_loses_the_numbers_and_the_write_is_retried()
     {
         var storage = new InMemoryObjectStorage { FailWrites = true };
-        var numbers = new ESPHomeChannelNumbers(storage, NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(storage, NullLogger.Instance);
 
         var first = await numbers.ResolveAsync("node", ["a", "b"], default);
         storage.FailWrites = false;
         var second = await numbers.ResolveAsync("node", ["a", "b"], default);
 
         second.Should().Equal(first);
-        var restarted = await new ESPHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["b", "a", "c"], default);
+        var restarted = await new EspHomeChannelNumbers(storage, NullLogger.Instance).ResolveAsync("node", ["b", "a", "c"], default);
         restarted["a"].Should().Be(first["a"]);
         restarted["b"].Should().Be(first["b"]);
     }
@@ -113,7 +113,7 @@ public sealed class ESPHomeChannelNumbersTests
     [Fact]
     public async Task Without_object_storage_numbers_still_hold_for_the_life_of_the_plugin()
     {
-        var numbers = new ESPHomeChannelNumbers(storage: null, NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(storage: null, NullLogger.Instance);
         await numbers.ResolveAsync("node", ["a", "c"], default);
 
         var map = await numbers.ResolveAsync("node", ["a", "b", "c"], default);
