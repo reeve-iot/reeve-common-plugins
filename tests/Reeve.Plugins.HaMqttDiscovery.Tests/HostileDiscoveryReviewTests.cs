@@ -46,7 +46,7 @@ public sealed class HostileDiscoveryReviewTests
     public async Task A_device_config_keeps_no_component_text_once_its_components_are_known()
     {
         var harness = await PluginHarness.StartAsync();
-        for (var i = 0; i < HaMqttDiscoveryPlugin.MaxDeviceConfigs; i++)
+        for (var i = 0; i < HaDeviceConfigIntake.MaxDeviceConfigs; i++)
             await harness.Plugin.ProcessMessageAsync($"homeassistant/device/d{i}/config",
                 $$$$"""{"dev":{"ids":"d{{{{i}}}}"},"cmps":{"t":{"p":"binary_sensor","stat_t":"d{{{{i}}}}/s","uniq_id":"d{{{{i}}}}_t"}}}""",
                 retained: false, default);

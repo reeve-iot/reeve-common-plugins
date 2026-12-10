@@ -14,21 +14,21 @@ public sealed class RetainedBufferLimitTests
         var harness = await PluginHarness.StartAsync(config);
         var plugin = harness.Plugin;
 
-        for (var i = 0; i < HaMqttDiscoveryPlugin.MaxRetainedConfigs + 10; i++)
+        for (var i = 0; i < HaRetainedConfigBuffer.MaxConfigs + 10; i++)
             await plugin.ProcessMessageAsync($"homeassistant/binary_sensor/o{i}/config", Config(i), retained: true, default);
 
-        plugin.RetainedConfigCount.Should().Be(HaMqttDiscoveryPlugin.MaxRetainedConfigs);
-        plugin.RetainedConfigsActuallyBuffered.Should().Be(HaMqttDiscoveryPlugin.MaxRetainedConfigs);
+        plugin.RetainedConfigCount.Should().Be(HaRetainedConfigBuffer.MaxConfigs);
+        plugin.RetainedConfigsActuallyBuffered.Should().Be(HaRetainedConfigBuffer.MaxConfigs);
         harness.Warnings.Should().ContainSingle(w => w.Contains("buffered while retained configs settle", StringComparison.Ordinal));
 
         await plugin.ProcessMessageAsync("homeassistant/binary_sensor/o0/config", Config(0, "Renamed"), retained: true, default);
-        plugin.RetainedConfigCount.Should().Be(HaMqttDiscoveryPlugin.MaxRetainedConfigs, "replacing a buffered config is always allowed");
+        plugin.RetainedConfigCount.Should().Be(HaRetainedConfigBuffer.MaxConfigs, "replacing a buffered config is always allowed");
 
         await plugin.ProcessMessageAsync("homeassistant/binary_sensor/o1/config", "", retained: true, default);
-        plugin.RetainedConfigCount.Should().Be(HaMqttDiscoveryPlugin.MaxRetainedConfigs - 1);
+        plugin.RetainedConfigCount.Should().Be(HaRetainedConfigBuffer.MaxConfigs - 1);
 
         await plugin.ProcessMessageAsync("homeassistant/binary_sensor/late/config", Config(999_999), retained: true, default);
-        plugin.RetainedConfigCount.Should().Be(HaMqttDiscoveryPlugin.MaxRetainedConfigs);
+        plugin.RetainedConfigCount.Should().Be(HaRetainedConfigBuffer.MaxConfigs);
         plugin.RetainedConfigsActuallyBuffered.Should().Be(plugin.RetainedConfigCount);
     }
 
