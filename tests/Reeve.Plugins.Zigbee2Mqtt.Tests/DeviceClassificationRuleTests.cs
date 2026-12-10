@@ -52,6 +52,16 @@ public sealed class DeviceClassificationRuleTests
     [InlineData("""{"type":"enum","property":"action","access":1,"values":["single"]}""", typeof(DiscoveredSceneControllerDevice))]
     [InlineData("""{"type":"text","property":"mystery","access":1}""", typeof(DiscoveredUnknownDevice))]
     [InlineData("", typeof(DiscoveredUnknownDevice))]
+    [InlineData(LocalTemperature + "," + HeatingSetpoint + """,{"type":"enum","property":"state","access":7,"values":["cleaning","docked"]}""", typeof(DiscoveredClimateDevice))]
+    [InlineData("""{"type":"enum","property":"state","access":7,"values":["cleaning","OPEN","CLOSE"]}""", typeof(DiscoveredVacuumDevice))]
+    [InlineData("""{"type":"numeric","property":"position","access":7},{"type":"binary","property":"alarm","access":7}""", typeof(DiscoveredCoverDevice))]
+    [InlineData("""{"type":"binary","property":"alarm","access":7},{"type":"enum","property":"lock_state","access":1,"values":["locked"]}""", typeof(DiscoveredSirenDevice))]
+    [InlineData("""{"type":"enum","property":"lock_state","access":1,"values":["locked"]},{"type":"enum","property":"fan_mode","access":7,"values":["low"]}""", typeof(DiscoveredLockDevice))]
+    [InlineData(State + """,{"type":"enum","property":"fan_mode","access":7,"values":["low"]},{"type":"numeric","property":"temperature","access":7},{"type":"binary","property":"away_mode","access":7}""", typeof(DiscoveredFanDevice))]
+    [InlineData(State + """,{"type":"numeric","property":"target_humidity","access":7},{"type":"enum","property":"media_state","access":1,"values":["playing"]}""", typeof(DiscoveredHumidifierDevice))]
+    [InlineData("""{"type":"enum","property":"media_state","access":1,"values":["playing"]},{"type":"binary","property":"smoke","access":1}""", typeof(DiscoveredMediaPlayerDevice))]
+    [InlineData(State + """,{"type":"binary","property":"gas","access":1},{"type":"numeric","property":"power","access":1}""", typeof(DiscoveredGasDetectorDevice))]
+    [InlineData("""{"type":"numeric","property":"temperature","access":1},{"type":"enum","property":"arm_mode","access":7,"values":["arm_away"]}""", typeof(DiscoveredSensorDevice))]
     public void Each_expose_set_is_classified_by_the_first_rule_it_matches(string exposes, Type expected)
     {
         ParseExposes(exposes).Should().BeOfType(expected);

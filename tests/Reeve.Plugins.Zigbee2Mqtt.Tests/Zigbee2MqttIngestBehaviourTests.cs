@@ -9,7 +9,7 @@ using Xunit;
 
 namespace Reeve.Plugins.Zigbee2Mqtt.Tests;
 
-public sealed class Zigbee2MqttDeviceInventoryTests
+public sealed class Zigbee2MqttIngestBehaviourTests
 {
     private const string Devices = "zigbee2mqtt/bridge/devices";
     private const string Lamp = """{"ieee_address":"0x01","friendly_name":"lamp","type":"EndDevice","definition":{"model":"one","exposes":[{"type":"binary","name":"state","property":"state","access":7,"value_on":"ON","value_off":"OFF"}]}}""";
@@ -206,5 +206,36 @@ public sealed class Zigbee2MqttDeviceInventoryTests
         await instance.Events.Received(1).DeviceStateChangedAsync(
             "0x01", Arg.Any<CanonicalDevice>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         await instance.Events.Received(1).DeviceStateChangedAsync("stranger", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("/ZIGBEE2MQTT/lamp/")]
+    [InlineData("Zigbee2Mqtt/lamp")]
+    public async Task An_inbound_topic_matches_the_prefix_without_case_and_surrounding_slashes(string topic)
+    {
+        await using var instance = await StartAsync();
+        var handler = instance.Connection.Subscriptions.Single(s => s.TopicFilter == "zigbee2mqtt/+").Handler;
+
+        await handler(new MqttInboundMessage(topic, """{"state":"ON"}"""), CancellationToken.None);
+
+        await instance.Events.Received(1).DeviceStateChangedAsync("lamp", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_prefix_with_slashes_is_trimmed_and_blank_credentials_are_left_out()
+    {
+        await using var instance = await StartAsync(new()
+        {
+            ["TopicPrefix"] = "/home/z2m/",
+            ["Username"] = "  ",
+            ["Password"] = "",
+            ["CaFile"] = " ",
+        });
+
+        instance.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "home/z2m/bridge/devices");
+        var options = instance.Broker.Options.Should().ContainSingle().Subject;
+        options.Username.Should().BeNull();
+        options.Password.Should().BeNull();
+        options.CaFilePath.Should().BeNull();
     }
 }
