@@ -44,15 +44,18 @@ internal sealed class PluginHarness
         lock (states) return states.Last(s => s.SourceId == sourceId).State;
     }
 
-    public static async Task<PluginHarness> StartAsync(Dictionary<string, string>? config = null)
+    public static async Task<PluginHarness> StartAsync(Dictionary<string, string>? config = null, IMqttConnection? connection = null)
     {
-        var harness = Create(config);
+        var harness = Create(config, connection: connection);
         await LoneReplica.StartAsync(harness.Plugin);
         return harness;
     }
 
     public static PluginHarness Create(
-        Dictionary<string, string>? config = null, IPluginConnectionOwnership? ownership = null, TimeSpan? ownershipInterval = null)
+        Dictionary<string, string>? config = null,
+        IPluginConnectionOwnership? ownership = null,
+        TimeSpan? ownershipInterval = null,
+        IMqttConnection? connection = null)
     {
         var harness = new PluginHarness();
         var sink = Substitute.For<IDeviceEventSink>();
@@ -69,11 +72,8 @@ internal sealed class PluginHarness
         sink.When(s => s.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (harness.discovered) harness.discovered.Add((TypedDiscoveredDevice)call[0]); });
 
-        var connection = Substitute.For<IMqttConnection>();
-        connection.IsConnected.Returns(true);
+        connection ??= harness.RecordingConnection();
         harness.Connection = connection;
-        connection.When(c => c.PublishAsync(Arg.Any<MqttOutboundMessage>(), Arg.Any<CancellationToken>()))
-            .Do(call => { lock (harness.published) harness.published.Add((MqttOutboundMessage)call[0]); });
         var egress = Substitute.For<IMqttBroker>();
         egress.Open(Arg.Any<MqttConnectionOptions>()).Returns(call =>
         {
@@ -87,6 +87,15 @@ internal sealed class PluginHarness
             ? new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host) { OwnershipInterval = interval }
             : new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host);
         return harness;
+    }
+
+    private IMqttConnection RecordingConnection()
+    {
+        var connection = Substitute.For<IMqttConnection>();
+        connection.IsConnected.Returns(true);
+        connection.When(c => c.PublishAsync(Arg.Any<MqttOutboundMessage>(), Arg.Any<CancellationToken>()))
+            .Do(call => { lock (published) published.Add((MqttOutboundMessage)call[0]); });
+        return connection;
     }
 
     private sealed class WarningRecorder : ILogger

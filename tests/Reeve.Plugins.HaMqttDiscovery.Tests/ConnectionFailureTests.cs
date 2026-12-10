@@ -1,5 +1,6 @@
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
 
@@ -8,8 +9,7 @@ public sealed class ConnectionFailureTests
     [Fact]
     public async Task A_connection_that_fails_to_close_is_reported_and_the_plugin_still_stops()
     {
-        var harness = await PluginHarness.StartAsync();
-        harness.Connection.When(connection => _ = connection.DisposeAsync()).Do(_ => throw new IOException("socket already gone"));
+        var harness = await PluginHarness.StartAsync(connection: new ConnectionThatFailsToClose());
 
         await harness.Plugin.StopAsync(default);
 
@@ -32,6 +32,21 @@ public sealed class ConnectionFailureTests
         harness.Errors.Should().ContainSingle().Which.Should().Contain("The ingest lease loop failed; it releases what it holds and retries.");
         harness.Plugin.Ingesting.Should().BeFalse();
         await harness.Plugin.StopAsync(default);
+    }
+
+    private sealed class ConnectionThatFailsToClose : IMqttConnection
+    {
+        public bool IsConnected => true;
+
+        public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task PublishAsync(MqttOutboundMessage message, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task SubscribeAsync(MqttSubscription subscription, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task UnsubscribeAsync(string topicFilter, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.FromException(new IOException("socket already gone"));
     }
 
     private sealed class FailingLeaseOwnership : IPluginConnectionOwnership
