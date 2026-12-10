@@ -61,9 +61,6 @@ public sealed class ESPHomeDiscoveryService
         var properties = (service?.Properties.Count > 0 ? service.Properties[0] : null) ?? new Dictionary<string, string>();
 
         properties.TryGetValue("mac", out var mac);
-        properties.TryGetValue("version", out var version);
-        properties.TryGetValue("platform", out var platform);
-        properties.TryGetValue("board", out var board);
 
         var sourceId = SourceIdOf(mac, host.DisplayName);
         var name = SanitizeName(host.DisplayName);

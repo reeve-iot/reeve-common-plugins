@@ -340,5 +340,4 @@ public static class HaMqttStateParser
 
     private static readonly ValueMap<string> PowerOnBehaviorMap = HaMqttCanonicalMaps.PowerOnBehavior;
     private static readonly ValueMap<string> ClimateModeMap = HaMqttCanonicalMaps.ClimateMode;
-    private static readonly ValueMap<string> FanModeMap = HaMqttCanonicalMaps.FanMode;
 }

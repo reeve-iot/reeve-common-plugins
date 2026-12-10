@@ -11,19 +11,20 @@ internal static class NutLineTokenizer
         var inToken = false;
         var inQuotes = false;
 
-        for (var i = 0; i < line.Length; i++)
+        var i = 0;
+        while (i < line.Length)
         {
-            var c = line[i];
+            var c = line[i++];
             if (inQuotes)
             {
                 if (c == '\\')
                 {
-                    if (++i >= line.Length)
+                    if (i >= line.Length)
                     {
                         throw new NutProtocolException("Dangling backslash in upsd reply.");
                     }
 
-                    current.Append(line[i]);
+                    current.Append(line[i++]);
                 }
                 else if (c == '"')
                 {

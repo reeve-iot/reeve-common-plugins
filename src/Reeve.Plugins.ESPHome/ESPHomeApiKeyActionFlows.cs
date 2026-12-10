@@ -62,7 +62,7 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
     }
 
     private async Task<ConfigFlowResult> HandleFormAsync(
-        IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken ct)
+        IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
     {
         var node = ESPHomeApiKeyInput.ReadNode(answers, FieldNode);
         if (node is null)
@@ -78,9 +78,9 @@ internal sealed class ESPHomeSetApiKeyActionFlow : IInstanceActionFlow
 
         try
         {
-            await store.SetKeyAsync(node, key, ct);
+            await store.SetKeyAsync(node, key, cancellationToken);
             await context.HostServices.AuditSink.WriteAsync(
-                "ESPHomeApiKeySet", "Device", actorUserId: context.UserId, metadata: new { node }, cancellationToken: ct);
+                "ESPHomeApiKeySet", "Device", actorUserId: context.UserId, metadata: new { node }, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {
@@ -127,7 +127,7 @@ internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
         description: "The stored key is deleted and the node's session is closed. It reconnects in plaintext unless it still requires encryption.");
 
     public async Task<ConfigFlowResult> SubmitAsync(
-        string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken ct)
+        string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
     {
         var node = ESPHomeApiKeyInput.ReadNode(answers, FieldNode);
         if (node is null)
@@ -137,9 +137,9 @@ internal sealed class ESPHomeRemoveApiKeyActionFlow : IInstanceActionFlow
 
         try
         {
-            await store.RemoveKeyAsync(node, ct);
+            await store.RemoveKeyAsync(node, cancellationToken);
             await context.HostServices.AuditSink.WriteAsync(
-                "ESPHomeApiKeyRemoved", "Device", actorUserId: context.UserId, metadata: new { node }, cancellationToken: ct);
+                "ESPHomeApiKeyRemoved", "Device", actorUserId: context.UserId, metadata: new { node }, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {

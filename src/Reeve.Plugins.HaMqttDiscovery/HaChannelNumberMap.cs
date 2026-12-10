@@ -5,7 +5,7 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 internal sealed class HaChannelNumberMap
 {
     private readonly Dictionary<string, Dictionary<string, int>> _numbers;
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
 
     public HaChannelNumberMap() : this(new Dictionary<string, Dictionary<string, int>>(StringComparer.OrdinalIgnoreCase)) { }
 

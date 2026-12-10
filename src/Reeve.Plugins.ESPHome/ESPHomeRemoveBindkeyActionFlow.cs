@@ -33,7 +33,7 @@ internal sealed partial class ESPHomeRemoveBindkeyActionFlow : IInstanceActionFl
         description: "The stored bindkey for this device will be deleted; its encrypted readings stop decoding.");
 
     public async Task<ConfigFlowResult> SubmitAsync(
-        string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken ct)
+        string stepId, IReadOnlyDictionary<string, object?> answers, InstanceActionContext context, CancellationToken cancellationToken)
     {
         var macRaw = answers.TryGetValue(FieldMac, out var m) ? m?.ToString()?.Trim() : null;
         if (string.IsNullOrWhiteSpace(macRaw) || !MacRegex().IsMatch(macRaw))
@@ -44,9 +44,9 @@ internal sealed partial class ESPHomeRemoveBindkeyActionFlow : IInstanceActionFl
         var mac = macRaw.ToUpperInvariant();
         try
         {
-            await store.RemoveBindkeyAsync(mac, ct);
+            await store.RemoveBindkeyAsync(mac, cancellationToken);
             await context.HostServices.AuditSink.WriteAsync(
-                "ESPHomeBleBindkeyRemoved", "Device", actorUserId: context.UserId, metadata: new { mac }, cancellationToken: ct);
+                "ESPHomeBleBindkeyRemoved", "Device", actorUserId: context.UserId, metadata: new { mac }, cancellationToken: cancellationToken);
         }
         catch (Exception ex)
         {

@@ -6,6 +6,8 @@ namespace Reeve.Plugins.Notifications;
 
 public sealed class NotificationsPlugin : INotificationSink
 {
+    private const string ApnsTeamIdKey = "ApnsTeamId";
+
     public const string WebhookUrlKey = "WebhookUrl";
     internal const string SmtpSecurityKey = "SmtpSecurity";
 
@@ -132,7 +134,7 @@ public sealed class NotificationsPlugin : INotificationSink
     }
 
     private bool ApnsConfigured() =>
-        config.TryGetValue("ApnsTeamId", out var apnsTeamId) && !string.IsNullOrWhiteSpace(apnsTeamId);
+        config.TryGetValue(ApnsTeamIdKey, out var apnsTeamId) && !string.IsNullOrWhiteSpace(apnsTeamId);
 
     private static bool AllDevicesUnregistered(Task delivery) =>
         delivery.Exception?.InnerExceptions is [PushDeviceUnregisteredException];
@@ -176,7 +178,7 @@ public sealed class NotificationsPlugin : INotificationSink
             return Task.FromException(new InvalidOperationException($"APNs {missing} is not configured."));
 
         return apnsNotifier.SendAsync(
-            config["ApnsP8Key"], config["ApnsKeyId"], config["ApnsTeamId"], config["ApnsBundleId"],
+            config["ApnsP8Key"], config["ApnsKeyId"], config[ApnsTeamIdKey], config["ApnsBundleId"],
             devices, title, message, DeletePushDevice(cancellationToken), cancellationToken, throwOnFailure: true);
     }
 
@@ -247,7 +249,7 @@ public sealed class NotificationsPlugin : INotificationSink
             }
         }
 
-        if (config.TryGetValue("ApnsTeamId", out var apnsTeamId) && !string.IsNullOrWhiteSpace(apnsTeamId))
+        if (config.TryGetValue(ApnsTeamIdKey, out var apnsTeamId) && !string.IsNullOrWhiteSpace(apnsTeamId))
         {
             if (userId.HasValue)
             {
@@ -319,7 +321,7 @@ public sealed class NotificationsPlugin : INotificationSink
             {
                 ("ApnsP8Key", "P8 key"),
                 ("ApnsKeyId", "key ID"),
-                ("ApnsTeamId", "team ID"),
+                (ApnsTeamIdKey, "team ID"),
                 ("ApnsBundleId", "bundle ID"),
             }
             .FirstOrDefault(f => !config.TryGetValue(f.Key, out var value) || string.IsNullOrWhiteSpace(value))

@@ -236,15 +236,15 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
+    public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
+        throw new InvalidOperationException(
+            "DLNA is a driver-model plugin. Use the typed canonical command path (SendDeviceCommandAsync with DeviceCommand).");
+
     private static Task SendToHolderAsync(
         IPluginConnectionOwnership ownership, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
         HolderCommand.SendAsync(
             ct => ownership.SendDeviceCommandToHolderAsync(deviceSourceId, deviceSourceId, command, ct),
             $"DLNA renderer '{deviceSourceId}'", "the command", cancellationToken);
-
-    public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
-        throw new InvalidOperationException(
-            "DLNA is a driver-model plugin. Use the typed canonical command path (SendDeviceCommandAsync with DeviceCommand).");
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {

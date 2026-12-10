@@ -9,6 +9,10 @@ namespace Reeve.Plugins.DiscordWebhook;
 
 public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfigFlowFactory
 {
+    private const string WebhookUrlKey = "WebhookUrl";
+    private const string DisplayNameKey = "DisplayName";
+    private const string AvatarUrlKey = "AvatarUrl";
+
     public const string TypeId = "discord-webhook";
 
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(5);
@@ -25,11 +29,11 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>
     [
-        new("WebhookUrl", "Webhook URL", PluginConfigFieldType.Text, true, true, null,
+        new(WebhookUrlKey, "Webhook URL", PluginConfigFieldType.Text, true, true, null,
             "The Discord webhook URL. Must start with https://discord.com/api/webhooks/."),
-        new("DisplayName", "Display Name", PluginConfigFieldType.Text, false, false, "Reeve",
+        new(DisplayNameKey, "Display Name", PluginConfigFieldType.Text, false, false, "Reeve",
             "Optional username override shown in Discord."),
-        new("AvatarUrl", "Avatar URL", PluginConfigFieldType.Text, false, false, null,
+        new(AvatarUrlKey, "Avatar URL", PluginConfigFieldType.Text, false, false, null,
             "Optional avatar image URL for the webhook bot."),
     ];
 
@@ -67,11 +71,11 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
             title: "Webhook Configuration",
             fields:
             [
-                new("WebhookUrl", "Discord Webhook URL", PluginConfigFieldType.Text, true, true, null,
+                new(WebhookUrlKey, "Discord Webhook URL", PluginConfigFieldType.Text, true, true, null,
                     "Paste your Discord webhook URL here. It starts with https://discord.com/api/webhooks/."),
-                new("DisplayName", "Display Name (optional)", PluginConfigFieldType.Text, false, false, "Reeve",
+                new(DisplayNameKey, "Display Name (optional)", PluginConfigFieldType.Text, false, false, "Reeve",
                     "The username that will appear in Discord for messages from this webhook."),
-                new("AvatarUrl", "Avatar URL (optional)", PluginConfigFieldType.Text, false, false, null,
+                new(AvatarUrlKey, "Avatar URL (optional)", PluginConfigFieldType.Text, false, false, null,
                     "URL of an image to use as the webhook bot's avatar."),
             ],
             description:
@@ -85,7 +89,7 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
         ConfigFlowContext context,
         CancellationToken ct)
     {
-        var webhookUrl = answers.TryGetValue("WebhookUrl", out var u) ? u?.ToString()?.Trim() : null;
+        var webhookUrl = answers.TryGetValue(WebhookUrlKey, out var u) ? u?.ToString()?.Trim() : null;
         if (string.IsNullOrEmpty(webhookUrl))
             return new ConfigFlowResult.Retry("Webhook URL is required.");
 
@@ -94,12 +98,12 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
                 "The URL doesn't look like a Discord webhook URL. " +
                 "It should start with https://discord.com/api/webhooks/ followed by the webhook id and token.");
 
-        var avatarUrl = answers.TryGetValue("AvatarUrl", out var av) ? av?.ToString()?.Trim() : null;
+        var avatarUrl = answers.TryGetValue(AvatarUrlKey, out var av) ? av?.ToString()?.Trim() : null;
         if (!string.IsNullOrEmpty(avatarUrl) &&
             !Uri.TryCreate(avatarUrl, UriKind.Absolute, out _))
             return new ConfigFlowResult.Retry("Avatar URL must be a valid absolute URL, or leave it blank.");
 
-        var displayName = answers.TryGetValue("DisplayName", out var dn) ? dn?.ToString()?.Trim() : null;
+        var displayName = answers.TryGetValue(DisplayNameKey, out var dn) ? dn?.ToString()?.Trim() : null;
 
         var egress = context.HostServices.TryGet<IHttpEgress>();
         if (egress is null)
@@ -116,9 +120,9 @@ public sealed partial class DiscordWebhookPluginFactory : IPluginFactory, IConfi
             {
                 return new ConfigFlowResult.Finish(new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
-                    ["WebhookUrl"] = webhookUrl,
-                    ["DisplayName"] = string.IsNullOrEmpty(displayName) ? "Reeve" : displayName,
-                    ["AvatarUrl"] = avatarUrl ?? string.Empty,
+                    [WebhookUrlKey] = webhookUrl,
+                    [DisplayNameKey] = string.IsNullOrEmpty(displayName) ? "Reeve" : displayName,
+                    [AvatarUrlKey] = avatarUrl ?? string.Empty,
                 });
             }
 

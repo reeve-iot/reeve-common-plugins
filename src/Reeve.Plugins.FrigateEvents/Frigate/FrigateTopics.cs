@@ -32,10 +32,10 @@ public sealed class FrigateTopics(string prefix, string cameraName)
 
     public string? AudioSuffix(string topic)
     {
-        var prefix = $"{Prefix}/{CameraName}/audio/";
-        return topic is not null && topic.StartsWith(prefix, StringComparison.Ordinal)
-            && topic.IndexOf('/', prefix.Length) < 0
-            ? topic[prefix.Length..]
+        var audioPrefix = $"{Prefix}/{CameraName}/audio/";
+        return topic is not null && topic.StartsWith(audioPrefix, StringComparison.Ordinal)
+            && topic.IndexOf('/', audioPrefix.Length) < 0
+            ? topic[audioPrefix.Length..]
             : null;
     }
 }

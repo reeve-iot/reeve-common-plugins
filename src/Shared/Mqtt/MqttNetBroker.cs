@@ -445,8 +445,9 @@ internal sealed partial class MqttNetConnection : IMqttConnection
 
     private bool IsHostTrusted(X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
     {
-        if (certificate is null or X509Certificate2)
-            return _hostTlsTrust!.IsTrusted(certificate as X509Certificate2, chain, errors);
+        var full = certificate as X509Certificate2;
+        if (certificate is null || full is not null)
+            return _hostTlsTrust!.IsTrusted(full, chain, errors);
         using var copy = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
         return _hostTlsTrust!.IsTrusted(copy, chain, errors);
     }

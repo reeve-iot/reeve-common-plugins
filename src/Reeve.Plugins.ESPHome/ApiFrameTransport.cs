@@ -50,7 +50,13 @@ internal abstract class ApiFrameTransport : IDisposable
 
     protected abstract byte[] Encode(int type, byte[] payload);
 
-    public virtual void Dispose()
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
     {
     }
 }
@@ -273,9 +279,9 @@ internal sealed class NoiseFrameTransport : ApiFrameTransport
         }
     }
 
-    public override void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        if (!disposing || Interlocked.Exchange(ref disposed, 1) != 0) return;
         lock (receiveGate)
         {
             receive.Dispose();

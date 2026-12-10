@@ -73,8 +73,8 @@ public static class HaMqttCommandTranslator
             case DeviceType.Light when discovered is DiscoveredLightDevice light:
                 TranslateLight(reader, light, routes, result);
                 break;
-            case DeviceType.Lock when discovered is DiscoveredLockDevice lockDev:
-                TranslateLock(reader, lockDev, routes, result);
+            case DeviceType.Lock when discovered is DiscoveredLockDevice:
+                TranslateLock(reader, routes, result);
                 break;
             case DeviceType.Cover when discovered is DiscoveredCoverDevice cover:
                 TranslateCover(reader, cover, routes, result);
@@ -151,7 +151,7 @@ public static class HaMqttCommandTranslator
                     ? string.Create(CultureInfo.InvariantCulture, $"{x},{y}") : null,
                 _ => string.Create(CultureInfo.InvariantCulture, $"{(int)rgb.Red},{(int)rgb.Green},{(int)rgb.Blue}"),
             };
-            result.Add(LightColorKey, colorRoute, payload!);
+            result.Add(LightColorKey, colorRoute, payload);
         }
 
         if (d.Effect is { } && routes.TryGetValue(EffectCommandKey, out var effectRoute) && reader.GetText(LightEffectKey) is { } effect)
@@ -260,7 +260,7 @@ public static class HaMqttCommandTranslator
     }
 
     private static void TranslateLock(
-        DeviceCommandReader reader, DiscoveredLockDevice d, IReadOnlyDictionary<string, HaCommandRoute> routes, Outgoing result)
+        DeviceCommandReader reader, IReadOnlyDictionary<string, HaCommandRoute> routes, Outgoing result)
     {
         if (routes.TryGetValue(LockStateCommandKey, out var route))
         {
@@ -409,7 +409,7 @@ public static class HaMqttCommandTranslator
     {
         if (!string.IsNullOrWhiteSpace(route.PayloadStop))
         {
-            return route.PayloadStop!;
+            return route.PayloadStop;
         }
 
         if (allowedValues is IReadOnlyList<string> list && list.Count > 2)

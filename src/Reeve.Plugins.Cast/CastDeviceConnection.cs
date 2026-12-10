@@ -11,7 +11,6 @@ namespace Reeve.Plugins.Cast;
 
 internal sealed partial class CastDeviceConnection : IAsyncDisposable
 {
-    private readonly Guid instanceId;
     private readonly string sourceId;
     private readonly string friendlyName;
     private readonly IPluginHostServices host;
@@ -41,7 +40,6 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
     public string? ActiveApp { get; private set; }
 
     public CastDeviceConnection(
-        Guid instanceId,
         string sourceId,
         string friendlyName,
         string deviceHost,
@@ -54,7 +52,6 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         CastDeviceAuthenticator authenticator,
         bool allowUnverifiedDevices)
     {
-        this.instanceId = instanceId;
         this.sourceId = sourceId;
         this.friendlyName = friendlyName;
         this.host = pluginHost;
@@ -312,7 +309,7 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
 
         if (fenceCts is not null)
         {
-            try { await fenceCts.CancelAsync(); } catch { }
+            await fenceCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             fenceCts.Dispose();
         }
 

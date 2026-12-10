@@ -71,7 +71,7 @@ public sealed class NtfyPluginFactory : IPluginFactory, IConfigFlowFactory
                 : Text(answers.GetValueOrDefault(f.Name))))
             .Where(f => f.Value is not null)
             .ToDictionary(f => f.Name, f => f.Value!, StringComparer.Ordinal);
-        var forward = bool.TryParse(answers.GetValueOrDefault(NtfySettings.ForwardSystemAlertsKey)?.ToString(), out var on) ? on : true;
+        var forward = !bool.TryParse(answers.GetValueOrDefault(NtfySettings.ForwardSystemAlertsKey)?.ToString(), out var on) || on;
 
         var prior = context.PriorStepAnswers.GetValueOrDefault(PriorConfigKey);
         var plan = prior is null ? Create(entered) : Edit(entered, prior);

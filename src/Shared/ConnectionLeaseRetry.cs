@@ -5,7 +5,7 @@ namespace Reeve.Plugins.Shared;
 
 internal sealed partial class ConnectionLeaseRetry<TTarget>
 {
-    private static readonly TimeSpan MinimumInterval = TimeSpan.FromMilliseconds(10);
+    private const int MinimumIntervalMilliseconds = 10;
 
     private readonly Func<string, TTarget, CancellationToken, Task<bool>> tryConnect;
     private readonly ILogger logger;
@@ -63,7 +63,7 @@ internal sealed partial class ConnectionLeaseRetry<TTarget>
         {
             while (!ct.IsCancellationRequested)
             {
-                var wait = Interval < MinimumInterval ? MinimumInterval : Interval;
+                var wait = Interval.TotalMilliseconds < MinimumIntervalMilliseconds ? TimeSpan.FromMilliseconds(MinimumIntervalMilliseconds) : Interval;
                 await Task.Delay(wait + TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * wait.TotalMilliseconds / 2), ct);
 
                 bool connected;

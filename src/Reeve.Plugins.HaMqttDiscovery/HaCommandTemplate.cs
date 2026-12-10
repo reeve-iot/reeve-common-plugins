@@ -9,10 +9,10 @@ public sealed partial class HaCommandTemplate
 
     private HaCommandTemplate(IReadOnlyList<Part> parts) => _parts = parts;
 
+    private const int MatchTimeoutMilliseconds = 250;
+
     public static bool TryParse(string template, out HaCommandTemplate? parsed) =>
         TryParse(template, ["value"], out parsed);
-
-    private const int MatchTimeoutMilliseconds = 250;
 
     public static bool TryParse(string template, IReadOnlyCollection<string> variables, out HaCommandTemplate? parsed)
     {
