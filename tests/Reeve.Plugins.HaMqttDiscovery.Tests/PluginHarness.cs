@@ -25,6 +25,8 @@ internal sealed class PluginHarness
 
     public IReadOnlyList<string> Errors => logger.Errors;
 
+    public IReadOnlyList<(LogLevel Level, string Message)> Messages => logger.Messages;
+
     public IReadOnlyList<(string SourceId, string? Raw)> RawStates { get { lock (rawStates) return rawStates.ToArray(); } }
 
     public IReadOnlyList<string> Removed { get { lock (removed) return removed.ToArray(); } }
@@ -49,7 +51,8 @@ internal sealed class PluginHarness
         return harness;
     }
 
-    public static PluginHarness Create(Dictionary<string, string>? config = null, IPluginConnectionOwnership? ownership = null)
+    public static PluginHarness Create(
+        Dictionary<string, string>? config = null, IPluginConnectionOwnership? ownership = null, TimeSpan? ownershipInterval = null)
     {
         var harness = new PluginHarness();
         var sink = Substitute.For<IDeviceEventSink>();
@@ -80,7 +83,9 @@ internal sealed class PluginHarness
 
         var host = LoneReplica.Host(sink, ownership: ownership, mqtt: egress);
         host.Logger.Returns(harness.logger);
-        harness.Plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host);
+        harness.Plugin = ownershipInterval is { } interval
+            ? new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host) { OwnershipInterval = interval }
+            : new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host);
         return harness;
     }
 
@@ -88,10 +93,16 @@ internal sealed class PluginHarness
     {
         private readonly List<string> warnings = [];
         private readonly List<string> errors = [];
+        private readonly List<(LogLevel Level, string Message)> messages = [];
 
         public IReadOnlyList<string> Warnings
         {
             get { lock (warnings) return warnings.ToArray(); }
+        }
+
+        public IReadOnlyList<(LogLevel Level, string Message)> Messages
+        {
+            get { lock (messages) return messages.ToArray(); }
         }
 
         public IReadOnlyList<string> Errors
@@ -106,6 +117,7 @@ internal sealed class PluginHarness
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            lock (messages) messages.Add((logLevel, formatter(state, exception)));
             if (logLevel == LogLevel.Warning)
                 lock (warnings) warnings.Add(formatter(state, exception));
             if (logLevel == LogLevel.Error)

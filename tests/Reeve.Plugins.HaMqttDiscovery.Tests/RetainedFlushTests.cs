@@ -94,13 +94,18 @@ public sealed class RetainedFlushTests
             new Dictionary<string, string> { ["Host"] = "broker.local", ["RetainedConfigSettleSeconds"] = "2" },
             LoneReplica.Host(sink, new RecordingSettings()), clock);
 
+        int PublishedCount()
+        {
+            lock (published) return published.Count;
+        }
+
         await plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: true, default);
         clock.Advance(TimeSpan.FromSeconds(2));
         await publishing.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await plugin.ProcessMessageAsync("homeassistant/switch/b/config", Switch("b"), retained: true, default);
         release.SetResult();
 
-        await LoneReplica.WaitAsync(() => plugin.RetainedConfigCount == 0 && published.Count == 2);
+        await LoneReplica.WaitAsync(() => plugin.RetainedConfigCount == 0 && PublishedCount() == 2);
         lock (published)
         {
             Channels(published[0]).Should().BeEquivalentTo(OnlyFirst);
