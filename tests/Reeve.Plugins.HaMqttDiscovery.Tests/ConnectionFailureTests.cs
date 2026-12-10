@@ -20,12 +20,15 @@ public sealed class ConnectionFailureTests
     [Fact]
     public async Task A_lease_loop_that_fails_reports_the_failure_and_releases_what_it_holds()
     {
-        var harness = PluginHarness.Create(ownership: new FailingLeaseOwnership());
+        var ownership = new FailingLeaseOwnership();
+        var harness = PluginHarness.Create(ownership: ownership, ownershipInterval: TimeSpan.FromMilliseconds(1));
 
         await harness.Plugin.StartAsync(default);
-        await LoneReplica.WaitAsync(() => harness.Plugin.GetHealth().Status == PluginHealthStatus.Degraded);
+        await ownership.Retrying.WaitAsync(TimeSpan.FromSeconds(5));
 
-        harness.Plugin.GetHealth().Message.Should().Be("The ingest lease loop failed (InvalidOperationException); retrying.");
+        var health = harness.Plugin.GetHealth();
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Be("The ingest lease loop failed (InvalidOperationException); retrying.");
         harness.Errors.Should().ContainSingle().Which.Should().Contain("The ingest lease loop failed; it releases what it holds and retries.");
         harness.Plugin.Ingesting.Should().BeFalse();
         await harness.Plugin.StopAsync(default);
@@ -33,10 +36,20 @@ public sealed class ConnectionFailureTests
 
     private sealed class FailingLeaseOwnership : IPluginConnectionOwnership
     {
+        private readonly TaskCompletionSource retrying = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int acquired;
+
         public bool IsMultiReplica => true;
 
-        public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IPluginConnectionLease?>(new LeaseWithoutLossSignal(resourceId));
+        public Task Retrying => retrying.Task;
+
+        public async Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref acquired) == 1) return new LeaseWithoutLossSignal(resourceId);
+            retrying.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return null;
+        }
     }
 
     private sealed class LeaseWithoutLossSignal(string resourceId) : IPluginConnectionLease
@@ -62,18 +75,35 @@ public sealed class ConnectionFailureTests
         };
 
         await plugin.StartAsync(default);
-        await LoneReplica.WaitAsync(() => ownership.Acquired >= 2);
+        await ownership.TakenAgain.WaitAsync(TimeSpan.FromSeconds(5));
 
         ownership.ReleaseFailures.Should().Be(1);
         await plugin.StopAsync(default);
     }
 
+    [Fact]
+    public async Task A_lone_replica_that_cannot_read_the_stored_channel_map_fails_to_start_and_does_not_connect()
+    {
+        var broker = Substitute.For<Reeve.Plugins.Shared.Mqtt.IMqttBroker>();
+        var host = LoneReplica.Host(Substitute.For<IDeviceEventSink>(), new RecordingSettings { FailReads = true }, mqtt: broker);
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
+        var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), LoneReplica.Config(), host);
+
+        var start = () => plugin.StartAsync(default);
+
+        (await start.Should().ThrowAsync<HaMqttDiscoveryPlugin.ChannelMapUnreadableException>())
+            .Which.Message.Should().Be("The saved channel-number map could not be read: read failed");
+        broker.DidNotReceive().Open(Arg.Any<Reeve.Plugins.Shared.Mqtt.MqttConnectionOptions>());
+        plugin.Ingesting.Should().BeFalse();
+    }
+
     private sealed class LostOnFirstProbeOwnership : IPluginConnectionOwnership
     {
+        private readonly TaskCompletionSource takenAgain = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int acquired;
         private int releaseFailures;
 
-        public int Acquired => Volatile.Read(ref acquired);
+        public Task TakenAgain => takenAgain.Task;
 
         public int ReleaseFailures => Volatile.Read(ref releaseFailures);
 
@@ -81,7 +111,9 @@ public sealed class ConnectionFailureTests
 
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
-            var first = Interlocked.Increment(ref acquired) == 1;
+            var count = Interlocked.Increment(ref acquired);
+            if (count == 2) takenAgain.TrySetResult();
+            var first = count == 1;
             return Task.FromResult<IPluginConnectionLease?>(new Lease(resourceId, first ? () => Interlocked.Increment(ref releaseFailures) : null));
         }
 

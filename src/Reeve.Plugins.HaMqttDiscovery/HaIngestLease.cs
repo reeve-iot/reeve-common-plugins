@@ -154,7 +154,7 @@ internal sealed partial class HaIngestLease(
             await openConnectionAsync(tenure);
             return true;
         }
-        catch (HaChannelNumberStore.UnreadableException ex)
+        catch (HaMqttDiscoveryPlugin.ChannelMapUnreadableException ex)
         {
             logger.LogWarning(ex, "[HaDiscovery:{Id}] The saved channel-number map could not be read; this replica does not ingest without it, releases the ingest lease and takes it again later.", instanceId);
             _standbyHealth = Standby(PluginHealthStatus.Unhealthy, ex.Message);

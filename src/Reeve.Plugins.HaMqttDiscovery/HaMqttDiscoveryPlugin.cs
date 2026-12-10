@@ -271,6 +271,9 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     internal Task ProcessDiscoveryMessageAsync(string componentType, string nodeId, string objectId, string payload, CancellationToken cancellationToken) =>
         _components.ProcessAsync(componentType, nodeId, objectId, payload, retained: false, cancellationToken);
 
+    internal sealed class ChannelMapUnreadableException(Exception inner)
+        : Exception($"The saved channel-number map could not be read: {inner.Message}", inner);
+
     internal void RegisterRetainedSettleTask(Task task, CancellationTokenSource cts) => _retained.RegisterSettleTask(task, cts);
 
     public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)

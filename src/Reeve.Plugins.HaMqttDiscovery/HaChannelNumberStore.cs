@@ -71,7 +71,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new UnreadableException(ex);
+            throw new HaMqttDiscoveryPlugin.ChannelMapUnreadableException(ex);
         }
         if (string.IsNullOrWhiteSpace(json))
             LogNoSavedChannelMap(logger, instanceId);
@@ -80,9 +80,6 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
             LogCorruptChannelMap(logger, instanceId);
         Numbers.MergeFrom(stored);
     }
-
-    internal sealed class UnreadableException(Exception inner)
-        : Exception($"The saved channel-number map could not be read: {inner.Message}", inner);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[HaDiscovery:{Id}] No saved channel-number map; initializing channel numbers from discovery.")]
     private static partial void LogNoSavedChannelMap(ILogger logger, Guid id);
