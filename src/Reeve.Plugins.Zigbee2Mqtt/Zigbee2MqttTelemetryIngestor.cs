@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -36,7 +35,7 @@ public sealed partial class Zigbee2MqttPlugin
         await _ingestLock.WaitAsync(cancellationToken);
         try
         {
-            await ProcessDeviceStateAsync(externalId, payload, retained: false, cancellationToken);
+            await reporter.ReportStateAsync(externalId, payload, retained: false, cancellationToken);
         }
         finally
         {
@@ -50,38 +49,7 @@ public sealed partial class Zigbee2MqttPlugin
         try
         {
             using var document = JsonDocument.Parse(element.ToJsonString());
-            var discovered = ParseTypedDiscoveredDevice(document.RootElement);
-            if (discovered is null)
-            {
-                var sourceId = TryReadString(document.RootElement, "ieee_address") ?? externalId;
-                if (sourceId is not null) Volatile.Read(ref _latestBridgeDevices).TryRemove(sourceId, out _);
-                return;
-            }
-
-            Volatile.Read(ref _latestBridgeDevices)[discovered.SourceId] = discovered;
-
-            var fingerprint = CreateDiscoveryFingerprint(document.RootElement, discovered);
-            if (!_discoveryFingerprints.TryGetValue(discovered.SourceId, out var previous)
-                || !CryptographicOperations.FixedTimeEquals(previous, fingerprint))
-            {
-                _knownDevices.TryGetValue(discovered.SourceId, out var priorDevice);
-                await host_services.DeviceEvents.DeviceDiscoveredAsync(discovered, cancellationToken);
-                _discoveryFingerprints[discovered.SourceId] = fingerprint;
-                RemoveFriendlyAliases(discovered.SourceId);
-                RegisterDiscoveredDevice(discovered);
-                if (priorDevice is not null && !string.Equals(priorDevice.FriendlyName, discovered.FriendlyName, StringComparison.Ordinal)
-                    && !_knownDevices.Values.Any(device => device.SourceId != discovered.SourceId
-                        && string.Equals(device.FriendlyName, priorDevice.FriendlyName, StringComparison.Ordinal)))
-                {
-                    _friendlyNames.Remove(priorDevice.FriendlyName);
-                }
-            }
-
-            _knownDevices[discovered.SourceId] = discovered;
-            _missingSince.Remove(discovered.SourceId);
-            var names = new HashSet<string>(_friendlyNames, StringComparer.Ordinal) { discovered.FriendlyName.Trim() };
-            _friendlyNames = names;
-            await UpdateSlashSubscriptionsAsync(names, cancellationToken);
+            await inventory.IngestDiscoveredDeviceAsync(document.RootElement, externalId, cancellationToken);
         }
         finally
         {

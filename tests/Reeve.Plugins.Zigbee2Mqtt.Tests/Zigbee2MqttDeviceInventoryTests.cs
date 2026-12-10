@@ -142,7 +142,7 @@ public sealed class Zigbee2MqttDeviceInventoryTests
     public async Task The_device_limit_is_warned_about_once()
     {
         await using var instance = await StartAsync();
-        var ids = Enumerable.Range(0, Zigbee2MqttPlugin.MaxKnownDevices).Select(i => $"0x{i:x}").ToList();
+        var ids = Enumerable.Range(0, Zigbee2MqttDeviceInventory.MaxKnownDevices).Select(i => $"0x{i:x}").ToList();
         await instance.Connection.DeliverAsync(Devices, Entries(ids));
 
         var withNewcomer = ids.Skip(1).Append("0xnew").ToList();
