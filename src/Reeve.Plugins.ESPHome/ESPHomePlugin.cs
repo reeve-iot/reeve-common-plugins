@@ -19,6 +19,8 @@ namespace Reeve.Plugins.ESPHome;
 
 public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPluginDiagnostics, IInstanceActionFlowProvider, IPluginViewProvider
 {
+    private const string StateKey = "state";
+
     private readonly Meter esphomeMeter;
     private readonly Counter<long> messagesTotal;
     private readonly Counter<long> bleDecodeFailuresTotal;
@@ -123,11 +125,11 @@ public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPlugin
 
             return new[]
             {
-                new Measurement<int>(connected, new KeyValuePair<string, object?>("state", "connected")),
-                new Measurement<int>(authFailed, new KeyValuePair<string, object?>("state", "auth_failed")),
-                new Measurement<int>(keyRequired, new KeyValuePair<string, object?>("state", "encryption_key_required")),
-                new Measurement<int>(keyRejected, new KeyValuePair<string, object?>("state", "encryption_key_rejected")),
-                new Measurement<int>(disconnected, new KeyValuePair<string, object?>("state", "disconnected"))
+                new Measurement<int>(connected, new KeyValuePair<string, object?>(StateKey, "connected")),
+                new Measurement<int>(authFailed, new KeyValuePair<string, object?>(StateKey, "auth_failed")),
+                new Measurement<int>(keyRequired, new KeyValuePair<string, object?>(StateKey, "encryption_key_required")),
+                new Measurement<int>(keyRejected, new KeyValuePair<string, object?>(StateKey, "encryption_key_rejected")),
+                new Measurement<int>(disconnected, new KeyValuePair<string, object?>(StateKey, "disconnected"))
             };
         });
     }
@@ -836,7 +838,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     private int listingActive;
     internal TimeSpan RefreshTimeout { get; set; } = TimeSpan.FromSeconds(30);
     internal TimeSpan SwitchDumpWindow { get; set; } = TimeSpan.FromSeconds(3);
-    private readonly object switchDumpLock = new();
+    private readonly Lock switchDumpLock = new();
     private (int Generation, long StartedMs) switchDump = (-1, 0);
     private readonly ConcurrentDictionary<uint, IMessage> states = new();
     private readonly ConcurrentDictionary<(int Generation, uint Key), byte> statesDumpedSinceConnect = new();
@@ -878,7 +880,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
 
     internal ConnectionObservation GetObservation()
     {
-        var entities = deviceRegistry.Values
+        var observed = deviceRegistry.Values
             .Select(d => new ObservedEntity(d.SourceId, d.FriendlyName, ESPHomePlugin.TypeLabelOf(d), d is DiscoveredUnknownDevice))
             .OrderBy(e => e.SourceId, StringComparer.Ordinal)
             .ToList();
@@ -889,7 +891,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
             IsAuthFailed,
             EncryptionStatus,
             IsEncrypted,
-            entities,
+            observed,
             bleNeedsBindkey.Values.Select(v => v.Candidate).ToList());
     }
 

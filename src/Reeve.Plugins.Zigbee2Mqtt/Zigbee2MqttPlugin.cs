@@ -15,6 +15,29 @@ namespace Reeve.Plugins.Zigbee2Mqtt;
 
 public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics, IAdapterTelemetryIngestor
 {
+    private const string EnergyKey = "energy";
+
+    private const string CurrentKey = "current";
+
+    private const string TargetHumidityKey = "target_humidity";
+    private const string VoltageKey = "voltage";
+    private const string BatteryLowName = "Battery Low";
+
+    private const string StateKey = "state";
+    private const string FriendlyNameKey = "friendly_name";
+    private const string LocalTemperatureKey = "local_temperature";
+    private const string OccupiedHeatingSetpointKey = "occupied_heating_setpoint";
+    private const string PositionKey = "position";
+    private const string WarningKey = "warning";
+    private const string TemperatureKey = "temperature";
+    private const string HumidityKey = "humidity";
+    private const string PowerKey = "power";
+    private const string ArmModeKey = "arm_mode";
+    private const string BatteryLowKey = "battery_low";
+    private const string OnlineState = "online";
+    private const string StateLabel = "State";
+    private const string StatePrefix = "state_";
+
     private static readonly string BuildVersion =
         typeof(Zigbee2MqttPlugin).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
@@ -678,7 +701,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
         if (remainder.Equals("bridge/event", StringComparison.OrdinalIgnoreCase))
         {
-            await ProcessBridgeEventAsync(payload, cancellationToken);
+            await ProcessBridgeEventAsync(payload);
             return;
         }
 
@@ -848,7 +871,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private void ProcessBridgeState(string payload)
     {
         var (isOnline, state) = ParseBridgeState(payload);
-        if (isOnline && state.Equals("online", StringComparison.OrdinalIgnoreCase))
+        if (isOnline && state.Equals(OnlineState, StringComparison.OrdinalIgnoreCase))
             Interlocked.Exchange(ref _forceRediscovery, 1);
         bridgeHealthStatus = isOnline ? PluginHealthStatus.Healthy : PluginHealthStatus.Unhealthy;
         bridgeHealthMessage = isOnline ? $"Connected to {host}:{port}." : $"Bridge state reported '{state}'.";
@@ -865,7 +888,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             using var document = JsonDocument.Parse(raw);
             state = document.RootElement.ValueKind switch
             {
-                JsonValueKind.Object when document.RootElement.TryGetProperty("state", out var stateEl)
+                JsonValueKind.Object when document.RootElement.TryGetProperty(StateKey, out var stateEl)
                     && stateEl.ValueKind == JsonValueKind.String => stateEl.GetString() ?? raw,
                 JsonValueKind.String => document.RootElement.GetString() ?? raw,
                 _ => raw,
@@ -877,7 +900,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         state = state.Trim();
-        var isOnline = string.Equals(state, "online", StringComparison.OrdinalIgnoreCase);
+        var isOnline = string.Equals(state, OnlineState, StringComparison.OrdinalIgnoreCase);
         return (isOnline, state);
     }
 
@@ -912,7 +935,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var parsedDevices = new List<(JsonElement Element, TypedDiscoveredDevice Device)>();
         foreach (var element in devicesElement.EnumerateArray())
         {
-            var routeName = TryReadString(element, "friendly_name");
+            var routeName = TryReadString(element, FriendlyNameKey);
             if (routeName is not null)
             {
                 snapshotNames.Add(routeName.Trim());
@@ -931,7 +954,6 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         _friendlyNames = snapshotNames;
         await UpdateSlashSubscriptionsAsync(snapshotNames, cancellationToken);
 
-        var missing = _knownDevices.Where(pair => !presentIds.Contains(pair.Key)).ToArray();
         var knownNonCoordinators = _knownDevices.Where(pair => pair.Value is not DiscoveredCoordinatorDevice).ToArray();
         var missingNonCoordinators = knownNonCoordinators.Count(pair => !presentIds.Contains(pair.Key));
         var coordinatorOnly = devicesElement.GetArrayLength() == 1 &&
@@ -1005,7 +1027,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private Task ProcessBridgeEventAsync(string payload, CancellationToken cancellationToken)
+    private Task ProcessBridgeEventAsync(string payload)
     {
         using var document = JsonDocument.Parse(payload);
         var root = document.RootElement;
@@ -1014,7 +1036,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         if (type is not ("device_leave" or "device_joined" or "device_announce")) return Task.CompletedTask;
         var data = root.TryGetProperty("data", out var nested) && nested.ValueKind == JsonValueKind.Object ? nested : root;
         var id = TryReadString(data, "ieee_address");
-        var friendlyName = TryReadString(data, "friendly_name");
+        var friendlyName = TryReadString(data, FriendlyNameKey);
         var known = id is not null && _knownDevices.TryGetValue(id, out var byId) ? byId
             : friendlyName is not null ? _knownDevices.Values.FirstOrDefault(d => d.FriendlyName == friendlyName) : null;
         if (known is not null)
@@ -1038,7 +1060,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         if (root.ValueKind != JsonValueKind.Object || TryReadString(root, "status") != "ok" ||
             !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object) return;
         var id = TryReadString(data, "ieee_address") ?? TryReadString(data, "id");
-        var name = TryReadString(data, "friendly_name");
+        var name = TryReadString(data, FriendlyNameKey);
         var device = id is not null && _knownDevices.TryGetValue(id, out var byId) ? byId
             : _knownDevices.Values.FirstOrDefault(d => (id is not null && (d.FriendlyName == id || d.SourceTopic == id)) ||
                 (name is not null && (d.FriendlyName == name || d.SourceTopic == name)));
@@ -1179,10 +1201,9 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var type = TryReadString(element, "type");
-        var model = element.TryGetProperty("definition", out var def) ? TryReadString(def, "model") : null;
 
-        var sourceId = TryReadString(element, "ieee_address") ?? TryReadString(element, "friendly_name");
-        var sourceTopic = TryReadString(element, "friendly_name") ?? sourceId;
+        var sourceId = TryReadString(element, "ieee_address") ?? TryReadString(element, FriendlyNameKey);
+        var sourceTopic = TryReadString(element, FriendlyNameKey) ?? sourceId;
         if (string.IsNullOrWhiteSpace(sourceId) || string.IsNullOrWhiteSpace(sourceTopic))
         {
             return null;
@@ -1290,32 +1311,32 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return MapLight(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "local_temperature")
-            && exposes.Any(e => e.Property is "occupied_heating_setpoint" or "current_heating_setpoint"))
+        if (exposes.Any(e => e.Property == LocalTemperatureKey)
+            && exposes.Any(e => e.Property is OccupiedHeatingSetpointKey or "current_heating_setpoint"))
         {
             return MapClimate(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "state" && e.Values != null &&
+        if (exposes.Any(e => e.Property == StateKey && e.Values != null &&
             e.Values.Any(v => VacuumStateValues.Contains(v))))
         {
             return MapVacuum(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "state" && e.Values != null &&
+        if (exposes.Any(e => e.Property == StateKey && e.Values != null &&
             (e.Values.Contains("OPEN", StringComparer.OrdinalIgnoreCase) || e.Values.Contains("CLOSE", StringComparer.OrdinalIgnoreCase)) &&
             !e.Values.Contains("STOP", StringComparer.OrdinalIgnoreCase)))
         {
             return MapValve(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "position") && !exposes.Any(e => e.Property == "local_temperature"))
+        if (exposes.Any(e => e.Property == PositionKey) && !exposes.Any(e => e.Property == LocalTemperatureKey))
         {
             return MapCover(sourceId, friendlyName, sourceTopic, exposes);
         }
 
         if (exposes.Any(e => e.Property == "alarm")
-            || exposes.Any(e => e.Property == "warning" || e.Name == "warning"))
+            || exposes.Any(e => e.Property == WarningKey || e.Name == WarningKey))
         {
             return MapSiren(sourceId, friendlyName, sourceTopic, exposes);
         }
@@ -1330,20 +1351,20 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return MapFan(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "temperature" && e.IsControllable)
-            && exposes.Any(e => e.Property == "state" || e.Name == "state")
+        if (exposes.Any(e => e.Property == TemperatureKey && e.IsControllable)
+            && exposes.Any(e => e.Property == StateKey || e.Name == StateKey)
             && exposes.Any(e => e.Property == "away_mode" || e.Property == "operation_mode"
                                 || (e.Property == "mode" && e.IsControllable))
-            && !(exposes.Any(e => e.Property == "local_temperature")
-                 && exposes.Any(e => e.Property == "occupied_heating_setpoint" || e.Property == "current_heating_setpoint"))
-            && !exposes.Any(e => e.Property == "humidity" || e.Property == "target_humidity"))
+            && !(exposes.Any(e => e.Property == LocalTemperatureKey)
+                 && exposes.Any(e => e.Property == OccupiedHeatingSetpointKey || e.Property == "current_heating_setpoint"))
+            && !exposes.Any(e => e.Property == HumidityKey || e.Property == TargetHumidityKey))
         {
             return MapWaterHeater(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => (e.Property == "target_humidity" || e.Property == "humidity") && e.IsControllable)
-            && exposes.Any(e => e.Property == "state" || e.Name == "state")
-            && !exposes.Any(e => e.Property == "local_temperature"))
+        if (exposes.Any(e => (e.Property == TargetHumidityKey || e.Property == HumidityKey) && e.IsControllable)
+            && exposes.Any(e => e.Property == StateKey || e.Name == StateKey)
+            && !exposes.Any(e => e.Property == LocalTemperatureKey))
         {
             return MapHumidifier(sourceId, friendlyName, sourceTopic, exposes);
         }
@@ -1363,8 +1384,8 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return MapGasDetector(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "state" || e.Name == "state") &&
-            exposes.Any(e => e.Property == "power" || e.Property == "voltage" || e.Property == "current" || e.Property == "energy"))
+        if (exposes.Any(e => e.Property == StateKey || e.Name == StateKey) &&
+            exposes.Any(e => e.Property == PowerKey || e.Property == VoltageKey || e.Property == CurrentKey || e.Property == EnergyKey))
         {
             return MapOutlet(sourceId, friendlyName, sourceTopic, exposes);
         }
@@ -1374,15 +1395,15 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             return MapSwitch(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property is "temperature" or "humidity" or "illuminance" or "occupancy"
+        if (exposes.Any(e => e.Property is TemperatureKey or HumidityKey or "illuminance" or "occupancy"
                 or "contact" or "co2" or "voc" or "pm25" or "pm10" or "pm1" or "formaldehyd"
-                or "formaldehyde" or "soil_moisture" or "noise" or "power" or "energy" or "voltage"
-                or "current" or "presence" or "motion" or "water_leak" or "vibration" or "tamper"))
+                or "formaldehyde" or "soil_moisture" or "noise" or PowerKey or EnergyKey or VoltageKey
+                or CurrentKey or "presence" or "motion" or "water_leak" or "vibration" or "tamper"))
         {
             return MapSensor(sourceId, friendlyName, sourceTopic, exposes);
         }
 
-        if (exposes.Any(e => e.Property == "arm_mode" || e.Name == "arm_mode"))
+        if (exposes.Any(e => e.Property == ArmModeKey || e.Name == ArmModeKey))
         {
             return MapAlarmControlPanel(sourceId, friendlyName, sourceTopic, exposes);
         }
@@ -1397,7 +1418,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredLightDevice MapLight(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var state = ConsumeToggle(exposes, "state", "State") ?? new DiscoveredToggleFeature("state", "State", true);
+        var state = ConsumeToggle(exposes, StateKey, StateLabel) ?? new DiscoveredToggleFeature(StateKey, StateLabel, true);
         var brightness = ConsumeBrightnessNumeric(exposes);
         var colorTemp = ConsumeColorTempNumeric(exposes);
         var effect = ConsumeEffect(exposes);
@@ -1423,15 +1444,15 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredClimateDevice MapClimate(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var currentTemp = ConsumeNumeric(exposes, "local_temperature", "Current Temperature");
-        var targetTemp = ConsumeNumeric(exposes, "occupied_heating_setpoint", "Target Temperature")
+        var currentTemp = ConsumeNumeric(exposes, LocalTemperatureKey, "Current Temperature");
+        var targetTemp = ConsumeNumeric(exposes, OccupiedHeatingSetpointKey, "Target Temperature")
                          ?? ConsumeNumeric(exposes, "current_heating_setpoint", "Target Temperature");
         var mode = ConsumeEnum(exposes, "system_mode", "System Mode", Zigbee2MqttCanonicalMaps.ClimateMode);
         var runningState = ConsumeEnum(exposes, "running_state", "Running State", Zigbee2MqttCanonicalMaps.ClimateRunningState);
         var localTempCalibration = ConsumeNumeric(exposes, "local_temperature_calibration", "Local Temperature Calibration");
         var preset = ConsumeEnum(exposes, "preset", "Preset", Zigbee2MqttCanonicalMaps.ClimatePreset);
-        var position = ConsumeNumeric(exposes, "position", "Position");
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var position = ConsumeNumeric(exposes, PositionKey, "Position");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
         var workdaysSchedule = ConsumeText(exposes, "workdays_schedule", "Workdays Schedule");
         var holidaysSchedule = ConsumeText(exposes, "holidays_schedule", "Holidays Schedule");
         var childLock = ConsumeEnum(exposes, "child_lock", "Child Lock", Zigbee2MqttCanonicalMaps.ChildLock);
@@ -1451,15 +1472,15 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         {
             coolingExpose.Consumed = true;
             coolingSetpoint = NumericFeatureOf(coolingExpose, "Cooling Setpoint");
-            if (PeekExpose(exposes, "occupied_heating_setpoint") is { } heatingExpose)
+            if (PeekExpose(exposes, OccupiedHeatingSetpointKey) is { } heatingExpose)
             {
                 heatingSetpoint = NumericFeatureOf(heatingExpose, "Heating Setpoint");
             }
         }
 
         var currentHumidity = ConsumeNumeric(exposes, "current_humidity", "Current Humidity")
-                              ?? ConsumeNumeric(exposes, "humidity", "Current Humidity");
-        var targetHumidity = ConsumeNumeric(exposes, "target_humidity", "Target Humidity");
+                              ?? ConsumeNumeric(exposes, HumidityKey, "Current Humidity");
+        var targetHumidity = ConsumeNumeric(exposes, TargetHumidityKey, "Target Humidity");
         var climateFanMode = ConsumeEnum(exposes, "fan_mode", "Fan Mode", Zigbee2MqttCanonicalMaps.ClimateFanMode);
         var swingMode = ConsumeEnum(exposes, "swing_mode", "Swing Mode", Zigbee2MqttCanonicalMaps.ClimateSwingMode);
         var swingHorizontalMode = ConsumeEnum(exposes, "swing_horizontal", "Swing Horizontal Mode", Zigbee2MqttCanonicalMaps.ClimateSwingMode)
@@ -1480,10 +1501,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private static DiscoveredOutletDevice MapOutlet(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
         var channels = ConsumeChannels(exposes);
-        var power = ConsumeNumeric(exposes, "power", "Power");
-        var voltage = ConsumeNumeric(exposes, "voltage", "Voltage");
-        var current = ConsumeNumeric(exposes, "current", "Current");
-        var energy = ConsumeNumeric(exposes, "energy", "Energy");
+        var power = ConsumeNumeric(exposes, PowerKey, "Power");
+        var voltage = ConsumeNumeric(exposes, VoltageKey, "Voltage");
+        var current = ConsumeNumeric(exposes, CurrentKey, "Current");
+        var energy = ConsumeNumeric(exposes, EnergyKey, "Energy");
 
         var backlight = ConsumeToggle(exposes, "backlight_mode", "Backlight");
         var powerOnBehavior = ConsumePowerOnBehavior(exposes);
@@ -1512,11 +1533,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredSensorDevice MapSensor(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var temp = ConsumeNumeric(exposes, "temperature", "Temperature");
-        var humidity = ConsumeNumeric(exposes, "humidity", "Humidity");
+        var temp = ConsumeNumeric(exposes, TemperatureKey, "Temperature");
+        var humidity = ConsumeNumeric(exposes, HumidityKey, "Humidity");
         var illuminance = ConsumeNumeric(exposes, "illuminance", "Illuminance")
                           ?? ConsumeNumeric(exposes, "illuminance_lux", "Illuminance");
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
         var batteryLevel = ConsumeBatteryLevel(exposes);
         var contactExpose = exposes.FirstOrDefault(e => e.Property == "contact" && !e.Consumed);
         if (contactExpose != null) contactExpose.Consumed = true;
@@ -1538,10 +1559,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var uvIndex = ConsumeNumeric(exposes, "uv", "UV Index")
                       ?? ConsumeNumeric(exposes, "uv_index", "UV Index");
 
-        var power = ConsumeNumeric(exposes, "power", "Power");
-        var energy = ConsumeNumeric(exposes, "energy", "Energy");
-        var voltage = ConsumeNumeric(exposes, "voltage", "Voltage");
-        var current = ConsumeNumeric(exposes, "current", "Current");
+        var power = ConsumeNumeric(exposes, PowerKey, "Power");
+        var energy = ConsumeNumeric(exposes, EnergyKey, "Energy");
+        var voltage = ConsumeNumeric(exposes, VoltageKey, "Voltage");
+        var current = ConsumeNumeric(exposes, CurrentKey, "Current");
 
         var occupancyDetected = ConsumeToggle(exposes, "occupancy", "Occupancy Detected");
         var presenceDetected = ConsumeToggle(exposes, "presence", "Presence Detected");
@@ -1579,26 +1600,26 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredValveDevice MapValve(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var stateExpose = exposes.FirstOrDefault(e => e.Property == "state" && !e.Consumed);
+        var stateExpose = exposes.FirstOrDefault(e => e.Property == StateKey && !e.Consumed);
         if (stateExpose != null) stateExpose.Consumed = true;
         var isOpen = stateExpose is null
-            ? new DiscoveredToggleFeature("state", "State", true)
-            : new DiscoveredToggleFeature(stateExpose.Property!, stateExpose.Label ?? "State", stateExpose.IsControllable);
+            ? new DiscoveredToggleFeature(StateKey, StateLabel, true)
+            : new DiscoveredToggleFeature(stateExpose.Property!, stateExpose.Label ?? StateLabel, stateExpose.IsControllable);
 
         var stateEnum = ConsumeEnum(exposes, "valve_state", "Valve State", Zigbee2MqttCanonicalMaps.ValveState);
 
-        var position = ConsumeNumeric(exposes, "position", "Position");
+        var position = ConsumeNumeric(exposes, PositionKey, "Position");
 
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
 
         return new DiscoveredValveDevice(sourceId, friendlyName, sourceTopic, isOpen, stateEnum, position, batteryLow, MapUnmapped(exposes));
     }
 
     private static DiscoveredVacuumDevice MapVacuum(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var stateProperty = exposes.FirstOrDefault(e => e.Property == "state" && !e.Consumed)?.Property ?? "state";
+        var stateProperty = exposes.FirstOrDefault(e => e.Property == StateKey && !e.Consumed)?.Property ?? StateKey;
 
-        var activity = ConsumeEnum(exposes, "state", "Activity", Zigbee2MqttCanonicalMaps.VacuumActivity);
+        var activity = ConsumeEnum(exposes, StateKey, "Activity", Zigbee2MqttCanonicalMaps.VacuumActivity);
 
         var command = new DiscoveredEnumFeature(stateProperty, "Command", IsControllable: true, VacuumCommandTokens.All);
 
@@ -1614,11 +1635,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredCoverDevice MapCover(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var position = ConsumeNumeric(exposes, "position", "Position")!;
-        var stateControl = ConsumeEnum(exposes, "state", "State", Zigbee2MqttCanonicalMaps.CoverState);
+        var position = ConsumeNumeric(exposes, PositionKey, "Position")!;
+        var stateControl = ConsumeEnum(exposes, StateKey, StateLabel, Zigbee2MqttCanonicalMaps.CoverState);
         var moving = ConsumeToggle(exposes, "moving", "Moving");
         var tiltAngle = ConsumeNumeric(exposes, "tilt_angle", "Tilt Angle");
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
         var tiltPercent = ConsumeNumeric(exposes, "tilt", "Tilt Percent");
         DiscoveredEnumFeature? deviceClass = null;
 
@@ -1630,7 +1651,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     {
         var lockState = ConsumeEnum(exposes, "lock_state", "Lock State", Zigbee2MqttCanonicalMaps.LockState)!;
         var batteryLevel = ConsumeBatteryLevel(exposes);
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
         var doorState = ConsumeEnum(exposes, "door_state", "Door State", Zigbee2MqttCanonicalMaps.DoorState);
         var changedBy = ConsumeText(exposes, "action_user", "Changed By")
                         ?? ConsumeText(exposes, "action_source_name", "Changed By");
@@ -1641,10 +1662,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredFanDevice MapFan(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var state = ConsumeToggle(exposes, "state", "Fan State") ?? new DiscoveredToggleFeature("state", "Fan State", true);
+        var state = ConsumeToggle(exposes, StateKey, "Fan State") ?? new DiscoveredToggleFeature(StateKey, "Fan State", true);
         var fanMode = ConsumeEnum(exposes, "fan_mode", "Fan Mode", Zigbee2MqttCanonicalMaps.FanMode)!;
         var oscillation = ConsumeToggle(exposes, "oscillation", "Oscillation");
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
         var direction = ConsumeEnum(exposes, "fan_direction", "Direction", Zigbee2MqttCanonicalMaps.FanDirection);
 
         return new DiscoveredFanDevice(sourceId, friendlyName, sourceTopic, state, fanMode, oscillation, batteryLow, MapUnmapped(exposes),
@@ -1659,7 +1680,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                     ?? ConsumeNumeric(exposes, "carbon_monoxide_ppm", "CO PPM");
         var testMode = ConsumeToggle(exposes, "test", "Test Mode");
         var batteryLevel = ConsumeBatteryLevel(exposes);
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
 
         return new DiscoveredSmokeCoDetectorDevice(sourceId, friendlyName, sourceTopic, smoke, carbonMonoxide, coPpm, testMode, batteryLevel, batteryLow, MapUnmapped(exposes));
     }
@@ -1671,14 +1692,14 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
                                ?? ConsumeNumeric(exposes, "gas_value", "Gas Concentration");
         var testMode = ConsumeToggle(exposes, "test", "Test Mode");
         var batteryLevel = ConsumeBatteryLevel(exposes);
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
 
         return new DiscoveredGasDetectorDevice(sourceId, friendlyName, sourceTopic, gas, gasConcentration, testMode, batteryLevel, batteryLow, MapUnmapped(exposes));
     }
 
     private static DiscoveredSirenDevice MapSiren(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var warning = exposes.FirstOrDefault(e => !e.Consumed && (e.Property == "warning" || e.Name == "warning"));
+        var warning = exposes.FirstOrDefault(e => !e.Consumed && (e.Property == WarningKey || e.Name == WarningKey));
         if (warning != null)
         {
             return MapWarningSiren(sourceId, friendlyName, sourceTopic, exposes, warning);
@@ -1731,7 +1752,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private static DiscoveredSirenDevice MapWarningSiren(
         string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes, FlatExpose warning)
     {
-        var wrapperKey = warning.Property ?? warning.Name ?? "warning";
+        var wrapperKey = warning.Property ?? warning.Name ?? WarningKey;
         warning.Consumed = true;
         var controllable = warning.IsControllable || warning.Access == 0;
 
@@ -1775,12 +1796,12 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredHumidifierDevice MapHumidifier(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var isOn = ConsumeToggle(exposes, "state", "State") ?? new DiscoveredToggleFeature("state", "State", true);
-        var currentHumidity = ConsumeNumeric(exposes, "humidity", "Current Humidity");
-        var targetHumidity = ConsumeNumeric(exposes, "target_humidity", "Target Humidity");
+        var isOn = ConsumeToggle(exposes, StateKey, StateLabel) ?? new DiscoveredToggleFeature(StateKey, StateLabel, true);
+        var currentHumidity = ConsumeNumeric(exposes, HumidityKey, "Current Humidity");
+        var targetHumidity = ConsumeNumeric(exposes, TargetHumidityKey, "Target Humidity");
         var mode = ConsumeOpenEnum(exposes, "mode", "Mode");
         var deviceClass = ConsumeEnum(exposes, "device_class", "Device Class", Zigbee2MqttCanonicalMaps.HumidifierDeviceClass);
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
 
         return new DiscoveredHumidifierDevice(sourceId, friendlyName, sourceTopic, isOn,
             currentHumidity, targetHumidity, mode, deviceClass, batteryLow, MapUnmapped(exposes));
@@ -1788,10 +1809,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredWaterHeaterDevice MapWaterHeater(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var isOn = ConsumeToggle(exposes, "state", "State") ?? new DiscoveredToggleFeature("state", "State", true);
+        var isOn = ConsumeToggle(exposes, StateKey, StateLabel) ?? new DiscoveredToggleFeature(StateKey, StateLabel, true);
         var currentTemperature = ConsumeNumeric(exposes, "current_temperature", "Current Temperature")
-                                 ?? ConsumeNumeric(exposes, "local_temperature", "Current Temperature");
-        var targetTemperature = ConsumeNumeric(exposes, "temperature", "Target Temperature");
+                                 ?? ConsumeNumeric(exposes, LocalTemperatureKey, "Current Temperature");
+        var targetTemperature = ConsumeNumeric(exposes, TemperatureKey, "Target Temperature");
         var mode = ConsumeOpenEnum(exposes, "operation_mode", "Mode")
                    ?? ConsumeOpenEnum(exposes, "mode", "Mode");
         var awayMode = ConsumeToggle(exposes, "away_mode", "Away Mode");
@@ -1802,7 +1823,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredMediaPlayerDevice MapMediaPlayer(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var state = ConsumeEnum(exposes, "media_state", "State", Zigbee2MqttCanonicalMaps.MediaPlayerState);
+        var state = ConsumeEnum(exposes, "media_state", StateLabel, Zigbee2MqttCanonicalMaps.MediaPlayerState);
         var volume = ConsumeNumeric(exposes, "volume", "Volume");
         var muted = ConsumeToggle(exposes, "muted", "Muted");
         var source = ConsumeOpenEnum(exposes, "source", "Source");
@@ -1817,10 +1838,10 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static DiscoveredAlarmControlPanelDevice MapAlarmControlPanel(string sourceId, string friendlyName, string sourceTopic, List<FlatExpose> exposes)
     {
-        var state = ConsumeEnum(exposes, "arm_mode", "Arm Mode", Zigbee2MqttCanonicalMaps.AlarmControlPanelState)
-                    ?? new DiscoveredEnumFeature("arm_mode", "Arm Mode", IsControllable: true,
+        var state = ConsumeEnum(exposes, ArmModeKey, "Arm Mode", Zigbee2MqttCanonicalMaps.AlarmControlPanelState)
+                    ?? new DiscoveredEnumFeature(ArmModeKey, "Arm Mode", IsControllable: true,
                         AllowedValues: AlarmControlPanelStateTokens.All);
-        var batteryLow = ConsumeToggle(exposes, "battery_low", "Battery Low");
+        var batteryLow = ConsumeToggle(exposes, BatteryLowKey, BatteryLowName);
 
         return new DiscoveredAlarmControlPanelDevice(sourceId, friendlyName, sourceTopic, state, batteryLow, MapUnmapped(exposes));
     }
@@ -1844,16 +1865,16 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private static bool IsGangExpose(FlatExpose e) =>
         e.Property != null &&
-        e.Name == "state" &&
-        (e.Property == "state" ||
+        e.Name == StateKey &&
+        (e.Property == StateKey ||
          (GangEndpoint(e) is { Length: > 0 } ep && string.Equals(e.Property, $"state_{ep}", StringComparison.Ordinal)));
 
     private static string? GangEndpoint(FlatExpose e) =>
         e.Endpoint ??
-        (e.Property is { } p && p.StartsWith("state_", StringComparison.Ordinal) ? p["state_".Length..] : null);
+        (e.Property is { } p && p.StartsWith(StatePrefix, StringComparison.Ordinal) ? p[StatePrefix.Length..] : null);
 
     private static bool IsStateGangProperty(string property) =>
-        property == "state" || property.StartsWith("state_l", StringComparison.Ordinal);
+        property == StateKey || property.StartsWith("state_l", StringComparison.Ordinal);
 
     private static (int Family, string Group, int Ordinal) GangOrderKey(string? endpoint)
     {
@@ -1916,7 +1937,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             }
 
             var key = e.Property!;
-            var sourceId = key.StartsWith("state_", StringComparison.Ordinal) ? key["state_".Length..] : key;
+            var sourceId = key.StartsWith(StatePrefix, StringComparison.Ordinal) ? key[StatePrefix.Length..] : key;
             channels.Add(new DiscoveredSwitchChannel(index++, name, key, e.IsControllable) { SourceId = sourceId });
         }
 
@@ -2132,17 +2153,17 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             try
             {
                 using var doc = JsonDocument.Parse(value);
-                if (doc.RootElement.TryGetProperty("state", out var stateProp))
+                if (doc.RootElement.TryGetProperty(StateKey, out var stateProp))
                 {
                     var stateStr = stateProp.ValueKind == JsonValueKind.String ? stateProp.GetString() : stateProp.ToString();
-                    return string.Equals(stateStr, "online", StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(stateStr, OnlineState, StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch (JsonException) { }
             return false;
         }
 
-        return string.Equals(value.Trim('"'), "online", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(value.Trim('"'), OnlineState, StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly long MaxEpochMilliseconds = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();

@@ -168,7 +168,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var conn = new CastDeviceConnection(
-            instanceId, sourceId, endpoint.FriendlyName, endpoint.Host, endpoint.Port, heartbeatSeconds,
+            sourceId, endpoint.FriendlyName, endpoint.Host, endpoint.Port, heartbeatSeconds,
             host, lease, logger,
             onLeaseLost: () => EvictAsync(sourceId, endpoint),
             DeviceAuthenticator,
@@ -223,17 +223,17 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private static Task SendToHolderAsync(
-        IPluginConnectionOwnership ownership, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
-        HolderCommand.SendAsync(
-            ct => ownership.SendDeviceCommandToHolderAsync(deviceSourceId, deviceSourceId, command, ct),
-            $"the connection to Cast device '{deviceSourceId}'", "the command", cancellationToken);
-
     public Task SendDeviceCommandAsync(
         string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
         throw new InvalidOperationException(
             "Cast is a driver-model plugin. Use the typed canonical command path " +
             "(SendDeviceCommandAsync with DeviceCommand).");
+
+    private static Task SendToHolderAsync(
+        IPluginConnectionOwnership ownership, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
+        HolderCommand.SendAsync(
+            ct => ownership.SendDeviceCommandToHolderAsync(deviceSourceId, deviceSourceId, command, ct),
+            $"the connection to Cast device '{deviceSourceId}'", "the command", cancellationToken);
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {

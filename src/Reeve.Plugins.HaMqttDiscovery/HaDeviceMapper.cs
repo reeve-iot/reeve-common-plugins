@@ -6,6 +6,43 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 public static class HaDeviceMapper
 {
+    private const string BatteryLowName = "Battery Low";
+
+    private const string StateLabel = "State";
+    private const string BatteryLowFeature = "battery_low";
+    private const string ContactOpenName = "Contact Open";
+
+    private const string ClimateComponent = "climate";
+    private const string CoverComponent = "cover";
+    private const string SwitchComponent = "switch";
+    private const string SensorComponent = "sensor";
+    private const string BinarySensorComponent = "binary_sensor";
+    private const string NumberComponent = "number";
+    private const string SelectComponent = "select";
+    private const string SmokeDeviceClass = "smoke";
+    private const string CarbonMonoxideDeviceClass = "carbon_monoxide";
+    private const string StateKey = "state";
+    private const string ColorTempKey = "color_temp";
+    private const string BatteryLevelName = "Battery Level";
+    private const string TemperatureFeature = "temperature";
+    private const string BatteryFeature = "battery";
+    private const string PowerFeature = "power";
+    private const string VoltageFeature = "voltage";
+    private const string CurrentFeature = "current";
+    private const string EnergyFeature = "energy";
+    private const string HumidityFeature = "humidity";
+    private const string IlluminanceFeature = "illuminance";
+    private const string MotionFeature = "motion";
+    private const string ContactFeature = "contact";
+    private const string CarbonDioxideFeature = "carbon_dioxide";
+    private const string VolatileOrganicCompoundsFeature = "volatile_organic_compounds";
+    private const string SoundPressureFeature = "sound_pressure";
+    private const string OccupancyFeature = "occupancy";
+    private const string PresenceFeature = "presence";
+    private const string MoistureFeature = "moisture";
+    private const string VibrationFeature = "vibration";
+    private const string TamperFeature = "tamper";
+
     private static DiscoveredEnumFeature? MapEnum(
         string stateKey, string displayName, bool isControllable, IReadOnlyCollection<string> vendorValues, ValueMap<string> canonicalMap)
     {
@@ -43,18 +80,18 @@ public static class HaDeviceMapper
             [..CollectUnmapped(components, excludedTypes), ..extraUnmapped];
 
         var hasLight = components.Any(c => c.ComponentType == "light");
-        var hasClimate = components.Any(c => c.ComponentType == "climate");
-        var hasCover = components.Any(c => c.ComponentType == "cover");
+        var hasClimate = components.Any(c => c.ComponentType == ClimateComponent);
+        var hasCover = components.Any(c => c.ComponentType == CoverComponent);
         var hasLock = components.Any(c => c.ComponentType == "lock");
         var hasFan = components.Any(c => c.ComponentType == "fan");
-        var switches = components.Where(c => c.ComponentType == "switch").ToList();
-        var sensors = components.Where(c => c.ComponentType == "sensor").ToList();
-        var binarySensors = components.Where(c => c.ComponentType == "binary_sensor").ToList();
-        var numbers = components.Where(c => c.ComponentType == "number").ToList();
-        var selects = components.Where(c => c.ComponentType == "select").ToList();
+        var switches = components.Where(c => c.ComponentType == SwitchComponent).ToList();
+        var sensors = components.Where(c => c.ComponentType == SensorComponent).ToList();
+        var binarySensors = components.Where(c => c.ComponentType == BinarySensorComponent).ToList();
+        var numbers = components.Where(c => c.ComponentType == NumberComponent).ToList();
+        var selects = components.Where(c => c.ComponentType == SelectComponent).ToList();
 
-        var hasSmoke = binarySensors.Any(c => string.Equals(c.DeviceClass, "smoke", StringComparison.OrdinalIgnoreCase));
-        var hasCO = binarySensors.Any(c => string.Equals(c.DeviceClass, "carbon_monoxide", StringComparison.OrdinalIgnoreCase));
+        var hasSmoke = binarySensors.Any(c => string.Equals(c.DeviceClass, SmokeDeviceClass, StringComparison.OrdinalIgnoreCase));
+        var hasCO = binarySensors.Any(c => string.Equals(c.DeviceClass, CarbonMonoxideDeviceClass, StringComparison.OrdinalIgnoreCase));
         var hasGas = binarySensors.Any(c => string.Equals(c.DeviceClass, "gas", StringComparison.OrdinalIgnoreCase));
         var hasPowerMetrics = sensors.Any(c => IsPowerMetricClass(c.DeviceClass));
 
@@ -62,39 +99,39 @@ public static class HaDeviceMapper
             return MapLight(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "light"), Unmapped("light"));
 
         if (hasClimate)
-            return MapClimate(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "climate"), sensors, binarySensors, Unmapped("climate", "sensor", "binary_sensor"));
+            return MapClimate(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == ClimateComponent), binarySensors, Unmapped(ClimateComponent, SensorComponent, BinarySensorComponent));
 
         if (hasCover)
-            return MapCover(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "cover"), binarySensors, Unmapped("cover", "binary_sensor"));
+            return MapCover(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == CoverComponent), binarySensors, Unmapped(CoverComponent, BinarySensorComponent));
 
         if (hasLock)
-            return MapLock(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "lock"), sensors, binarySensors, Unmapped("lock", "sensor", "binary_sensor"));
+            return MapLock(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "lock"), sensors, binarySensors, Unmapped("lock", SensorComponent, BinarySensorComponent));
 
         if (hasFan)
-            return MapFan(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "fan"), binarySensors, Unmapped("fan", "binary_sensor"));
+            return MapFan(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "fan"), binarySensors, Unmapped("fan", BinarySensorComponent));
 
         if (hasSmoke || hasCO)
-            return MapSmokeCoDetector(sourceId, friendlyName, sourceTopic, hasSmoke, hasCO, binarySensors, sensors, Unmapped("binary_sensor", "sensor"));
+            return MapSmokeCoDetector(sourceId, friendlyName, sourceTopic, hasSmoke, hasCO, binarySensors, sensors, Unmapped(BinarySensorComponent, SensorComponent));
 
         if (hasGas)
-            return MapGasDetector(sourceId, friendlyName, sourceTopic, binarySensors, sensors, Unmapped("binary_sensor", "sensor"));
+            return MapGasDetector(sourceId, friendlyName, sourceTopic, binarySensors, sensors, Unmapped(BinarySensorComponent, SensorComponent));
 
         if (switches.Count > 0 && hasPowerMetrics)
-            return MapOutlet(sourceId, friendlyName, sourceTopic, switches, sensors, Unmapped("switch", "sensor"), channelNumbers);
+            return MapOutlet(sourceId, friendlyName, sourceTopic, switches, sensors, Unmapped(SwitchComponent, SensorComponent), channelNumbers);
 
         if (switches.Count > 0)
-            return MapSwitch(sourceId, friendlyName, sourceTopic, switches, binarySensors, Unmapped("switch", "binary_sensor"), channelNumbers);
+            return MapSwitch(sourceId, friendlyName, sourceTopic, switches, binarySensors, Unmapped(SwitchComponent, BinarySensorComponent), channelNumbers);
 
         if (sensors.Count > 0 || binarySensors.Count > 0)
-            return MapSensor(sourceId, friendlyName, sourceTopic, sensors, binarySensors, Unmapped("sensor", "binary_sensor"));
+            return MapSensor(sourceId, friendlyName, sourceTopic, sensors, binarySensors, Unmapped(SensorComponent, BinarySensorComponent));
 
         if (numbers.Count > 0 || selects.Count > 0)
-            return MapUnknownWithControls(sourceId, friendlyName, sourceTopic, numbers, selects, Unmapped("number", "select"));
+            return MapUnknownWithControls(sourceId, friendlyName, sourceTopic, numbers, selects, Unmapped(NumberComponent, SelectComponent));
 
         return new DiscoveredUnknownDevice(sourceId, friendlyName, sourceTopic, Unmapped());
     }
 
-    private static readonly string[] JsonLightDimmableModes = ["brightness", "color_temp", "hs", "xy", "rgb", "rgbw", "rgbww", "white"];
+    private static readonly string[] JsonLightDimmableModes = ["brightness", ColorTempKey, "hs", "xy", "rgb", "rgbw", "rgbww", "white"];
 
     public static HaColorFormat JsonLightColorFormat(HaComponentConfig light)
     {
@@ -110,13 +147,13 @@ public static class HaDeviceMapper
     {
         var writable = light.CommandTopic != null;
         var modes = light.SupportedColorModes ?? [];
-        var state = new DiscoveredToggleFeature("state", "State", writable);
+        var state = new DiscoveredToggleFeature(StateKey, StateLabel, writable);
 
         var brightness = light.JsonBrightness || modes.Any(m => JsonLightDimmableModes.Contains(m, StringComparer.OrdinalIgnoreCase))
             ? new DiscoveredNumericFeature("brightness", "Brightness", writable, 0, light.BrightnessScale ?? 255, 1, null)
             : null;
-        var colorTemp = modes.Contains("color_temp", StringComparer.OrdinalIgnoreCase)
-            ? new DiscoveredNumericFeature("color_temp", "Color Temperature", writable, light.MinMireds, light.MaxMireds, 1, "mired")
+        var colorTemp = modes.Contains(ColorTempKey, StringComparer.OrdinalIgnoreCase)
+            ? new DiscoveredNumericFeature(ColorTempKey, "Color Temperature", writable, light.MinMireds, light.MaxMireds, 1, "mired")
             : null;
         var color = JsonLightColorFormat(light) != HaColorFormat.None
             ? new DiscoveredColorFeature(HaStateIngest.RedKey, HaStateIngest.GreenKey, HaStateIngest.BlueKey, "Color", writable)
@@ -135,7 +172,7 @@ public static class HaDeviceMapper
             return MapJsonLight(sourceId, friendlyName, sourceTopic, light, unmapped);
 
         var hasCommand = light.CommandTopic != null;
-        var state = new DiscoveredToggleFeature("state", "State", hasCommand);
+        var state = new DiscoveredToggleFeature(StateKey, StateLabel, hasCommand);
 
         DiscoveredNumericFeature? brightness = null;
         if (light.BrightnessCommandTopic != null || light.BrightnessStateTopic != null)
@@ -143,7 +180,7 @@ public static class HaDeviceMapper
 
         DiscoveredNumericFeature? colorTemp = null;
         if (light.ColorTempCommandTopic != null || light.ColorTempStateTopic != null)
-            colorTemp = new DiscoveredNumericFeature("color_temp", "Color Temperature", light.ColorTempCommandTopic != null, light.MinMireds, light.MaxMireds, 1, "mired");
+            colorTemp = new DiscoveredNumericFeature(ColorTempKey, "Color Temperature", light.ColorTempCommandTopic != null, light.MinMireds, light.MaxMireds, 1, "mired");
 
         DiscoveredColorFeature? color = null;
         if (light.ColorCommandTopic != null || light.ColorStateTopic != null)
@@ -161,7 +198,7 @@ public static class HaDeviceMapper
     }
 
     private static DiscoveredClimateDevice MapClimate(string sourceId, string friendlyName, string sourceTopic,
-        HaComponentConfig climate, List<HaComponentConfig> sensors, List<HaComponentConfig> binarySensors,
+        HaComponentConfig climate, List<HaComponentConfig> binarySensors,
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
     {
         var fahrenheit = climate.IsFahrenheit;
@@ -172,7 +209,7 @@ public static class HaDeviceMapper
         var currentTemp = new DiscoveredNumericFeature("current_temperature", "Current Temperature", false, minTemp, maxTemp, tempStep, unit);
         DiscoveredNumericFeature? targetTemp = null;
         if (climate.TemperatureCommandTopic != null || climate.TemperatureStateTopic != null)
-            targetTemp = new DiscoveredNumericFeature("temperature", "Target Temperature", climate.TemperatureCommandTopic != null, minTemp, maxTemp, tempStep, unit);
+            targetTemp = new DiscoveredNumericFeature(TemperatureFeature, "Target Temperature", climate.TemperatureCommandTopic != null, minTemp, maxTemp, tempStep, unit);
 
         DiscoveredNumericFeature? heatingSetpoint = null;
         if (climate.TemperatureLowCommandTopic != null || climate.TemperatureLowStateTopic != null)
@@ -189,13 +226,13 @@ public static class HaDeviceMapper
             mode = MapEnum("system_mode", "System Mode", climate.ModeCommandTopic != null, modes, HaMqttCanonicalMaps.ClimateMode);
         }
 
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         IReadOnlyCollection<DiscoveredUnmappedProperty>? allUnmapped = null;
         var extraUnmapped = new List<DiscoveredUnmappedProperty>();
         if (climate.FanModeCommandTopic != null || climate.FanModeStateTopic != null)
         {
-            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, "select", null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
+            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, SelectComponent, null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
         }
 
         if (extraUnmapped.Count > 0)
@@ -226,10 +263,10 @@ public static class HaDeviceMapper
         if (cover.CommandTopic != null)
         {
             var coverPayloads = new[] { cover.PayloadOpen ?? "OPEN", cover.PayloadClose ?? "CLOSE", cover.PayloadStop ?? "STOP" };
-            stateControl = MapEnum("state", "State", true, coverPayloads, HaMqttCanonicalMaps.BuildCoverStateMap(coverPayloads));
+            stateControl = MapEnum(StateKey, StateLabel, true, coverPayloads, HaMqttCanonicalMaps.BuildCoverStateMap(coverPayloads));
         }
 
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         return new DiscoveredCoverDevice(sourceId, friendlyName, sourceTopic, position, stateControl,
             BatteryLow: batteryLow,
@@ -247,8 +284,8 @@ public static class HaDeviceMapper
         var lockState = MapEnum("lock_state", "Lock State", hasCommand, lockPayloads, HaMqttCanonicalMaps.BuildLockStateMap(lockPayloads))
             ?? new DiscoveredEnumFeature("lock_state", "Lock State", hasCommand, [LockStateTokens.Locked, LockStateTokens.Unlocked, LockStateTokens.Jammed]);
 
-        var batteryLevel = FindNumericSensor(sensors, "battery", "battery", "Battery Level");
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLevel = FindNumericSensor(sensors, BatteryFeature, BatteryFeature, BatteryLevelName);
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         return new DiscoveredLockDevice(sourceId, friendlyName, sourceTopic, lockState, batteryLevel, batteryLow,
             unmapped.Count > 0 ? unmapped : null);
@@ -258,7 +295,7 @@ public static class HaDeviceMapper
         HaComponentConfig fan, List<HaComponentConfig> binarySensors,
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
     {
-        var state = new DiscoveredToggleFeature("state", "State", fan.CommandTopic != null);
+        var state = new DiscoveredToggleFeature(StateKey, StateLabel, fan.CommandTopic != null);
 
         DiscoveredEnumFeature? presetMode = null;
         if ((fan.PresetModeCommandTopic != null || fan.PresetModeStateTopic != null)
@@ -268,7 +305,7 @@ public static class HaDeviceMapper
         }
 
         DiscoveredToggleFeature? oscillating = null;
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         DiscoveredNumericFeature? speedPercent = null;
         if (fan.PercentageCommandTopic != null || fan.PercentageStateTopic != null)
@@ -290,12 +327,12 @@ public static class HaDeviceMapper
         List<HaComponentConfig> binarySensors, List<HaComponentConfig> sensors,
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
     {
-        var smoke = hasSmoke ? new DiscoveredToggleFeature("smoke", "Smoke Detected", false) : null;
-        var co = hasCo ? new DiscoveredToggleFeature("carbon_monoxide", "CO Detected", false) : null;
-        var coPpm = hasCo ? FindNumericSensor(sensors, "carbon_monoxide", "carbon_monoxide_ppm", "CO PPM") : null;
+        var smoke = hasSmoke ? new DiscoveredToggleFeature(SmokeDeviceClass, "Smoke Detected", false) : null;
+        var co = hasCo ? new DiscoveredToggleFeature(CarbonMonoxideDeviceClass, "CO Detected", false) : null;
+        var coPpm = hasCo ? FindNumericSensor(sensors, CarbonMonoxideDeviceClass, "carbon_monoxide_ppm", "CO PPM") : null;
         var testMode = FindBinaryFeature(binarySensors, null, "test", "Test Mode");
-        var batteryLevel = FindNumericSensor(sensors, "battery", "battery", "Battery Level");
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLevel = FindNumericSensor(sensors, BatteryFeature, BatteryFeature, BatteryLevelName);
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         return new DiscoveredSmokeCoDetectorDevice(sourceId, friendlyName, sourceTopic, smoke, co, coPpm, testMode, batteryLevel, batteryLow,
             unmapped.Count > 0 ? unmapped : null);
@@ -308,8 +345,8 @@ public static class HaDeviceMapper
         var gas = FindBinaryFeature(binarySensors, "gas", "gas", "Gas Detected")
                   ?? new DiscoveredToggleFeature("gas", "Gas Detected", false);
         var testMode = FindBinaryFeature(binarySensors, null, "test", "Test Mode");
-        var batteryLevel = FindNumericSensor(sensors, "battery", "battery", "Battery Level");
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
+        var batteryLevel = FindNumericSensor(sensors, BatteryFeature, BatteryFeature, BatteryLevelName);
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
         return new DiscoveredGasDetectorDevice(sourceId, friendlyName, sourceTopic,
             GasDetected: gas,
@@ -324,10 +361,10 @@ public static class HaDeviceMapper
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped, IReadOnlyDictionary<string, int>? channelNumbers)
     {
         var channels = BuildSwitchChannels(switches, channelNumbers);
-        var power = FindNumericSensor(sensors, "power", "power", "Power");
-        var voltage = FindNumericSensor(sensors, "voltage", "voltage", "Voltage");
-        var current = FindNumericSensor(sensors, "current", "current", "Current");
-        var energy = FindNumericSensor(sensors, "energy", "energy", "Energy");
+        var power = FindNumericSensor(sensors, PowerFeature, PowerFeature, "Power");
+        var voltage = FindNumericSensor(sensors, VoltageFeature, VoltageFeature, "Voltage");
+        var current = FindNumericSensor(sensors, CurrentFeature, CurrentFeature, "Current");
+        var energy = FindNumericSensor(sensors, EnergyFeature, EnergyFeature, "Energy");
 
         return new DiscoveredOutletDevice(sourceId, friendlyName, sourceTopic, channels, power, voltage, current, energy,
             unmapped.Count > 0 ? unmapped : null);
@@ -339,11 +376,11 @@ public static class HaDeviceMapper
     {
         var channels = BuildSwitchChannels(switches, channelNumbers);
 
-        var batteryLowSensor = binarySensors.FirstOrDefault(s => string.Equals(s.DeviceClass, "battery", StringComparison.OrdinalIgnoreCase));
+        var batteryLowSensor = binarySensors.FirstOrDefault(s => string.Equals(s.DeviceClass, BatteryFeature, StringComparison.OrdinalIgnoreCase));
         IReadOnlyCollection<DiscoveredUnmappedProperty>? allUnmapped = null;
         if (batteryLowSensor is not null)
         {
-            var batteryEntry = new DiscoveredUnmappedProperty("battery_low", "Battery Low", false, "binary_sensor", null, null, null, null);
+            var batteryEntry = new DiscoveredUnmappedProperty(BatteryLowFeature, BatteryLowName, false, BinarySensorComponent, null, null, null, null);
             allUnmapped = unmapped.Count > 0 ? [..unmapped, batteryEntry] : [batteryEntry];
         }
         else if (unmapped.Count > 0)
@@ -360,35 +397,35 @@ public static class HaDeviceMapper
         List<HaComponentConfig> sensors, List<HaComponentConfig> binarySensors,
         IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
     {
-        var temp = FindNumericSensor(sensors, "temperature", "temperature", "Temperature");
-        var humidity = FindNumericSensor(sensors, "humidity", "humidity", "Humidity");
-        var illuminance = FindNumericSensor(sensors, "illuminance", "illuminance", "Illuminance");
-        var motion = FindBinaryFeature(binarySensors, "motion", "motion", "Motion Detected");
-        var batteryLow = FindBinaryFeature(binarySensors, "battery", "battery_low", "Battery Low");
-        var batteryLevel = FindNumericSensor(sensors, "battery", "battery", "Battery Level");
+        var temp = FindNumericSensor(sensors, TemperatureFeature, TemperatureFeature, "Temperature");
+        var humidity = FindNumericSensor(sensors, HumidityFeature, HumidityFeature, "Humidity");
+        var illuminance = FindNumericSensor(sensors, IlluminanceFeature, IlluminanceFeature, "Illuminance");
+        var motion = FindBinaryFeature(binarySensors, MotionFeature, MotionFeature, "Motion Detected");
+        var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
+        var batteryLevel = FindNumericSensor(sensors, BatteryFeature, BatteryFeature, BatteryLevelName);
 
-        var contactOpen = FindBinaryFeature(binarySensors, "door", "contact", "Contact Open")
-                       ?? FindBinaryFeature(binarySensors, "window", "contact", "Contact Open")
-                       ?? FindBinaryFeature(binarySensors, "opening", "contact", "Contact Open")
-                       ?? FindBinaryFeature(binarySensors, "garage_door", "contact", "Contact Open");
+        var contactOpen = FindBinaryFeature(binarySensors, "door", ContactFeature, ContactOpenName)
+                       ?? FindBinaryFeature(binarySensors, "window", ContactFeature, ContactOpenName)
+                       ?? FindBinaryFeature(binarySensors, "opening", ContactFeature, ContactOpenName)
+                       ?? FindBinaryFeature(binarySensors, "garage_door", ContactFeature, ContactOpenName);
 
-        var co2 = FindNumericSensor(sensors, "carbon_dioxide", "carbon_dioxide", "CO2");
-        var voc = FindNumericSensor(sensors, "volatile_organic_compounds", "volatile_organic_compounds", "VOC");
+        var co2 = FindNumericSensor(sensors, CarbonDioxideFeature, CarbonDioxideFeature, "CO2");
+        var voc = FindNumericSensor(sensors, VolatileOrganicCompoundsFeature, VolatileOrganicCompoundsFeature, "VOC");
         var pm1 = FindNumericSensor(sensors, "pm1", "pm1", "PM1");
         var pm25 = FindNumericSensor(sensors, "pm25", "pm25", "PM2.5");
         var pm10 = FindNumericSensor(sensors, "pm10", "pm10", "PM10");
         var aqi = FindNumericSensor(sensors, "aqi", "aqi", "Air Quality Index");
-        var noise = FindNumericSensor(sensors, "sound_pressure", "sound_pressure", "Noise");
-        var power = FindNumericSensor(sensors, "power", "power", "Power");
-        var energy = FindNumericSensor(sensors, "energy", "energy", "Energy");
-        var voltage = FindNumericSensor(sensors, "voltage", "voltage", "Voltage");
-        var current = FindNumericSensor(sensors, "current", "current", "Current");
+        var noise = FindNumericSensor(sensors, SoundPressureFeature, SoundPressureFeature, "Noise");
+        var power = FindNumericSensor(sensors, PowerFeature, PowerFeature, "Power");
+        var energy = FindNumericSensor(sensors, EnergyFeature, EnergyFeature, "Energy");
+        var voltage = FindNumericSensor(sensors, VoltageFeature, VoltageFeature, "Voltage");
+        var current = FindNumericSensor(sensors, CurrentFeature, CurrentFeature, "Current");
 
-        var occupancyDetected = FindBinaryFeature(binarySensors, "occupancy", "occupancy", "Occupancy Detected");
-        var presenceDetected = FindBinaryFeature(binarySensors, "presence", "presence", "Presence Detected");
-        var leakDetected = FindBinaryFeature(binarySensors, "moisture", "moisture", "Leak Detected");
-        var vibrationDetected = FindBinaryFeature(binarySensors, "vibration", "vibration", "Vibration Detected");
-        var tamperDetected = FindBinaryFeature(binarySensors, "tamper", "tamper", "Tamper Detected");
+        var occupancyDetected = FindBinaryFeature(binarySensors, OccupancyFeature, OccupancyFeature, "Occupancy Detected");
+        var presenceDetected = FindBinaryFeature(binarySensors, PresenceFeature, PresenceFeature, "Presence Detected");
+        var leakDetected = FindBinaryFeature(binarySensors, MoistureFeature, MoistureFeature, "Leak Detected");
+        var vibrationDetected = FindBinaryFeature(binarySensors, VibrationFeature, VibrationFeature, "Vibration Detected");
+        var tamperDetected = FindBinaryFeature(binarySensors, TamperFeature, TamperFeature, "Tamper Detected");
 
         IReadOnlyCollection<DiscoveredUnmappedProperty>? allUnmapped = unmapped.Count > 0 ? unmapped : null;
 
@@ -434,7 +471,7 @@ public static class HaDeviceMapper
                 GetStateKey(number),
                 number.Name ?? number.ObjectId,
                 number.CommandTopic != null,
-                "number",
+                NumberComponent,
                 null,
                 null,
                 number.UnitOfMeasurement,
@@ -448,7 +485,7 @@ public static class HaDeviceMapper
                 GetStateKey(select),
                 select.Name ?? select.ObjectId,
                 select.CommandTopic != null,
-                "select",
+                SelectComponent,
                 null,
                 select.Options ?? [],
                 null,
@@ -474,7 +511,7 @@ public static class HaDeviceMapper
         {
             var identity = HaDeviceRegistry.ChannelIdentity(sw);
             if (channelNumbers is null || !channelNumbers.TryGetValue(identity, out var number)) continue;
-            var stateKey = number == 1 ? "state" : $"state_l{number}";
+            var stateKey = number == 1 ? StateKey : $"state_l{number}";
             var label = sw.Name ?? $"Channel {number}";
             channels.Add(new DiscoveredSwitchChannel(number, label, stateKey, sw.CommandTopic is not null)
             {
@@ -510,10 +547,10 @@ public static class HaDeviceMapper
 
     private static bool IsPowerMetricClass(string? deviceClass) =>
         deviceClass is not null &&
-        (deviceClass.Equals("power", StringComparison.OrdinalIgnoreCase) ||
-         deviceClass.Equals("energy", StringComparison.OrdinalIgnoreCase) ||
-         deviceClass.Equals("voltage", StringComparison.OrdinalIgnoreCase) ||
-         deviceClass.Equals("current", StringComparison.OrdinalIgnoreCase));
+        (deviceClass.Equals(PowerFeature, StringComparison.OrdinalIgnoreCase) ||
+         deviceClass.Equals(EnergyFeature, StringComparison.OrdinalIgnoreCase) ||
+         deviceClass.Equals(VoltageFeature, StringComparison.OrdinalIgnoreCase) ||
+         deviceClass.Equals(CurrentFeature, StringComparison.OrdinalIgnoreCase));
 
     private static IReadOnlyCollection<DiscoveredUnmappedProperty> CollectUnmapped(IReadOnlyList<HaComponentConfig> components, params string[] excludedTypes)
     {
@@ -537,7 +574,7 @@ public static class HaDeviceMapper
         var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var readings = components
             .Where(IsReading)
-            .OrderBy(c => c.ComponentType == "sensor" && PowerMetricKeys.Contains(GetStateKey(c)) ? 0 : 1)
+            .OrderBy(c => c.ComponentType == SensorComponent && PowerMetricKeys.Contains(GetStateKey(c)) ? 0 : 1)
             .ThenBy(c => c.ComponentType, StringComparer.Ordinal)
             .ThenBy(HaDeviceRegistry.ChannelIdentity, StringComparer.OrdinalIgnoreCase);
         foreach (var reading in readings)
@@ -553,10 +590,10 @@ public static class HaDeviceMapper
         return keys;
     }
 
-    private static readonly HashSet<string> PowerMetricKeys = new(StringComparer.OrdinalIgnoreCase) { "power", "energy", "current", "voltage" };
+    private static readonly HashSet<string> PowerMetricKeys = new(StringComparer.OrdinalIgnoreCase) { PowerFeature, EnergyFeature, CurrentFeature, VoltageFeature };
 
     private static bool IsReading(HaComponentConfig component) =>
-        component.ComponentType is "sensor" or "binary_sensor";
+        component.ComponentType is SensorComponent or BinarySensorComponent;
 
     private static bool IsExtraReading(HaComponentConfig component, IReadOnlyDictionary<HaComponentConfig, string> readingKeys) =>
         readingKeys.TryGetValue(component, out var key) && !string.Equals(key, GetStateKey(component), StringComparison.OrdinalIgnoreCase);
@@ -565,47 +602,47 @@ public static class HaDeviceMapper
     {
         return component.ComponentType switch
         {
-            "switch" => channelIndex == 0 ? "state" : $"state_l{channelIndex + 1}",
-            "binary_sensor" => component.DeviceClass switch
+            SwitchComponent => channelIndex == 0 ? StateKey : $"state_l{channelIndex + 1}",
+            BinarySensorComponent => component.DeviceClass switch
             {
-                "motion"                           => "motion",
-                "occupancy"                        => "occupancy",
-                "presence"                         => "presence",
-                "door" or "window" or "opening" or "garage_door" => "contact",
+                MotionFeature                           => MotionFeature,
+                OccupancyFeature                        => OccupancyFeature,
+                PresenceFeature                         => PresenceFeature,
+                "door" or "window" or "opening" or "garage_door" => ContactFeature,
                 "gas"                              => "gas",
-                "smoke"                            => "smoke",
-                "carbon_monoxide"                  => "carbon_monoxide",
-                "battery"                          => "battery_low",
-                "moisture"                         => "moisture",
-                "vibration"                        => "vibration",
-                "tamper"                           => "tamper",
+                SmokeDeviceClass                            => SmokeDeviceClass,
+                CarbonMonoxideDeviceClass                  => CarbonMonoxideDeviceClass,
+                BatteryFeature                          => BatteryLowFeature,
+                MoistureFeature                         => MoistureFeature,
+                VibrationFeature                        => VibrationFeature,
+                TamperFeature                           => TamperFeature,
                 _                                  => component.DeviceClass ?? component.ObjectId
             },
-            "sensor" => component.DeviceClass switch
+            SensorComponent => component.DeviceClass switch
             {
-                "temperature"                  => "temperature",
-                "humidity"                     => "humidity",
-                "illuminance"                  => "illuminance",
-                "power"                        => "power",
-                "energy"                       => "energy",
-                "voltage"                      => "voltage",
-                "current"                      => "current",
-                "battery"                      => "battery",
-                "carbon_dioxide"               => "carbon_dioxide",
-                "volatile_organic_compounds"   => "volatile_organic_compounds",
+                TemperatureFeature                  => TemperatureFeature,
+                HumidityFeature                     => HumidityFeature,
+                IlluminanceFeature                  => IlluminanceFeature,
+                PowerFeature                        => PowerFeature,
+                EnergyFeature                       => EnergyFeature,
+                VoltageFeature                      => VoltageFeature,
+                CurrentFeature                      => CurrentFeature,
+                BatteryFeature                      => BatteryFeature,
+                CarbonDioxideFeature               => CarbonDioxideFeature,
+                VolatileOrganicCompoundsFeature   => VolatileOrganicCompoundsFeature,
                 "pm1"                          => "pm1",
                 "pm25"                         => "pm25",
                 "pm10"                         => "pm10",
                 "aqi"                          => "aqi",
-                "sound_pressure"               => "sound_pressure",
+                SoundPressureFeature               => SoundPressureFeature,
                 _                              => component.DeviceClass ?? component.ObjectId
             },
-            "climate" => "system_mode",
-            "cover" => "state",
+            ClimateComponent => "system_mode",
+            CoverComponent => StateKey,
             "lock" => "lock_state",
-            "fan" => "state",
-            "number" => component.ObjectId,
-            "select" => component.ObjectId,
+            "fan" => StateKey,
+            NumberComponent => component.ObjectId,
+            SelectComponent => component.ObjectId,
             _ => component.ObjectId
         };
     }

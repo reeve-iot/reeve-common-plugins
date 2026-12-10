@@ -20,13 +20,14 @@ internal static class HaLogText
         var length = truncated ? maxLength : value.Length;
         return string.Create(length + (truncated ? 1 : 0), (Value: value, Length: length, Truncated: truncated), static (buffer, state) =>
         {
-            for (var i = 0; i < state.Length; i++)
+            var i = 0;
+            while (i < state.Length)
             {
                 var width = UnitsAt(state.Value, i, out var unsafeHere);
                 var cut = i + width > state.Length;
                 for (var j = 0; j < width && i + j < state.Length; j++)
                     buffer[i + j] = unsafeHere || cut ? '?' : state.Value[i + j];
-                i += width - 1;
+                i += width;
             }
             if (state.Truncated)
                 buffer[^1] = '…';
@@ -36,9 +37,10 @@ internal static class HaLogText
     /// <summary>Whether <paramref name="value"/> holds a character <see cref="Safe"/> would replace.</summary>
     public static bool HasUnsafeCharacter(string value)
     {
-        for (var i = 0; i < value.Length; i++)
+        var i = 0;
+        while (i < value.Length)
         {
-            i += UnitsAt(value, i, out var unsafeHere) - 1;
+            i += UnitsAt(value, i, out var unsafeHere);
             if (unsafeHere)
                 return true;
         }

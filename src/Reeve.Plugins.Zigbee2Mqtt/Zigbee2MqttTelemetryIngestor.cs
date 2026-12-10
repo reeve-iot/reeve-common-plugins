@@ -164,7 +164,7 @@ public sealed partial class Zigbee2MqttPlugin
 
     private static JsonObject WrapDefinition(DiscoveredDeviceMessage message, JsonObject? definition)
     {
-        var friendly = string.IsNullOrWhiteSpace(message.FriendlyName) ? message.ExternalId : message.FriendlyName!;
+        var friendly = string.IsNullOrWhiteSpace(message.FriendlyName) ? message.ExternalId : message.FriendlyName;
 
         var def = definition ?? new JsonObject();
         if (!def.ContainsKey("model") && !string.IsNullOrWhiteSpace(message.Model))

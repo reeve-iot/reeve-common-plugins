@@ -42,16 +42,13 @@ internal sealed class MideaAcDevice
             throw new MideaProtocolException($"Capabilities reply could not be decoded: {error}");
         }
 
-        if (capabilities!.UnknownCapabilityIds.Count > 0)
+        if (capabilities!.UnknownCapabilityIds.Count > 0 && logger.IsEnabled(LogLevel.Information))
         {
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation(
-                    "The air conditioner reported {Count} capability id(s) this driver does not decode: {Ids}. " +
-                    "They are ignored rather than guessed at.",
-                    capabilities.UnknownCapabilityIds.Count,
-                    string.Join(", ", capabilities.UnknownCapabilityIds.Select(id => $"0x{id:X4}")));
-            }
+            logger.LogInformation(
+                "The air conditioner reported {Count} capability id(s) this driver does not decode: {Ids}. " +
+                "They are ignored rather than guessed at.",
+                capabilities.UnknownCapabilityIds.Count,
+                string.Join(", ", capabilities.UnknownCapabilityIds.Select(id => $"0x{id:X4}")));
         }
 
         return capabilities;

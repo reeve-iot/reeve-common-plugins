@@ -83,7 +83,7 @@ internal sealed record NutConfig(string Host, int Port, string UpsName, TimeSpan
 
             if (parts.Length < 4)
             {
-                logger?.LogWarning("{Key} '{Host}' is a short-form IPv4 address; it dials {Address}.", NutConfigKeys.Host, raw, v4);
+                logger?.LogWarning("{HostKey} '{Configured}' is a short-form IPv4 address; it dials {Address}.", NutConfigKeys.Host, raw, v4);
             }
 
             return raw;
@@ -110,7 +110,7 @@ internal sealed record NutConfig(string Host, int Port, string UpsName, TimeSpan
         if (embedded != port.ToString(CultureInfo.InvariantCulture))
         {
             logger?.LogWarning(
-                "{Key} '{Host}' carries port {Embedded}, which is ignored: the plugin connects to port {Port} from {PortKey}.",
+                "{HostKey} '{Configured}' carries port {Embedded}, which is ignored: the plugin connects to port {Port} from {PortKey}.",
                 NutConfigKeys.Host, raw, embedded, port, NutConfigKeys.Port);
         }
     }

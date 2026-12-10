@@ -7,6 +7,8 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 internal static class HaDiscoveryPayload
 {
+    private const string TopicKey = "topic";
+
     private const string TopicBase = "~";
 
     /// <summary>The longest device-discovery payload, in characters, that is parsed at all.</summary>
@@ -156,7 +158,7 @@ internal static class HaDiscoveryPayload
 
     private static void ReplaceTopicBase(JsonObject root, string topicBase)
     {
-        foreach (var key in root.Select(property => property.Key).Where(key => key.EndsWith("topic", StringComparison.Ordinal)).ToList())
+        foreach (var key in root.Select(property => property.Key).Where(key => key.EndsWith(TopicKey, StringComparison.Ordinal)).ToList())
         {
             if (root[key] is JsonValue value && value.TryGetValue<string>(out var topic))
                 root[key] = WithBase(topic, topicBase);
@@ -164,8 +166,8 @@ internal static class HaDiscoveryPayload
 
         foreach (var entry in AvailabilityEntries(root))
         {
-            if (entry["topic"] is JsonValue value && value.TryGetValue<string>(out var topic))
-                entry["topic"] = WithBase(topic, topicBase);
+            if (entry[TopicKey] is JsonValue value && value.TryGetValue<string>(out var topic))
+                entry[TopicKey] = WithBase(topic, topicBase);
         }
     }
 
@@ -420,7 +422,7 @@ internal static class HaDiscoveryPayload
         ["swing_mode_stat_t"] = "swing_mode_state_topic",
         ["swing_mode_stat_tpl"] = "swing_mode_state_template",
         ["swing_modes"] = "swing_modes",
-        ["t"] = "topic",
+        ["t"] = TopicKey,
         ["temp_cmd_t"] = "temperature_command_topic",
         ["temp_cmd_tpl"] = "temperature_command_template",
         ["temp_hi_cmd_t"] = "temperature_high_command_topic",

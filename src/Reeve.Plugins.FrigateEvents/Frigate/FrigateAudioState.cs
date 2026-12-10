@@ -15,7 +15,7 @@ public sealed class FrigateAudioState
     /// <summary>The longest sound label read from a topic; Frigate's labels are single short words.</summary>
     public const int MaxLabelLength = 64;
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<string> _sounding = new(MaxSounding);
     private bool? _detection;
 

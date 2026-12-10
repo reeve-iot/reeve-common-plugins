@@ -28,7 +28,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
     private readonly string? _caFilePath;
     private readonly int? _commandExpirySeconds;
     private readonly HaCommandTopicPolicy? _commandTopics;
-    private readonly object _refusedCommandTopicsLock = new();
+    private readonly Lock _refusedCommandTopicsLock = new();
     private readonly List<string> _recentRefusedCommandTopics = [];
     private long _refusedCommandTopicCount;
 
@@ -74,7 +74,6 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
     private CancellationTokenSource _tenureCts;
     private CancellationToken _tenureToken;
     private CancellationTokenSource? _retainedSettleCts;
-    private Task? _retainedSettleTask;
     private readonly Dictionary<Task, CancellationTokenSource> _retainedSettleTasks = [];
     private long _retainedSettleGeneration;
     private readonly TimeSpan _retainedSettleQuiet;
@@ -317,6 +316,15 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         return PublishRawCommandAsync(_connection, deviceSourceId, payloadJson, cancellationToken);
     }
 
+    public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (IsFollower)
+            return _ownership!.SendDeviceCommandToHolderAsync(IngestResourceId, deviceSourceId, command, cancellationToken);
+        return PublishTypedCommandAsync(_connection, deviceSourceId, command, cancellationToken);
+    }
+
     private async Task PublishRawCommandAsync(IMqttConnection? candidate, string deviceSourceId, string payloadJson, CancellationToken cancellationToken)
     {
         var connection = Connected(candidate);
@@ -375,15 +383,6 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         {
             _publishLock.Release();
         }
-    }
-
-    public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-
-        if (IsFollower)
-            return _ownership!.SendDeviceCommandToHolderAsync(IngestResourceId, deviceSourceId, command, cancellationToken);
-        return PublishTypedCommandAsync(_connection, deviceSourceId, command, cancellationToken);
     }
 
     private async Task PublishTypedCommandAsync(IMqttConnection? candidate, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
@@ -1286,7 +1285,6 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         var cts = CancellationTokenSource.CreateLinkedTokenSource(tenure);
         _retainedSettleCts = cts;
         var task = SettleRetainedConfigsAsync(cts.Token, tenure, ++_retainedSettleGeneration);
-        _retainedSettleTask = task;
         RegisterRetainedSettleTask(task, cts);
     }
 
@@ -1450,7 +1448,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
                 }
                 lock (_retainedConfigsLock)
                 {
-                    if (!_retainedConfigs.TryGetValue(deviceId, out var retry)) { completed = true; }
+                    if (!_retainedConfigs.TryGetValue(deviceId, out _)) { completed = true; }
                     _retainedDevicePhases[deviceId] = RetainedDevicePhase.Buffering;
                 }
                 if (!completed) EnsureFlushRetryLoop();

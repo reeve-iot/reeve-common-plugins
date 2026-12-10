@@ -8,6 +8,9 @@ namespace Reeve.Plugins.ESPHome;
 
 public static class ESPHomeDiscoveryMapper
 {
+    private const string StateLabel = "State";
+    private const string StateKey = "state";
+
     public const string SwitchesEntityId = "#switches";
 
     private static readonly string[] LockStateNames = { "Locked", "Unlocked", "Jammed" };
@@ -62,7 +65,7 @@ public static class ESPHomeDiscoveryMapper
             ListEntitiesCoverResponse cv => new DiscoveredCoverDevice(
                 deviceSourceId, name, sourceId,
                 new DiscoveredNumericFeature("position", "Position", cv.SupportsPosition, 0, 100, 1, "%"),
-                new DiscoveredEnumFeature(ESPHomeStateValues.CoverOperationKey, "State", true,
+                new DiscoveredEnumFeature(ESPHomeStateValues.CoverOperationKey, StateLabel, true,
                     cv.SupportsStop
                         ? [CoverStateTokens.Open, CoverStateTokens.Close, CoverStateTokens.Stop]
                         : [CoverStateTokens.Open, CoverStateTokens.Close]),
@@ -72,7 +75,7 @@ public static class ESPHomeDiscoveryMapper
 
             ListEntitiesFanResponse f => new DiscoveredFanDevice(
                 deviceSourceId, name, sourceId,
-                new DiscoveredToggleFeature("state", "State", true),
+                new DiscoveredToggleFeature(StateKey, StateLabel, true),
                 FanMode: null,
                 SpeedPercent: HasSpeedLevels(f)
                     ? new DiscoveredNumericFeature(ESPHomeStateValues.FanSpeedPercentKey, "Speed", true, 0, 100, 1, "%")
@@ -81,10 +84,10 @@ public static class ESPHomeDiscoveryMapper
                     ? new DiscoveredEnumFeature("preset_mode", "Preset Mode", true, f.SupportedPresetModes.ToArray())
                     : null),
 
-            ListEntitiesLockResponse l => new DiscoveredLockDevice(
+            ListEntitiesLockResponse => new DiscoveredLockDevice(
                 deviceSourceId, name, sourceId,
-                MapEnum("state", "State", LockStateNames, ESPHomeCanonicalMaps.LockState)
-                    ?? new DiscoveredEnumFeature("state", "State", true, new[] { LockStateTokens.Locked, LockStateTokens.Unlocked })),
+                MapEnum(StateKey, StateLabel, LockStateNames, ESPHomeCanonicalMaps.LockState)
+                    ?? new DiscoveredEnumFeature(StateKey, StateLabel, true, new[] { LockStateTokens.Locked, LockStateTokens.Unlocked })),
 
             _ => null
         };
@@ -123,7 +126,7 @@ public static class ESPHomeDiscoveryMapper
 
         return new DiscoveredLightDevice(
             deviceSourceId, name, sourceId,
-            new DiscoveredToggleFeature("state", "State", true),
+            new DiscoveredToggleFeature(StateKey, StateLabel, true),
             brightness, colorTemp, Color: color, Effect: effect);
     }
 
@@ -191,7 +194,7 @@ public static class ESPHomeDiscoveryMapper
 
     private static TypedDiscoveredDevice MapBinarySensor(string deviceSourceId, string name, string sourceId, ListEntitiesBinarySensorResponse bs)
     {
-        var toggle = new DiscoveredToggleFeature("state", "State", false);
+        var toggle = new DiscoveredToggleFeature(StateKey, StateLabel, false);
         return bs.DeviceClass switch
         {
             "motion"    => new DiscoveredSensorDevice(deviceSourceId, name, sourceId, MotionDetected: toggle),
@@ -205,7 +208,7 @@ public static class ESPHomeDiscoveryMapper
             "gas"             => new DiscoveredGasDetectorDevice(deviceSourceId, name, sourceId, GasDetected: toggle),
             "smoke"           => new DiscoveredSmokeCoDetectorDevice(deviceSourceId, name, sourceId, Smoke: toggle),
             "carbon_monoxide" => new DiscoveredSmokeCoDetectorDevice(deviceSourceId, name, sourceId, CarbonMonoxide: toggle),
-            _ => new DiscoveredUnknownDevice(deviceSourceId, name, sourceId, [new DiscoveredUnmappedProperty("state", name, false, "binary_sensor")])
+            _ => new DiscoveredUnknownDevice(deviceSourceId, name, sourceId, [new DiscoveredUnmappedProperty(StateKey, name, false, "binary_sensor")])
         };
     }
 
@@ -263,7 +266,7 @@ public static class ESPHomeDiscoveryMapper
     };
 
     public static string GetSensorStateKey(string? deviceClass) =>
-        deviceClass != null && SemanticSensorClasses.Contains(deviceClass) ? deviceClass : "state";
+        deviceClass != null && SemanticSensorClasses.Contains(deviceClass) ? deviceClass : StateKey;
 
     public static string GetName(IMessage entity) => entity switch
     {

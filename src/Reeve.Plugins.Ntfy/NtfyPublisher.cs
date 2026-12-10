@@ -103,8 +103,16 @@ internal static partial class NtfyPublisher
             return text;
         var budget = maxBytes - Encoding.UTF8.GetByteCount(Ellipsis);
         var used = 0;
-        var kept = text.EnumerateRunes().TakeWhile(r => (used += r.Utf8SequenceLength) <= budget);
-        return string.Concat(kept.Select(r => r.ToString())) + Ellipsis;
+        var kept = new StringBuilder();
+        foreach (var rune in text.EnumerateRunes())
+        {
+            used += rune.Utf8SequenceLength;
+            if (used > budget)
+                break;
+            kept.Append(rune.ToString());
+        }
+
+        return kept + Ellipsis;
     }
 
     private static string DescribeFailure(HttpStatusCode status, string? serverError)

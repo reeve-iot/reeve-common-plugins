@@ -38,7 +38,6 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
 
     private volatile string? _motionFailure;
 
-    private volatile string? _cameraName;
 
     public FrigateEventsPlugin(
         Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host,
@@ -112,7 +111,6 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
                 return;
             }
 
-            _cameraName = device.FriendlyName;
             _bindingFailure = null;
             LogReportingCamera(_host.Logger, device.FriendlyName);
         }

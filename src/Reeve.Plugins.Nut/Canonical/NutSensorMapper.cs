@@ -11,6 +11,8 @@ internal sealed record NutReading(SensorDevice State, NutPowerSource PowerSource
 
 internal static class NutSensorMapper
 {
+    private const string NumberKey = "number";
+
     private const string RealPower = "ups.realpower";
     private const string RealPowerNominal = "ups.realpower.nominal";
     private const string Load = "ups.load";
@@ -64,10 +66,10 @@ internal static class NutSensorMapper
 
         Declare(NutStateKeys.Status, "UPS Status", "string");
         Declare(NutStateKeys.OnBattery, "On Battery", "boolean");
-        Declare(NutStateKeys.BatteryRuntime, "Battery Runtime", "number", "s");
-        Declare(NutStateKeys.InputVoltage, "Input Voltage", "number", "V");
-        Declare(NutStateKeys.ApparentPower, "Apparent Power", "number", "VA");
-        Declare(NutStateKeys.Load, "Load", "number", "%");
+        Declare(NutStateKeys.BatteryRuntime, "Battery Runtime", NumberKey, "s");
+        Declare(NutStateKeys.InputVoltage, "Input Voltage", NumberKey, "V");
+        Declare(NutStateKeys.ApparentPower, "Apparent Power", NumberKey, "VA");
+        Declare(NutStateKeys.Load, "Load", NumberKey, "%");
         Declare(NutStateKeys.PowerEstimated, "Power Estimated", "boolean");
 
         return new DiscoveredSensorDevice(

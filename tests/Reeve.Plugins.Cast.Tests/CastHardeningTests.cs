@@ -12,7 +12,7 @@ namespace Reeve.Plugins.Cast.Tests;
 public sealed class CastHardeningTests
 {
     private static CastDeviceConnection NewConnection() => new(
-        Guid.NewGuid(), "cast-1", "TV", "127.0.0.1", 8009, 5,
+        "cast-1", "TV", "127.0.0.1", 8009, 5,
         Substitute.For<IPluginHostServices>(), null, NullLogger.Instance, () => Task.CompletedTask,
         CastTestPki.Default.Authenticator(), allowUnverifiedDevices: false);
 

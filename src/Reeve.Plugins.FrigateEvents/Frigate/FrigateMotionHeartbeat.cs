@@ -18,7 +18,7 @@ internal sealed class FrigateMotionHeartbeat(
             if (_disposed) return;
             if (_running != 0) return;
             Volatile.Write(ref _running, 1);
-            _timer = clock.CreateTimer(_ => _ = TickAsync(), null, every, every);
+            _timer = clock.CreateTimer(tick => _ = TickAsync(), null, every, every);
         }
 
         try { await beat().ConfigureAwait(false); } catch (Exception) { }

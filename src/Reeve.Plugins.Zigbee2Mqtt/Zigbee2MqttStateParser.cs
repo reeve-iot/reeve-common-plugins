@@ -330,9 +330,7 @@ public static class Zigbee2MqttStateParser
         DiscoveredValveDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         var rawState = p.GetString(d.IsOpen.StateKey);
-        var isOpen = rawState != null
-            ? string.Equals(rawState, "OPEN", StringComparison.OrdinalIgnoreCase)
-            : false;
+        var isOpen = rawState != null && string.Equals(rawState, "OPEN", StringComparison.OrdinalIgnoreCase);
 
         var state = d.State is { } st ? p.GetMapped(st.StateKey, ValveStateMap) : null;
 

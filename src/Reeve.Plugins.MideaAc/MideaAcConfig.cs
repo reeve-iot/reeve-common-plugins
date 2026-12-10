@@ -6,6 +6,8 @@ namespace Reeve.Plugins.MideaAc;
 
 public sealed class MideaAcConfig
 {
+    private const string TokenKey = "Token";
+
     public const int MinPollSeconds = 30;
 
     public const int DefaultPollSeconds = 60;
@@ -47,7 +49,7 @@ public sealed class MideaAcConfig
         var poll = ParsePollInterval(Get(config, "PollIntervalSeconds"), logger);
 
         var deviceId = ParseDeviceId(Get(config, "DeviceId"));
-        var token = ParseHexSecret(Get(config, "Token"), "Token", TokenHexLength);
+        var token = ParseHexSecret(Get(config, TokenKey), TokenKey, TokenHexLength);
         var key = ParseHexSecret(Get(config, "Key"), "Key", KeyHexLength);
 
         ValidateCredentialCompleteness(deviceId, token, key);
@@ -237,8 +239,8 @@ public sealed class MideaAcConfig
 
         if (token is null || key is null)
         {
-            var supplied = token is not null ? "Token" : "Key";
-            var missing = token is null ? "Token" : "Key";
+            var supplied = token is not null ? TokenKey : "Key";
+            var missing = token is null ? TokenKey : "Key";
 
             throw new ArgumentException(
                 $"Token and Key must be supplied together or not at all. Supplied: {supplied}. Missing: {missing}. " +

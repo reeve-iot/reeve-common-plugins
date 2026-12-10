@@ -167,7 +167,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
             _askTimer = null;
             if (_disposed) return;
             _asksLeft = FollowUpAsks;
-            _askTimer = _clock.CreateTimer(_ => _ = AskAgainAsync(), null, AskEvery, AskEvery);
+            _askTimer = _clock.CreateTimer(tick => _ = AskAgainAsync(), null, AskEvery, AskEvery);
         }
     }
 

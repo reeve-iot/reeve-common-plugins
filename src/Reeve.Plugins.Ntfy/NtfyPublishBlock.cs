@@ -5,6 +5,8 @@ namespace Reeve.Plugins.Ntfy;
 
 public sealed class NtfyPublishBlock : IWorkflowBlockPlugin
 {
+    internal const string MessageKey = "Message";
+
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
@@ -14,7 +16,7 @@ public sealed class NtfyPublishBlock : IWorkflowBlockPlugin
         if (Text(inputs, "InstanceId") is not { } instanceText || !Guid.TryParse(instanceText, out var instanceId))
             return Result(NtfyPublishResult.Failed("InstanceId is required and must be the id of an ntfy plugin instance."));
 
-        if (Text(inputs, "Message") is not { } message)
+        if (Text(inputs, MessageKey) is not { } message)
             return Result(NtfyPublishResult.Failed("Message is required."));
 
         inputs.TryGetValue("Priority", out var priorityInput);
@@ -71,7 +73,7 @@ public sealed class NtfyPublishBlock : IWorkflowBlockPlugin
         return Result(await NtfyPublisher.PublishAsync(client, settings!, ntfyMessage, cancellationToken).ConfigureAwait(false));
     }
 
-    private static readonly string[] TextInputs = ["InstanceId", "Message", "Title", "Topic", "ClickUrl"];
+    private static readonly string[] TextInputs = ["InstanceId", MessageKey, "Title", "Topic", "ClickUrl"];
 
     private static string? Text(IReadOnlyDictionary<string, object?> inputs, string name) =>
         inputs.GetValueOrDefault(name) is string text && !string.IsNullOrWhiteSpace(text)
@@ -113,7 +115,7 @@ public sealed class NtfyPublishBlockFactory : IWorkflowBlockFactory
     public IReadOnlyCollection<BlockPortDefinition> Inputs =>
     [
         new("InstanceId", "ntfy Instance ID", PortValueType.String, true),
-        new("Message", "Message", PortValueType.String, true),
+        new(NtfyPublishBlock.MessageKey, NtfyPublishBlock.MessageKey, PortValueType.String, true),
         new("Title", "Title (optional)", PortValueType.String, false),
         new("Priority", "Priority (optional: 1–5 or min/low/default/high/urgent)", PortValueType.String, false),
         new("Tags", "Tags (optional, comma-separated; emoji short codes render as icons)", PortValueType.String, false),
@@ -132,7 +134,7 @@ public sealed class NtfyPublishBlockFactory : IWorkflowBlockFactory
     [
         new("InstanceId", "ntfy instance", ConfigFieldType.String, false,
             Description: "The id of the ntfy plugin instance to publish through."),
-        new("Message", "Message", ConfigFieldType.String, false, Description: "The message body."),
+        new(NtfyPublishBlock.MessageKey, NtfyPublishBlock.MessageKey, ConfigFieldType.String, false, Description: "The message body."),
         new("Title", "Title", ConfigFieldType.String, false, Description: "Shown above the message."),
         new("Priority", "Priority", ConfigFieldType.String, false, DefaultValue: "default",
             Description: "1–5, or min, low, default, high, urgent."),

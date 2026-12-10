@@ -9,6 +9,8 @@ namespace Reeve.Plugins.DLNA;
 
 internal sealed class DlnaRenderer : IAsyncDisposable
 {
+    private const string InstanceIdArgument = "InstanceID";
+
     private readonly RendererDescription desc;
     private readonly DlnaSoapInvoker soap;
     private readonly IPluginHostServices host;
@@ -75,10 +77,10 @@ internal sealed class DlnaRenderer : IAsyncDisposable
         try
         {
             var local = new DlnaStateInputs();
-            var ti = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetTransportInfo", ct, ("InstanceID", "0"));
+            var ti = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetTransportInfo", ct, (InstanceIdArgument, "0"));
             local.TransportState = DlnaSoap.ReadResponseValue(ti, "CurrentTransportState");
 
-            var pi = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetPositionInfo", ct, ("InstanceID", "0"));
+            var pi = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetPositionInfo", ct, (InstanceIdArgument, "0"));
             local.PositionSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "RelTime"));
             local.DurationSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "TrackDuration"));
             var didl = DlnaSoap.ReadResponseValue(pi, "TrackMetaData");
@@ -89,11 +91,11 @@ internal sealed class DlnaRenderer : IAsyncDisposable
             var hasRc = !string.IsNullOrEmpty(desc.RenderingControlControlUrl);
             if (hasRc)
             {
-                var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, ("InstanceID", "0"), ("Channel", "Master"));
+                var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
                 local.VolumePercent = int.TryParse(DlnaSoap.ReadResponseValue(gv, "CurrentVolume"), out var vol)
                     ? (volumeMax == 100 ? vol : UnitConverters.VendorBrightnessToPercent(vol, volumeMax))
                     : null;
-                var gm = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetMute", ct, ("InstanceID", "0"), ("Channel", "Master"));
+                var gm = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetMute", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
                 local.Muted = DlnaSoap.ReadResponseValue(gm, "CurrentMute") is "1" or "true";
             }
 
@@ -260,7 +262,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
         }
         if (startTask is not null)
         {
-            try { await startTask; } catch (OperationCanceledException) { } catch { }
+            await startTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         if (fenceCts is not null)
@@ -268,7 +270,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
             try { await fenceCts.CancelAsync(); } catch { }
             if (fenceTask is not null)
             {
-                try { await fenceTask; } catch (OperationCanceledException) { } catch { }
+                await fenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
             fenceCts.Dispose();
         }

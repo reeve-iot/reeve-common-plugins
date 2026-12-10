@@ -474,13 +474,13 @@ public sealed partial class MideaAcPlugin : IInputPlugin
     {
         var transport = TransportFactory(config!);
 
-        var credentials = await Credentials.GetAsync(cancellationToken).ConfigureAwait(false);
+        var deviceCredentials = await Credentials.GetAsync(cancellationToken).ConfigureAwait(false);
 
         var options = new MideaConnectionOptions
         {
-            DeviceId = credentials.DeviceId,
-            Token = Convert.FromHexString(credentials.Token),
-            Key = Convert.FromHexString(credentials.Key),
+            DeviceId = deviceCredentials.DeviceId,
+            Token = Convert.FromHexString(deviceCredentials.Token),
+            Key = Convert.FromHexString(deviceCredentials.Key),
             HandshakeSettleDelay = HandshakeSettleDelay,
         };
 
@@ -502,11 +502,11 @@ public sealed partial class MideaAcPlugin : IInputPlugin
 
             if (lastCapabilityFingerprint is null)
             {
-                LogConnected(logger, config!.DeviceIp, capabilities);
+                LogConnected(logger, config.DeviceIp, capabilities);
             }
             else
             {
-                LogCapabilitiesChanged(logger, config!.DeviceIp, capabilities);
+                LogCapabilitiesChanged(logger, config.DeviceIp, capabilities);
             }
 
             lastCapabilityFingerprint = fingerprint;

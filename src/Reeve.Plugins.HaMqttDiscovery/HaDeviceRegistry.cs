@@ -6,6 +6,9 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 public sealed class HaDeviceRegistry
 {
+    private const string StateValueKey = "state";
+    private const string CommandTemplateKey = "command_template";
+
     /// <summary>The most components one device may have; further new components of it are ignored.</summary>
     public const int MaxComponentsPerDevice = 512;
 
@@ -473,12 +476,12 @@ public sealed class HaDeviceRegistry
                 if (c.Template("state_value_template") is null)
                     RegisterStateTopic(c.StateTopic, null, templateKey: null, read: HaStateRead.MergeJson);
                 else
-                    RegisterStateTopic(c.StateTopic, "state", "state_value_template");
+                    RegisterStateTopic(c.StateTopic, StateValueKey, "state_value_template");
                 RegisterStateTopic(c.BrightnessStateTopic, "brightness", "brightness_value_template");
                 RegisterStateTopic(c.ColorTempStateTopic, "color_temp", "color_temp_value_template");
                 RegisterStateTopic(c.ColorStateTopic, null, ColorTemplateKey(c.ColorStateFormat), HaStateRead.Color, c.ColorStateFormat);
                 RegisterStateTopic(c.EffectStateTopic, "effect", "effect_value_template");
-                RegisterCommand("state", c.CommandTopic, null, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
+                RegisterCommand(StateValueKey, c.CommandTopic, null, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
                 RegisterCommand("brightness", c.BrightnessCommandTopic, "brightness_command_template");
                 RegisterCommand("color_temp", c.ColorTempCommandTopic, "color_temp_command_template");
                 RegisterCommand("color", c.ColorCommandTopic, ColorCommandTemplateKey(c.ColorCommandFormat), colorFormat: c.ColorCommandFormat);
@@ -488,9 +491,9 @@ public sealed class HaDeviceRegistry
             case "switch":
             {
                 if (!_channelNumbers.TryGet(deviceSourceId, ChannelIdentity(c), out var number)) break;
-                var stateKey = number == 1 ? "state" : $"state_l{number}";
+                var stateKey = number == 1 ? StateValueKey : $"state_l{number}";
                 RegisterStateTopic(c.StateTopic, stateKey);
-                RegisterCommand(stateKey, c.CommandTopic, "command_template", c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
+                RegisterCommand(stateKey, c.CommandTopic, CommandTemplateKey, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
                 break;
             }
 
@@ -519,22 +522,22 @@ public sealed class HaDeviceRegistry
                 break;
 
             case "cover":
-                RegisterStateTopic(c.StateTopic, "state");
+                RegisterStateTopic(c.StateTopic, StateValueKey);
                 RegisterStateTopic(c.PositionTopic, "position", "position_template");
-                RegisterCommand("state", c.CommandTopic, null, c.PayloadOpen ?? "OPEN", c.PayloadClose ?? "CLOSE", c.PayloadStop ?? "STOP");
+                RegisterCommand(StateValueKey, c.CommandTopic, null, c.PayloadOpen ?? "OPEN", c.PayloadClose ?? "CLOSE", c.PayloadStop ?? "STOP");
                 RegisterCommand("position", c.SetPositionTopic, "set_position_template");
                 break;
 
             case "lock":
                 RegisterStateTopic(c.StateTopic, "lock_state");
-                RegisterCommand("lock_state", c.CommandTopic, "command_template", c.PayloadLock ?? "LOCK", c.PayloadUnlock ?? "UNLOCK");
+                RegisterCommand("lock_state", c.CommandTopic, CommandTemplateKey, c.PayloadLock ?? "LOCK", c.PayloadUnlock ?? "UNLOCK");
                 break;
 
             case "fan":
-                RegisterStateTopic(c.StateTopic, "state", "state_value_template");
+                RegisterStateTopic(c.StateTopic, StateValueKey, "state_value_template");
                 RegisterStateTopic(c.PresetModeStateTopic, "preset_mode", "preset_mode_value_template");
                 RegisterStateTopic(c.PercentageStateTopic, "fan_speed", "percentage_value_template");
-                RegisterCommand("state", c.CommandTopic, "command_template", c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
+                RegisterCommand(StateValueKey, c.CommandTopic, CommandTemplateKey, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
                 RegisterCommand("preset_mode", c.PresetModeCommandTopic, "preset_mode_command_template");
                 RegisterCommand("fan_speed", c.PercentageCommandTopic, "percentage_command_template");
                 break;
@@ -543,7 +546,7 @@ public sealed class HaDeviceRegistry
             {
                 var stateKey = HaDeviceMapper.GetStateKey(c);
                 RegisterStateTopic(c.StateTopic, stateKey);
-                RegisterCommand(stateKey, c.CommandTopic, "command_template");
+                RegisterCommand(stateKey, c.CommandTopic, CommandTemplateKey);
                 break;
             }
         }

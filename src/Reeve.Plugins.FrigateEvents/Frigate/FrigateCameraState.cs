@@ -4,7 +4,7 @@ namespace Reeve.Plugins.FrigateEvents.Frigate;
 
 public sealed class FrigateCameraState
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private Snapshot _current = new(null, null, null, null, null);
 
     public bool? Online => Volatile.Read(ref _current).Online;
