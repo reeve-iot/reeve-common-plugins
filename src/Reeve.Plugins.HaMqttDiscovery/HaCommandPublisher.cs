@@ -23,11 +23,11 @@ internal sealed class HaCommandPublisher(
 
     public async Task PublishRawAsync(IMqttConnection? candidate, string deviceSourceId, string payloadJson, CancellationToken cancellationToken)
     {
+        var payload = ReadRawPayload(deviceSourceId, payloadJson);
         var connection = HaBrokerLink.Connected(candidate);
         if (!ingest.Registry.TryGetCommandRoutes(deviceSourceId, out var routes) || routes is null)
             throw NoCommandRoutes(deviceSourceId);
 
-        var payload = ReadRawPayload(deviceSourceId, payloadJson);
         var commands = new List<HaMqttCommand>();
         lock (routes)
         {

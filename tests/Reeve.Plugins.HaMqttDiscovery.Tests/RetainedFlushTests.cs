@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.Diagnostics;
 using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery.Tests;
@@ -149,6 +150,60 @@ public sealed class RetainedFlushTests
         await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: false, default);
 
         HaChannelNumberMap.Deserialize(await savedWhenPublished).ForDevice("relay").Should().ContainKey("a");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    private static List<(HashSet<string> Channels, HashSet<string> Saved)> RecordPublications(Rig rig)
+    {
+        var publications = new List<(HashSet<string> Channels, HashSet<string> Saved)>();
+        rig.Sink.When(sink => sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()))
+            .Do(call =>
+            {
+                var saved = HaChannelNumberMap.Deserialize(rig.Settings.Value).ForDevice("relay").Keys.ToHashSet();
+                lock (publications) publications.Add((Channels((TypedDiscoveredDevice)call[0]), saved));
+            });
+        return publications;
+    }
+
+    [Fact]
+    public Task A_removal_while_its_device_waits_for_a_channel_number_save_is_published_only_after_the_save() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var publications = RecordPublications(rig);
+        await rig.Plugin.StartAsync(default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: false, default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/c/config", Switch("c"), retained: false, default);
+        rig.Settings.FailSaves = true;
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", Switch("b"), retained: false, default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/c/config", "{}", retained: false, default);
+        rig.Settings.FailSaves = false;
+        await rig.Clock.WhenAnyTimerArmedAsync();
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        await rig.Discovered.WhenCountAsync(3);
+        lock (publications)
+        {
+            publications.Should().OnlyContain(publication => publication.Channels.IsSubsetOf(publication.Saved));
+            publications[^1].Channels.Should().BeEquivalentTo(Both);
+        }
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_device_whose_held_channel_was_removed_stops_degrading_health_once_a_later_save_succeeds() => Task.Run(async () =>
+    {
+        var rig = Build();
+        await rig.Plugin.StartAsync(default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: false, default);
+        rig.Settings.FailSaves = true;
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", Switch("b"), retained: false, default);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", "{}", retained: false, default);
+        rig.Settings.FailSaves = false;
+
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/c/config", Switch("c"), retained: false, default);
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
         await rig.Plugin.StopAsync(default);
     });
 

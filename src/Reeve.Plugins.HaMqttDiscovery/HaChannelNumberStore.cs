@@ -67,6 +67,8 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
                     (store, token) => store.SaveValueAsync(instanceId.ToString("N"), ChannelMapSettingKey, json, HaJson.Default.String, DateTimeOffset.UtcNow, token), ct);
             }
             _saved = HaChannelNumberMap.Deserialize(json);
+            foreach (var deviceId in _awaitingSave.Keys.Where(id => !HasUnsavedNumbers(id)))
+                StopAwaitingSave(deviceId);
         }
         finally
         {

@@ -84,6 +84,17 @@ public sealed class RawCommandTests
     }
 
     [Fact]
+    public async Task A_raw_command_that_is_not_one_json_object_is_refused_before_its_device_is_looked_up()
+    {
+        var harness = await PluginHarness.StartAsync();
+
+        var send = () => harness.Plugin.SendDeviceCommandAsync("unknown", "raw", "[true]", default);
+
+        (await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson"))
+            .Which.Message.Should().Contain("it is a JSON array");
+    }
+
+    [Fact]
     public async Task A_raw_command_for_a_json_light_sends_its_light_keys_as_one_json_command()
     {
         var harness = await PluginHarness.StartAsync();

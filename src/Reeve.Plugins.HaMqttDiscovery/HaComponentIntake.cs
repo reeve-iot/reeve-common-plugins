@@ -76,7 +76,25 @@ internal sealed partial class HaComponentIntake(
         else if (removal.UpdatedDevice != null)
         {
             LogComponentRemovedDeviceUpdated(_logger, instanceId, config.Type, config.Object, removal.UpdatedDevice.SourceId);
+            if (!await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken)) return;
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(removal.UpdatedDevice, cancellationToken);
+        }
+    }
+
+    private async Task<bool> TrySaveBeforeRemovalAsync(string deviceId, HaBufferedConfig config, CancellationToken cancellationToken)
+    {
+        if (!channelNumbers.HasUnsavedNumbers(deviceId)) return true;
+        try
+        {
+            await channelNumbers.PersistAsync(cancellationToken);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "[HaDiscovery:{Id}] Could not save the channel numbers of device {DeviceId}, so the removal of {ComponentType}/{ObjectId} is published with the device once they are saved.",
+                instanceId, HaLogText.Safe(deviceId), HaLogText.Safe(config.Type), HaLogText.Safe(config.Object));
+            channelNumbers.AwaitSave(deviceId);
+            return false;
         }
     }
 
