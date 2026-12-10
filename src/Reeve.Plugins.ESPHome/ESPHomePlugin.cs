@@ -1428,7 +1428,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
 
         if (fenceCts is not null)
         {
-            try { await fenceCts.CancelAsync(); } catch { }
+            await fenceCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         await client.DisposeAsync();

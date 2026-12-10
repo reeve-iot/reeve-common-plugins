@@ -109,7 +109,7 @@ internal static partial class NtfyPublisher
             used += rune.Utf8SequenceLength;
             if (used > budget)
                 break;
-            kept.Append(rune.ToString());
+            kept.Append(rune);
         }
 
         return kept + Ellipsis;

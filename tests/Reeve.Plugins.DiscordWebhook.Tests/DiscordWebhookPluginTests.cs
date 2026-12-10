@@ -24,6 +24,16 @@ public sealed class DiscordWebhookPluginTests
     }
 
     [Fact]
+    public void ConfigurationSchema_declares_the_webhook_url_as_sensitive_and_the_overrides_as_plain()
+    {
+        var schema = new DiscordWebhookPluginFactory().ConfigurationSchema;
+
+        schema.Select(f => f.Name).Should().Equal("WebhookUrl", "DisplayName", "AvatarUrl");
+        schema.Single(f => f.Name == "WebhookUrl").Sensitive.Should().BeTrue();
+        schema.Where(f => f.Name != "WebhookUrl").Should().OnlyContain(f => !f.Sensitive);
+    }
+
+    [Fact]
     public void StartStep_is_InfoMessage_with_correct_id()
     {
         var factory = new DiscordWebhookPluginFactory();

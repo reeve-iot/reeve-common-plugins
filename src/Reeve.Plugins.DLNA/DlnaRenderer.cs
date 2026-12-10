@@ -258,7 +258,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
 
         if (loopCts is not null)
         {
-            try { await loopCts.CancelAsync(); } catch { }
+            await loopCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
         if (startTask is not null)
         {
@@ -267,7 +267,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
 
         if (fenceCts is not null)
         {
-            try { await fenceCts.CancelAsync(); } catch { }
+            await fenceCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (fenceTask is not null)
             {
                 await fenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

@@ -309,7 +309,7 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
 
         if (fenceCts is not null)
         {
-            try { await fenceCts.CancelAsync(); } catch { }
+            await fenceCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             fenceCts.Dispose();
         }
 
