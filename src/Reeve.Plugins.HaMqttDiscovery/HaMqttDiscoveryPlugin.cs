@@ -1212,7 +1212,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         }
     }
 
-    private async Task SettleRetainedConfigsAsync(CancellationToken tenure, long generation, CancellationToken token)
+    private async Task SettleRetainedConfigsAsync(long generation, CancellationToken tenure, CancellationToken token)
     {
         try
         {
@@ -1284,7 +1284,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         var tenure = _tenureToken;
         var cts = CancellationTokenSource.CreateLinkedTokenSource(tenure);
         _retainedSettleCts = cts;
-        var task = SettleRetainedConfigsAsync(tenure, ++_retainedSettleGeneration, cts.Token);
+        var task = SettleRetainedConfigsAsync(++_retainedSettleGeneration, tenure, cts.Token);
         RegisterRetainedSettleTask(task, cts);
     }
 

@@ -289,11 +289,11 @@ public static class EspHomeStateParser
 
     private static byte ClampByte(int value) => (byte)Math.Clamp(value, 0, 255);
 
-    private static IReadOnlyList<CanonicalUnmappedProperty> MapUnmapped(
+    private static List<CanonicalUnmappedProperty> MapUnmapped(
         IReadOnlyCollection<DiscoveredUnmappedProperty>? properties, VendorPayload p) =>
         MapUnmappedOrNull(properties, p) ?? [];
 
-    private static IReadOnlyList<CanonicalUnmappedProperty>? MapUnmappedOrNull(
+    private static List<CanonicalUnmappedProperty>? MapUnmappedOrNull(
         IReadOnlyCollection<DiscoveredUnmappedProperty>? properties, VendorPayload p)
     {
         if (properties is null || properties.Count == 0)
