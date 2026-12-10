@@ -236,6 +236,23 @@ public sealed class IngestOwnershipTests
     }
 
     [Fact]
+    public async Task A_follower_refuses_a_raw_command_that_is_not_one_json_object_without_forwarding_it()
+    {
+        var board = new LeaseBoard();
+        await using var holder = await Replica.StartAsync(board);
+        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
+        await using var follower = await Replica.StartAsync(board);
+
+        var send = () => follower.Plugin.SendDeviceCommandAsync("door", "set", """["LOCK"]""", CancellationToken.None);
+
+        (await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson"))
+            .Which.Message.Should().Contain("it is a JSON array");
+        board.Forwarded.Should().BeEmpty();
+        holder.Published.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task The_holder_publishes_a_command_itself_without_a_hop()
     {
         var board = new LeaseBoard();

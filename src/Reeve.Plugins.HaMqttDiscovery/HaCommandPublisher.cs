@@ -57,6 +57,9 @@ internal sealed class HaCommandPublisher(
         await PublishAsync(connection, deviceSourceId, commands, raw: true, cancellationToken);
     }
 
+    public static void EnsureRawPayloadReadable(string deviceSourceId, string payloadJson) =>
+        _ = ReadRawPayload(deviceSourceId, payloadJson);
+
     private static Dictionary<string, JsonElement> ReadRawPayload(string deviceSourceId, string payloadJson)
     {
         JsonDocument doc;
@@ -73,9 +76,9 @@ internal sealed class HaCommandPublisher(
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
                 throw new ArgumentException(NotAJsonObject(deviceSourceId, $"it is {Describe(root.ValueKind)}"), nameof(payloadJson));
-            if (root.EnumerateObject().GroupBy(p => p.Name, StringComparer.Ordinal).FirstOrDefault(g => g.Skip(1).Any()) is { } repeated)
-                throw new ArgumentException(NotAJsonObject(deviceSourceId, $"it names the key '{repeated.Key}' twice"), nameof(payloadJson));
-            return root.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.Ordinal);
+            if (root.EnumerateObject().GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Skip(1).Any()) is { } repeated)
+                throw new ArgumentException(NotAJsonObject(deviceSourceId, $"it names the key '{repeated.Key}' more than once, and keys are matched regardless of case"), nameof(payloadJson));
+            return root.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.Clone(), StringComparer.OrdinalIgnoreCase);
         }
     }
 

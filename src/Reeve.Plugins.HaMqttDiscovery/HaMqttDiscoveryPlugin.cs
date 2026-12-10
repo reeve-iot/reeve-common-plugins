@@ -146,9 +146,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
     public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {
-        if (_lease.IsFollower)
-            return _lease.SendDeviceCommandToHolderAsync(deviceSourceId, commandName, payloadJson, cancellationToken);
-        return _commands.PublishRawAsync(_link.Connection, deviceSourceId, payloadJson, cancellationToken);
+        if (!_lease.IsFollower)
+            return _commands.PublishRawAsync(_link.Connection, deviceSourceId, payloadJson, cancellationToken);
+        HaCommandPublisher.EnsureRawPayloadReadable(deviceSourceId, payloadJson);
+        return _lease.SendDeviceCommandToHolderAsync(deviceSourceId, commandName, payloadJson, cancellationToken);
     }
 
     public Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)

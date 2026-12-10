@@ -22,12 +22,13 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ### Fixed
 
-- HA MQTT discovery: a retained device is published only once the channel numbers its flush assigned are saved. A
-  config that joined the device during its flush, or a flush interrupted after the numbers were assigned, could
-  publish the device while its numbers were still unsaved, so they could change after a restart.
-- HA MQTT discovery: a raw command that is valid JSON but not one object, such as an array, or that names a key
-  twice, is refused as a bad `payloadJson` argument whose message says what is wrong, where it used to fail with a
-  bare `InvalidOperationException` or a duplicate-key error.
+- HA MQTT discovery: a device is published only once its channel numbers are saved. A retained device whose flush
+  took a late config, or was interrupted and retried, and a device whose save was cancelled, could be published while
+  its numbers were still unsaved. Whether a device has unsaved numbers is now read from the last saved map.
+- HA MQTT discovery: a raw command that is valid JSON but not one object, such as an array, or that names a key more
+  than once, regardless of case, is refused as a bad `payloadJson` argument whose message says what is wrong, where it
+  used to fail with a bare `InvalidOperationException`, a duplicate-key error or two publications to the same route.
+  A follower replica refuses it the same way before forwarding.
 
 ## 1.4.0 - 2026-12-08
 

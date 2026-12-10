@@ -69,7 +69,8 @@ public sealed class RawCommandTests
     [InlineData("1", "it is a JSON number")]
     [InlineData("true", "it is a JSON boolean")]
     [InlineData("null", "it is JSON null")]
-    [InlineData("""{"state":"ON","state":"OFF"}""", "it names the key 'state' twice")]
+    [InlineData("""{"state":"ON","state":"OFF"}""", "it names the key 'state' more than once")]
+    [InlineData("""{"state":"ON","State":"OFF"}""", "it names the key 'state' more than once")]
     public async Task A_raw_command_that_is_not_one_json_object_is_refused_as_a_bad_argument_that_says_why_and_publishes_nothing(
         string payload, string reason)
     {

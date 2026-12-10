@@ -109,6 +109,50 @@ public sealed class RetainedFlushTests
     });
 
     [Fact]
+    public Task A_device_whose_flush_was_cut_short_by_a_restart_is_published_only_after_its_channel_numbers_are_saved() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var savedWhenPublished = SavedMapWhenPublishedAsync(rig);
+        var subscribing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Connection.SubscribeAsync(Arg.Is<MqttSubscription>(s => s.TopicFilter == "relay/a/state"), Arg.Any<CancellationToken>())
+            .Returns(call => subscribing.TrySetResult() ? Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()) : Task.CompletedTask);
+        await rig.Plugin.StartAsync(default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: true, default);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await subscribing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rig.Plugin.StopAsync(default);
+        savedWhenPublished.IsCompleted.Should().BeFalse();
+
+        await rig.Plugin.StartAsync(default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: true, default);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+
+        HaChannelNumberMap.Deserialize(await savedWhenPublished).ForDevice("relay").Should().ContainKey("a");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_live_device_whose_save_was_cancelled_is_published_only_after_its_channel_numbers_are_saved() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var savedWhenPublished = SavedMapWhenPublishedAsync(rig);
+        await rig.Plugin.StartAsync(default);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Settings.Gate = reading.Task;
+        using var cancel = new CancellationTokenSource();
+        var first = rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: false, cancel.Token);
+        rig.Settings.GateTaken.Should().BeTrue();
+        await cancel.CancelAsync();
+        await first.Invoking(task => task).Should().ThrowAsync<OperationCanceledException>();
+        rig.Settings.Gate = null;
+
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", Switch("a"), retained: false, default);
+
+        HaChannelNumberMap.Deserialize(await savedWhenPublished).ForDevice("relay").Should().ContainKey("a");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
     public Task A_config_that_arrives_while_its_device_is_being_flushed_is_published_with_that_flush() => Task.Run(async () =>
     {
         var rig = Build();
