@@ -452,7 +452,7 @@ public static class Zigbee2MqttCommandTranslator
 
         if (isOn == false)
         {
-            warning["mode"] = Zigbee2MqttPlugin.WarningModeStop;
+            warning["mode"] = Zigbee2MqttSirenWarning.WarningModeStop;
         }
         else if (isOn == true)
         {
@@ -465,7 +465,7 @@ public static class Zigbee2MqttCommandTranslator
 
         if (volume is { } vol && d.Volume is { } volumeFeature)
         {
-            warning[volumeFeature.StateKey] = Zigbee2MqttPlugin.PercentToWarningLevel(vol);
+            warning[volumeFeature.StateKey] = Zigbee2MqttSirenWarning.PercentToWarningLevel(vol);
         }
 
         if (strobe is { } strobeValue && d.Strobe is { } strobeFeature)

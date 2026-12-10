@@ -76,7 +76,7 @@ public sealed class HostileBridgeSnapshotTests
         var (plugin, connection, events) = CreatePlugin();
         await plugin.StartAsync(CancellationToken.None);
         await connection.DeliverAsync("zigbee2mqtt/bridge/devices",
-            Devices(Enumerable.Range(0, Zigbee2MqttPlugin.MaxKnownDevices).Select(i => $"0x{i:x}")));
+            Devices(Enumerable.Range(0, Zigbee2MqttDeviceInventory.MaxKnownDevices).Select(i => $"0x{i:x}")));
         events.ClearReceivedCalls();
 
         await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices(Enumerable.Range(0, 50).Select(i => $"0xf{i:x}0000")));
@@ -92,7 +92,7 @@ public sealed class HostileBridgeSnapshotTests
     {
         var (plugin, connection, events) = CreatePlugin();
         await plugin.StartAsync(CancellationToken.None);
-        var devices = string.Join(",", Enumerable.Range(0, Zigbee2MqttPlugin.MaxDevicesPerSnapshot + 1).Select(i =>
+        var devices = string.Join(",", Enumerable.Range(0, Zigbee2MqttDeviceInventory.MaxDevicesPerSnapshot + 1).Select(i =>
             "{\"ieee_address\":\"0x" + i.ToString("x") + "\",\"friendly_name\":\"d" + i + "\",\"type\":\"EndDevice\"}"));
 
         await connection.DeliverAsync("zigbee2mqtt/bridge/devices", "[" + devices + "]");
@@ -124,7 +124,7 @@ public sealed class HostileBridgeSnapshotTests
     [InlineData("room//lamp")]
     public void A_device_id_that_cannot_be_an_mqtt_topic_level_is_refused(string id)
     {
-        var act = () => Zigbee2MqttPlugin.ValidateMqttTopicName(id);
+        var act = () => Zigbee2MqttBrokerLink.ValidateMqttTopicName(id);
 
         act.Should().Throw<ArgumentException>();
     }
@@ -133,7 +133,7 @@ public sealed class HostileBridgeSnapshotTests
     [InlineData("0x00158d0001a2b3c4")]
     [InlineData("room/lamp")]
     public void A_plain_device_id_or_slash_name_is_accepted(string id) =>
-        Zigbee2MqttPlugin.ValidateMqttTopicName(id).Should().Be(id);
+        Zigbee2MqttBrokerLink.ValidateMqttTopicName(id).Should().Be(id);
 
     [Fact]
     public async Task A_command_to_a_wildcard_device_id_publishes_nothing()

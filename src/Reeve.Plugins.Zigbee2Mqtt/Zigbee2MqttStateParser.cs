@@ -351,12 +351,12 @@ public static class Zigbee2MqttStateParser
                 ? new VendorPayload(warningEl)
                 : default;
             var mode = warningPayload.GetString("mode");
-            var isOnW = mode != null && !string.Equals(mode, Zigbee2MqttPlugin.WarningModeStop, StringComparison.OrdinalIgnoreCase);
+            var isOnW = mode != null && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase);
             var toneW = d.Tone is { } && mode != null
-                        && !string.Equals(mode, Zigbee2MqttPlugin.WarningModeStop, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase)
                 ? mode
                 : null;
-            var volumeW = d.Volume is { } volW ? Zigbee2MqttPlugin.WarningLevelToPercent(warningPayload.GetString(volW.StateKey)) : null;
+            var volumeW = d.Volume is { } volW ? Zigbee2MqttSirenWarning.WarningLevelToPercent(warningPayload.GetString(volW.StateKey)) : null;
             var strobeW = d.Strobe is { } strobeFeature ? warningPayload.GetToggle(strobeFeature.StateKey) : null;
             var durationW = d.Duration is { } durW ? (int?)warningPayload.GetDouble(durW.StateKey) : null;
 

@@ -402,4 +402,67 @@ public sealed class Zigbee2MqttIngestLeaseTests
         options.UseTls.Should().BeTrue();
         options.Port.Should().Be(8883, "the schema writes no port, so the TLS default applies");
     }
+
+    [Fact]
+    public async Task A_new_tenure_subscribes_nested_names_again_and_forgets_the_bridge_state_of_the_last()
+    {
+        const string nested = """[{"ieee_address":"0x01","friendly_name":"room/lamp","type":"EndDevice","definition":{"model":"one","exposes":[]}}]""";
+        await using var replica = Create();
+        await replica.Plugin.StartAsync(CancellationToken.None);
+        await replica.Connection.DeliverAsync("zigbee2mqtt/bridge/devices", nested);
+        await replica.Connection.DeliverAsync("zigbee2mqtt/bridge/state", "offline");
+        replica.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "zigbee2mqtt/room/lamp");
+
+        replica.Ownership.Current!.Lose();
+        await Eventually.HoldsAsync(() => replica.Egress.Created.Count == 2 && replica.Connection.ConnectCount == 1,
+            "a replica that takes the lease again opens a new session");
+
+        var health = replica.Plugin.GetHealth();
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+        health.Message.Should().Be("Connected to broker.local:1883.");
+        await replica.Connection.DeliverAsync("zigbee2mqtt/bridge/devices", nested);
+        replica.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "zigbee2mqtt/room/lamp");
+        replica.Connection.Subscriptions.Should().Contain(s => s.TopicFilter == "zigbee2mqtt/room/lamp/availability");
+    }
+
+    [Fact]
+    public async Task Each_tenure_warns_once_about_a_refused_mass_removal_and_the_device_limit()
+    {
+        await using var replica = Create();
+        await replica.Plugin.StartAsync(CancellationToken.None);
+        await WarnAsync(replica.Connection);
+
+        replica.Ownership.Current!.Lose();
+        await Eventually.HoldsAsync(() => replica.Egress.Created.Count == 2 && replica.Connection.ConnectCount == 1,
+            "a replica that takes the lease again opens a new session");
+        await WarnAsync(replica.Connection);
+
+        replica.Logger.Warnings.Count(w => w.Contains("would remove 2 of 3 known devices", StringComparison.Ordinal)).Should().Be(2);
+        replica.Logger.Warnings.Count(w => w.Contains("Not adding Zigbee2MQTT device 0xnew", StringComparison.Ordinal)).Should().Be(2);
+
+        static async Task WarnAsync(FakeMqttConnection connection)
+        {
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries(["0xa", "0xb", "0xc"]));
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries(["0xa"]));
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries(["0xa"]));
+            var ids = Enumerable.Range(0, Zigbee2MqttDeviceInventory.MaxKnownDevices).Select(i => $"0x{i:x}").ToList();
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries(ids));
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries([.. ids.Skip(1), "0xnew"]));
+            await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Entries([.. ids.Skip(1), "0xnew"]));
+        }
+
+        static string Entries(IEnumerable<string> ids) => "[" + string.Join(",", ids.Select(id =>
+            "{\"ieee_address\":\"" + id + "\",\"friendly_name\":\"n" + id + "\",\"type\":\"EndDevice\",\"definition\":{\"model\":\"m\",\"exposes\":[]}}")) + "]";
+    }
+
+    [Fact]
+    public async Task A_stopped_instance_reports_that_it_was_stopped()
+    {
+        await using var replica = Create();
+        await replica.Plugin.StartAsync(CancellationToken.None);
+
+        await replica.Plugin.StopAsync(CancellationToken.None);
+
+        replica.Plugin.GetHealth().Message.Should().Be("Stopped.");
+    }
 }
