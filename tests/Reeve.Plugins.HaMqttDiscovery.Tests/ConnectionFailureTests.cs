@@ -9,7 +9,7 @@ public sealed class ConnectionFailureTests
     public async Task A_connection_that_fails_to_close_is_reported_and_the_plugin_still_stops()
     {
         var harness = await PluginHarness.StartAsync();
-        harness.Connection.DisposeAsync().Returns(ValueTask.FromException(new IOException("socket already gone")));
+        harness.Connection.When(connection => _ = connection.DisposeAsync()).Do(_ => throw new IOException("socket already gone"));
 
         await harness.Plugin.StopAsync(default);
 
