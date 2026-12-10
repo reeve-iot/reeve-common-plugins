@@ -1,0 +1,91 @@
+namespace Reeve.Plugins.HaMqttDiscovery.Tests;
+
+public sealed class RawCommandTests
+{
+    private const string RelayWithPayloads = """
+        {"name":"Relay","uniq_id":"relay_1","cmd_t":"relay/set","stat_t":"relay/state","pl_on":"1","pl_off":"0","dev":{"ids":"relay"}}
+        """;
+
+    private const string PlainRelay = """
+        {"name":"Relay","uniq_id":"relay_1","cmd_t":"relay/set","stat_t":"relay/state","dev":{"ids":"relay"}}
+        """;
+
+    private static async Task<PluginHarness> RelayAsync(string config)
+    {
+        var harness = await PluginHarness.StartAsync();
+        await harness.Plugin.ProcessMessageAsync("homeassistant/switch/relay/config", config, retained: false, default);
+        return harness;
+    }
+
+    [Theory]
+    [InlineData("true", "1")]
+    [InlineData("false", "0")]
+    [InlineData("\"on\"", "1")]
+    [InlineData("\"TRUE\"", "1")]
+    [InlineData("\"1\"", "1")]
+    [InlineData("\"Off\"", "0")]
+    [InlineData("\"false\"", "0")]
+    [InlineData("\"0\"", "0")]
+    [InlineData("\"toggle\"", "toggle")]
+    [InlineData("5", "5")]
+    [InlineData("{\"a\":1}", "{\"a\":1}")]
+    public async Task A_raw_value_is_sent_as_the_payload_the_device_declared_for_it(string value, string expected)
+    {
+        var harness = await RelayAsync(RelayWithPayloads);
+
+        await harness.Plugin.SendDeviceCommandAsync("relay", "raw", $$"""{"state":{{value}}}""", default);
+
+        harness.Published.Should().ContainSingle()
+            .Which.Should().Match<Reeve.Plugins.Shared.Mqtt.MqttOutboundMessage>(m => m.Topic == "relay/set" && m.Payload == expected);
+    }
+
+    [Theory]
+    [InlineData("true", "ON")]
+    [InlineData("\"off\"", "OFF")]
+    public async Task A_raw_on_or_off_falls_back_to_the_home_assistant_default_payloads(string value, string expected)
+    {
+        var harness = await RelayAsync(PlainRelay);
+
+        await harness.Plugin.SendDeviceCommandAsync("relay", "raw", $$"""{"state":{{value}}}""", default);
+
+        harness.Published.Should().ContainSingle().Which.Payload.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task A_raw_command_that_is_not_json_is_refused_as_a_bad_argument_and_publishes_nothing()
+    {
+        var harness = await RelayAsync(PlainRelay);
+
+        var send = () => harness.Plugin.SendDeviceCommandAsync("relay", "raw", "state=on", default);
+
+        await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson");
+        harness.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_raw_command_that_is_a_json_array_fails_and_publishes_nothing()
+    {
+        var harness = await RelayAsync(PlainRelay);
+
+        var send = () => harness.Plugin.SendDeviceCommandAsync("relay", "raw", "[true]", default);
+
+        await send.Should().ThrowAsync<InvalidOperationException>();
+        harness.Published.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_raw_command_for_a_json_light_sends_its_light_keys_as_one_json_command()
+    {
+        var harness = await PluginHarness.StartAsync();
+        await harness.Plugin.ProcessMessageAsync("homeassistant/light/strip/config", """
+            {"name":"Strip","uniq_id":"strip_1","schema":"json","cmd_t":"strip/set","stat_t":"strip/state","brightness":true,
+             "effect_command_topic":"strip/effect/set","effect_list":["rainbow"],"dev":{"ids":"strip"}}
+            """, retained: false, default);
+
+        await harness.Plugin.SendDeviceCommandAsync("strip", "raw", """{"brightness":120,"state":"ON"}""", default);
+
+        harness.Published.Should().ContainSingle()
+            .Which.Should().Match<Reeve.Plugins.Shared.Mqtt.MqttOutboundMessage>(m =>
+                m.Topic == "strip/set" && m.Payload == """{"brightness":120,"state":"ON"}""");
+    }
+}

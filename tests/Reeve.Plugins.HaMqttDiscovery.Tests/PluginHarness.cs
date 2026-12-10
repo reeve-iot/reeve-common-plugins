@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Shared.Mqtt;
 using Reeve.Plugins.HaMqttDiscovery;
 
@@ -12,6 +13,8 @@ internal sealed class PluginHarness
     private readonly List<TypedDiscoveredDevice> discovered = [];
     private readonly List<MqttOutboundMessage> published = [];
     private readonly List<(string SourceId, bool Online)> availability = [];
+    private readonly List<(string SourceId, string? Raw)> rawStates = [];
+    private readonly List<string> removed = [];
     private readonly WarningRecorder logger = new();
 
     public MqttConnectionOptions? Options { get; private set; }
@@ -19,6 +22,12 @@ internal sealed class PluginHarness
     public IMqttConnection Connection { get; private set; } = null!;
 
     public IReadOnlyList<string> Warnings => logger.Warnings;
+
+    public IReadOnlyList<string> Errors => logger.Errors;
+
+    public IReadOnlyList<(string SourceId, string? Raw)> RawStates { get { lock (rawStates) return rawStates.ToArray(); } }
+
+    public IReadOnlyList<string> Removed { get { lock (removed) return removed.ToArray(); } }
 
     public IReadOnlyList<(string SourceId, bool Online)> Availability { get { lock (availability) return availability.ToArray(); } }
 
@@ -35,10 +44,23 @@ internal sealed class PluginHarness
 
     public static async Task<PluginHarness> StartAsync(Dictionary<string, string>? config = null)
     {
+        var harness = Create(config);
+        await LoneReplica.StartAsync(harness.Plugin);
+        return harness;
+    }
+
+    public static PluginHarness Create(Dictionary<string, string>? config = null, IPluginConnectionOwnership? ownership = null)
+    {
         var harness = new PluginHarness();
         var sink = Substitute.For<IDeviceEventSink>();
         sink.When(s => s.DeviceStateChangedAsync(Arg.Any<string>(), Arg.Any<CanonicalDevice>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()))
-            .Do(call => { lock (harness.states) harness.states.Add(((string)call[0], (CanonicalDevice)call[1])); });
+            .Do(call =>
+            {
+                lock (harness.states) harness.states.Add(((string)call[0], (CanonicalDevice)call[1]));
+                lock (harness.rawStates) harness.rawStates.Add(((string)call[0], (string?)call[2]));
+            });
+        sink.When(s => s.DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()))
+            .Do(call => { lock (harness.removed) harness.removed.Add((string)call[0]); });
         sink.When(s => s.DeviceAvailabilityChangedAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (harness.availability) harness.availability.Add(((string)call[0], (bool)call[1])); });
         sink.When(s => s.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()))
@@ -56,20 +78,25 @@ internal sealed class PluginHarness
             return connection;
         });
 
-        var host = LoneReplica.Host(sink, mqtt: egress);
+        var host = LoneReplica.Host(sink, ownership: ownership, mqtt: egress);
         host.Logger.Returns(harness.logger);
         harness.Plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), config ?? LoneReplica.Config(), host);
-        await LoneReplica.StartAsync(harness.Plugin);
         return harness;
     }
 
     private sealed class WarningRecorder : ILogger
     {
         private readonly List<string> warnings = [];
+        private readonly List<string> errors = [];
 
         public IReadOnlyList<string> Warnings
         {
             get { lock (warnings) return warnings.ToArray(); }
+        }
+
+        public IReadOnlyList<string> Errors
+        {
+            get { lock (errors) return errors.ToArray(); }
         }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -81,6 +108,8 @@ internal sealed class PluginHarness
         {
             if (logLevel == LogLevel.Warning)
                 lock (warnings) warnings.Add(formatter(state, exception));
+            if (logLevel == LogLevel.Error)
+                lock (errors) errors.Add(formatter(state, exception));
         }
     }
 }

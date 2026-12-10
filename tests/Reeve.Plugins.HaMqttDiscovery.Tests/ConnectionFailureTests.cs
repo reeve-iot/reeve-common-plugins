@@ -1,0 +1,104 @@
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+
+namespace Reeve.Plugins.HaMqttDiscovery.Tests;
+
+public sealed class ConnectionFailureTests
+{
+    [Fact]
+    public async Task A_connection_that_fails_to_close_is_reported_and_the_plugin_still_stops()
+    {
+        var harness = await PluginHarness.StartAsync();
+        harness.Connection.DisposeAsync().Returns(ValueTask.FromException(new IOException("socket already gone")));
+
+        await harness.Plugin.StopAsync(default);
+
+        harness.Plugin.Ingesting.Should().BeFalse();
+        harness.Warnings.Should().ContainSingle().Which.Should().Contain("Closing the MQTT connection failed.");
+    }
+
+    [Fact]
+    public async Task A_lease_loop_that_fails_reports_the_failure_and_releases_what_it_holds()
+    {
+        var harness = PluginHarness.Create(ownership: new FailingLeaseOwnership());
+
+        await harness.Plugin.StartAsync(default);
+        await LoneReplica.WaitAsync(() => harness.Plugin.GetHealth().Status == PluginHealthStatus.Degraded);
+
+        harness.Plugin.GetHealth().Message.Should().Be("The ingest lease loop failed (InvalidOperationException); retrying.");
+        harness.Errors.Should().ContainSingle().Which.Should().Contain("The ingest lease loop failed; it releases what it holds and retries.");
+        harness.Plugin.Ingesting.Should().BeFalse();
+        await harness.Plugin.StopAsync(default);
+    }
+
+    private sealed class FailingLeaseOwnership : IPluginConnectionOwnership
+    {
+        public bool IsMultiReplica => true;
+
+        public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IPluginConnectionLease?>(new LeaseWithoutLossSignal(resourceId));
+    }
+
+    private sealed class LeaseWithoutLossSignal(string resourceId) : IPluginConnectionLease
+    {
+        public string ResourceId => resourceId;
+
+        public CancellationToken Lost => throw new InvalidOperationException("no loss signal");
+
+        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    [Fact]
+    public async Task A_lease_that_fails_to_release_after_it_was_lost_is_taken_again_at_once()
+    {
+        var ownership = new LostOnFirstProbeOwnership();
+        var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(), LoneReplica.Config(),
+            LoneReplica.Host(Substitute.For<IDeviceEventSink>(), ownership: ownership))
+        {
+            OwnershipInterval = TimeSpan.FromHours(1),
+            LeaseProbeInterval = TimeSpan.FromMilliseconds(10),
+        };
+
+        await plugin.StartAsync(default);
+        await LoneReplica.WaitAsync(() => ownership.Acquired >= 2);
+
+        ownership.ReleaseFailures.Should().Be(1);
+        await plugin.StopAsync(default);
+    }
+
+    private sealed class LostOnFirstProbeOwnership : IPluginConnectionOwnership
+    {
+        private int acquired;
+        private int releaseFailures;
+
+        public int Acquired => Volatile.Read(ref acquired);
+
+        public int ReleaseFailures => Volatile.Read(ref releaseFailures);
+
+        public bool IsMultiReplica => true;
+
+        public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
+        {
+            var first = Interlocked.Increment(ref acquired) == 1;
+            return Task.FromResult<IPluginConnectionLease?>(new Lease(resourceId, first ? () => Interlocked.Increment(ref releaseFailures) : null));
+        }
+
+        private sealed class Lease(string resourceId, Action? failRelease) : IPluginConnectionLease
+        {
+            public string ResourceId => resourceId;
+
+            public CancellationToken Lost => CancellationToken.None;
+
+            public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+
+            public ValueTask DisposeAsync()
+            {
+                if (failRelease is null) return ValueTask.CompletedTask;
+                failRelease();
+                return ValueTask.FromException(new InvalidOperationException("release failed"));
+            }
+        }
+    }
+}
