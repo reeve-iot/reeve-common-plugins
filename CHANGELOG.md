@@ -16,6 +16,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - Internal clean-up with no change in behaviour in Discord webhook, HA MQTT discovery, Midea AC, Notifications and UniFi.
 - Zigbee2MQTT: the plugin is split into parts for the broker link, the ingest lease, the device list, topic routing,
   state reporting and device classification, with no change in behaviour.
+- HA MQTT discovery: the plugin is split into parts for the settings, the broker link, the ingest lease, the retained
+  config buffer, component and device config intake, topic routing, state reporting, command publishing and the
+  channel-number store, and reading a component config is split by concern, with no change in behaviour.
 
 ## 1.4.0 - 2026-12-08
 

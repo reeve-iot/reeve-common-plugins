@@ -252,7 +252,7 @@ public sealed class CommandTopicAllowlistTests
     public async Task The_diagnostics_keep_only_the_most_recent_refusals()
     {
         var harness = await PluginHarness.StartAsync(Config("lamp/#"));
-        var total = HaMqttDiscoveryPlugin.MaxRecentRefusedCommandTopics + 5;
+        var total = HaRefusedCommandTopicLog.MaxRecent + 5;
         for (var i = 0; i < total; i++)
             await harness.Plugin.ProcessMessageAsync($"homeassistant/light/l{i}/config", Lamp($"l{i}", $"other/{i}"), retained: false, default);
 
@@ -260,7 +260,7 @@ public sealed class CommandTopicAllowlistTests
 
         data["refusedCommandTopicCount"].Should().Be((long)total);
         var recent = (string[])data["recentRefusedCommandTopics"]!;
-        recent.Should().HaveCount(HaMqttDiscoveryPlugin.MaxRecentRefusedCommandTopics);
+        recent.Should().HaveCount(HaRefusedCommandTopicLog.MaxRecent);
         recent[^1].Should().Contain($"other/{total - 1}");
     }
 
