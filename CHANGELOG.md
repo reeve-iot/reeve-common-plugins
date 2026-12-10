@@ -20,6 +20,15 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   config buffer, component and device config intake, topic routing, state reporting, command publishing and the
   channel-number store, and reading a component config is split by concern, with no change in behaviour.
 
+### Fixed
+
+- HA MQTT discovery: a retained device is published only once the channel numbers its flush assigned are saved. A
+  config that joined the device during its flush, or a flush interrupted after the numbers were assigned, could
+  publish the device while its numbers were still unsaved, so they could change after a restart.
+- HA MQTT discovery: a raw command that is valid JSON but not one object, such as an array, or that names a key
+  twice, is refused as a bad `payloadJson` argument whose message says what is wrong, where it used to fail with a
+  bare `InvalidOperationException` or a duplicate-key error.
+
 ## 1.4.0 - 2026-12-08
 
 Built on Reeve SDK 1.4.0 and signed with the new ML-DSA-65 publisher key. Every plugin needs a Reeve host with

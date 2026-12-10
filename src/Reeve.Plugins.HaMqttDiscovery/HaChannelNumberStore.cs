@@ -10,6 +10,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     private readonly SemaphoreSlim _persistLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _awaitingSave = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _unsavedFlushes = new(StringComparer.OrdinalIgnoreCase);
 
     public HaChannelNumberMap Numbers { get; } = new();
 
@@ -19,13 +20,23 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     public void AwaitSave(string deviceId) => _awaitingSave.TryAdd(deviceId, 0);
 
-    public void StopAwaitingSave(string deviceId) => _awaitingSave.TryRemove(deviceId, out _);
+    public void NoteUnsavedFlush(string deviceId) => _unsavedFlushes.TryAdd(deviceId, 0);
 
-    public void ForgetAwaitingSaves() => _awaitingSave.Clear();
-
-    public async Task SaveForFlushedDeviceAsync(string deviceId, string mapBeforeFlush, CancellationToken ct)
+    public void StopAwaitingSave(string deviceId)
     {
-        if (!_awaitingSave.ContainsKey(deviceId) && string.Equals(mapBeforeFlush, Numbers.Serialize(), StringComparison.Ordinal))
+        _awaitingSave.TryRemove(deviceId, out _);
+        _unsavedFlushes.TryRemove(deviceId, out _);
+    }
+
+    public void ForgetAwaitingSaves()
+    {
+        _awaitingSave.Clear();
+        _unsavedFlushes.Clear();
+    }
+
+    public async Task SaveForFlushedDeviceAsync(string deviceId, CancellationToken ct)
+    {
+        if (!_awaitingSave.ContainsKey(deviceId) && !_unsavedFlushes.ContainsKey(deviceId))
             return;
         try
         {

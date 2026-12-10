@@ -58,18 +58,27 @@ public sealed class RawCommandTests
 
         var send = () => harness.Plugin.SendDeviceCommandAsync("relay", "raw", "state=on", default);
 
-        await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson");
+        (await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson"))
+            .Which.Message.Should().Contain("must be a JSON object").And.Contain("it is not valid JSON");
         harness.Published.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_raw_command_that_is_a_json_array_fails_and_publishes_nothing()
+    [Theory]
+    [InlineData("[true]", "it is a JSON array")]
+    [InlineData("\"ON\"", "it is a JSON string")]
+    [InlineData("1", "it is a JSON number")]
+    [InlineData("true", "it is a JSON boolean")]
+    [InlineData("null", "it is JSON null")]
+    [InlineData("""{"state":"ON","state":"OFF"}""", "it names the key 'state' twice")]
+    public async Task A_raw_command_that_is_not_one_json_object_is_refused_as_a_bad_argument_that_says_why_and_publishes_nothing(
+        string payload, string reason)
     {
         var harness = await RelayAsync(PlainRelay);
 
-        var send = () => harness.Plugin.SendDeviceCommandAsync("relay", "raw", "[true]", default);
+        var send = () => harness.Plugin.SendDeviceCommandAsync("relay", "raw", payload, default);
 
-        await send.Should().ThrowAsync<InvalidOperationException>();
+        (await send.Should().ThrowAsync<ArgumentException>().WithParameterName("payloadJson"))
+            .Which.Message.Should().Contain("must be a JSON object").And.Contain(reason);
         harness.Published.Should().BeEmpty();
     }
 

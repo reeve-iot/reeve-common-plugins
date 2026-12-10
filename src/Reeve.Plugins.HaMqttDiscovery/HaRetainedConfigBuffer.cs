@@ -10,7 +10,7 @@ internal readonly record struct HaBufferedConfig(string Type, string Node, strin
         Object.Equals(obj, StringComparison.OrdinalIgnoreCase);
 }
 
-internal sealed record HaAppliedRetainedConfigs(TypedDiscoveredDevice? Latest, string MapBeforeFlush);
+internal sealed record HaAppliedRetainedConfigs(TypedDiscoveredDevice? Latest);
 
 internal sealed class HaRetainedConfigBuffer : IDisposable
 {
