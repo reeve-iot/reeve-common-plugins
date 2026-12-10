@@ -9,8 +9,14 @@ using Reeve.Plugins.Notifications;
 
 namespace Reeve.Plugins.Notifications.Tests;
 
-public sealed class WireFormatGoldenTests
+public sealed partial class WireFormatGoldenTests
 {
+    [GeneratedRegex("\"timestamp\":\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,7})?\\+00:00\"")]
+    private static partial Regex TimestampPattern();
+
+    [GeneratedRegex("\"(iat|exp)\":\\d+")]
+    private static partial Regex JwtTimePattern();
+
     [Fact]
     public async Task Webhook_body_matches_the_golden_bytes()
     {
@@ -19,8 +25,7 @@ public sealed class WireFormatGoldenTests
 
         await notifier.SendAsync("https://hooks.test/x", "POST", "t\"<", "zażółć", "warning", CancellationToken.None);
 
-        var masked = Regex.Replace(handler.Bodies.Single(),
-            "\"timestamp\":\"\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,7})?\\+00:00\"", "\"timestamp\":\"<utc>\"");
+        var masked = TimestampPattern().Replace(handler.Bodies.Single(), "\"timestamp\":\"<utc>\"");
         masked.Should().Be(WebhookGolden);
     }
 
@@ -36,7 +41,7 @@ public sealed class WireFormatGoldenTests
         handler.Bodies.Single().Should().Be(ApnsGolden);
         var jwt = handler.Bearers.Single().Split('.');
         Decode(jwt[0]).Should().Be(JwtHeaderGolden);
-        Regex.Replace(Decode(jwt[1]), "\"(iat|exp)\":\\d+", "\"$1\":<n>").Should().Be(JwtClaimsGolden);
+        JwtTimePattern().Replace(Decode(jwt[1]), "\"$1\":<n>").Should().Be(JwtClaimsGolden);
     }
 
     private static string Decode(string segment)

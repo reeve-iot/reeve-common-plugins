@@ -6,7 +6,7 @@ using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.ESPHome;
 
-public static class ESPHomeDiscoveryMapper
+public static class EspHomeDiscoveryMapper
 {
     private const string StateLabel = "State";
     private const string StateKey = "state";
@@ -65,12 +65,12 @@ public static class ESPHomeDiscoveryMapper
             ListEntitiesCoverResponse cv => new DiscoveredCoverDevice(
                 deviceSourceId, name, sourceId,
                 new DiscoveredNumericFeature("position", "Position", cv.SupportsPosition, 0, 100, 1, "%"),
-                new DiscoveredEnumFeature(ESPHomeStateValues.CoverOperationKey, StateLabel, true,
+                new DiscoveredEnumFeature(EspHomeStateValues.CoverOperationKey, StateLabel, true,
                     cv.SupportsStop
                         ? [CoverStateTokens.Open, CoverStateTokens.Close, CoverStateTokens.Stop]
                         : [CoverStateTokens.Open, CoverStateTokens.Close]),
                 TiltPercent: cv.SupportsTilt
-                    ? new DiscoveredNumericFeature(ESPHomeStateValues.CoverTiltKey, "Tilt", true, 0, 100, 1, "%")
+                    ? new DiscoveredNumericFeature(EspHomeStateValues.CoverTiltKey, "Tilt", true, 0, 100, 1, "%")
                     : null),
 
             ListEntitiesFanResponse f => new DiscoveredFanDevice(
@@ -78,7 +78,7 @@ public static class ESPHomeDiscoveryMapper
                 new DiscoveredToggleFeature(StateKey, StateLabel, true),
                 FanMode: null,
                 SpeedPercent: HasSpeedLevels(f)
-                    ? new DiscoveredNumericFeature(ESPHomeStateValues.FanSpeedPercentKey, "Speed", true, 0, 100, 1, "%")
+                    ? new DiscoveredNumericFeature(EspHomeStateValues.FanSpeedPercentKey, "Speed", true, 0, 100, 1, "%")
                     : null,
                 PresetMode: f.SupportedPresetModes.Count > 0
                     ? new DiscoveredEnumFeature("preset_mode", "Preset Mode", true, f.SupportedPresetModes.ToArray())
@@ -86,7 +86,7 @@ public static class ESPHomeDiscoveryMapper
 
             ListEntitiesLockResponse => new DiscoveredLockDevice(
                 deviceSourceId, name, sourceId,
-                MapEnum(StateKey, StateLabel, LockStateNames, ESPHomeCanonicalMaps.LockState)
+                MapEnum(StateKey, StateLabel, LockStateNames, EspHomeCanonicalMaps.LockState)
                     ?? new DiscoveredEnumFeature(StateKey, StateLabel, true, new[] { LockStateTokens.Locked, LockStateTokens.Unlocked })),
 
             _ => null
@@ -135,7 +135,7 @@ public static class ESPHomeDiscoveryMapper
 
     private static DiscoveredClimateDevice MapClimate(string deviceSourceId, string name, string sourceId, ListEntitiesClimateResponse climate)
     {
-        var mode = MapEnum("mode", "Mode", climate.SupportedModes.Select(m => m.ToString()).ToArray(), ESPHomeCanonicalMaps.ClimateMode);
+        var mode = MapEnum("mode", "Mode", climate.SupportedModes.Select(m => m.ToString()).ToArray(), EspHomeCanonicalMaps.ClimateMode);
 
         var twoPoint = UsesTwoPointTarget(climate);
         var target = twoPoint
@@ -187,10 +187,10 @@ public static class ESPHomeDiscoveryMapper
     internal static bool HasSpeedLevels(ListEntitiesFanResponse fan) => fan.SupportsSpeed && fan.SupportedSpeedCount > 0;
 
     private static double? TemperatureBound(float value, TemperatureUnit unit) =>
-        value != 0f ? ESPHomeTemperatureUnits.ToCelsius(value, unit) : null;
+        value != 0f ? EspHomeTemperatureUnits.ToCelsius(value, unit) : null;
 
     private static double? TemperatureStep(float value, TemperatureUnit unit) =>
-        value > 0f ? ESPHomeTemperatureUnits.StepToCelsius(value, unit) : null;
+        value > 0f ? EspHomeTemperatureUnits.StepToCelsius(value, unit) : null;
 
     private static TypedDiscoveredDevice MapBinarySensor(string deviceSourceId, string name, string sourceId, ListEntitiesBinarySensorResponse bs)
     {

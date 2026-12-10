@@ -2,7 +2,7 @@ using Reeve.PluginAuthoring.Units;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal static class ESPHomeTemperatureUnits
+internal static class EspHomeTemperatureUnits
 {
     private const double KelvinAtZeroCelsius = 273.15d;
 

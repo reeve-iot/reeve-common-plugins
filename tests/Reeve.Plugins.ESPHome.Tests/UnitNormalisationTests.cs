@@ -13,9 +13,9 @@ public sealed class UnitNormalisationTests
 
     private static CanonicalDevice? Canonical(IMessage entity, IMessage state)
     {
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
-        var json = JsonSerializer.Serialize(ESPHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
-        return ESPHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
+        var json = JsonSerializer.Serialize(EspHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
+        return EspHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
     }
 
     private static ListEntitiesSensorResponse Sensor(string deviceClass, string unit) =>
@@ -72,7 +72,7 @@ public sealed class UnitNormalisationTests
         {
             Key = 41, Mode = ClimateMode.Heat, CurrentTemperature = 68f, TargetTemperatureLow = 64.4f, TargetTemperatureHigh = 77f,
         }).Should().BeOfType<ClimateDevice>().Subject;
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(FahrenheitThermostat(twoPoint: true), Node)
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(FahrenheitThermostat(twoPoint: true), Node)
             .Should().BeOfType<DiscoveredClimateDevice>().Subject;
 
         climate.HeatingSetpoint.Should().BeApproximately(18.0, 0.001);
@@ -85,10 +85,10 @@ public sealed class UnitNormalisationTests
     [Fact]
     public void A_setpoint_command_to_a_fahrenheit_thermostat_is_sent_in_fahrenheit()
     {
-        var single = ESPHomeCommandTranslator.Translate(
+        var single = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Climate, DeviceCommandValue.Number("climate.targetTemperature", 21)),
             FahrenheitThermostat(twoPoint: false)).Should().BeOfType<ClimateCommandRequest>().Subject;
-        var pair = ESPHomeCommandTranslator.Translate(new DeviceCommand(DeviceType.Climate,
+        var pair = EspHomeCommandTranslator.Translate(new DeviceCommand(DeviceType.Climate,
             [
                 DeviceCommandValue.Number("climate.heatingSetpoint", 18),
                 DeviceCommandValue.Number("climate.coolingSetpoint", 25),
@@ -105,7 +105,7 @@ public sealed class UnitNormalisationTests
         var celsius = FahrenheitThermostat(twoPoint: false);
         celsius.TemperatureUnit = TemperatureUnit.Celsius;
 
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Climate, DeviceCommandValue.Number("climate.targetTemperature", 21.5)), celsius)
             .Should().BeOfType<ClimateCommandRequest>().Subject;
 

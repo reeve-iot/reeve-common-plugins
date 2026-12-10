@@ -3,7 +3,7 @@ using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal static class ESPHomeCanonicalMaps
+internal static class EspHomeCanonicalMaps
 {
     public static readonly ValueMap<string> LockState = EnumTokenMap
         .Validated(LockStateTokens.All)

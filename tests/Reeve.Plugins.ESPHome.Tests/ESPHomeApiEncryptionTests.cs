@@ -199,7 +199,7 @@ public sealed class ESPHomeApiEncryptionTests
     {
         var txt = new Dictionary<string, string> { ["mac"] = Node, [txtKey] = txtValue };
 
-        ESPHomeDiscoveryService.AdvertisesApiEncryption(txt).Should().Be(expected);
+        EspHomeDiscoveryService.AdvertisesApiEncryption(txt).Should().Be(expected);
     }
 
     [Fact]
@@ -389,18 +389,18 @@ public sealed class ESPHomeApiEncryptionTests
     private async Task RemoveKeyAsync()
     {
         var remove = plugin.InstanceActionFlows.Single(f => f.ActionId == "remove-api-key");
-        await remove.SubmitAsync(ESPHomeRemoveApiKeyActionFlow.StepForm,
-            new Dictionary<string, object?> { [ESPHomeRemoveApiKeyActionFlow.FieldNode] = Node }, Context(), default);
+        await remove.SubmitAsync(EspHomeRemoveApiKeyActionFlow.StepForm,
+            new Dictionary<string, object?> { [EspHomeRemoveApiKeyActionFlow.FieldNode] = Node }, Context(), default);
     }
 
     private async Task<ConfigFlowResult> SetKeyAsync(string candidate)
     {
         var flow = plugin.InstanceActionFlows.Single(f => f.ActionId == "set-api-key");
-        return await flow.SubmitAsync(ESPHomeSetApiKeyActionFlow.StepForm,
+        return await flow.SubmitAsync(EspHomeSetApiKeyActionFlow.StepForm,
             new Dictionary<string, object?>
             {
-                [ESPHomeSetApiKeyActionFlow.FieldNode] = Node,
-                [ESPHomeSetApiKeyActionFlow.FieldKey] = candidate,
+                [EspHomeSetApiKeyActionFlow.FieldNode] = Node,
+                [EspHomeSetApiKeyActionFlow.FieldKey] = candidate,
             },
             Context(), default);
     }

@@ -8,7 +8,7 @@ using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.ESPHome;
 
-public static class ESPHomeStateParser
+public static class EspHomeStateParser
 {
     public static CanonicalDevice? Parse(
         TypedDiscoveredDevice discovered,
@@ -60,7 +60,7 @@ public static class ESPHomeStateParser
                 return canonical;
             }
 
-            return canonical with { ReportedKeys = ESPHomeReportedKeys.For(discovered, reportedStateKeys) };
+            return canonical with { ReportedKeys = EspHomeReportedKeys.For(discovered, reportedStateKeys) };
         }
     }
 
@@ -174,7 +174,7 @@ public static class ESPHomeStateParser
 
         return new SensorDevice(
             id, sourceId, friendlyName, online, ts,
-            Temperature: ESPHomeTemperatureUnits.SensorReadingToCelsius(ReadDoubleOrNull(p, d.Temperature?.StateKey), d.Temperature?.Unit),
+            Temperature: EspHomeTemperatureUnits.SensorReadingToCelsius(ReadDoubleOrNull(p, d.Temperature?.StateKey), d.Temperature?.Unit),
             Humidity: ReadDoubleOrNull(p, d.Humidity?.StateKey),
             Illuminance: ReadDoubleOrNull(p, d.Illuminance?.StateKey),
             Pressure: null,
@@ -323,6 +323,6 @@ public static class ESPHomeStateParser
         return result;
     }
 
-    private static readonly ValueMap<string> LockStateMap = ESPHomeCanonicalMaps.LockState;
-    private static readonly ValueMap<string> ClimateModeMap = ESPHomeCanonicalMaps.ClimateMode;
+    private static readonly ValueMap<string> LockStateMap = EspHomeCanonicalMaps.LockState;
+    private static readonly ValueMap<string> ClimateModeMap = EspHomeCanonicalMaps.ClimateMode;
 }

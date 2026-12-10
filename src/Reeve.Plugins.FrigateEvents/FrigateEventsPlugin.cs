@@ -146,7 +146,8 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
                 ReportAsync,
                 new FrigateAudioOptions(feed.SoundDetection),
                 feed.ReportMotion,
-                _clock);
+                _clock,
+                ex => LogBackgroundFailed(_host.Logger, ex));
 
             await bridge.StartAsync(cancellationToken).ConfigureAwait(false);
             _feedFailure = null;
@@ -444,4 +445,7 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not read the camera this source reports on: {Reason}")]
     private static partial void LogCameraReadFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "A background motion report failed.")]
+    private static partial void LogBackgroundFailed(ILogger logger, Exception exception);
 }

@@ -17,7 +17,7 @@ public sealed class ESPHomeApiClientReconnectTests
         var delivered = new ConcurrentQueue<(IMessage Message, int Generation)>();
         var releaseOrphan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var logger = new RecordingLogger();
-        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, logger);
+        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
         client.OnConnected += () =>
         {
             if (client.Generation == 1) server.AcceptBytesWritten.Wait(TimeSpan.FromSeconds(10));
@@ -55,7 +55,7 @@ public sealed class ESPHomeApiClientReconnectTests
         server.Start();
         var logger = new RecordingLogger();
         var connectedAt = new ConcurrentQueue<DateTime>();
-        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, logger);
+        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
         client.OnConnected += () => connectedAt.Enqueue(DateTime.UtcNow);
 
         await client.StartAsync(CancellationToken.None);
@@ -74,7 +74,7 @@ public sealed class ESPHomeApiClientReconnectTests
         await using var server = new MockESPHomeServer(rejectPassword: true);
         server.Start();
         var connectedAt = new ConcurrentQueue<DateTime>();
-        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, "wrong", new RecordingLogger());
+        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, new RecordingLogger());
         client.OnConnected += () => connectedAt.Enqueue(DateTime.UtcNow);
         client.OnMessageReceived += async (message, _, _) =>
         {
@@ -101,7 +101,7 @@ public sealed class ESPHomeApiClientReconnectTests
         await using var server = new MockESPHomeServer(answerNothing: true);
         server.Start();
         var logger = new RecordingLogger();
-        var client = new ESPHomeApiClient("127.0.0.1", server.Port, null, logger);
+        var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
 
         await client.StartAsync(CancellationToken.None);
         await TestWaits.WaitUntilAsync(

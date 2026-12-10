@@ -135,8 +135,12 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
                 }
             }
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[Cast:{Source}] Ownership fence loop failed.", sourceId);
         }
     }
 

@@ -31,7 +31,7 @@ public sealed class SensorMappingTests
             UnitOfMeasurement = "unit"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>(
             $"device_class '{deviceClass}' must produce a DiscoveredSensorDevice");
@@ -84,7 +84,7 @@ public sealed class SensorMappingTests
             DeviceClass = "carbon_dioxide"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         var sensor = (DiscoveredSensorDevice)discovered!;
@@ -100,7 +100,7 @@ public sealed class SensorMappingTests
             "node1/co2_1", "CO2 Sensor", SourceTopic: "node1",
             Co2: new DiscoveredNumericFeature("carbon_dioxide", "CO2", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/co2_1", friendlyName: "CO2 Sensor",
             rawPayload: """{"carbon_dioxide":800}""",
@@ -118,7 +118,7 @@ public sealed class SensorMappingTests
             "node1/pm25_1", "PM2.5", SourceTopic: "node1",
             Pm25: new DiscoveredNumericFeature("pm25", "PM2.5", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/pm25_1", friendlyName: "PM2.5",
             rawPayload: """{"pm25":12.5}""",
@@ -135,7 +135,7 @@ public sealed class SensorMappingTests
             "node1/voc_1", "VOC", SourceTopic: "node1",
             Voc: new DiscoveredNumericFeature("volatile_organic_compounds", "VOC", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/voc_1", friendlyName: "VOC",
             rawPayload: """{"volatile_organic_compounds":40}""",
@@ -156,7 +156,7 @@ public sealed class SensorMappingTests
             Current: new DiscoveredNumericFeature("current", "Current", IsControllable: false),
             Noise: new DiscoveredNumericFeature("sound_pressure", "Noise", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/env1", friendlyName: "Multi Sensor",
             rawPayload: """{"aqi":35,"power":230.0,"voltage":220.5,"current":1.05,"sound_pressure":42}""",
@@ -179,7 +179,7 @@ public sealed class SensorMappingTests
             Pm1: new DiscoveredNumericFeature("pm1", "PM1", IsControllable: false),
             Pm10: new DiscoveredNumericFeature("pm10", "PM10", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/air1", friendlyName: "Air Quality",
             rawPayload: """{"pm1":8,"pm10":35}""",
@@ -203,7 +203,7 @@ public sealed class SensorMappingTests
             UnitOfMeasurement = "kWh"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         var sensor = (DiscoveredSensorDevice)discovered!;
@@ -219,7 +219,7 @@ public sealed class SensorMappingTests
             "node1/energy1", "Energy Meter", SourceTopic: "node1",
             Energy: new DiscoveredNumericFeature("energy", "Energy", IsControllable: false, Unit: "kWh"));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/energy1", friendlyName: "Energy Meter",
             rawPayload: """{"energy":1.5}""",
@@ -238,7 +238,7 @@ public sealed class SensorMappingTests
             "node1/batt1", "Battery", SourceTopic: "node1",
             Voltage: new DiscoveredNumericFeature("voltage", "Voltage", IsControllable: false, Unit: "mV"));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/batt1", friendlyName: "Battery",
             rawPayload: """{"voltage":3300}""",
@@ -257,7 +257,7 @@ public sealed class SensorMappingTests
             "node1/mains1", "Mains", SourceTopic: "node1",
             Voltage: new DiscoveredNumericFeature("voltage", "Voltage", IsControllable: false, Unit: "V"));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/mains1", friendlyName: "Mains",
             rawPayload: """{"voltage":230}""",
@@ -275,7 +275,7 @@ public sealed class SensorMappingTests
             "node1/energy2", "Energy Meter Wh", SourceTopic: "node1",
             Energy: new DiscoveredNumericFeature("energy", "Energy", IsControllable: false, Unit: "Wh"));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/energy2", friendlyName: "Energy Meter Wh",
             rawPayload: """{"energy":500}""",
@@ -294,7 +294,7 @@ public sealed class SensorMappingTests
             "node1/energy3", "Energy Sensor", SourceTopic: "node1",
             Energy: new DiscoveredNumericFeature("energy", "Energy", IsControllable: false, Unit: "kWh"));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/energy3", friendlyName: "Energy Sensor",
             rawPayload: """{"energy":0.1}""",
@@ -316,7 +316,7 @@ public sealed class SensorMappingTests
             DeviceClass = "occupancy"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>(
             "occupancy binary sensor must produce a DiscoveredSensorDevice");
@@ -339,7 +339,7 @@ public sealed class SensorMappingTests
             DeviceClass = "presence"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         var sensor = (DiscoveredSensorDevice)discovered!;
@@ -359,7 +359,7 @@ public sealed class SensorMappingTests
             DeviceClass = "motion"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         var sensor = (DiscoveredSensorDevice)discovered!;
@@ -378,7 +378,7 @@ public sealed class SensorMappingTests
             DeviceClass = "moisture"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         ((DiscoveredSensorDevice)discovered!).LeakDetected.Should().NotBeNull(
@@ -395,7 +395,7 @@ public sealed class SensorMappingTests
             DeviceClass = "gas"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredGasDetectorDevice>(
             "gas device_class must route to the dedicated GasDetector type (parity with Z2M)");
@@ -415,7 +415,7 @@ public sealed class SensorMappingTests
             DeviceClass = "smoke"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSmokeCoDetectorDevice>(
             "smoke stays on the SmokeCoDetector type — the gas re-route does not swallow it");
@@ -428,7 +428,7 @@ public sealed class SensorMappingTests
             "node1/gas1", "Gas Sensor", SourceTopic: "node1",
             GasDetected: new DiscoveredToggleFeature("state", "Gas Detected", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/gas1", friendlyName: "Gas Sensor",
             rawPayload: """{"state":true}""",
@@ -452,7 +452,7 @@ public sealed class SensorMappingTests
             DeviceClass = deviceClass
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>(
             $"device_class '{deviceClass}' must produce DiscoveredSensorDevice");
@@ -470,7 +470,7 @@ public sealed class SensorMappingTests
             DeviceClass = "vibration"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         ((DiscoveredSensorDevice)discovered!).VibrationDetected.Should().NotBeNull(
@@ -487,7 +487,7 @@ public sealed class SensorMappingTests
             DeviceClass = "tamper"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         discovered.Should().BeOfType<DiscoveredSensorDevice>();
         ((DiscoveredSensorDevice)discovered!).TamperDetected.Should().NotBeNull(
@@ -504,7 +504,7 @@ public sealed class SensorMappingTests
             DeviceClass = "totally_unknown_class"
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         if (discovered is DiscoveredSensorDevice sensor)
         {
@@ -528,7 +528,7 @@ public sealed class SensorMappingTests
             DeviceClass = ""
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
         if (discovered is DiscoveredSensorDevice sensor)
         {
@@ -544,7 +544,7 @@ public sealed class SensorMappingTests
             "node1/occ1", "Occupancy Sensor", SourceTopic: "node1",
             OccupancyDetected: new DiscoveredToggleFeature("state", "Occupancy", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/occ1", friendlyName: "Occupancy Sensor",
             rawPayload: """{"state":true}""",
@@ -563,7 +563,7 @@ public sealed class SensorMappingTests
             "node1/pres1", "Presence Sensor", SourceTopic: "node1",
             PresenceDetected: new DiscoveredToggleFeature("state", "Presence", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/pres1", friendlyName: "Presence Sensor",
             rawPayload: """{"state":true}""",
@@ -582,7 +582,7 @@ public sealed class SensorMappingTests
             "node1/motion1", "Motion Sensor", SourceTopic: "node1",
             MotionDetected: new DiscoveredToggleFeature("state", "Motion", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/motion1", friendlyName: "Motion Sensor",
             rawPayload: """{"state":true}""",
@@ -602,7 +602,7 @@ public sealed class SensorMappingTests
             "node1/moisture1", "Water Sensor", SourceTopic: "node1",
             LeakDetected: new DiscoveredToggleFeature("state", "Leak", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/moisture1", friendlyName: "Water Sensor",
             rawPayload: """{"state":true}""",
@@ -619,7 +619,7 @@ public sealed class SensorMappingTests
             "node1/gas1", "Gas Sensor", SourceTopic: "node1",
             GasDetected: new DiscoveredToggleFeature("state", "Gas", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/gas1", friendlyName: "Gas Sensor",
             rawPayload: """{"state":true}""",
@@ -636,7 +636,7 @@ public sealed class SensorMappingTests
             "node1/door1", "Door Sensor", SourceTopic: "node1",
             ContactOpen: new DiscoveredToggleFeature("state", "Contact Open", IsControllable: false));
 
-        var result = ESPHomeStateParser.Parse(
+        var result = EspHomeStateParser.Parse(
             discovered, DeviceId,
             sourceId: "node1/door1", friendlyName: "Door Sensor",
             rawPayload: """{"state":true}""",
@@ -667,7 +667,7 @@ public sealed class SensorMappingTests
                 UnitOfMeasurement = "unit"
             };
 
-            var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+            var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
             discovered.Should().BeOfType<DiscoveredSensorDevice>(
                 $"device_class '{deviceClass}' must produce DiscoveredSensorDevice");
@@ -707,7 +707,7 @@ public sealed class SensorMappingTests
                 DeviceClass = deviceClass
             };
 
-            var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
+            var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1");
 
             discovered.Should().BeOfType<DiscoveredSensorDevice>(
                 $"device_class '{deviceClass}' must produce DiscoveredSensorDevice");
@@ -740,7 +740,7 @@ public sealed class SensorMappingTests
             DeviceClass = "occupancy"
         };
 
-        var discovered = (DiscoveredSensorDevice)ESPHomeDiscoveryMapper.MapEntityToDevice(entity, "node1")!;
+        var discovered = (DiscoveredSensorDevice)EspHomeDiscoveryMapper.MapEntityToDevice(entity, "node1")!;
 
         discovered.OccupancyDetected.Should().NotBeNull();
         discovered.OccupancyDetected!.IsControllable.Should().BeFalse(

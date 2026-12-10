@@ -16,7 +16,7 @@ public sealed class SwitchChannelMappingTests
         var device = Map([Switch(9, "lamp", "Lamp"), Switch(4, "desk", "Desk")], DeskAndLamp, "Workshop")
             .OfType<DiscoveredSwitchDevice>().Single();
 
-        device.SourceId.Should().Be(ESPHomeDiscoveryMapper.SwitchesSourceId("node"));
+        device.SourceId.Should().Be(EspHomeDiscoveryMapper.SwitchesSourceId("node"));
         device.Channels.Select(c => (c.Index, c.SourceId, c.Name, c.StateKey)).Should().Equal(
             (4, "desk", "Desk", "switch.channels[4].isOn"), (7, "lamp", "Lamp", "switch.channels[7].isOn"));
     }
@@ -66,12 +66,12 @@ public sealed class SwitchChannelMappingTests
         var climate = new ListEntitiesClimateResponse { Key = 5, ObjectId = "thermostat", Name = "Thermostat" };
 
         Map([Switch(1, "desk", "Desk"), climate], DeskAndLamp, "Workshop").Select(d => d.SourceId)
-            .Should().BeEquivalentTo("node/thermostat", ESPHomeDiscoveryMapper.SwitchesSourceId("node"));
+            .Should().BeEquivalentTo("node/thermostat", EspHomeDiscoveryMapper.SwitchesSourceId("node"));
     }
 
     private static IReadOnlyList<TypedDiscoveredDevice> Map(
         IEnumerable<IMessage> entities, IReadOnlyDictionary<string, int> numbers, string? nodeName) =>
-        ESPHomeDiscoveryMapper.MapEntitiesToDevices(entities, "node", nodeName, numbers);
+        EspHomeDiscoveryMapper.MapEntitiesToDevices(entities, "node", nodeName, numbers);
 
     private static ListEntitiesSwitchResponse Switch(uint key, string objectId, string name) => new()
     {

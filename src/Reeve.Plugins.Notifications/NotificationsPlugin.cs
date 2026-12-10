@@ -179,7 +179,7 @@ public sealed class NotificationsPlugin : INotificationSink
 
         return apnsNotifier.SendAsync(
             config["ApnsP8Key"], config["ApnsKeyId"], config[ApnsTeamIdKey], config["ApnsBundleId"],
-            devices, title, message, DeletePushDevice(cancellationToken), cancellationToken, throwOnFailure: true);
+            devices, title, message, DeletePushDevice(cancellationToken), throwOnFailure: true, cancellationToken: cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)

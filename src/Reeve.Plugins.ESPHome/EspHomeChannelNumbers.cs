@@ -5,7 +5,7 @@ using Reeve.PluginAbstractions.ObjectStorage;
 
 namespace Reeve.Plugins.ESPHome;
 
-internal sealed class ESPHomeChannelNumbers
+internal sealed class EspHomeChannelNumbers
 {
     private const string KeyPrefix = "channels/";
 
@@ -14,7 +14,7 @@ internal sealed class ESPHomeChannelNumbers
     private readonly ConcurrentDictionary<string, Dictionary<string, int>> nodes = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    public ESPHomeChannelNumbers(IObjectStorage? storage, ILogger logger)
+    public EspHomeChannelNumbers(IObjectStorage? storage, ILogger logger)
     {
         this.storage = storage;
         this.logger = logger;

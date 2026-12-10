@@ -46,7 +46,7 @@ public sealed class LockRoundTripTests
     [Fact]
     public void A_lock_command_without_a_lock_state_is_refused_rather_than_sent_as_unlock()
     {
-        var act = () => ESPHomeCommandTranslator.Translate(
+        var act = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Lock, DeviceCommandValue.Number("lock.batteryLevel", 50)), FrontDoor());
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*carries no lock state*");

@@ -40,13 +40,13 @@ public sealed class ESPHomeHardeningTests
     public void Mdns_source_id_keeps_a_well_formed_mac_and_otherwise_takes_a_sanitised_name(
         string? mac, string displayName, string expected)
     {
-        ESPHomeDiscoveryService.SourceIdOf(mac, displayName).Should().Be(expected);
+        EspHomeDiscoveryService.SourceIdOf(mac, displayName).Should().Be(expected);
     }
 
     [Fact]
     public void Mdns_names_are_truncated()
     {
-        ESPHomeDiscoveryService.SanitizeName(new string('a', 500)).Should().HaveLength(64);
+        EspHomeDiscoveryService.SanitizeName(new string('a', 500)).Should().HaveLength(64);
     }
 
     [Theory]
@@ -59,13 +59,13 @@ public sealed class ESPHomeHardeningTests
     [InlineData("", false)]
     public void Object_ids_outside_the_esphome_charset_are_invalid(string objectId, bool valid)
     {
-        ESPHomeDiscoveryMapper.IsValidObjectId(objectId).Should().Be(valid);
+        EspHomeDiscoveryMapper.IsValidObjectId(objectId).Should().Be(valid);
     }
 
     [Fact]
     public void Overlong_object_ids_are_invalid()
     {
-        ESPHomeDiscoveryMapper.IsValidObjectId(new string('a', ESPHomeDiscoveryMapper.MaxObjectIdLength + 1)).Should().BeFalse();
+        EspHomeDiscoveryMapper.IsValidObjectId(new string('a', EspHomeDiscoveryMapper.MaxObjectIdLength + 1)).Should().BeFalse();
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class ESPHomeHardeningTests
     [Fact]
     public async Task Channel_numbers_for_new_switches_are_assigned_consecutively_after_the_highest_one()
     {
-        var numbers = new ESPHomeChannelNumbers(null, NullLogger.Instance);
+        var numbers = new EspHomeChannelNumbers(null, NullLogger.Instance);
 
         (await numbers.ResolveAsync("n", ["b", "a", "c"], default))
             .Should().BeEquivalentTo(new Dictionary<string, int> { ["a"] = 0, ["b"] = 1, ["c"] = 2 });
@@ -236,7 +236,7 @@ public sealed class ESPHomeHardeningTests
         await plugin.OnNodeAdvertisedAsync(Advertised("real", real.Port));
         await TestWaits.WaitForHandshakeAsync(real);
 
-        plugin.ConnectedNodeIds.Should().HaveCount(2).And.Contain("real");
+        plugin.GetConnectedNodeIds().Should().HaveCount(2).And.Contain("real");
 
         await plugin.StopAsync(default);
     }
@@ -250,7 +250,7 @@ public sealed class ESPHomeHardeningTests
         await plugin.OnNodeAdvertisedAsync(Advertised("pending", ClosedPort()));
         await plugin.OnNodeAdvertisedAsync(Advertised("newcomer", ClosedPort()));
 
-        plugin.ConnectedNodeIds.Should().Equal("pending");
+        plugin.GetConnectedNodeIds().Should().Equal("pending");
 
         await plugin.StopAsync(default);
     }
@@ -263,14 +263,14 @@ public sealed class ESPHomeHardeningTests
         real.Start();
 
         await plugin.StartAsync(default);
-        var staticId = plugin.ConnectedNodeIds.Should().ContainSingle().Subject;
+        var staticId = plugin.GetConnectedNodeIds().Should().ContainSingle().Subject;
         await plugin.OnNodeAdvertisedAsync(Advertised("fake", ClosedPort()));
-        plugin.ConnectedNodeIds.Should().BeEquivalentTo([staticId, "fake"]);
+        plugin.GetConnectedNodeIds().Should().BeEquivalentTo([staticId, "fake"]);
 
         await plugin.OnNodeAdvertisedAsync(Advertised("real", real.Port));
         await TestWaits.WaitForHandshakeAsync(real);
 
-        plugin.ConnectedNodeIds.Should().BeEquivalentTo([staticId, "real"]);
+        plugin.GetConnectedNodeIds().Should().BeEquivalentTo([staticId, "real"]);
 
         await plugin.StopAsync(default);
     }

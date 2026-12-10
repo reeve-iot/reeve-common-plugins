@@ -13,9 +13,9 @@ public sealed class MissingReadingTests
 
     private static CanonicalDevice? Canonical(IMessage entity, IMessage state)
     {
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
-        var json = JsonSerializer.Serialize(ESPHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
-        return ESPHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
+        var json = JsonSerializer.Serialize(EspHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
+        return EspHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
     }
 
     private static readonly ListEntitiesSensorResponse Temperature = new()
@@ -69,7 +69,7 @@ public sealed class MissingReadingTests
         var light = new ListEntitiesLightResponse { Key = 3, ObjectId = "lamp", SupportedColorModes = { ColorMode.Rgb } };
         var cover = new ListEntitiesCoverResponse { Key = 4, ObjectId = "blind", SupportsPosition = true };
 
-        var lightState = () => JsonSerializer.Serialize(ESPHomeStateValues.From(light, new LightStateResponse
+        var lightState = () => JsonSerializer.Serialize(EspHomeStateValues.From(light, new LightStateResponse
         {
             Key = 3, State = true, Brightness = float.NaN, Red = float.NaN, Green = float.NaN, Blue = float.NaN,
             ColorTemperature = float.NaN,

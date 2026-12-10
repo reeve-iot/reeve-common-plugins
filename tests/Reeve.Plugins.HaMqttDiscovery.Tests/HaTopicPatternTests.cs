@@ -146,7 +146,7 @@ public sealed class HaCommandTopicPolicyTests
     {
         var policy = Policy(configured);
 
-        policy.Patterns.Should().Equal("*");
+        policy.GetPatterns().Should().Equal("*");
         policy.IsAllowed("zigbee2mqtt/lamp/set", out _).Should().BeTrue();
         policy.IsAllowed("any/where/at/all", out _).Should().BeTrue();
     }
@@ -160,7 +160,7 @@ public sealed class HaCommandTopicPolicyTests
     {
         var policy = Policy(configured);
 
-        policy.Patterns.Should().BeEmpty();
+        policy.GetPatterns().Should().BeEmpty();
         policy.IsAllowed("zigbee2mqtt/lamp/set", out var reason).Should().BeFalse();
         reason.Should().Contain("matches no pattern");
     }
@@ -170,7 +170,7 @@ public sealed class HaCommandTopicPolicyTests
     {
         var policy = Policy(" zigbee2mqtt/+/set ,\r\n cmnd/# \n\n,tele/x ");
 
-        policy.Patterns.Should().Equal("zigbee2mqtt/+/set", "cmnd/#", "tele/x");
+        policy.GetPatterns().Should().Equal("zigbee2mqtt/+/set", "cmnd/#", "tele/x");
         policy.IsAllowed("zigbee2mqtt/lamp/set", out _).Should().BeTrue();
         policy.IsAllowed("cmnd/plug/POWER", out _).Should().BeTrue();
         policy.IsAllowed("tele/x", out _).Should().BeTrue();

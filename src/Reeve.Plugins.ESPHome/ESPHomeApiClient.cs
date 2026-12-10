@@ -8,7 +8,6 @@ public sealed partial class ESPHomeApiClient : IAsyncDisposable
 {
     private readonly string host;
     private readonly int port;
-    private readonly string? password;
     private readonly ILogger logger;
     private readonly Func<CancellationToken, Task<byte[]?>>? encryptionKey;
     private readonly string? expectedMac;
@@ -45,17 +44,16 @@ public sealed partial class ESPHomeApiClient : IAsyncDisposable
 
     internal TimeSpan EncryptionHandshakeTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
-    public ESPHomeApiClient(string host, int port, string? password, ILogger logger)
-        : this(host, port, password, logger, encryptionKey: null)
+    public ESPHomeApiClient(string host, int port, ILogger logger)
+        : this(host, port, logger, encryptionKey: null)
     {
     }
 
-    internal ESPHomeApiClient(string host, int port, string? password, ILogger logger,
+    internal ESPHomeApiClient(string host, int port, ILogger logger,
         Func<CancellationToken, Task<byte[]?>>? encryptionKey, bool encryptionAdvertised = false, string? expectedMac = null)
     {
         this.host = host;
         this.port = port;
-        this.password = password;
         this.logger = logger;
         this.encryptionKey = encryptionKey;
         this.expectedMac = expectedMac is null ? null : NormalizeMac(expectedMac);
@@ -419,13 +417,18 @@ public sealed partial class ESPHomeApiClient : IAsyncDisposable
                 }
             }
         }
+        catch (Exception ex) when (LogUnexpectedReceiveFault(ex)) { throw; }
         catch (OperationCanceledException) { }
-        catch (ApiFramingException) { throw; }
-        catch (Exception ex)
+    }
+
+    private bool LogUnexpectedReceiveFault(Exception exception)
+    {
+        if (exception is not (OperationCanceledException or ApiFramingException))
         {
-            logger.LogError(ex, "[ESPHome:{Host}] Error in receive loop", host);
-            throw;
+            logger.LogError(exception, "[ESPHome:{Host}] Error in receive loop", host);
         }
+
+        return false;
     }
 
 #pragma warning disable CS0612

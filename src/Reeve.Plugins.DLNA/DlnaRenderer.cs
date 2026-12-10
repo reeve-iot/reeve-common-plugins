@@ -196,8 +196,12 @@ internal sealed class DlnaRenderer : IAsyncDisposable
                 }
             }
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[dlna:{Src}] ownership fence loop failed.", desc.Udn);
         }
     }
 

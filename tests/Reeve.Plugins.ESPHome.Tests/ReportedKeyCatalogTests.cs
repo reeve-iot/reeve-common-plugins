@@ -17,7 +17,7 @@ public sealed class ReportedKeyCatalogTests
     {
         var numeric = catalog.Where(c => c.Kind == CapabilityKind.Number).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
 
-        var reported = ESPHomeReportedKeys.For(device, new HashSet<string>([OneKey], StringComparer.Ordinal));
+        var reported = EspHomeReportedKeys.For(device, new HashSet<string>([OneKey], StringComparer.Ordinal));
 
         reported.Should().NotBeNull();
         reported.Should().NotBeEmpty().And.OnlyContain(key => numeric.Contains(key),
@@ -27,7 +27,7 @@ public sealed class ReportedKeyCatalogTests
     [Fact]
     public void A_device_type_with_numeric_capabilities_reports_at_least_one_of_them()
     {
-        var sensor = ESPHomeReportedKeys.For(Sensor(), new HashSet<string>([OneKey], StringComparer.Ordinal));
+        var sensor = EspHomeReportedKeys.For(Sensor(), new HashSet<string>([OneKey], StringComparer.Ordinal));
 
         sensor.Should().NotBeEmpty();
     }

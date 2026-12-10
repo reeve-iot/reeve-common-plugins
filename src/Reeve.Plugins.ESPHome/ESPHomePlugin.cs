@@ -37,15 +37,15 @@ public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPlugin
     private readonly ConcurrentDictionary<string, long> nodeConnectedAt = new(StringComparer.Ordinal);
     internal int MaxDiscoveredNodes { get; init; } = 256;
     internal TimeSpan StaleNodeAge { get; init; } = TimeSpan.FromMinutes(15);
-    internal IReadOnlyCollection<string> ConnectedNodeIds => instanceConnections.Keys.ToArray();
+    internal IReadOnlyCollection<string> GetConnectedNodeIds() => instanceConnections.Keys.ToArray();
     private readonly ConnectionLeaseRetry<NodeEndpoint> leaseRetry;
-    private readonly ESPHomeDiscoveryService discoveryService;
+    private readonly EspHomeDiscoveryService discoveryService;
     private CancellationTokenSource? cts;
     private Task? discoveryLoop;
 
     private readonly ObjectStorageBindkeyStore bindkeyStore;
     private readonly ObjectStorageNodeKeyStore nodeKeyStore;
-    private readonly ESPHomeChannelNumbers channelNumbers;
+    private readonly EspHomeChannelNumbers channelNumbers;
     private readonly BleAdvertisementParser bleParser;
     private readonly IReadOnlyCollection<IInstanceActionFlow> instanceActionFlows;
 
@@ -86,13 +86,13 @@ public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPlugin
         exportUnknownDevices = config.TryGetValue("ExportUnknownDevices", out var eu) && bool.TryParse(eu, out var euv) && euv;
         staticHosts = ParseStaticHosts(config.TryGetValue("StaticHosts", out var sh) ? sh : null);
 
-        discoveryService = new ESPHomeDiscoveryService(hostServices, exportUnknownDevices);
+        discoveryService = new EspHomeDiscoveryService(hostServices, exportUnknownDevices);
         discoveryService.OnDeviceDiscovered += OnNodeAdvertisedAsync;
 
         var storage = hostServices.TryGet<IObjectStorageAccess>()?.Storage;
         bindkeyStore = new ObjectStorageBindkeyStore(storage, logger);
         nodeKeyStore = new ObjectStorageNodeKeyStore(storage, logger);
-        channelNumbers = new ESPHomeChannelNumbers(storage, logger);
+        channelNumbers = new EspHomeChannelNumbers(storage, logger);
         bleParser = new BleAdvertisementParser(
             [
                 .. leadingDecoders,
@@ -104,8 +104,8 @@ public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPlugin
         {
             new ESPHomeSetBindkeyActionFlow(bindkeyStore),
             new ESPHomeRemoveBindkeyActionFlow(bindkeyStore),
-            new ESPHomeSetApiKeyActionFlow(nodeKeyStore, NotifyApiKeyChanged),
-            new ESPHomeRemoveApiKeyActionFlow(nodeKeyStore, NotifyApiKeyChanged),
+            new EspHomeSetApiKeyActionFlow(nodeKeyStore, NotifyApiKeyChanged),
+            new EspHomeRemoveApiKeyActionFlow(nodeKeyStore, NotifyApiKeyChanged),
         };
 
         esphomeMeter = new Meter(new MeterOptions("Reeve.Plugins.ESPHome")
@@ -232,7 +232,7 @@ public sealed partial class ESPHomePlugin : IInputPlugin, IOutputPlugin, IPlugin
         var nodeId = parts[0];
         var entityId = parts.Length > 1 ? parts[1] : null;
 
-        if (entityId != ESPHomeDiscoveryMapper.SwitchesEntityId)
+        if (entityId != EspHomeDiscoveryMapper.SwitchesEntityId)
         {
             throw new NotSupportedException(
                 $"ESPHome takes raw commands only for switch channels; '{deviceSourceId}' accepts typed canonical commands only.");
@@ -832,7 +832,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<uint, IMessage> pendingEntities = new();
     private volatile SwitchChannels switchChannels = SwitchChannels.None;
     private volatile IReadOnlyDictionary<string, int> switchNumbers = new Dictionary<string, int>();
-    private readonly ESPHomeChannelNumbers channelNumbers;
+    private readonly EspHomeChannelNumbers channelNumbers;
     private readonly SemaphoreSlim entityRefreshLock = new(1, 1);
     private TaskCompletionSource? entityRefreshCompletion;
     private int listingActive;
@@ -908,7 +908,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
 
     public DeviceConnection(string sourceId, string host, int port, string? password, IPluginHostServices hostServices, ILogger logger, IPluginConnectionLease? ownershipLease,
         NodeEncryption encryption, BleAdvertisementParser bleParser, BleSensorTable bleSensors, ObjectStorageBindkeyStore bindkeyStore,
-        ESPHomeChannelNumbers channelNumbers, TimeSpan handshakeTimeout, Action<string, string> incrementMessageCounter, Action incrementBleDecodeFailures,
+        EspHomeChannelNumbers channelNumbers, TimeSpan handshakeTimeout, Action<string, string> incrementMessageCounter, Action incrementBleDecodeFailures,
         Func<DeviceConnection, CancellationToken, Task> onDiscovered)
     {
         this.handshakeTimeout = handshakeTimeout;
@@ -927,7 +927,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
         this.incrementMessageCounter = incrementMessageCounter;
         this.incrementBleDecodeFailures = incrementBleDecodeFailures;
         this.advertisedName = encryption.AdvertisedName;
-        this.client = new ESPHomeApiClient(host, port, password, logger, encryption.Key, encryption.Advertised,
+        this.client = new ESPHomeApiClient(host, port, logger, encryption.Key, encryption.Advertised,
             ExpectedMacOf(sourceId));
         this.client.OnMessageReceived += HandleMessageAsync;
         this.client.OnAuthenticationFailed += () => IsAuthFailed = true;
@@ -1045,8 +1045,12 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
                 }
             }
         }
-        catch (Exception)
+        catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[ESPHome:{Host}] Ownership fence loop failed.", host);
         }
     }
 
@@ -1136,7 +1140,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
             return;
         }
 
-        if (GetObjectId(entity) is { Length: > 0 } objectId && !ESPHomeDiscoveryMapper.IsValidObjectId(objectId))
+        if (GetObjectId(entity) is { Length: > 0 } objectId && !EspHomeDiscoveryMapper.IsValidObjectId(objectId))
         {
             logger.LogWarning("[ESPHome:{Host}] Skipped an entity whose object id is not a valid ESPHome object id.", host);
             return;
@@ -1277,7 +1281,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
         var stateJson = JsonSerializer.Serialize(stateValue, ESPHomeJson.Default.Object);
         var isConnectDump = statesDumpedSinceConnect.TryAdd((connectionGeneration, key), 0);
         var reportedStateKeys = isConnectDump || stateValue is not IReadOnlyDictionary<string, object?> values
-            ? ESPHomeReportedKeys.None
+            ? EspHomeReportedKeys.None
             : new HashSet<string>(values.Keys, StringComparer.Ordinal);
 
         if (!deviceRegistry.ContainsKey(deviceSourceId))
@@ -1293,14 +1297,14 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     {
         if (!switchChannels.TryGetNumber(key, out var number)) return;
 
-        var deviceSourceId = ESPHomeDiscoveryMapper.SwitchesSourceId(sourceId);
+        var deviceSourceId = EspHomeDiscoveryMapper.SwitchesSourceId(sourceId);
         var payload = switchChannels.StatePayload(states);
         var isConnectDump = statesDumpedSinceConnect.TryAdd((connectionGeneration, key), 0);
         var inDump = InSwitchDump(connectionGeneration);
         if (payload.Count < switchChannels.Count && (isConnectDump || inDump)) return;
         var stateJson = JsonSerializer.Serialize(payload, ESPHomeJson.Default.DictionaryStringObject);
         var reportedStateKeys = isConnectDump
-            ? ESPHomeReportedKeys.None
+            ? EspHomeReportedKeys.None
             : new HashSet<string>([SwitchChannels.KeyOf(number)], StringComparer.Ordinal);
 
         if (!deviceRegistry.ContainsKey(deviceSourceId)) DescribeEntities();
@@ -1323,7 +1327,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     {
         if (deviceRegistry.TryGetValue(deviceSourceId, out var discovered))
         {
-            var canonical = ESPHomeStateParser.Parse(
+            var canonical = EspHomeStateParser.Parse(
                 discovered,
                 id: Guid.Empty,
                 sourceId: deviceSourceId,
@@ -1347,7 +1351,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     {
         if (deviceInfo is null) return [];
 
-        var devices = ESPHomeDiscoveryMapper.MapEntitiesToDevices(entities.Values, sourceId, NodeName, switchNumbers);
+        var devices = EspHomeDiscoveryMapper.MapEntitiesToDevices(entities.Values, sourceId, NodeName, switchNumbers);
         foreach (var device in devices) deviceRegistry[device.SourceId] = device;
         return devices;
     }
@@ -1372,11 +1376,11 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
     }
 
     private TypedDiscoveredDevice? MapEntityToDevice(IMessage entity) =>
-        ESPHomeDiscoveryMapper.MapEntityToDevice(entity, sourceId);
+        EspHomeDiscoveryMapper.MapEntityToDevice(entity, sourceId);
 
-    private static string? GetObjectId(IMessage entity) => ESPHomeDiscoveryMapper.GetObjectId(entity);
+    private static string? GetObjectId(IMessage entity) => EspHomeDiscoveryMapper.GetObjectId(entity);
 
-    private static Dictionary<string, object?>? GetStateValue(IMessage entity, IMessage state) => ESPHomeStateValues.From(entity, state);
+    private static Dictionary<string, object?>? GetStateValue(IMessage entity, IMessage state) => EspHomeStateValues.From(entity, state);
 
     public async Task SendSwitchChannelCommandAsync(string commandName, string payloadJson, CancellationToken ct)
     {
@@ -1397,7 +1401,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
 
     public async Task SendTypedCommandAsync(string? entityId, DeviceCommand command, CancellationToken cancellationToken)
     {
-        if (entityId == ESPHomeDiscoveryMapper.SwitchesEntityId)
+        if (entityId == EspHomeDiscoveryMapper.SwitchesEntityId)
         {
             foreach (var switchRequest in switchChannels.Translate(command))
             {
@@ -1412,7 +1416,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
             : entities.Values.FirstOrDefault(e => e is ListEntitiesLightResponse or ListEntitiesSwitchResponse or ListEntitiesClimateResponse or ListEntitiesCoverResponse or ListEntitiesFanResponse or ListEntitiesLockResponse);
         if (entity == null) throw new InvalidOperationException($"ESPHome node '{sourceId}' has no entity '{entityId}'.");
 
-        var request = ESPHomeCommandTranslator.Translate(command, entity)
+        var request = EspHomeCommandTranslator.Translate(command, entity)
             ?? throw new InvalidOperationException($"ESPHome entity '{entityId}' cannot be commanded this way.");
 
         await client.SendMessageAsync(request, cancellationToken);

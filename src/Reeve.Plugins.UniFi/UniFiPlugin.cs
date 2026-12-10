@@ -194,7 +194,7 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
             if (string.IsNullOrEmpty(id)) continue;
             firstId ??= id;
             var name = site.TryGetProperty("name", out var nameEl) && nameEl.ValueKind == JsonValueKind.String ? nameEl.GetString() : null;
-            if (string.Equals(name, siteName, StringComparison.OrdinalIgnoreCase) && id is not null) return id;
+            if (string.Equals(name, siteName, StringComparison.OrdinalIgnoreCase)) return id;
         }
         return firstId;
     }

@@ -829,7 +829,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
                 return;
             }
             if (string.Equals(componentType, DeviceDiscoveryType, StringComparison.OrdinalIgnoreCase))
-                await ProcessDeviceDiscoveryMessageAsync(nodeId, objectId, payload, cancellationToken, retained);
+                await ProcessDeviceDiscoveryMessageAsync(nodeId, objectId, payload, retained, cancellationToken);
             else
                 await ProcessDiscoveryMessageAsync(componentType, nodeId, objectId, payload, cancellationToken, retained);
         }
@@ -837,7 +837,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
 
     private const string DeviceDiscoveryType = "device";
 
-    private async Task ProcessDeviceDiscoveryMessageAsync(string nodeId, string objectId, string payload, CancellationToken cancellationToken, bool retained)
+    private async Task ProcessDeviceDiscoveryMessageAsync(string nodeId, string objectId, string payload, bool retained, CancellationToken cancellationToken)
     {
         if (_stopped) return;
         var deviceKey = string.IsNullOrEmpty(nodeId) ? objectId : $"{nodeId}_{objectId}";
@@ -1212,7 +1212,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         }
     }
 
-    private async Task SettleRetainedConfigsAsync(CancellationToken token, CancellationToken tenure, long generation)
+    private async Task SettleRetainedConfigsAsync(CancellationToken tenure, long generation, CancellationToken token)
     {
         try
         {
@@ -1284,7 +1284,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         var tenure = _tenureToken;
         var cts = CancellationTokenSource.CreateLinkedTokenSource(tenure);
         _retainedSettleCts = cts;
-        var task = SettleRetainedConfigsAsync(cts.Token, tenure, ++_retainedSettleGeneration);
+        var task = SettleRetainedConfigsAsync(tenure, ++_retainedSettleGeneration, cts.Token);
         RegisterRetainedSettleTask(task, cts);
     }
 
@@ -1358,11 +1358,11 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
     private async Task<bool> FlushRetainedConfigsAsync(CancellationToken cancellationToken, DateTimeOffset settledAsOf = default)
     {
         await _retainedFlushLock.WaitAsync(cancellationToken);
-        try { return await FlushRetainedConfigsCoreAsync(cancellationToken, settledAsOf); }
+        try { return await FlushRetainedConfigsCoreAsync(settledAsOf, cancellationToken); }
         finally { _retainedFlushLock.Release(); }
     }
 
-    private async Task<bool> FlushRetainedConfigsCoreAsync(CancellationToken cancellationToken, DateTimeOffset settledAsOf)
+    private async Task<bool> FlushRetainedConfigsCoreAsync(DateTimeOffset settledAsOf, CancellationToken cancellationToken)
     {
         string[] deviceIds;
         var progressed = false;
@@ -1580,7 +1580,7 @@ public sealed partial class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnos
         {
             ["topicsSubscribed"] = _registry.TopicsSubscribed,
             ["configsParsed"] = _registry.ConfigsParsed,
-            ["allowedCommandTopics"] = _commandTopics?.Patterns ?? [],
+            ["allowedCommandTopics"] = _commandTopics?.GetPatterns() ?? [],
         };
         lock (_refusedCommandTopicsLock)
         {

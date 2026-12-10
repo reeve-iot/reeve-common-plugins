@@ -477,8 +477,10 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             catch (Exception ex) { logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host); }
         }
 
-        try { ssl?.Dispose(); } catch { }
-        try { tcp?.Dispose(); } catch { }
+        try { ssl?.Dispose(); }
+        catch (Exception ex) { LogDisposeFailed(logger, host, ex); }
+        try { tcp?.Dispose(); }
+        catch (Exception ex) { LogDisposeFailed(logger, host, ex); }
         ssl = null;
         tcp = null;
         MediaTransportId = null;
@@ -501,6 +503,9 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
         cts?.Dispose();
         writeLock.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[Cast:{Host}] Disposing the connection failed.")]
+    private static partial void LogDisposeFailed(ILogger logger, string host, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[Cast:{Host}] Connecting on port {Port}...")]
     private static partial void LogConnecting(ILogger logger, string host, int port);

@@ -14,9 +14,9 @@ public sealed class AdvertisedFeatureStateAndCommandTests
 
     private static CanonicalDevice? Canonical(IMessage entity, IMessage state)
     {
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
-        var json = JsonSerializer.Serialize(ESPHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
-        return ESPHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(entity, Node)!;
+        var json = JsonSerializer.Serialize(EspHomeStateValues.From(entity, state), ESPHomeJson.Default.Object);
+        return EspHomeStateParser.Parse(discovered, Guid.Empty, discovered.SourceId, "node", json, online: true, lastUpdateUtc: null);
     }
 
     private static ListEntitiesLightResponse RgbLight() => new()
@@ -46,7 +46,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void An_on_off_light_advertises_no_brightness()
     {
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(
             new ListEntitiesLightResponse { Key = 12, ObjectId = "relay_light", SupportedColorModes = { ColorMode.OnOff } }, Node);
 
         discovered.Should().BeOfType<DiscoveredLightDevice>().Which.Brightness.Should().BeNull();
@@ -74,7 +74,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [InlineData(CoverStateTokens.Stop, false, 0f, true)]
     public void A_cover_state_command_becomes_a_cover_command(string token, bool hasPosition, float position, bool stop)
     {
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Enum("cover.state", token)), Blind())
             .Should().BeOfType<CoverCommandRequest>().Subject;
 
@@ -84,7 +84,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_cover_position_command_sets_the_native_fraction()
     {
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Number("cover.position", 40)), Blind())
             .Should().BeOfType<CoverCommandRequest>().Subject;
 
@@ -100,7 +100,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_position_command_to_a_cover_that_cannot_position_is_refused()
     {
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Number("cover.position", 40)), GarageDoor());
 
         refused.Should().Throw<InvalidOperationException>().WithMessage("*does not support a position*");
@@ -109,7 +109,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_stop_command_to_a_cover_that_cannot_stop_is_refused()
     {
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Enum("cover.state", CoverStateTokens.Stop)), GarageDoor());
 
         refused.Should().Throw<InvalidOperationException>().WithMessage("*does not support stop*");
@@ -118,7 +118,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_preset_the_fan_does_not_list_is_refused()
     {
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Text("fan.presetMode", "Turbo")), Fan());
 
         refused.Should().Throw<InvalidOperationException>().WithMessage("*does not list preset*");
@@ -148,10 +148,10 @@ public sealed class AdvertisedFeatureStateAndCommandTests
 
         var fan = Canonical(speedless, new FanStateResponse { Key = 32, State = true, SpeedLevel = 2 })
             .Should().BeOfType<FanDevice>().Subject;
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 50)), speedless);
 
-        ESPHomeDiscoveryMapper.MapEntityToDevice(speedless, Node).Should().BeOfType<DiscoveredFanDevice>()
+        EspHomeDiscoveryMapper.MapEntityToDevice(speedless, Node).Should().BeOfType<DiscoveredFanDevice>()
             .Which.SpeedPercent.Should().BeNull();
         fan.Percent.Should().BeNull();
         refused.Should().Throw<InvalidOperationException>();
@@ -164,7 +164,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [InlineData(5, 1)]
     public void A_fan_percentage_command_becomes_the_nearest_speed_level_and_turns_the_fan_on(double percent, int level)
     {
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", percent)), Fan())
             .Should().BeOfType<FanCommandRequest>().Subject;
 
@@ -175,7 +175,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_zero_fan_percentage_turns_the_fan_off()
     {
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 0)), Fan())
             .Should().BeOfType<FanCommandRequest>().Subject;
 
@@ -192,11 +192,11 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     {
         var cover = Canonical(TiltingBlind(), new CoverStateResponse { Key = 22, Position = 1f, Tilt = 0.25f })
             .Should().BeOfType<CoverDevice>().Subject;
-        var request = ESPHomeCommandTranslator.Translate(
+        var request = EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Number("cover.tiltPercent", 60)), TiltingBlind())
             .Should().BeOfType<CoverCommandRequest>().Subject;
 
-        ESPHomeDiscoveryMapper.MapEntityToDevice(TiltingBlind(), Node).Should().BeOfType<DiscoveredCoverDevice>()
+        EspHomeDiscoveryMapper.MapEntityToDevice(TiltingBlind(), Node).Should().BeOfType<DiscoveredCoverDevice>()
             .Which.TiltPercent.Should().NotBeNull();
         cover.TiltPercent.Should().Be(25);
         request.HasTilt.Should().BeTrue();
@@ -206,10 +206,10 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_cover_without_tilt_advertises_none_and_refuses_a_tilt_command()
     {
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Cover, DeviceCommandValue.Number("cover.tiltPercent", 60)), Blind());
 
-        ESPHomeDiscoveryMapper.MapEntityToDevice(Blind(), Node).Should().BeOfType<DiscoveredCoverDevice>()
+        EspHomeDiscoveryMapper.MapEntityToDevice(Blind(), Node).Should().BeOfType<DiscoveredCoverDevice>()
             .Which.TiltPercent.Should().BeNull();
         refused.Should().Throw<InvalidOperationException>();
     }
@@ -217,7 +217,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_fan_takes_on_off_and_preset_commands()
     {
-        var request = ESPHomeCommandTranslator.Translate(new DeviceCommand(DeviceType.Fan,
+        var request = EspHomeCommandTranslator.Translate(new DeviceCommand(DeviceType.Fan,
             [
                 DeviceCommandValue.Toggle("fan.isOn", true),
                 DeviceCommandValue.Text("fan.presetMode", "Breeze"),
@@ -245,7 +245,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
             SupportedModes = { ClimateMode.Off, ClimateMode.HeatCool },
         };
 
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(flagged, Node)
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(flagged, Node)
             .Should().BeOfType<DiscoveredClimateDevice>().Subject;
         var climate = Canonical(flagged, new ClimateStateResponse
         {
@@ -261,7 +261,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
     [Fact]
     public void A_mode_the_thermostat_does_not_list_is_refused()
     {
-        var refused = () => ESPHomeCommandTranslator.Translate(
+        var refused = () => EspHomeCommandTranslator.Translate(
             DeviceCommand.Single(DeviceType.Climate, DeviceCommandValue.Enum("climate.mode", ClimateModeTokens.Dry)), TwoPointThermostat());
 
         refused.Should().Throw<InvalidOperationException>().WithMessage("*does not support mode*");
@@ -275,7 +275,7 @@ public sealed class AdvertisedFeatureStateAndCommandTests
             Key = 41, Mode = ClimateMode.Heat, CurrentTemperature = 21.5f,
             TargetTemperatureLow = 19f, TargetTemperatureHigh = 24f,
         }).Should().BeOfType<ClimateDevice>().Subject;
-        var discovered = ESPHomeDiscoveryMapper.MapEntityToDevice(TwoPointThermostat(), Node)
+        var discovered = EspHomeDiscoveryMapper.MapEntityToDevice(TwoPointThermostat(), Node)
             .Should().BeOfType<DiscoveredClimateDevice>().Subject;
 
         climate.HeatingSetpoint.Should().Be(19);

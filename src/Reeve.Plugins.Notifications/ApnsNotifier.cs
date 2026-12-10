@@ -32,8 +32,8 @@ public sealed partial class ApnsNotifier
         string title,
         string message,
         Func<Guid, Task>? onUnregisteredDevice = null,
-        CancellationToken cancellationToken = default,
-        bool throwOnFailure = false)
+        bool throwOnFailure = false,
+        CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(p8Key))
         {

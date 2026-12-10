@@ -13,7 +13,7 @@ public sealed class ESPHomeApiClientTeardownTests
         await using var server = new MockESPHomeServer();
         server.Start();
         var logger = new RecordingLogger();
-        var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
+        var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
         client.OnDisconnected += () => throw new InvalidOperationException("subscriber blew up");
 
         await client.StartAsync(CancellationToken.None);
@@ -33,7 +33,7 @@ public sealed class ESPHomeApiClientTeardownTests
         await using var server = new MockESPHomeServer();
         server.Start();
         var logger = new RecordingLogger();
-        var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
+        var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
 
         await client.StartAsync(CancellationToken.None);
         await WaitUntilConnectedAsync(client);
@@ -49,7 +49,7 @@ public sealed class ESPHomeApiClientTeardownTests
         await using var server = new MockESPHomeServer();
         server.Start();
         var logger = new RecordingLogger();
-        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
+        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
         var handshakeAnswered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.OnMessageReceived += (message, _, _) =>
         {
@@ -72,7 +72,7 @@ public sealed class ESPHomeApiClientTeardownTests
         await using var server = new MockESPHomeServer();
         server.Start();
         var logger = new RecordingLogger();
-        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, password: null, logger);
+        await using var client = new ESPHomeApiClient("127.0.0.1", server.Port, logger);
         client.OnMessageReceived += (_, _, _) => throw new InvalidDataException("handler bug");
 
         await client.StartAsync(CancellationToken.None);
