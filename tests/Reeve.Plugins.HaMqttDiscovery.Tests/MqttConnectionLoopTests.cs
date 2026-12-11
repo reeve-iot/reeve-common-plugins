@@ -110,10 +110,16 @@ public sealed class MqttConnectionLoopTests
             client.ConnectAsync(Arg.Any<MqttClientOptions>(), Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 var attempt = Interlocked.Increment(ref attempts);
-                attemptSignal.Release();
-                var result = onConnect(attempt);
-                Connected = result.ResultCode == MqttClientConnectResultCode.Success;
-                return Task.FromResult(result);
+                try
+                {
+                    var result = onConnect(attempt);
+                    Connected = result.ResultCode == MqttClientConnectResultCode.Success;
+                    return Task.FromResult(result);
+                }
+                finally
+                {
+                    attemptSignal.Release();
+                }
             });
             Connection = new MqttNetConnection(
                 new MqttConnectionOptions("test", "localhost", 1883), "client", NullLogger.Instance, null, client, Time);
