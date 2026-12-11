@@ -326,35 +326,45 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 return;
 
             case CastNamespaces.Receiver:
-                if (TypeOf(msg.PayloadUtf8) == "RECEIVER_STATUS")
-                {
-                    await ConnectToRunningAppAsync(msg.PayloadUtf8, ct);
-
-                    if (OnReceiverStatus is not null)
-                    {
-                        try { await OnReceiverStatus(msg.PayloadUtf8, ct); }
-                        catch (Exception ex)
-                        {
-                            logger.LogError(ex, "[Cast:{Host}] OnReceiverStatus handler threw", host);
-                        }
-                    }
-                }
+                await HandleReceiverMessageAsync(msg, ct);
                 return;
 
             case CastNamespaces.Media:
-                if (TypeOf(msg.PayloadUtf8) == "MEDIA_STATUS" && OnMediaStatus is not null)
-                {
-                    try { await OnMediaStatus(msg.PayloadUtf8, ct); }
-                    catch (Exception ex)
-                    {
-                        logger.LogError(ex, "[Cast:{Host}] OnMediaStatus handler threw", host);
-                    }
-                }
+                await HandleMediaMessageAsync(msg, ct);
                 return;
 
             default:
                 LogIgnoredNamespace(logger, host, msg.Namespace);
                 return;
+        }
+    }
+
+    private async Task HandleReceiverMessageAsync(CastMessage msg, CancellationToken ct)
+    {
+        if (TypeOf(msg.PayloadUtf8) != "RECEIVER_STATUS")
+            return;
+
+        await ConnectToRunningAppAsync(msg.PayloadUtf8, ct);
+
+        if (OnReceiverStatus is null)
+            return;
+
+        try { await OnReceiverStatus(msg.PayloadUtf8, ct); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Cast:{Host}] OnReceiverStatus handler threw", host);
+        }
+    }
+
+    private async Task HandleMediaMessageAsync(CastMessage msg, CancellationToken ct)
+    {
+        if (TypeOf(msg.PayloadUtf8) != "MEDIA_STATUS" || OnMediaStatus is null)
+            return;
+
+        try { await OnMediaStatus(msg.PayloadUtf8, ct); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Cast:{Host}] OnMediaStatus handler threw", host);
         }
     }
 

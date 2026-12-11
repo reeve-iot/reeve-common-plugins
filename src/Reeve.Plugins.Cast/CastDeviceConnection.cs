@@ -254,29 +254,44 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         try
         {
             using var doc = JsonDocument.Parse(receiverJson);
-            if (!doc.RootElement.TryGetProperty("status", out var status)
-                || status.ValueKind != JsonValueKind.Object) return false;
-            if (!status.TryGetProperty("applications", out var apps)
-                || apps.ValueKind != JsonValueKind.Array) return false;
+            if (!TryGetApplications(doc.RootElement, out var apps)) return false;
 
             var grew = false;
             foreach (var app in apps.EnumerateArray())
-            {
-                if (CastStateMapper.IsIdleScreen(app)) continue;
-
-                if (app.ValueKind != JsonValueKind.Object) continue;
-                var appId = app.TryGetProperty("appId", out var aid) && aid.ValueKind == JsonValueKind.String ? aid.GetString() : null;
-                var display = app.TryGetProperty("displayName", out var dn) && dn.ValueKind == JsonValueKind.String ? dn.GetString() : null;
-                if (appId is not { Length: > 0 and <= MaxAppIdLength } || display is not { Length: > 0 and <= MaxAppNameLength })
-                    continue;
-                if (seenApps.ContainsKey(display))
-                    seenApps[display] = appId;
-                else if (seenApps.Count < MaxSeenApps && seenApps.TryAdd(display, appId))
-                    grew = true;
-            }
+                grew |= RecordSeenApp(app);
             return grew;
         }
         catch (JsonException) { return false; }
+    }
+
+    private static bool TryGetApplications(JsonElement root, out JsonElement apps)
+    {
+        apps = default;
+        return root.TryGetProperty("status", out var status)
+            && status.ValueKind == JsonValueKind.Object
+            && status.TryGetProperty("applications", out apps)
+            && apps.ValueKind == JsonValueKind.Array;
+    }
+
+    private static string? ReadString(JsonElement parent, string name) =>
+        parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private bool RecordSeenApp(JsonElement app)
+    {
+        if (CastStateMapper.IsIdleScreen(app) || app.ValueKind != JsonValueKind.Object) return false;
+
+        var appId = ReadString(app, "appId");
+        var display = ReadString(app, "displayName");
+        if (appId is not { Length: > 0 and <= MaxAppIdLength } || display is not { Length: > 0 and <= MaxAppNameLength })
+            return false;
+
+        if (seenApps.ContainsKey(display))
+        {
+            seenApps[display] = appId;
+            return false;
+        }
+
+        return seenApps.Count < MaxSeenApps && seenApps.TryAdd(display, appId);
     }
 
     private int? CurrentMediaSessionId()

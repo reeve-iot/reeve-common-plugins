@@ -14,6 +14,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - Cast, DLNA, ESPHome and Frigate events: a failure in a background task that was swallowed silently, such as the
   ownership fence loop, the connection teardown or the motion heartbeat, is now logged.
 - Internal clean-up with no change in behaviour in Discord webhook, HA MQTT discovery, Midea AC, Notifications and UniFi.
+- Cast and Midea AC: methods above a cognitive complexity of 15 are split into smaller ones, with no change in behaviour.
 - Zigbee2MQTT: the plugin is split into parts for the broker link, the ingest lease, the device list, topic routing,
   state reporting and device classification, with no change in behaviour.
 - HA MQTT discovery: the plugin is split into parts for the settings, the broker link, the ingest lease, the retained
