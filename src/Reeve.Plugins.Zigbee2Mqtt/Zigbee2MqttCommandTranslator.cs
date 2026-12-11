@@ -263,9 +263,9 @@ public static class Zigbee2MqttCommandTranslator
     private static void TranslateClimate(DeviceCommandReader reader, DiscoveredClimateDevice d, Dictionary<string, object?> wire)
     {
         AddToken(reader, ClimateModeKey, ClimateModeWireMap, d.Mode?.StateKey, wire);
-        AddNumber(reader, ClimateTargetTemperatureKey, d.TargetTemperature?.StateKey, wire);
-        AddNumber(reader, ClimateHeatingSetpointKey, d.HeatingSetpoint?.StateKey, wire);
-        AddNumber(reader, ClimateCoolingSetpointKey, d.CoolingSetpoint?.StateKey, wire);
+        AddNumberIfPresent(reader, ClimateTargetTemperatureKey, d.TargetTemperature, wire);
+        AddNumberIfPresent(reader, ClimateHeatingSetpointKey, d.HeatingSetpoint, wire);
+        AddNumberIfPresent(reader, ClimateCoolingSetpointKey, d.CoolingSetpoint, wire);
         AddToken(reader, ClimatePresetKey, ClimatePresetWireMap, d.Preset?.StateKey, wire);
         AddToken(reader, ClimateChildLockKey, ChildLockWireMap, d.ChildLock?.StateKey, wire);
         AddToken(reader, ClimateAwayModeKey, EnabledDisabledWireMap, d.AwayMode?.StateKey, wire);
@@ -293,14 +293,6 @@ public static class Zigbee2MqttCommandTranslator
     private static void AddToken(DeviceCommandReader reader, string canonicalKey, WireMap<string> map, string? stateKey, Dictionary<string, object?> wire)
     {
         if (stateKey is not null && reader.GetTokenWire(canonicalKey, map) is { } value)
-        {
-            wire[stateKey] = value;
-        }
-    }
-
-    private static void AddNumber(DeviceCommandReader reader, string canonicalKey, string? stateKey, Dictionary<string, object?> wire)
-    {
-        if (stateKey is not null && reader.GetNumber(canonicalKey) is { } value)
         {
             wire[stateKey] = value;
         }
