@@ -177,20 +177,20 @@ public sealed partial class HaDeviceRegistry
             if (!TryParseTemplate(templateText, templateKey!, out var template)) return;
 
             var entry = new StateSubscriptionEntry(deviceSourceId, stateKey, read, compKey, template, colorFormat, c.ColorTempKelvin, binary);
-            var isNew = false;
+            var isNew = new StrongBox<bool>();
             registry._stateTopicMap.AddOrUpdate(
                 topic,
                 _ =>
                 {
-                    isNew = true;
+                    isNew.Value = true;
                     return [entry];
                 },
                 (_, existing) =>
                 {
-                    isNew = false;
+                    isNew.Value = false;
                     return existing.Add(entry);
                 });
-            if (isNew) newTopics.Add(topic);
+            if (isNew.Value) newTopics.Add(topic);
             TrackTopic(topic);
         }
 
