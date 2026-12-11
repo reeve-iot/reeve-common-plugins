@@ -45,12 +45,12 @@ internal sealed class HaChannelNumberMap
         }
     }
 
-    public bool MergeFrom(HaChannelNumberMap stored)
+    public IReadOnlyCollection<string> MergeFrom(HaChannelNumberMap stored)
     {
         var storedData = stored.Snapshot();
         lock (_sync)
         {
-            var changed = false;
+            var renumbered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var (deviceId, entries) in storedData)
             {
                 if (!_numbers.TryGetValue(deviceId, out var local))
@@ -58,11 +58,9 @@ internal sealed class HaChannelNumberMap
                 var used = new HashSet<int>(entries.Values);
                 foreach (var (objectId, number) in entries)
                 {
-                    if (!local.TryGetValue(objectId, out var prior) || prior != number)
-                    {
-                        local[objectId] = number;
-                        changed = true;
-                    }
+                    if (local.TryGetValue(objectId, out var prior) && prior != number)
+                        renumbered.Add(deviceId);
+                    local[objectId] = number;
                 }
                 foreach (var objectId in local.Keys.Where(key => !entries.ContainsKey(key)).ToList())
                 {
@@ -71,10 +69,10 @@ internal sealed class HaChannelNumberMap
                     next = Math.Max(local.Values.DefaultIfEmpty(0).Max(), used.DefaultIfEmpty(0).Max()) + 1;
                     local[objectId] = next;
                     used.Add(next);
-                    changed = true;
+                    renumbered.Add(deviceId);
                 }
             }
-            return changed;
+            return renumbered;
         }
     }
 

@@ -206,7 +206,7 @@ connection drops its retained `offline` replaces Home Assistant's retained statu
 | NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.` or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
-| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection, or the stored channel map could not be read |
 
 Health is per replica. With several replicas, only one holds the broker connection.
@@ -248,6 +248,7 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | A value never updates, and the log names a template | The component uses a template outside the supported grammar. Change it on the device if you can. |
 | A device appears only after up to 30 s | Its configs are still arriving; it is published when they settle or after `RetainedConfigSettleMaximumSeconds`. |
 | A command fails with `No Home Assistant discovery record with command topics for '…'` | The device is not registered yet, typically right after a failover while the retained configs settle. Send it again once the device appears. |
+| Degraded: `<n> device(s) were renumbered by another writer of the channel map …` | Another replica saved the channel map after this one read it, for example a late save by the previous lease holder, and moved channels of a device this replica had already built. The log names each device. Restart the instance; the devices are rebuilt from the saved numbers. |
 | A command fails with "No replica ran the call" or "may have run" | See [replicas](../../docs/operations/configuration.md#replicas). |
 
 ## How it works

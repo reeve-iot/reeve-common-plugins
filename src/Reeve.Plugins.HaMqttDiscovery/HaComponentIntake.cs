@@ -35,8 +35,15 @@ internal sealed partial class HaComponentIntake(
 
     public async Task PublishRetainedAsync(string deviceId, HaAppliedRetainedConfigs applied, CancellationToken cancellationToken)
     {
-        await channelNumbers.SaveForFlushedDeviceAsync(deviceId, cancellationToken);
-        if (applied.Latest is not null)
+        try
+        {
+            await channelNumbers.SaveForFlushedDeviceAsync(deviceId, cancellationToken);
+        }
+        finally
+        {
+            RefuseRenumberedDevices();
+        }
+        if (applied.Latest is not null && !channelNumbers.IsRenumbered(deviceId))
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(applied.Latest, cancellationToken);
     }
 
@@ -53,6 +60,7 @@ internal sealed partial class HaComponentIntake(
         }
 
         if (Read(config) is not { } component) return;
+        if (channelNumbers.IsRenumbered(component.DeviceSourceId!)) return;
         LogComponentDiscovered(_logger, instanceId, config.Type, component.DeviceSourceId, component.Name);
         if (retainedConfigs.Defer(component.DeviceSourceId!, config, retained, fromRetainedFlush)) return;
         await RegisterAsync(component, config, fromRetainedFlush, cancellationToken);
@@ -76,7 +84,8 @@ internal sealed partial class HaComponentIntake(
         else if (removal.UpdatedDevice != null)
         {
             LogComponentRemovedDeviceUpdated(_logger, instanceId, config.Type, config.Object, removal.UpdatedDevice.SourceId);
-            if (!await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken)) return;
+            if (!await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken)
+                || channelNumbers.IsRenumbered(removal.UpdatedDevice.SourceId)) return;
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(removal.UpdatedDevice, cancellationToken);
         }
     }
@@ -95,6 +104,10 @@ internal sealed partial class HaComponentIntake(
                 instanceId, HaLogText.Safe(deviceId), HaLogText.Safe(config.Type), HaLogText.Safe(config.Object));
             channelNumbers.AwaitSave(deviceId);
             return false;
+        }
+        finally
+        {
+            RefuseRenumberedDevices();
         }
     }
 
@@ -134,6 +147,7 @@ internal sealed partial class HaComponentIntake(
         if (channelNumbers.HasUnsavedNumbers(result.DeviceSourceId)
             && !await TrySaveChannelNumbersAsync(component, config, cancellationToken))
             return;
+        if (channelNumbers.IsRenumbered(result.DeviceSourceId)) return;
         await hostServices.DeviceEvents.DeviceDiscoveredAsync(result.DiscoveredDevice, cancellationToken);
     }
 
@@ -184,7 +198,24 @@ internal sealed partial class HaComponentIntake(
             retainedConfigs.HoldUntilChannelNumbersSaved(component.DeviceSourceId!, config);
             return false;
         }
+        finally
+        {
+            RefuseRenumberedDevices();
+        }
     }
+
+    private void RefuseRenumberedDevices()
+    {
+        foreach (var deviceId in channelNumbers.TakeRenumberedToRefuse())
+        {
+            ingest.Registry.Remove(deviceId);
+            ingest.DeviceStates.TryRemove(deviceId, out _);
+            LogRenumberedDeviceRefused(_logger, instanceId, HaLogText.Safe(deviceId));
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "[HaDiscovery:{Id}] Another writer of the channel map saved numbers that renumber channels of device {DeviceId} after it was built, so it is no longer published, ingested or commanded. Restart the instance to rebuild it from the saved numbers.")]
+    private static partial void LogRenumberedDeviceRefused(ILogger logger, Guid id, string deviceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.")]
     private static partial void LogComponentRemovedWithDevice(ILogger logger, Guid id, string componentType, string objectId, string deviceId);

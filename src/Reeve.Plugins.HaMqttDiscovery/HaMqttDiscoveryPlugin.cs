@@ -186,6 +186,10 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         if (_link.Connection is not { IsConnected: true })
             return new PluginHealthReport(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {_settings.Host}:{_settings.Port}.", now);
 
+        var renumbered = _channelNumbers.RenumberedCount;
+        if (renumbered > 0)
+            return new PluginHealthReport(PluginHealthStatus.Degraded, $"{renumbered} device(s) were renumbered by another writer of the channel map and are left out; restart the instance to rebuild them from the saved numbers.", now);
+
         var held = _channelNumbers.AwaitingSaveCount;
         return held > 0
             ? new PluginHealthReport(PluginHealthStatus.Degraded, $"{held} device(s) wait for their channel numbers to be saved; they are published once the save succeeds.", now)
@@ -263,6 +267,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _devices.Forget();
         _ingest.DeviceStates.Clear();
         _channelNumbers.ForgetAwaitingSaves();
+        _channelNumbers.ForgetRenumbered();
         _ingest.ResetRegistry();
     }
 

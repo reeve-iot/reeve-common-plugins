@@ -49,6 +49,13 @@ device stops counting toward Degraded once any save stores its numbers. A save o
 on a backoff from 100 ms doubling to 30 s, and a retry that makes progress starts the backoff again. A failed
 publication does not change health.
 
+A save by another writer of the map, such as a late save by the previous lease holder, can make the merge move a
+channel the holder already numbered, when the other writer stored a different number for it or took its number.
+The holder's device was built with the old number, so the holder refuses it: it logs an error naming the device,
+drops it from ingest, publishes nothing for it, refuses its commands and ignores its configs, and reports Degraded
+(`<n> device(s) were renumbered by another writer of the channel map …`). Restarting the instance, or the lease
+moving, rebuilds the device from the saved numbers.
+
 ## Command routes
 
 The command route keeps the device's own payloads, including a cover's stop payload, which has its own slot.
