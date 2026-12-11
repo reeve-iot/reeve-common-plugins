@@ -197,34 +197,40 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
     {
         if (!reportMotion) return;
         if (message.Topic == topics.Motion)
-        {
-            var value = message.Payload?.Trim();
-            if (string.Equals(value, "ON", StringComparison.OrdinalIgnoreCase)) await _heartbeat!.StartAsync().ConfigureAwait(false);
-            else if (string.Equals(value, "OFF", StringComparison.OrdinalIgnoreCase)) _heartbeat!.Stop();
-        }
+            await ApplyMotionPayloadAsync(message).ConfigureAwait(false);
         else if (message.Topic == topics.MotionState && State.MotionDetection == false)
             _heartbeat!.Stop();
         else if (message.Topic == topics.Available
                  && !string.Equals(message.Payload?.Trim(), "online", StringComparison.OrdinalIgnoreCase))
             _heartbeat!.Stop();
         else if (message.Topic == topics.EnabledState)
-        {
-            var value = message.Payload?.Trim();
-            if (string.Equals(value, "OFF", StringComparison.OrdinalIgnoreCase))
-            {
-                _cameraDisabled = true;
-                _heartbeat!.Stop();
-            }
-            else if (_cameraDisabled && string.Equals(value, "ON", StringComparison.OrdinalIgnoreCase))
-            {
-                _cameraDisabled = false;
-                await RequestSeedAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-        }
+            await ApplyEnabledStateAsync(message).ConfigureAwait(false);
         else if (message.Topic == topics.CameraActivity
                  && FrigateCameraActivity.IsMoving(message.Payload ?? string.Empty, topics.CameraName))
         {
             await _heartbeat!.StartAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task ApplyMotionPayloadAsync(MqttInboundMessage message)
+    {
+        var value = message.Payload?.Trim();
+        if (string.Equals(value, "ON", StringComparison.OrdinalIgnoreCase)) await _heartbeat!.StartAsync().ConfigureAwait(false);
+        else if (string.Equals(value, "OFF", StringComparison.OrdinalIgnoreCase)) _heartbeat!.Stop();
+    }
+
+    private async Task ApplyEnabledStateAsync(MqttInboundMessage message)
+    {
+        var value = message.Payload?.Trim();
+        if (string.Equals(value, "OFF", StringComparison.OrdinalIgnoreCase))
+        {
+            _cameraDisabled = true;
+            _heartbeat!.Stop();
+        }
+        else if (_cameraDisabled && string.Equals(value, "ON", StringComparison.OrdinalIgnoreCase))
+        {
+            _cameraDisabled = false;
+            await RequestSeedAsync(CancellationToken.None).ConfigureAwait(false);
         }
     }
 

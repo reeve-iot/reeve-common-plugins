@@ -172,26 +172,7 @@ public static class Zigbee2MqttCommandTranslator
 
         if (d.Color is { } color && reader.GetColor(LightColorKey) is { } rgb)
         {
-            var colorObj = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["r"] = (int)rgb.Red,
-                ["g"] = (int)rgb.Green,
-                ["b"] = (int)rgb.Blue,
-            };
-            if (rgb.White.HasValue)
-            {
-                colorObj["white"] = (int)rgb.White.Value;
-            }
-            if (rgb.WarmWhite.HasValue)
-            {
-                colorObj["warm_white"] = (int)rgb.WarmWhite.Value;
-            }
-            if (rgb.ColdWhite.HasValue)
-            {
-                colorObj["cold_white"] = (int)rgb.ColdWhite.Value;
-            }
-
-            wire[Zigbee2MqttColor.Property(color.RedKey)] = colorObj;
+            wire[Zigbee2MqttColor.Property(color.RedKey)] = ColorWire(rgb);
         }
 
         if (d.Effect is { } effect && reader.GetText(LightEffectKey) is { } effectName)
@@ -203,6 +184,30 @@ public static class Zigbee2MqttCommandTranslator
         {
             wire[transition.StateKey] = transitionSeconds;
         }
+    }
+
+    private static Dictionary<string, object?> ColorWire(ColorValue rgb)
+    {
+        var colorObj = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["r"] = (int)rgb.Red,
+            ["g"] = (int)rgb.Green,
+            ["b"] = (int)rgb.Blue,
+        };
+        if (rgb.White.HasValue)
+        {
+            colorObj["white"] = (int)rgb.White.Value;
+        }
+        if (rgb.WarmWhite.HasValue)
+        {
+            colorObj["warm_white"] = (int)rgb.WarmWhite.Value;
+        }
+        if (rgb.ColdWhite.HasValue)
+        {
+            colorObj["cold_white"] = (int)rgb.ColdWhite.Value;
+        }
+
+        return colorObj;
     }
 
     private static void TranslateSwitch(DeviceCommandReader reader, DiscoveredSwitchDevice d, Dictionary<string, object?> wire)
@@ -257,55 +262,16 @@ public static class Zigbee2MqttCommandTranslator
 
     private static void TranslateClimate(DeviceCommandReader reader, DiscoveredClimateDevice d, Dictionary<string, object?> wire)
     {
-        if (d.Mode is { } mode && reader.GetTokenWire(ClimateModeKey, ClimateModeWireMap) is { } value)
-        {
-            wire[mode.StateKey] = value;
-        }
-
-        if (d.TargetTemperature is { } target && reader.GetNumber(ClimateTargetTemperatureKey) is { } targetValue)
-        {
-            wire[target.StateKey] = targetValue;
-        }
-
-        if (d.HeatingSetpoint is { } heating && reader.GetNumber(ClimateHeatingSetpointKey) is { } heatingValue)
-        {
-            wire[heating.StateKey] = heatingValue;
-        }
-
-        if (d.CoolingSetpoint is { } cooling && reader.GetNumber(ClimateCoolingSetpointKey) is { } coolingValue)
-        {
-            wire[cooling.StateKey] = coolingValue;
-        }
-
-        if (d.Preset is { } preset && reader.GetTokenWire(ClimatePresetKey, ClimatePresetWireMap) is { } presetValue)
-        {
-            wire[preset.StateKey] = presetValue;
-        }
-
-        if (d.ChildLock is { } childLock && reader.GetTokenWire(ClimateChildLockKey, ChildLockWireMap) is { } childLockValue)
-        {
-            wire[childLock.StateKey] = childLockValue;
-        }
-
-        if (d.AwayMode is { } awayMode && reader.GetTokenWire(ClimateAwayModeKey, EnabledDisabledWireMap) is { } awayValue)
-        {
-            wire[awayMode.StateKey] = awayValue;
-        }
-
-        if (d.AutoLock is { } autoLock && reader.GetTokenWire(ClimateAutoLockKey, EnabledDisabledWireMap) is { } autoLockValue)
-        {
-            wire[autoLock.StateKey] = autoLockValue;
-        }
-
-        if (d.WindowDetection is { } windowDetection && reader.GetTokenWire(ClimateWindowDetectionKey, EnabledDisabledWireMap) is { } windowValue)
-        {
-            wire[windowDetection.StateKey] = windowValue;
-        }
-
-        if (d.Week is { } week && reader.GetTokenWire(ClimateWeekKey, ScheduleWeekWireMap) is { } weekValue)
-        {
-            wire[week.StateKey] = weekValue;
-        }
+        AddToken(reader, ClimateModeKey, ClimateModeWireMap, d.Mode?.StateKey, wire);
+        AddNumberIfPresent(reader, ClimateTargetTemperatureKey, d.TargetTemperature, wire);
+        AddNumberIfPresent(reader, ClimateHeatingSetpointKey, d.HeatingSetpoint, wire);
+        AddNumberIfPresent(reader, ClimateCoolingSetpointKey, d.CoolingSetpoint, wire);
+        AddToken(reader, ClimatePresetKey, ClimatePresetWireMap, d.Preset?.StateKey, wire);
+        AddToken(reader, ClimateChildLockKey, ChildLockWireMap, d.ChildLock?.StateKey, wire);
+        AddToken(reader, ClimateAwayModeKey, EnabledDisabledWireMap, d.AwayMode?.StateKey, wire);
+        AddToken(reader, ClimateAutoLockKey, EnabledDisabledWireMap, d.AutoLock?.StateKey, wire);
+        AddToken(reader, ClimateWindowDetectionKey, EnabledDisabledWireMap, d.WindowDetection?.StateKey, wire);
+        AddToken(reader, ClimateWeekKey, ScheduleWeekWireMap, d.Week?.StateKey, wire);
 
         AddNumberIfPresent(reader, ClimateLocalTemperatureCalibrationKey, d.LocalTemperatureCalibration, wire);
         AddNumberIfPresent(reader, ClimateEcoTemperatureKey, d.EcoTemperature, wire);
@@ -314,31 +280,29 @@ public static class Zigbee2MqttCommandTranslator
         AddNumberIfPresent(reader, ClimateBoostTimeKey, d.BoostTime, wire);
         AddNumberIfPresent(reader, ClimateAwayPresetDaysKey, d.AwayPresetDays, wire);
 
-        if (d.WorkdaysSchedule is { } workdays && reader.GetText(ClimateWorkdaysScheduleKey) is { } workdaysValue)
-        {
-            wire[workdays.StateKey] = workdaysValue;
-        }
-
-        if (d.HolidaysSchedule is { } holidays && reader.GetText(ClimateHolidaysScheduleKey) is { } holidaysValue)
-        {
-            wire[holidays.StateKey] = holidaysValue;
-        }
+        AddText(reader, ClimateWorkdaysScheduleKey, d.WorkdaysSchedule?.StateKey, wire);
+        AddText(reader, ClimateHolidaysScheduleKey, d.HolidaysSchedule?.StateKey, wire);
 
         AddNumberIfPresent(reader, ClimateTargetHumidityKey, d.TargetHumidity, wire);
 
-        if (d.FanMode is { } climateFanMode && reader.GetTokenWire(ClimateFanModeKey, ClimateFanModeWireMap) is { } fanModeValue)
-        {
-            wire[climateFanMode.StateKey] = fanModeValue;
-        }
+        AddToken(reader, ClimateFanModeKey, ClimateFanModeWireMap, d.FanMode?.StateKey, wire);
+        AddToken(reader, ClimateSwingModeKey, ClimateSwingModeWireMap, d.SwingMode?.StateKey, wire);
+        AddToken(reader, ClimateSwingHorizontalModeKey, ClimateSwingModeWireMap, d.SwingHorizontalMode?.StateKey, wire);
+    }
 
-        if (d.SwingMode is { } swingMode && reader.GetTokenWire(ClimateSwingModeKey, ClimateSwingModeWireMap) is { } swingValue)
+    private static void AddToken(DeviceCommandReader reader, string canonicalKey, WireMap<string> map, string? stateKey, Dictionary<string, object?> wire)
+    {
+        if (stateKey is not null && reader.GetTokenWire(canonicalKey, map) is { } value)
         {
-            wire[swingMode.StateKey] = swingValue;
+            wire[stateKey] = value;
         }
+    }
 
-        if (d.SwingHorizontalMode is { } swingH && reader.GetTokenWire(ClimateSwingHorizontalModeKey, ClimateSwingModeWireMap) is { } swingHValue)
+    private static void AddText(DeviceCommandReader reader, string canonicalKey, string? stateKey, Dictionary<string, object?> wire)
+    {
+        if (stateKey is not null && reader.GetText(canonicalKey) is { } value)
         {
-            wire[swingH.StateKey] = swingHValue;
+            wire[stateKey] = value;
         }
     }
 

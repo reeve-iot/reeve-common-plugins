@@ -99,25 +99,28 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
 
         if (ssdpScan)
         {
-            discoveryLoop = Task.Run(async () =>
-            {
-                while (!token.IsCancellationRequested)
-                {
-                    try
-                    {
-                        await discovery.DiscoverAsync(token);
-                        lastSsdpScanAt = DateTimeOffset.UtcNow;
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
-                    {
-                        logger.LogError(ex, "[dlna:{Id}] discovery loop error", instanceId);
-                    }
-                    try { await Task.Delay(TimeSpan.FromMinutes(scanIntervalMinutes), Clock, token); }
-                    catch (OperationCanceledException) { }
-                }
-            }, token);
+            var scanner = discovery;
+            discoveryLoop = Task.Run(() => RunDiscoveryLoopAsync(scanner, token), token);
         }
         return Task.CompletedTask;
+    }
+
+    private async Task RunDiscoveryLoopAsync(DlnaDiscoveryService scanner, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                await scanner.DiscoverAsync(token);
+                lastSsdpScanAt = DateTimeOffset.UtcNow;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+            {
+                logger.LogError(ex, "[dlna:{Id}] discovery loop error", instanceId);
+            }
+            try { await Task.Delay(TimeSpan.FromMinutes(scanIntervalMinutes), Clock, token); }
+            catch (OperationCanceledException) { }
+        }
     }
 
     public async Task ConnectToDeviceAsync(RendererDescription desc, int volumeMax)

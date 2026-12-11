@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Reeve.PluginAbstractions;
 using ReeveWorkflow.Abstractions;
 
@@ -10,43 +11,10 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
         WorkflowBlockContext context,
         CancellationToken cancellationToken)
     {
-        foreach (var name in (string[])["InstanceId", "Content", "EmbedTitle"])
-            if (inputs.GetValueOrDefault(name) is not (null or string))
-                return Result(false, $"{name} must be text.");
+        if (!TryReadInputs(inputs, out var message, out var inputError))
+            return Result(false, inputError!);
 
-        if (inputs.GetValueOrDefault("InstanceId") is not string { Length: > 0 } instanceIdStr ||
-            !Guid.TryParse(instanceIdStr, out var instanceId))
-        {
-            return Result(false, "InstanceId is required and must be a valid Guid.");
-        }
-
-        var content = inputs.GetValueOrDefault("Content") as string ?? string.Empty;
-        var embedTitle = inputs.GetValueOrDefault("EmbedTitle") as string;
-        int? embedColor = null;
-        switch (inputs.GetValueOrDefault("EmbedColor"))
-        {
-            case null:
-                break;
-            case double d when d == Math.Floor(d) && d is >= 0 and <= 0xFFFFFF:
-                embedColor = (int)d;
-                break;
-            default:
-                return Result(false, "EmbedColor must be a whole number from 0 to 16777215.");
-        }
-
-        bool allowMentions;
-        switch (inputs.GetValueOrDefault("AllowMentions"))
-        {
-            case null:
-                allowMentions = false;
-                break;
-            case bool b:
-                allowMentions = b;
-                break;
-            default:
-                return Result(false, "AllowMentions must be true or false.");
-        }
-
+        var instanceId = message.InstanceId;
         var settings = context.HostServices?.TryGet<ISettingsStoreAccess>();
         if (settings is null)
             return Result(false, "The Discord webhook block requires the 'settings' capability to read the instance config.");
@@ -63,10 +31,8 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
             return Result(false, $"Failed to load Discord plugin config for instance '{instanceId}': {ex.Message}");
         }
 
-        if (!config.TryGetValue("WebhookUrl", out var configured) || string.IsNullOrWhiteSpace(configured))
-            return Result(false, $"Discord webhook plugin instance '{instanceId}' has no WebhookUrl configured.");
-        if (!DiscordWebhookUrl.TryParse(configured, out var webhookUrl))
-            return Result(false, DiscordWebhookUrl.Invalid);
+        if (!TryReadWebhookUrl(config, instanceId, out var webhookUrl, out var webhookError))
+            return Result(false, webhookError!);
 
         var displayName = config.TryGetValue("DisplayName", out var dn) && !string.IsNullOrEmpty(dn)
             ? dn : "Reeve";
@@ -74,8 +40,9 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
             ? av : null;
 
         var payload = DiscordPayload.Create(
-            displayName, avatarUrl, content, embedTitle is not null ? new DiscordEmbed(embedTitle, content, embedColor) : null,
-            allowMentions);
+            displayName, avatarUrl, message.Content,
+            message.EmbedTitle is not null ? new DiscordEmbed(message.EmbedTitle, message.Content, message.EmbedColor) : null,
+            message.AllowMentions);
 
         var egress = context.HostServices?.TryGet<IHttpEgress>();
         if (egress is null)
@@ -85,6 +52,107 @@ public sealed class DiscordSendMessageBlock : IWorkflowBlockPlugin
         {
             Timeout = TimeSpan.FromSeconds(5),
         });
+        return await PostAsync(httpClient, webhookUrl, payload, cancellationToken);
+    }
+
+    private readonly record struct MessageInputs(Guid InstanceId, string Content, string? EmbedTitle, int? EmbedColor, bool AllowMentions);
+
+    private static bool TryReadInputs(IReadOnlyDictionary<string, object?> inputs, out MessageInputs message, out string? error)
+    {
+        message = default;
+
+        foreach (var name in (string[])["InstanceId", "Content", "EmbedTitle"])
+        {
+            if (inputs.GetValueOrDefault(name) is not (null or string))
+            {
+                error = $"{name} must be text.";
+                return false;
+            }
+        }
+
+        if (inputs.GetValueOrDefault("InstanceId") is not string { Length: > 0 } instanceIdStr ||
+            !Guid.TryParse(instanceIdStr, out var instanceId))
+        {
+            error = "InstanceId is required and must be a valid Guid.";
+            return false;
+        }
+
+        if (!TryReadEmbedColor(inputs.GetValueOrDefault("EmbedColor"), out var embedColor))
+        {
+            error = "EmbedColor must be a whole number from 0 to 16777215.";
+            return false;
+        }
+
+        if (!TryReadAllowMentions(inputs.GetValueOrDefault("AllowMentions"), out var allowMentions))
+        {
+            error = "AllowMentions must be true or false.";
+            return false;
+        }
+
+        message = new MessageInputs(
+            instanceId,
+            inputs.GetValueOrDefault("Content") as string ?? string.Empty,
+            inputs.GetValueOrDefault("EmbedTitle") as string,
+            embedColor,
+            allowMentions);
+        error = null;
+        return true;
+    }
+
+    private static bool TryReadEmbedColor(object? raw, out int? embedColor)
+    {
+        embedColor = null;
+        switch (raw)
+        {
+            case null:
+                return true;
+            case double d when d == Math.Floor(d) && d is >= 0 and <= 0xFFFFFF:
+                embedColor = (int)d;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryReadAllowMentions(object? raw, out bool allowMentions)
+    {
+        allowMentions = false;
+        switch (raw)
+        {
+            case null:
+                return true;
+            case bool b:
+                allowMentions = b;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool TryReadWebhookUrl(
+        IReadOnlyDictionary<string, string> config, Guid instanceId, [NotNullWhen(true)] out Uri? webhookUrl, out string? error)
+    {
+        webhookUrl = null;
+
+        if (!config.TryGetValue("WebhookUrl", out var configured) || string.IsNullOrWhiteSpace(configured))
+        {
+            error = $"Discord webhook plugin instance '{instanceId}' has no WebhookUrl configured.";
+            return false;
+        }
+
+        if (!DiscordWebhookUrl.TryParse(configured, out webhookUrl))
+        {
+            error = DiscordWebhookUrl.Invalid;
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static async Task<IReadOnlyDictionary<string, object?>> PostAsync(
+        HttpClient httpClient, Uri webhookUrl, HttpContent payload, CancellationToken cancellationToken)
+    {
         try
         {
             using var response = await httpClient.PostAsync(webhookUrl, payload, cancellationToken);
