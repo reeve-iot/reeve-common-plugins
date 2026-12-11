@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -202,24 +203,24 @@ public sealed partial class HaDeviceRegistry
             var payloadAvailable = c.PayloadAvailable ?? "online";
             var payloadNotAvailable = c.PayloadNotAvailable ?? "offline";
             var isNew = !registry._availabilityTopicMap.ContainsKey(topic);
-            var deviceAdded = false;
+            var deviceAdded = new StrongBox<bool>();
             registry._availabilityTopicMap.AddOrUpdate(
                 topic,
                 _ =>
                 {
-                    deviceAdded = true;
+                    deviceAdded.Value = true;
                     return new AvailabilityEntry([deviceSourceId], template, payloadAvailable, payloadNotAvailable);
                 },
                 (_, existing) =>
                 {
                     var ids = existing.DeviceSourceIds.ToList();
                     if (AddDeviceId(ids))
-                        deviceAdded = true;
+                        deviceAdded.Value = true;
                     return new AvailabilityEntry(ids.AsReadOnly(), template, payloadAvailable, payloadNotAvailable);
                 });
             if (isNew) newTopics.Add(topic);
 
-            if (deviceAdded)
+            if (deviceAdded.Value)
                 TrackTopic(topic);
         }
 
