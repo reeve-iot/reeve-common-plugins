@@ -65,47 +65,15 @@ public sealed class NotificationsPlugin : INotificationSink
     {
         var deliveries = new List<(string Channel, Task Delivery)>();
 
-        if (config.TryGetValue(WebhookUrlKey, out var webhookUrl) && !string.IsNullOrWhiteSpace(webhookUrl))
-        {
-            var method = config.TryGetValue("WebhookMethod", out var m) ? m : "POST";
-            deliveries.Add(("Webhook", webhookNotifier.SendAsync(webhookUrl, method, title, message, level ?? "info", cancellationToken, throwOnFailure: true)));
-        }
-
-        if (config.TryGetValue("SmtpHost", out var smtpHost) && !string.IsNullOrWhiteSpace(smtpHost))
-        {
-            deliveries.Add(("SMTP", SendEmailAsync(smtpHost, title, message, cancellationToken)));
-        }
+        AddWebhookDelivery(deliveries, title, message, level, cancellationToken);
+        AddSmtpDelivery(deliveries, title, message, cancellationToken);
 
         var fcmConfigured = config.TryGetValue("FcmServiceAccountJson", out var fcmServiceAccountJson) && !string.IsNullOrWhiteSpace(fcmServiceAccountJson);
         var apnsConfigured = ApnsConfigured();
         var noDevice = false;
         if (userId.HasValue && (fcmConfigured || apnsConfigured))
         {
-            IReadOnlyList<PushDeviceInfo>? devices = null;
-            Exception? lookupFailure = null;
-            try
-            {
-                devices = await RequirePush().GetPushDevicesAsync(userId.Value, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-            {
-                lookupFailure = ex;
-            }
-
-            if (lookupFailure is not null)
-            {
-                if (fcmConfigured) deliveries.Add(("FCM", Task.FromException(lookupFailure)));
-                if (apnsConfigured) deliveries.Add(("APNs", Task.FromException(lookupFailure)));
-            }
-            else
-            {
-                var fcmDevices = FcmDevices(devices!, apnsConfigured);
-                if (fcmConfigured && fcmDevices.Count > 0)
-                    deliveries.Add(("FCM", fcmNotifier.SendAsync(fcmServiceAccountJson!, fcmDevices, title, message, cancellationToken, throwOnFailure: true, DeletePushDevice(cancellationToken))));
-                if (apnsConfigured && devices!.Any(d => d.Platform.Equals("ios", StringComparison.OrdinalIgnoreCase)))
-                    deliveries.Add(("APNs", SendApnsAsync(devices!, title, message, cancellationToken)));
-                noDevice = deliveries.Count == 0;
-            }
+            noDevice = await AddPushDeliveriesAsync(deliveries, userId.Value, fcmServiceAccountJson, fcmConfigured, apnsConfigured, title, message, cancellationToken);
         }
 
         if (deliveries.Count == 0)
@@ -115,6 +83,58 @@ public sealed class NotificationsPlugin : INotificationSink
 
         await Task.WhenAll(deliveries.Select(d => d.Delivery)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
+        ThrowOnUndelivered(deliveries, cancellationToken);
+    }
+
+    private void AddWebhookDelivery(List<(string Channel, Task Delivery)> deliveries, string title, string message, string? level, CancellationToken cancellationToken)
+    {
+        if (!config.TryGetValue(WebhookUrlKey, out var webhookUrl) || string.IsNullOrWhiteSpace(webhookUrl))
+            return;
+
+        var method = config.TryGetValue("WebhookMethod", out var m) ? m : "POST";
+        deliveries.Add(("Webhook", webhookNotifier.SendAsync(webhookUrl, method, title, message, level ?? "info", cancellationToken, throwOnFailure: true)));
+    }
+
+    private void AddSmtpDelivery(List<(string Channel, Task Delivery)> deliveries, string title, string message, CancellationToken cancellationToken)
+    {
+        if (config.TryGetValue("SmtpHost", out var smtpHost) && !string.IsNullOrWhiteSpace(smtpHost))
+        {
+            deliveries.Add(("SMTP", SendEmailAsync(smtpHost, title, message, cancellationToken)));
+        }
+    }
+
+    private async Task<bool> AddPushDeliveriesAsync(
+        List<(string Channel, Task Delivery)> deliveries, Guid userId, string? fcmServiceAccountJson, bool fcmConfigured, bool apnsConfigured,
+        string title, string message, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<PushDeviceInfo>? devices = null;
+        Exception? lookupFailure = null;
+        try
+        {
+            devices = await RequirePush().GetPushDevicesAsync(userId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            lookupFailure = ex;
+        }
+
+        if (lookupFailure is not null)
+        {
+            if (fcmConfigured) deliveries.Add(("FCM", Task.FromException(lookupFailure)));
+            if (apnsConfigured) deliveries.Add(("APNs", Task.FromException(lookupFailure)));
+            return false;
+        }
+
+        var fcmDevices = FcmDevices(devices!, apnsConfigured);
+        if (fcmConfigured && fcmDevices.Count > 0)
+            deliveries.Add(("FCM", fcmNotifier.SendAsync(fcmServiceAccountJson!, fcmDevices, title, message, cancellationToken, throwOnFailure: true, DeletePushDevice(cancellationToken))));
+        if (apnsConfigured && devices!.Any(d => d.Platform.Equals("ios", StringComparison.OrdinalIgnoreCase)))
+            deliveries.Add(("APNs", SendApnsAsync(devices!, title, message, cancellationToken)));
+        return deliveries.Count == 0;
+    }
+
+    private static void ThrowOnUndelivered(List<(string Channel, Task Delivery)> deliveries, CancellationToken cancellationToken)
+    {
         var unreachable = deliveries.Where(d => AllDevicesUnregistered(d.Delivery)).ToList();
         if (unreachable.Count == deliveries.Count)
         {
@@ -185,91 +205,105 @@ public sealed class NotificationsPlugin : INotificationSink
     public async Task<IReadOnlyCollection<NotificationChannelResult>> TestNotificationAsync(string title, string message, string? level = null, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         var results = new List<NotificationChannelResult>();
-        var levelToUse = level ?? "info";
 
-        if (config.TryGetValue(WebhookUrlKey, out var webhookUrl) && !string.IsNullOrWhiteSpace(webhookUrl))
-        {
-            try
-            {
-                var method = config.TryGetValue("WebhookMethod", out var m) ? m : "POST";
-                await webhookNotifier.SendAsync(webhookUrl, method, title, message, levelToUse, cancellationToken, throwOnFailure: true);
-                results.Add(new NotificationChannelResult("Webhook", true, null));
-            }
-            catch (Exception ex)
-            {
-                results.Add(new NotificationChannelResult("Webhook", false, ex.Message));
-            }
-        }
-
-        if (config.TryGetValue("SmtpHost", out var smtpHost) && !string.IsNullOrWhiteSpace(smtpHost))
-        {
-            try
-            {
-                var port = config.TryGetValue("SmtpPort", out var p) && int.TryParse(p, out var portVal) ? portVal : 587;
-                if (!TryReadSmtpSecurity(out var secureSocketOptions, out var securityError))
-                    throw new InvalidOperationException(securityError);
-                config.TryGetValue("SmtpUsername", out var username);
-                config.TryGetValue("SmtpPassword", out var password);
-                var from = config.TryGetValue("SmtpFrom", out var f) ? f : "reeve@example.com";
-                var to = config.TryGetValue("SmtpTo", out var t) ? t : string.Empty;
-
-                if (!string.IsNullOrWhiteSpace(to))
-                {
-                    await smtpNotifier.SendAsync(smtpHost, port, secureSocketOptions, username, password, from, to, title, message, cancellationToken, throwOnFailure: true);
-                    results.Add(new NotificationChannelResult("SMTP", true, null));
-                }
-                else
-                {
-                    results.Add(new NotificationChannelResult("SMTP", false, "SMTP 'To' address is not configured."));
-                }
-            }
-            catch (Exception ex)
-            {
-                results.Add(new NotificationChannelResult("SMTP", false, ex.Message));
-            }
-        }
-
-        if (config.TryGetValue("FcmServiceAccountJson", out var fcmServiceAccountJson) && !string.IsNullOrWhiteSpace(fcmServiceAccountJson))
-        {
-            if (userId.HasValue)
-            {
-                try
-                {
-                    await SendFcmNotificationAsync(userId.Value, title, message, fcmServiceAccountJson, cancellationToken);
-                    results.Add(new NotificationChannelResult("FCM", true, null));
-                }
-                catch (Exception ex)
-                {
-                    results.Add(new NotificationChannelResult("FCM", false, ex.Message));
-                }
-            }
-            else
-            {
-                results.Add(new NotificationChannelResult("FCM", false, "FCM test requires a valid userId."));
-            }
-        }
-
-        if (config.TryGetValue(ApnsTeamIdKey, out var apnsTeamId) && !string.IsNullOrWhiteSpace(apnsTeamId))
-        {
-            if (userId.HasValue)
-            {
-                try
-                {
-                    await SendApnsNotificationAsync(userId.Value, title, message, cancellationToken);
-                    results.Add(new NotificationChannelResult("APNs", true, null));
-                }
-                catch (Exception ex)
-                {
-                    results.Add(new NotificationChannelResult("APNs", false, ex.Message));
-                }
-            }
-            else
-            {
-                results.Add(new NotificationChannelResult("APNs", false, "APNs test requires a valid userId."));
-            }
-        }
+        await TestWebhookAsync(results, title, message, level ?? "info", cancellationToken);
+        await TestSmtpAsync(results, title, message, cancellationToken);
+        await TestFcmAsync(results, title, message, userId, cancellationToken);
+        await TestApnsAsync(results, title, message, userId, cancellationToken);
 
         return results;
+    }
+
+    private async Task TestWebhookAsync(List<NotificationChannelResult> results, string title, string message, string level, CancellationToken cancellationToken)
+    {
+        if (!config.TryGetValue(WebhookUrlKey, out var webhookUrl) || string.IsNullOrWhiteSpace(webhookUrl))
+            return;
+
+        try
+        {
+            var method = config.TryGetValue("WebhookMethod", out var m) ? m : "POST";
+            await webhookNotifier.SendAsync(webhookUrl, method, title, message, level, cancellationToken, throwOnFailure: true);
+            results.Add(new NotificationChannelResult("Webhook", true, null));
+        }
+        catch (Exception ex)
+        {
+            results.Add(new NotificationChannelResult("Webhook", false, ex.Message));
+        }
+    }
+
+    private async Task TestSmtpAsync(List<NotificationChannelResult> results, string title, string message, CancellationToken cancellationToken)
+    {
+        if (!config.TryGetValue("SmtpHost", out var smtpHost) || string.IsNullOrWhiteSpace(smtpHost))
+            return;
+
+        try
+        {
+            var port = config.TryGetValue("SmtpPort", out var p) && int.TryParse(p, out var portVal) ? portVal : 587;
+            if (!TryReadSmtpSecurity(out var secureSocketOptions, out var securityError))
+                throw new InvalidOperationException(securityError);
+            config.TryGetValue("SmtpUsername", out var username);
+            config.TryGetValue("SmtpPassword", out var password);
+            var from = config.TryGetValue("SmtpFrom", out var f) ? f : "reeve@example.com";
+            var to = config.TryGetValue("SmtpTo", out var t) ? t : string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(to))
+            {
+                await smtpNotifier.SendAsync(smtpHost, port, secureSocketOptions, username, password, from, to, title, message, cancellationToken, throwOnFailure: true);
+                results.Add(new NotificationChannelResult("SMTP", true, null));
+            }
+            else
+            {
+                results.Add(new NotificationChannelResult("SMTP", false, "SMTP 'To' address is not configured."));
+            }
+        }
+        catch (Exception ex)
+        {
+            results.Add(new NotificationChannelResult("SMTP", false, ex.Message));
+        }
+    }
+
+    private async Task TestFcmAsync(List<NotificationChannelResult> results, string title, string message, Guid? userId, CancellationToken cancellationToken)
+    {
+        if (!config.TryGetValue("FcmServiceAccountJson", out var fcmServiceAccountJson) || string.IsNullOrWhiteSpace(fcmServiceAccountJson))
+            return;
+
+        if (!userId.HasValue)
+        {
+            results.Add(new NotificationChannelResult("FCM", false, "FCM test requires a valid userId."));
+            return;
+        }
+
+        try
+        {
+            await SendFcmNotificationAsync(userId.Value, title, message, fcmServiceAccountJson, cancellationToken);
+            results.Add(new NotificationChannelResult("FCM", true, null));
+        }
+        catch (Exception ex)
+        {
+            results.Add(new NotificationChannelResult("FCM", false, ex.Message));
+        }
+    }
+
+    private async Task TestApnsAsync(List<NotificationChannelResult> results, string title, string message, Guid? userId, CancellationToken cancellationToken)
+    {
+        if (!ApnsConfigured())
+            return;
+
+        if (!userId.HasValue)
+        {
+            results.Add(new NotificationChannelResult("APNs", false, "APNs test requires a valid userId."));
+            return;
+        }
+
+        try
+        {
+            await SendApnsNotificationAsync(userId.Value, title, message, cancellationToken);
+            results.Add(new NotificationChannelResult("APNs", true, null));
+        }
+        catch (Exception ex)
+        {
+            results.Add(new NotificationChannelResult("APNs", false, ex.Message));
+        }
     }
 
     private bool TryReadSmtpSecurity(out SecureSocketOptions options, out string error)

@@ -168,48 +168,21 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         _wake.Dispose();
     }
 
+    private sealed class ConnectLoopState
+    {
+        public int Attempt { get; set; }
+
+        public long? ConnectedAt { get; set; }
+    }
+
     private async Task RunConnectLoopAsync(CancellationToken ct)
     {
-        var attempt = 0;
-        long? connectedAt = null;
+        var state = new ConnectLoopState();
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                if (!_client.IsConnected)
-                {
-                    if (connectedAt is { } since)
-                    {
-                        connectedAt = null;
-                        if (_time.GetElapsedTime(since) >= ConnectionStabilityWindow)
-                        {
-                            attempt = 0;
-                        }
-                        else
-                        {
-                            attempt++;
-                            var dropDelay = Backoff(attempt);
-                            _logger.LogWarning("[Mqtt:{ClientId}] The connection dropped before it became stable (attempt {Attempt}); retrying in {Delay:F1}s.",
-                                _clientId, attempt, dropDelay.TotalSeconds);
-                            await Task.Delay(dropDelay, _time, ct).ConfigureAwait(false);
-                            continue;
-                        }
-                    }
-
-                    var result = await _client.ConnectAsync(_clientOptions, ct).ConfigureAwait(false);
-                    if (result.ResultCode != MqttClientConnectResultCode.Success)
-                        throw new InvalidOperationException($"The broker refused the connection ({result.ResultCode}).");
-                    connectedAt = _time.GetTimestamp();
-                    LogConnected(_logger, _clientId);
-                }
-                else
-                {
-                    if (connectedAt is { } since && _time.GetElapsedTime(since) >= ConnectionStabilityWindow)
-                        attempt = 0;
-                    await RetryDueSubscriptionsAsync(ct).ConfigureAwait(false);
-                }
-
-                await IdleAsync(ct).ConfigureAwait(false);
+                await RunConnectStepAsync(state, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -217,21 +190,77 @@ internal sealed partial class MqttNetConnection : IMqttConnection
             }
             catch (Exception ex)
             {
-                attempt++;
-                var delay = Backoff(attempt);
-                if (attempt <= 5 || attempt % 20 == 0)
-                    _logger.LogWarning(ex, "[Mqtt:{ClientId}] Connecting failed (attempt {Attempt}); retrying in {Delay:F1}s.",
-                        _clientId, attempt, delay.TotalSeconds);
-                try
-                {
-                    await Task.Delay(delay, _time, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
+                if (!await BackOffAfterFailureAsync(state, ex, ct).ConfigureAwait(false))
                     break;
-                }
             }
         }
+    }
+
+    private async Task RunConnectStepAsync(ConnectLoopState state, CancellationToken ct)
+    {
+        if (!_client.IsConnected)
+        {
+            if (await WaitOutUnstableDropAsync(state, ct).ConfigureAwait(false))
+                return;
+
+            await ConnectToBrokerAsync(state, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            if (state.ConnectedAt is { } since && _time.GetElapsedTime(since) >= ConnectionStabilityWindow)
+                state.Attempt = 0;
+            await RetryDueSubscriptionsAsync(ct).ConfigureAwait(false);
+        }
+
+        await IdleAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> WaitOutUnstableDropAsync(ConnectLoopState state, CancellationToken ct)
+    {
+        if (state.ConnectedAt is not { } since)
+            return false;
+
+        state.ConnectedAt = null;
+        if (_time.GetElapsedTime(since) >= ConnectionStabilityWindow)
+        {
+            state.Attempt = 0;
+            return false;
+        }
+
+        state.Attempt++;
+        var dropDelay = Backoff(state.Attempt);
+        _logger.LogWarning("[Mqtt:{ClientId}] The connection dropped before it became stable (attempt {Attempt}); retrying in {Delay:F1}s.",
+            _clientId, state.Attempt, dropDelay.TotalSeconds);
+        await Task.Delay(dropDelay, _time, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task ConnectToBrokerAsync(ConnectLoopState state, CancellationToken ct)
+    {
+        var result = await _client.ConnectAsync(_clientOptions, ct).ConfigureAwait(false);
+        if (result.ResultCode != MqttClientConnectResultCode.Success)
+            throw new InvalidOperationException($"The broker refused the connection ({result.ResultCode}).");
+        state.ConnectedAt = _time.GetTimestamp();
+        LogConnected(_logger, _clientId);
+    }
+
+    private async Task<bool> BackOffAfterFailureAsync(ConnectLoopState state, Exception failure, CancellationToken ct)
+    {
+        state.Attempt++;
+        var delay = Backoff(state.Attempt);
+        if (state.Attempt <= 5 || state.Attempt % 20 == 0)
+            _logger.LogWarning(failure, "[Mqtt:{ClientId}] Connecting failed (attempt {Attempt}); retrying in {Delay:F1}s.",
+                _clientId, state.Attempt, delay.TotalSeconds);
+        try
+        {
+            await Task.Delay(delay, _time, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static TimeSpan Backoff(int attempt)

@@ -130,29 +130,7 @@ public sealed partial class ApnsNotifier
 
             if (!response.IsSuccessStatusCode)
             {
-                if (response.StatusCode == System.Net.HttpStatusCode.Gone)
-                {
-                    logger.LogWarning("[APNs] Device {DeviceId} token is unregistered (410), marking for removal", device.Id);
-                    if (onUnregisteredDevice != null)
-                    {
-                        await onUnregisteredDevice(device.Id);
-                    }
-                    if (throwOnFailure)
-                        throw new PushDeviceUnregisteredException(
-                            $"APNs reports device {device.Id} as unregistered; the device was removed.");
-                }
-                else
-                {
-                    var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
-                    if (throwOnFailure)
-                        throw new InvalidOperationException(
-                            $"APNs refused the notification to device {device.Id} with HTTP {(int)response.StatusCode}: {errorContent}");
-                    logger.LogError(
-                        "[APNs] Failed to send push notification to device {DeviceId}. Status: {StatusCode}. Error: {ErrorContent}",
-                        device.Id,
-                        response.StatusCode,
-                        errorContent);
-                }
+                await HandleRejectionAsync(response, device, onUnregisteredDevice, throwOnFailure, cancellationToken);
             }
         }
         catch (Exception ex) when (!throwOnFailure)
@@ -162,6 +140,37 @@ public sealed partial class ApnsNotifier
                 device.Id,
                 ex.Message);
         }
+    }
+
+    private async Task HandleRejectionAsync(
+        HttpResponseMessage response,
+        PushDeviceInfo device,
+        Func<Guid, Task>? onUnregisteredDevice,
+        bool throwOnFailure,
+        CancellationToken cancellationToken)
+    {
+        if (response.StatusCode == System.Net.HttpStatusCode.Gone)
+        {
+            logger.LogWarning("[APNs] Device {DeviceId} token is unregistered (410), marking for removal", device.Id);
+            if (onUnregisteredDevice != null)
+            {
+                await onUnregisteredDevice(device.Id);
+            }
+            if (throwOnFailure)
+                throw new PushDeviceUnregisteredException(
+                    $"APNs reports device {device.Id} as unregistered; the device was removed.");
+            return;
+        }
+
+        var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+        if (throwOnFailure)
+            throw new InvalidOperationException(
+                $"APNs refused the notification to device {device.Id} with HTTP {(int)response.StatusCode}: {errorContent}");
+        logger.LogError(
+            "[APNs] Failed to send push notification to device {DeviceId}. Status: {StatusCode}. Error: {ErrorContent}",
+            device.Id,
+            response.StatusCode,
+            errorContent);
     }
 
     private string? GetOrGenerateToken(string p8Key, string keyId, string teamId)
