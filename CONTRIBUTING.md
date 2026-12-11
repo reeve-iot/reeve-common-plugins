@@ -50,6 +50,26 @@ CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull r
 and runs each `tests/*.Tests` project in turn, aborting a test that hangs for more than five minutes. A second job
 runs the Docker integration suites.
 
+### Which jobs run
+
+The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and each of the other two jobs
+waits for it and runs only when a path it reads changed:
+
+| Job | Paths that start it |
+|---|---|
+| `build-and-test`, with its SonarQube Cloud analysis | `src/`, `tests/`, `tools/`, `.github/`, the shared build files (`Directory.Build.*`, `Directory.Packages.props`, `nuget.config`, `.config/`, `.editorconfig`) and `ReeveCommonPlugins.slnx` |
+| `integration-tests` | `src/`, `tests/*.IntegrationTests.Docker/`, `tools/`, the shared build files and `ReeveCommonPlugins.slnx` |
+
+A change that touches none of these, such as documentation, `CHANGELOG.md`, `THIRD-PARTY-NOTICES.md`, `LICENSE` or
+`renovate.json`, runs no job. A change to `ci.yml` runs every job. So does a run started by hand and every release: the
+release workflow calls `ci.yml` on a tag, which the workflow treats as a full run, and its `ci` job grants the `changes` job
+the read permissions it needs. A push to `main` is compared with the last green run on `main`, so an area changed by a run
+that was replaced or failed is tested by the next one; with no usable green run every job runs. A job skipped by the filter
+reports success, so a skipped job satisfies a required check.
+
+A job that starts reading a new place, such as a new folder or a root file, needs that place in its list in `ci.yml`. When
+unsure, add the path: an extra run costs minutes, a missed one lets a break through.
+
 ### SonarQube Cloud
 
 The `build-and-test` job also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. The project
