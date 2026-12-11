@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-public sealed class HaDeviceRegistry
+public sealed partial class HaDeviceRegistry
 {
     private const string StateValueKey = "state";
     private const string CommandTemplateKey = "command_template";
@@ -180,20 +180,25 @@ public sealed class HaDeviceRegistry
             {
                 RemoveStateEntries(topic, compKey);
 
-                if (_availabilityTopicMap.TryGetValue(topic, out var availEntry))
-                {
-                    var updatedIds = availEntry.DeviceSourceIds.Where(id => !string.Equals(id, deviceSourceId, StringComparison.OrdinalIgnoreCase)).ToList();
-                    if (updatedIds.Count == 0)
-                    {
-                        if (_availabilityTopicMap.TryRemove(topic, out _))
-                            _droppedTopics.Enqueue(topic);
-                    }
-                    else
-                    {
-                        _availabilityTopicMap[topic] = availEntry with { DeviceSourceIds = updatedIds.AsReadOnly() };
-                    }
-                }
+                RemoveAvailabilityDevice(topic, deviceSourceId);
             }
+        }
+    }
+
+    private void RemoveAvailabilityDevice(string topic, string deviceSourceId)
+    {
+        if (!_availabilityTopicMap.TryGetValue(topic, out var availEntry))
+            return;
+
+        var updatedIds = availEntry.DeviceSourceIds.Where(id => !string.Equals(id, deviceSourceId, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (updatedIds.Count == 0)
+        {
+            if (_availabilityTopicMap.TryRemove(topic, out _))
+                _droppedTopics.Enqueue(topic);
+        }
+        else
+        {
+            _availabilityTopicMap[topic] = availEntry with { DeviceSourceIds = updatedIds.AsReadOnly() };
         }
     }
 
@@ -353,203 +358,7 @@ public sealed class HaDeviceRegistry
         RemoveComponentRoutes(deviceSourceId, compKey);
         refusedTemplates.AddRange(c.RefusedCommandTemplates);
 
-        void TrackTopic(string topic) =>
-            _componentTopics.AddOrUpdate(compKey, ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, topic), (_, set) => set.Add(topic));
-
-        void RegisterStateTopic(
-            string? topic, string? stateKey, string? templateKey = "value_template", HaStateRead read = HaStateRead.Value,
-            HaColorFormat colorFormat = HaColorFormat.None, HaBinaryPayloads? binary = null)
-        {
-            if (string.IsNullOrWhiteSpace(topic)) return;
-            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix)
-                || (!_stateTopicMap.ContainsKey(topic) && TopicsSubscribed >= MaxTopics))
-            {
-                refusedTopics?.Add(topic);
-                return;
-            }
-
-            HaValueTemplate? template = null;
-            var templateText = templateKey is null ? null
-                : c.Template(templateKey) ?? (c.ComponentType == "climate" ? c.Template("value_template") : null);
-            if (templateText is { } text && !HaValueTemplate.TryParse(text, out template))
-            {
-                refusedTemplates.Add($"{templateKey} \"{text}\"");
-                return;
-            }
-
-            var entry = new StateSubscriptionEntry(deviceSourceId, stateKey, read, compKey, template, colorFormat, c.ColorTempKelvin, binary);
-            var isNew = false;
-            _stateTopicMap.AddOrUpdate(
-                topic,
-                _ =>
-                {
-                    isNew = true;
-                    return [entry];
-                },
-                (_, existing) =>
-                {
-                    isNew = false;
-                    return existing.Add(entry);
-                });
-            if (isNew) newTopics.Add(topic);
-            TrackTopic(topic);
-        }
-
-        void RegisterAvailabilityTopic(string? topic)
-        {
-            if (string.IsNullOrWhiteSpace(topic)) return;
-            if (!IsSubscribableTopic(topic, _discoveryTopicPrefix)
-                || (!_availabilityTopicMap.ContainsKey(topic) && TopicsSubscribed >= MaxTopics))
-            {
-                refusedTopics?.Add(topic);
-                return;
-            }
-            HaValueTemplate? template = null;
-            if (c.AvailabilityTemplate is { } text && !HaValueTemplate.TryParse(text, out template))
-            {
-                refusedTemplates.Add($"availability value_template \"{text}\"");
-                return;
-            }
-            var payloadAvailable = c.PayloadAvailable ?? "online";
-            var payloadNotAvailable = c.PayloadNotAvailable ?? "offline";
-            var isNew = !_availabilityTopicMap.ContainsKey(topic);
-            bool deviceAdded = false;
-            _availabilityTopicMap.AddOrUpdate(
-                topic,
-                _ =>
-                {
-                    deviceAdded = true;
-                    return new AvailabilityEntry([deviceSourceId], template, payloadAvailable, payloadNotAvailable);
-                },
-                (_, existing) =>
-                {
-                    var ids = existing.DeviceSourceIds.ToList();
-                    if (!ids.Contains(deviceSourceId, StringComparer.OrdinalIgnoreCase))
-                    {
-                        ids.Add(deviceSourceId);
-                        deviceAdded = true;
-                    }
-                    return new AvailabilityEntry(ids.AsReadOnly(), template, payloadAvailable, payloadNotAvailable);
-                });
-            if (isNew) newTopics.Add(topic);
-
-            if (deviceAdded)
-                TrackTopic(topic);
-        }
-
-        void RegisterCommand(string commandKey, string? commandTopic, string? templateKey, string? payloadOn = null, string? payloadOff = null, string? payloadStop = null, HaJsonLightCommand? jsonLight = null, HaColorFormat colorFormat = HaColorFormat.None, HaFahrenheitSetpoint? fahrenheit = null)
-        {
-            if (string.IsNullOrWhiteSpace(commandTopic)) return;
-            var routes = _commandRoutes.GetOrAdd(deviceSourceId, _ => new Dictionary<string, HaCommandRoute>(StringComparer.OrdinalIgnoreCase));
-            var template = templateKey is null ? null : c.CommandTemplates.GetValueOrDefault(templateKey);
-            var route = new HaCommandRoute(commandTopic, payloadOn, payloadOff, payloadStop, jsonLight, colorFormat, fahrenheit, template);
-            lock (routes)
-                routes[commandKey] = route;
-            _componentRoutes.AddOrUpdate(
-                compKey,
-                _ => new Dictionary<string, HaCommandRoute>(StringComparer.OrdinalIgnoreCase) { [commandKey] = route },
-                (_, owned) =>
-                {
-                    owned[commandKey] = route;
-                    return owned;
-                });
-        }
-
-        string ReadingKey()
-        {
-            var key = readingKeys.TryGetValue(c, out var assigned) ? assigned : HaDeviceMapper.GetStateKey(c);
-            _readingStateKeys[compKey] = key;
-            return key;
-        }
-
-        RegisterAvailabilityTopic(c.AvailabilityTopic);
-
-        switch (c.ComponentType)
-        {
-            case "light" when c.IsJsonSchemaLight:
-                RegisterStateTopic(c.StateTopic, null, templateKey: null, read: HaStateRead.JsonLight);
-                RegisterCommand(HaMqttCommandTranslator.JsonLightCommandKey, c.CommandTopic, null,
-                    jsonLight: new HaJsonLightCommand(HaDeviceMapper.JsonLightColorFormat(c), c.ColorTempKelvin));
-                break;
-
-            case "light":
-                if (c.Template("state_value_template") is null)
-                    RegisterStateTopic(c.StateTopic, null, templateKey: null, read: HaStateRead.MergeJson);
-                else
-                    RegisterStateTopic(c.StateTopic, StateValueKey, "state_value_template");
-                RegisterStateTopic(c.BrightnessStateTopic, "brightness", "brightness_value_template");
-                RegisterStateTopic(c.ColorTempStateTopic, "color_temp", "color_temp_value_template");
-                RegisterStateTopic(c.ColorStateTopic, null, ColorTemplateKey(c.ColorStateFormat), HaStateRead.Color, c.ColorStateFormat);
-                RegisterStateTopic(c.EffectStateTopic, "effect", "effect_value_template");
-                RegisterCommand(StateValueKey, c.CommandTopic, null, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
-                RegisterCommand("brightness", c.BrightnessCommandTopic, "brightness_command_template");
-                RegisterCommand("color_temp", c.ColorTempCommandTopic, "color_temp_command_template");
-                RegisterCommand("color", c.ColorCommandTopic, ColorCommandTemplateKey(c.ColorCommandFormat), colorFormat: c.ColorCommandFormat);
-                RegisterCommand("effect", c.EffectCommandTopic, "effect_command_template");
-                break;
-
-            case "switch":
-            {
-                if (!_channelNumbers.TryGet(deviceSourceId, ChannelIdentity(c), out var number)) break;
-                var stateKey = number == 1 ? StateValueKey : $"state_l{number}";
-                RegisterStateTopic(c.StateTopic, stateKey);
-                RegisterCommand(stateKey, c.CommandTopic, CommandTemplateKey, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
-                break;
-            }
-
-            case "sensor":
-                RegisterStateTopic(c.StateTopic, ReadingKey());
-                break;
-
-            case "binary_sensor":
-                RegisterStateTopic(c.StateTopic, ReadingKey(), binary: new HaBinaryPayloads(c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF"));
-                break;
-
-            case "climate":
-                RegisterStateTopic(c.StateTopic, "system_mode");
-                RegisterStateTopic(c.CurrentTemperatureTopic, "current_temperature", "current_temperature_template");
-                RegisterStateTopic(c.TemperatureStateTopic, "temperature", "temperature_state_template");
-                RegisterStateTopic(c.TemperatureLowStateTopic, "temperature_low", "temperature_low_state_template");
-                RegisterStateTopic(c.TemperatureHighStateTopic, "temperature_high", "temperature_high_state_template");
-                RegisterStateTopic(c.ModeStateTopic, "system_mode", "mode_state_template");
-                RegisterStateTopic(c.FanModeStateTopic, "fan_mode", "fan_mode_state_template");
-                RegisterCommand("system_mode", c.ModeCommandTopic, "mode_command_template");
-                var setpoint = c.IsFahrenheit ? new HaFahrenheitSetpoint(c.TempStep is > 0 ? c.TempStep.Value : 1) : null;
-                RegisterCommand("temperature", c.TemperatureCommandTopic, "temperature_command_template", fahrenheit: setpoint);
-                RegisterCommand("temperature_low", c.TemperatureLowCommandTopic, "temperature_low_command_template", fahrenheit: setpoint);
-                RegisterCommand("temperature_high", c.TemperatureHighCommandTopic, "temperature_high_command_template", fahrenheit: setpoint);
-                RegisterCommand("fan_mode", c.FanModeCommandTopic, "fan_mode_command_template");
-                break;
-
-            case "cover":
-                RegisterStateTopic(c.StateTopic, StateValueKey);
-                RegisterStateTopic(c.PositionTopic, "position", "position_template");
-                RegisterCommand(StateValueKey, c.CommandTopic, null, c.PayloadOpen ?? "OPEN", c.PayloadClose ?? "CLOSE", c.PayloadStop ?? "STOP");
-                RegisterCommand("position", c.SetPositionTopic, "set_position_template");
-                break;
-
-            case "lock":
-                RegisterStateTopic(c.StateTopic, "lock_state");
-                RegisterCommand("lock_state", c.CommandTopic, CommandTemplateKey, c.PayloadLock ?? "LOCK", c.PayloadUnlock ?? "UNLOCK");
-                break;
-
-            case "fan":
-                RegisterStateTopic(c.StateTopic, StateValueKey, "state_value_template");
-                RegisterStateTopic(c.PresetModeStateTopic, "preset_mode", "preset_mode_value_template");
-                RegisterStateTopic(c.PercentageStateTopic, "fan_speed", "percentage_value_template");
-                RegisterCommand(StateValueKey, c.CommandTopic, CommandTemplateKey, c.PayloadOn ?? "ON", c.PayloadOff ?? "OFF");
-                RegisterCommand("preset_mode", c.PresetModeCommandTopic, "preset_mode_command_template");
-                RegisterCommand("fan_speed", c.PercentageCommandTopic, "percentage_command_template");
-                break;
-
-            default:
-            {
-                var stateKey = HaDeviceMapper.GetStateKey(c);
-                RegisterStateTopic(c.StateTopic, stateKey);
-                RegisterCommand(stateKey, c.CommandTopic, CommandTemplateKey);
-                break;
-            }
-        }
+        new ComponentRouteBuilder(this, c, deviceSourceId, compKey, refusedTemplates, readingKeys, refusedTopics, newTopics).Build();
 
         return newTopics;
     }

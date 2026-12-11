@@ -1066,12 +1066,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
         switch (message)
         {
             case HelloResponse hello when !SpeaksPlaintextAuth(hello):
-                if (!string.IsNullOrEmpty(password))
-                {
-                    logger.LogWarning("[ESPHome:{Host}] API {Major}.{Minor} does not accept an API password; the configured one is ignored.",
-                        host, hello.ApiVersionMajor, hello.ApiVersionMinor);
-                }
-                await client.SendMessageAsync(new DeviceInfoRequest(), ct);
+                await HandleKeyAuthenticatedHelloAsync(hello, ct);
                 break;
             case HelloResponse:
 #pragma warning disable CS0612
@@ -1082,21 +1077,7 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
                 await client.SendMessageAsync(new DeviceInfoRequest(), ct);
                 break;
             case DeviceInfoResponse m:
-                deviceInfo = m;
-                LogDeviceInfo(logger, host, m.Name, m.FriendlyName);
-                if ((m.BluetoothProxyFeatureFlags & RawAdvertisementsFeature) != 0)
-                {
-                    LogBluetoothProxyDetected(logger, host, m.BluetoothProxyFeatureFlags);
-                    await client.SendMessageAsync(new SubscribeBluetoothLEAdvertisementsRequest { Flags = RawAdvertisementsSubscription }, ct);
-                }
-                else if (m.BluetoothProxyFeatureFlags != 0)
-                {
-                    logger.LogWarning("[ESPHome:{Host}] BT proxy firmware cannot send raw BLE advertisements (flags={Flags}); its BLE sensors are not read. Update the node to ESPHome 2023.6 or later.", host, m.BluetoothProxyFeatureFlags);
-                }
-                Volatile.Write(ref entityRefreshCompletion, null);
-                Volatile.Write(ref listingActive, 1);
-                pendingEntities.Clear();
-                await client.SendMessageAsync(new ListEntitiesRequest(), ct);
+                await HandleDeviceInfoAsync(m, ct);
                 break;
             case ListEntitiesBinarySensorResponse m: AddPendingEntity(m.Key, m); break;
             case ListEntitiesCoverResponse m: AddPendingEntity(m.Key, m); break;
@@ -1120,15 +1101,49 @@ internal sealed partial class DeviceConnection : IAsyncDisposable
             case ClimateStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
             case LockStateResponse m: await HandleStateAsync(m.Key, m, connectionGeneration, ct); break;
             case BluetoothLERawAdvertisementsResponse m:
-                foreach (var raw in m.Advertisements)
-                {
-                    if (TryDecodeBleAdvert(raw, static a => EspHomeAdvertisementMapper.CarriesSensorServiceData(a.Data.Span)
-                            ? EspHomeAdvertisementMapper.FromRaw(a) : null, out var rawAdv, out var rawData))
-                    {
-                        await HandleBleAdvertAsync(rawAdv, rawData, ct);
-                    }
-                }
+                await HandleRawAdvertisementsAsync(m, ct);
                 break;
+        }
+    }
+
+    private async Task HandleKeyAuthenticatedHelloAsync(HelloResponse hello, CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(password))
+        {
+            logger.LogWarning("[ESPHome:{Host}] API {Major}.{Minor} does not accept an API password; the configured one is ignored.",
+                host, hello.ApiVersionMajor, hello.ApiVersionMinor);
+        }
+        await client.SendMessageAsync(new DeviceInfoRequest(), ct);
+    }
+
+    private async Task HandleDeviceInfoAsync(DeviceInfoResponse m, CancellationToken ct)
+    {
+        deviceInfo = m;
+        LogDeviceInfo(logger, host, m.Name, m.FriendlyName);
+        if ((m.BluetoothProxyFeatureFlags & RawAdvertisementsFeature) != 0)
+        {
+            LogBluetoothProxyDetected(logger, host, m.BluetoothProxyFeatureFlags);
+            await client.SendMessageAsync(new SubscribeBluetoothLEAdvertisementsRequest { Flags = RawAdvertisementsSubscription }, ct);
+        }
+        else if (m.BluetoothProxyFeatureFlags != 0)
+        {
+            logger.LogWarning("[ESPHome:{Host}] BT proxy firmware cannot send raw BLE advertisements (flags={Flags}); its BLE sensors are not read. Update the node to ESPHome 2023.6 or later.", host, m.BluetoothProxyFeatureFlags);
+        }
+        Volatile.Write(ref entityRefreshCompletion, null);
+        Volatile.Write(ref listingActive, 1);
+        pendingEntities.Clear();
+        await client.SendMessageAsync(new ListEntitiesRequest(), ct);
+    }
+
+    private async Task HandleRawAdvertisementsAsync(BluetoothLERawAdvertisementsResponse m, CancellationToken ct)
+    {
+        foreach (var raw in m.Advertisements)
+        {
+            if (TryDecodeBleAdvert(raw, static a => EspHomeAdvertisementMapper.CarriesSensorServiceData(a.Data.Span)
+                    ? EspHomeAdvertisementMapper.FromRaw(a) : null, out var rawAdv, out var rawData))
+            {
+                await HandleBleAdvertAsync(rawAdv, rawData, ct);
+            }
         }
     }
 

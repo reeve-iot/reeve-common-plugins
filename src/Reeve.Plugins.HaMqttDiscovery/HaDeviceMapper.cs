@@ -228,21 +228,7 @@ public static class HaDeviceMapper
 
         var batteryLow = FindBinaryFeature(binarySensors, BatteryFeature, BatteryLowFeature, BatteryLowName);
 
-        IReadOnlyCollection<DiscoveredUnmappedProperty>? allUnmapped = null;
-        var extraUnmapped = new List<DiscoveredUnmappedProperty>();
-        if (climate.FanModeCommandTopic != null || climate.FanModeStateTopic != null)
-        {
-            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, SelectComponent, null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
-        }
-
-        if (extraUnmapped.Count > 0)
-        {
-            allUnmapped = unmapped.Count > 0 ? [..unmapped, ..extraUnmapped] : extraUnmapped;
-        }
-        else if (unmapped.Count > 0)
-        {
-            allUnmapped = unmapped;
-        }
+        var allUnmapped = ClimateUnmapped(climate, unmapped);
 
         return new DiscoveredClimateDevice(sourceId, friendlyName, sourceTopic,
             CurrentTemperature: currentTemp,
@@ -252,6 +238,23 @@ public static class HaDeviceMapper
             UnmappedProperties: allUnmapped,
             HeatingSetpoint: heatingSetpoint,
             CoolingSetpoint: coolingSetpoint);
+    }
+
+    private static IReadOnlyCollection<DiscoveredUnmappedProperty>? ClimateUnmapped(
+        HaComponentConfig climate, IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
+    {
+        var extraUnmapped = new List<DiscoveredUnmappedProperty>();
+        if (climate.FanModeCommandTopic != null || climate.FanModeStateTopic != null)
+        {
+            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, SelectComponent, null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
+        }
+
+        if (extraUnmapped.Count > 0)
+        {
+            return unmapped.Count > 0 ? [..unmapped, ..extraUnmapped] : extraUnmapped;
+        }
+
+        return unmapped.Count > 0 ? unmapped : null;
     }
 
     private static DiscoveredCoverDevice MapCover(string sourceId, string friendlyName, string sourceTopic,
