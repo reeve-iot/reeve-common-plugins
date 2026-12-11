@@ -31,6 +31,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   than once, regardless of case, is refused as a bad `payloadJson` argument whose message says what is wrong, where it
   used to fail with a bare `InvalidOperationException`, a duplicate-key error or two publications to the same route.
   A follower replica refuses it the same way before forwarding.
+- HA MQTT discovery: a device whose channels another writer of the channel map renumbered, for example through a late
+  save by the previous lease holder, is refused: it is no longer ingested, its commands fail, and health is Degraded
+  until the instance restarts or the lease moves. It used to be published and commanded with its old channel numbers
+  while the saved map held the new ones.
 
 ## 1.4.0 - 2026-12-08
 

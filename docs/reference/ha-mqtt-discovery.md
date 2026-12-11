@@ -49,6 +49,19 @@ device stops counting toward Degraded once any save stores its numbers. A save o
 on a backoff from 100 ms doubling to 30 s, and a retry that makes progress starts the backoff again. A failed
 publication does not change health.
 
+A save by another writer of the map, such as a late save by the previous lease holder, can make the merge move a
+channel the holder already numbered, when the other writer stored a different number for it or took its number.
+A registered device was built with the old number, so the holder refuses it: it logs an error naming the device,
+drops it from ingest, publishes nothing for it, refuses its commands and ignores its configs, unsubscribes from the
+topics only it read, and reports Degraded
+(`<n> device(s) were renumbered by another writer of the channel map …`). Restarting the instance, or the lease
+moving, rebuilds the device from the saved numbers, so a channel the holder had published under its old number moves
+to the saved one. The host keeps the device as last published, with its last state. A removal config for a refused
+device is ignored like its other configs, so a device deleted on the broker while it is refused stays in Reeve after
+the restart; delete it there. A device that is not registered when the merge moves its numbers is built later from
+the moved numbers and is not refused. The conflict looks the same from both writers, so a late writer that has lost the lease may refuse
+the device as well until it closes its connection.
+
 ## Command routes
 
 The command route keeps the device's own payloads, including a cover's stop payload, which has its own slot.

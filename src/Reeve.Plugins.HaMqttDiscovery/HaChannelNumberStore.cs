@@ -10,6 +10,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     private readonly SemaphoreSlim _persistLock = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _awaitingSave = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, bool> _renumbered = new(StringComparer.OrdinalIgnoreCase);
     private volatile HaChannelNumberMap _saved = new();
 
     public HaChannelNumberMap Numbers { get; } = new();
@@ -24,6 +25,23 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     public void ForgetAwaitingSaves() => _awaitingSave.Clear();
 
+    public int RenumberedCount => _renumbered.Count;
+
+    public bool IsRenumbered(string deviceId) => _renumbered.ContainsKey(deviceId);
+
+    public IReadOnlyList<string> TakeRenumberedToRefuse()
+    {
+        var taken = new List<string>();
+        foreach (var deviceId in _renumbered.Keys)
+        {
+            if (_renumbered.TryUpdate(deviceId, true, false))
+                taken.Add(deviceId);
+        }
+        return taken;
+    }
+
+    public void ForgetRenumbered() => _renumbered.Clear();
+
     public bool HasUnsavedNumbers(string deviceId)
     {
         if (settingsStore is null) return false;
@@ -31,7 +49,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         return Numbers.ForDevice(deviceId).Any(pair => !saved.TryGetValue(pair.Key, out var number) || number != pair.Value);
     }
 
-    public async Task SaveForFlushedDeviceAsync(string deviceId, CancellationToken ct)
+    public async Task SaveForFlushedDeviceAsync(string deviceId, Func<string, bool> isBuilt, CancellationToken ct)
     {
         if (!HasUnsavedNumbers(deviceId))
         {
@@ -40,7 +58,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         }
         try
         {
-            await PersistAsync(ct);
+            await PersistAsync(isBuilt, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -50,7 +68,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         StopAwaitingSave(deviceId);
     }
 
-    public async Task PersistAsync(CancellationToken ct)
+    public async Task PersistAsync(Func<string, bool> isBuilt, CancellationToken ct)
     {
         if (settingsStore is null) return;
         await _persistLock.WaitAsync(ct);
@@ -59,7 +77,11 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
             var storedJson = await settingsStore.WithSettingsStoreAsync(
                 (store, token) => store.GetValueAsync(instanceId.ToString("N"), ChannelMapSettingKey, HaJson.Default.String, token), ct);
             var storedMap = HaChannelNumberMap.Deserialize(storedJson);
-            Numbers.MergeFrom(storedMap);
+            foreach (var deviceId in Numbers.MergeFrom(storedMap).Where(isBuilt))
+            {
+                _renumbered.TryAdd(deviceId, false);
+                StopAwaitingSave(deviceId);
+            }
             var json = Numbers.Serialize();
             if (!string.Equals(json, storedJson, StringComparison.Ordinal))
             {
