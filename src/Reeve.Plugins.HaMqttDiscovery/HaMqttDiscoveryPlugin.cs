@@ -268,6 +268,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _ingest.DeviceStates.Clear();
         _channelNumbers.ForgetAwaitingSaves();
         _channelNumbers.ForgetRenumbered();
+        _components.ForgetRefusedReports();
         _ingest.ResetRegistry();
     }
 

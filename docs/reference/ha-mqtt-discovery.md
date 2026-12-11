@@ -52,7 +52,8 @@ publication does not change health.
 A save by another writer of the map, such as a late save by the previous lease holder, can make the merge move a
 channel the holder already numbered, when the other writer stored a different number for it or took its number.
 The holder's device was built with the old number, so the holder refuses it: it logs an error naming the device,
-drops it from ingest, publishes nothing for it, refuses its commands and ignores its configs, and reports Degraded
+drops it from ingest, reports it offline, publishes nothing for it, refuses its commands and ignores its configs,
+unsubscribes from the topics only it read, and reports Degraded
 (`<n> device(s) were renumbered by another writer of the channel map …`). Restarting the instance, or the lease
 moving, rebuilds the device from the saved numbers.
 

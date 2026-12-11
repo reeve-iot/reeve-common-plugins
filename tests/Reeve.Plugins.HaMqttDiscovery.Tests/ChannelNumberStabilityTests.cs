@@ -491,6 +491,7 @@ public class ChannelNumberStabilityTests
         HaChannelNumberMap.Deserialize(settings.Value).ForDevice("stable-device")
             .Should().Contain(new Dictionary<string, int> { ["late-id"] = 1, ["relay-id"] = 2 });
         published.Devices.Should().BeEmpty("the device was built with channel 1 for relay-id, while the saved map gives it 2");
+        await holderSink.Received(1).DeviceAvailabilityChangedAsync("stable-device", false, Arg.Any<CancellationToken>());
         holder.GetHealth().Should().Match<PluginHealthReport>(report =>
             report.Status == PluginHealthStatus.Degraded && report.Message != null && report.Message.StartsWith("1 device(s) were renumbered by another writer of the channel map"));
 
@@ -532,6 +533,32 @@ public class ChannelNumberStabilityTests
         HaChannelNumberMap.Deserialize(settings.Value).ForDevice("stable-device")
             .Should().Contain(new Dictionary<string, int> { ["late-id"] = 1, ["relay-id"] = 2 });
         published.Devices.Select(device => device.SourceId).Should().Equal("witness-device");
+        holder.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
+    [Fact]
+    public async Task A_published_device_that_a_late_save_by_another_writer_renumbers_goes_offline_and_refuses_its_commands()
+    {
+        var settings = new RecordingSettings();
+        var instanceId = Guid.NewGuid();
+        var previous = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), LoneReplica.Host(Substitute.For<IDeviceEventSink>(), settings));
+        var holderSink = Substitute.For<IDeviceEventSink>();
+        var published = DiscoveryRecorder.AttachTo(holderSink);
+        var holder = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), LoneReplica.Host(holderSink, settings));
+        await LoneReplica.StartAsync(previous);
+        await LoneReplica.StartAsync(holder);
+
+        await holder.ProcessDiscoveryMessageAsync("switch", "", "relay", Config("relay-id", "relay"), default);
+        await holder.SendDeviceCommandAsync("stable-device", "set", """{"state":"ON"}""", default);
+        await previous.ProcessDiscoveryMessageAsync("switch", "", "late", Config("late-id", "late"), default);
+        await holder.ProcessDiscoveryMessageAsync("switch", "", "second", Config("second-id", "second"), default);
+
+        HaChannelNumberMap.Deserialize(settings.Value).ForDevice("stable-device")
+            .Should().Equal(new Dictionary<string, int> { ["relay-id"] = 1, ["late-id"] = 2, ["second-id"] = 3 });
+        Numbers(published.Devices.Should().ContainSingle().Subject).Should().Equal(new Dictionary<string, int> { ["relay-id"] = 1 });
+        await holderSink.Received(1).DeviceAvailabilityChangedAsync("stable-device", false, Arg.Any<CancellationToken>());
+        await holder.Invoking(plugin => plugin.SendDeviceCommandAsync("stable-device", "set", """{"state":"ON"}""", default))
+            .Should().ThrowAsync<KeyNotFoundException>();
         holder.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
     }
 
