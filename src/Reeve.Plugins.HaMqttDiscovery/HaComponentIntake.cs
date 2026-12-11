@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
 
@@ -14,7 +13,6 @@ internal sealed partial class HaComponentIntake(
     HaRetainedConfigBuffer retainedConfigs)
 {
     private readonly ILogger _logger = hostServices.Logger;
-    private readonly ConcurrentQueue<string> _refusedToReport = new();
 
     public HaRefusedCommandTopicLog RefusedCommandTopics { get; } = new(instanceId, hostServices.Logger);
 
@@ -45,7 +43,7 @@ internal sealed partial class HaComponentIntake(
         {
             RefuseRenumberedDevices();
         }
-        await ReportRefusedDevicesAsync(cancellationToken);
+        await UnsubscribeDroppedTopicsAsync(cancellationToken);
         if (applied.Latest is not null && !channelNumbers.IsRenumbered(deviceId))
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(applied.Latest, cancellationToken);
     }
@@ -88,7 +86,7 @@ internal sealed partial class HaComponentIntake(
         {
             LogComponentRemovedDeviceUpdated(_logger, instanceId, config.Type, config.Object, removal.UpdatedDevice.SourceId);
             var saved = await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken);
-            await ReportRefusedDevicesAsync(cancellationToken);
+            await UnsubscribeDroppedTopicsAsync(cancellationToken);
             if (!saved || channelNumbers.IsRenumbered(removal.UpdatedDevice.SourceId)) return;
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(removal.UpdatedDevice, cancellationToken);
         }
@@ -143,6 +141,12 @@ internal sealed partial class HaComponentIntake(
                 HaDeviceRegistry.MaxComponentsPerDevice, HaDeviceRegistry.MaxComponents);
             return;
         }
+        if (channelNumbers.IsRenumbered(result.DeviceSourceId))
+        {
+            ingest.Registry.Remove(result.DeviceSourceId);
+            await UnsubscribeDroppedTopicsAsync(cancellationToken);
+            return;
+        }
         ReportRefusals(component, result, config);
         await SubscribeNewTopicsAsync(result.NewTopics, cancellationToken);
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
@@ -151,7 +155,7 @@ internal sealed partial class HaComponentIntake(
         if (channelNumbers.HasUnsavedNumbers(result.DeviceSourceId))
         {
             var saved = await TrySaveChannelNumbersAsync(component, config, cancellationToken);
-            await ReportRefusedDevicesAsync(cancellationToken);
+            await UnsubscribeDroppedTopicsAsync(cancellationToken);
             if (!saved) return;
         }
         if (channelNumbers.IsRenumbered(result.DeviceSourceId)) return;
@@ -215,24 +219,18 @@ internal sealed partial class HaComponentIntake(
     {
         foreach (var deviceId in channelNumbers.TakeRenumberedToRefuse())
         {
+            if (!ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
+            {
+                channelNumbers.ClearRenumbered(deviceId);
+                continue;
+            }
             ingest.Registry.Remove(deviceId);
             ingest.DeviceStates.TryRemove(deviceId, out _);
             LogRenumberedDeviceRefused(_logger, instanceId, HaLogText.Safe(deviceId));
-            _refusedToReport.Enqueue(deviceId);
         }
     }
 
-    public void ForgetRefusedReports() => _refusedToReport.Clear();
-
-    private async Task ReportRefusedDevicesAsync(CancellationToken cancellationToken)
-    {
-        if (_refusedToReport.IsEmpty) return;
-        await UnsubscribeDroppedTopicsAsync(cancellationToken);
-        while (_refusedToReport.TryDequeue(out var deviceId))
-            await hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(deviceId, false, cancellationToken);
-    }
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "[HaDiscovery:{Id}] Another writer of the channel map saved numbers that renumber channels of device {DeviceId} after it was built, so it is reported offline and no longer published, ingested or commanded. Restart the instance to rebuild it from the saved numbers.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "[HaDiscovery:{Id}] Another writer of the channel map saved numbers that renumber channels of device {DeviceId} after it was built, so it is no longer published, ingested or commanded. Restart the instance to rebuild it from the saved numbers.")]
     private static partial void LogRenumberedDeviceRefused(ILogger logger, Guid id, string deviceId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Removed HA component {ComponentType}/{ObjectId}. Full device removed: {DeviceId}.")]

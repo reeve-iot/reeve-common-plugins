@@ -248,7 +248,7 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | A value never updates, and the log names a template | The component uses a template outside the supported grammar. Change it on the device if you can. |
 | A device appears only after up to 30 s | Its configs are still arriving; it is published when they settle or after `RetainedConfigSettleMaximumSeconds`. |
 | A command fails with `No Home Assistant discovery record with command topics for '…'` | The device is not registered yet, typically right after a failover while the retained configs settle. Send it again once the device appears. If health is Degraded with `… renumbered by another writer of the channel map …`, the device is refused; see that row. |
-| Degraded: `<n> device(s) were renumbered by another writer of the channel map …` | Another replica saved the channel map after this one read it, for example a late save by the previous lease holder, and moved channels of a device this replica had already built. The device is reported offline and its commands fail, and the log names it. Restart the instance; the devices are rebuilt from the saved numbers. |
+| Degraded: `<n> device(s) were renumbered by another writer of the channel map …` | Another replica saved the channel map after this one read it, for example a late save by the previous lease holder, and moved channels of a device this replica had already built. Its commands fail, it keeps its last state, and the log names it. Restart the instance; the devices are rebuilt from the saved numbers. |
 | A command fails with "No replica ran the call" or "may have run" | See [replicas](../../docs/operations/configuration.md#replicas). |
 
 ## How it works

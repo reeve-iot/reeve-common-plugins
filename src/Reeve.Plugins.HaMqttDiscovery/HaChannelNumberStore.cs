@@ -42,6 +42,8 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     public void ForgetRenumbered() => _renumbered.Clear();
 
+    public void ClearRenumbered(string deviceId) => _renumbered.TryRemove(deviceId, out _);
+
     public bool HasUnsavedNumbers(string deviceId)
     {
         if (settingsStore is null) return false;

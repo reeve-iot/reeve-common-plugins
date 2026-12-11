@@ -491,7 +491,6 @@ public class ChannelNumberStabilityTests
         HaChannelNumberMap.Deserialize(settings.Value).ForDevice("stable-device")
             .Should().Contain(new Dictionary<string, int> { ["late-id"] = 1, ["relay-id"] = 2 });
         published.Devices.Should().BeEmpty("the device was built with channel 1 for relay-id, while the saved map gives it 2");
-        await holderSink.Received(1).DeviceAvailabilityChangedAsync("stable-device", false, Arg.Any<CancellationToken>());
         holder.GetHealth().Should().Match<PluginHealthReport>(report =>
             report.Status == PluginHealthStatus.Degraded && report.Message != null && report.Message.StartsWith("1 device(s) were renumbered by another writer of the channel map"));
 
@@ -537,14 +536,21 @@ public class ChannelNumberStabilityTests
     }
 
     [Fact]
-    public async Task A_published_device_that_a_late_save_by_another_writer_renumbers_goes_offline_and_refuses_its_commands()
+    public async Task A_published_device_that_a_late_save_by_another_writer_renumbers_drops_its_topics_and_refuses_its_commands()
     {
         var settings = new RecordingSettings();
         var instanceId = Guid.NewGuid();
         var previous = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), LoneReplica.Host(Substitute.For<IDeviceEventSink>(), settings));
         var holderSink = Substitute.For<IDeviceEventSink>();
         var published = DiscoveryRecorder.AttachTo(holderSink);
-        var holder = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), LoneReplica.Host(holderSink, settings));
+        var connection = Substitute.For<IMqttConnection>();
+        connection.IsConnected.Returns(true);
+        var unsubscribed = new List<string>();
+        connection.When(c => c.UnsubscribeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()))
+            .Do(call => { lock (unsubscribed) unsubscribed.Add((string)call[0]); });
+        var mqtt = Substitute.For<IMqttBroker>();
+        mqtt.Open(Arg.Any<MqttConnectionOptions>()).Returns(connection);
+        var holder = new HaMqttDiscoveryPlugin(instanceId, LoneReplica.Config(), LoneReplica.Host(holderSink, settings, mqtt: mqtt));
         await LoneReplica.StartAsync(previous);
         await LoneReplica.StartAsync(holder);
 
@@ -556,10 +562,33 @@ public class ChannelNumberStabilityTests
         HaChannelNumberMap.Deserialize(settings.Value).ForDevice("stable-device")
             .Should().Equal(new Dictionary<string, int> { ["relay-id"] = 1, ["late-id"] = 2, ["second-id"] = 3 });
         Numbers(published.Devices.Should().ContainSingle().Subject).Should().Equal(new Dictionary<string, int> { ["relay-id"] = 1 });
-        await holderSink.Received(1).DeviceAvailabilityChangedAsync("stable-device", false, Arg.Any<CancellationToken>());
+        lock (unsubscribed) unsubscribed.Should().Contain(["device/relay/state", "device/second/state"]);
         await holder.Invoking(plugin => plugin.SendDeviceCommandAsync("stable-device", "set", """{"state":"ON"}""", default))
             .Should().ThrowAsync<KeyNotFoundException>();
         holder.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
+    [Fact]
+    public async Task Numbers_kept_from_an_earlier_tenure_that_another_writer_moved_refuse_nothing_and_the_device_is_built_with_the_saved_ones()
+    {
+        var settings = new RecordingSettings();
+        var holderSink = Substitute.For<IDeviceEventSink>();
+        var published = DiscoveryRecorder.AttachTo(holderSink);
+        var holder = new HaMqttDiscoveryPlugin(Guid.NewGuid(), LoneReplica.Config(), LoneReplica.Host(holderSink, settings));
+        await LoneReplica.StartAsync(holder);
+        await holder.ProcessDiscoveryMessageAsync("switch", "", "relay", Config("relay-id", "relay"), default);
+        await holder.StopAsync(default);
+        await LoneReplica.StartAsync(holder);
+
+        var moved = new HaChannelNumberMap();
+        moved.GetOrAssign("stable-device", "late-id");
+        moved.GetOrAssign("stable-device", "relay-id");
+        settings.Value = moved.Serialize();
+        await holder.ProcessDiscoveryMessageAsync("switch", "", "other", Config("other-id", "other", "other-device"), default);
+        await holder.ProcessDiscoveryMessageAsync("switch", "", "relay", Config("relay-id", "relay"), default);
+
+        holder.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        Numbers(published.Devices[^1]).Should().Equal(new Dictionary<string, int> { ["relay-id"] = 2 });
     }
 
     [Fact]

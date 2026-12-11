@@ -32,7 +32,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   used to fail with a bare `InvalidOperationException`, a duplicate-key error or two publications to the same route.
   A follower replica refuses it the same way before forwarding.
 - HA MQTT discovery: a device whose channels another writer of the channel map renumbered, for example through a late
-  save by the previous lease holder, is refused: it is reported offline, its commands fail, and health is Degraded
+  save by the previous lease holder, is refused: it is no longer ingested, its commands fail, and health is Degraded
   until the instance restarts or the lease moves. It used to be published and commanded with its old channel numbers
   while the saved map held the new ones.
 
