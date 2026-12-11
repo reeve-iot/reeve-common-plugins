@@ -76,28 +76,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
     {
         try
         {
-            var local = new DlnaStateInputs();
-            var ti = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetTransportInfo", ct, (InstanceIdArgument, "0"));
-            local.TransportState = DlnaSoap.ReadResponseValue(ti, "CurrentTransportState");
-
-            var pi = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetPositionInfo", ct, (InstanceIdArgument, "0"));
-            local.PositionSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "RelTime"));
-            local.DurationSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "TrackDuration"));
-            var didl = DlnaSoap.ReadResponseValue(pi, "TrackMetaData");
-            var meta = !string.IsNullOrEmpty(didl) ? DlnaSoap.ParseDidlLite(didl) : new DidlMeta(null, null);
-            local.Title = meta.Title;
-            local.Artist = meta.Artist;
-
-            var hasRc = !string.IsNullOrEmpty(desc.RenderingControlControlUrl);
-            if (hasRc)
-            {
-                var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
-                local.VolumePercent = int.TryParse(DlnaSoap.ReadResponseValue(gv, "CurrentVolume"), out var vol)
-                    ? (volumeMax == 100 ? vol : UnitConverters.VendorBrightnessToPercent(vol, volumeMax))
-                    : null;
-                var gm = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetMute", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
-                local.Muted = DlnaSoap.ReadResponseValue(gm, "CurrentMute") is "1" or "true";
-            }
+            var (local, ti, hasRc) = await ReadRendererStateAsync(ct);
 
             await stateGate.WaitAsync(ct);
             try
@@ -118,12 +97,45 @@ internal sealed class DlnaRenderer : IAsyncDisposable
             logger.LogWarning(ex, "[dlna:{Src}] poll failed; marking offline", desc.Udn);
             if (Online)
             {
-                Online = false;
-                try { await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, false, ct); }
-                catch (Exception inner) when (inner is not OperationCanceledException || !ct.IsCancellationRequested)
-                { logger.LogWarning(inner, "[dlna:{Src}] failed to emit offline availability", desc.Udn); }
+                await MarkOfflineAsync(ct);
             }
         }
+    }
+
+    private async Task<(DlnaStateInputs Inputs, string TransportInfo, bool HasRenderingControl)> ReadRendererStateAsync(CancellationToken ct)
+    {
+        var local = new DlnaStateInputs();
+        var ti = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetTransportInfo", ct, (InstanceIdArgument, "0"));
+        local.TransportState = DlnaSoap.ReadResponseValue(ti, "CurrentTransportState");
+
+        var pi = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetPositionInfo", ct, (InstanceIdArgument, "0"));
+        local.PositionSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "RelTime"));
+        local.DurationSeconds = DlnaSoap.ParseUpnpDuration(DlnaSoap.ReadResponseValue(pi, "TrackDuration"));
+        var didl = DlnaSoap.ReadResponseValue(pi, "TrackMetaData");
+        var meta = !string.IsNullOrEmpty(didl) ? DlnaSoap.ParseDidlLite(didl) : new DidlMeta(null, null);
+        local.Title = meta.Title;
+        local.Artist = meta.Artist;
+
+        var hasRc = !string.IsNullOrEmpty(desc.RenderingControlControlUrl);
+        if (hasRc)
+        {
+            var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
+            local.VolumePercent = int.TryParse(DlnaSoap.ReadResponseValue(gv, "CurrentVolume"), out var vol)
+                ? (volumeMax == 100 ? vol : UnitConverters.VendorBrightnessToPercent(vol, volumeMax))
+                : null;
+            var gm = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetMute", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
+            local.Muted = DlnaSoap.ReadResponseValue(gm, "CurrentMute") is "1" or "true";
+        }
+
+        return (local, ti, hasRc);
+    }
+
+    private async Task MarkOfflineAsync(CancellationToken ct)
+    {
+        Online = false;
+        try { await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, false, ct); }
+        catch (Exception inner) when (inner is not OperationCanceledException || !ct.IsCancellationRequested)
+        { logger.LogWarning(inner, "[dlna:{Src}] failed to emit offline availability", desc.Udn); }
     }
 
     private async Task MapAndPushAsync(string? rawPayload, CancellationToken ct)

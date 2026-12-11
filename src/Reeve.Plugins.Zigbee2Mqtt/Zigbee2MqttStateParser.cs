@@ -87,19 +87,8 @@ public static class Zigbee2MqttStateParser
             }
         }
 
-        if (d.Color is { } color && p.TryGet(Zigbee2MqttColor.Property(color.RedKey), out var colorState))
-        {
-            var colorProperty = Zigbee2MqttColor.Property(color.RedKey);
-            byte? white = p.TryGetNestedInt(colorProperty, "white") is { } colorWhite ? ClampByte(colorWhite)
-                : p.GetInt("white_brightness") is { } topLevelWhite ? ClampByte(topLevelWhite)
-                : null;
-            byte? warmWhite = p.TryGetNestedInt(colorProperty, "warm_white") is { } warm ? ClampByte(warm) : null;
-            byte? coldWhite = p.TryGetNestedInt(colorProperty, "cold_white") is { } cold ? ClampByte(cold) : null;
-            var reportedColorMode = d.ColorMode is { } mode ? p.GetString(mode.StateKey) : p.GetString("color_mode");
-
-            if (Zigbee2MqttColor.FromState(colorState, reportedColorMode, white, warmWhite, coldWhite) is { } value)
-                builder.WithColor(value);
-        }
+        if (ReadLightColor(d, p) is { } colorValue)
+            builder.WithColor(colorValue);
 
         if (d.Transition is { } transition && p.GetDouble(transition.StateKey) is { } transitionVal)
         {
@@ -112,6 +101,22 @@ public static class Zigbee2MqttStateParser
         }
 
         return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
+    }
+
+    private static ColorValue? ReadLightColor(DiscoveredLightDevice d, VendorPayload p)
+    {
+        if (d.Color is not { } color || !p.TryGet(Zigbee2MqttColor.Property(color.RedKey), out var colorState))
+            return null;
+
+        var colorProperty = Zigbee2MqttColor.Property(color.RedKey);
+        byte? white = p.TryGetNestedInt(colorProperty, "white") is { } colorWhite ? ClampByte(colorWhite)
+            : p.GetInt("white_brightness") is { } topLevelWhite ? ClampByte(topLevelWhite)
+            : null;
+        byte? warmWhite = p.TryGetNestedInt(colorProperty, "warm_white") is { } warm ? ClampByte(warm) : null;
+        byte? coldWhite = p.TryGetNestedInt(colorProperty, "cold_white") is { } cold ? ClampByte(cold) : null;
+        var reportedColorMode = d.ColorMode is { } mode ? p.GetString(mode.StateKey) : p.GetString("color_mode");
+
+        return Zigbee2MqttColor.FromState(colorState, reportedColorMode, white, warmWhite, coldWhite);
     }
 
     private static SwitchDevice ParseSwitch(
@@ -346,23 +351,7 @@ public static class Zigbee2MqttStateParser
         DiscoveredSirenDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
     {
         if (d.WarningComposite)
-        {
-            var warningPayload = p.TryGet(d.WarningWrapperKey, out var warningEl) && warningEl.ValueKind == JsonValueKind.Object
-                ? new VendorPayload(warningEl)
-                : default;
-            var mode = warningPayload.GetString("mode");
-            var isOnW = mode != null && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase);
-            var toneW = d.Tone is { } && mode != null
-                        && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase)
-                ? mode
-                : null;
-            var volumeW = d.Volume is { } volW ? Zigbee2MqttSirenWarning.WarningLevelToPercent(warningPayload.GetString(volW.StateKey)) : null;
-            var strobeW = d.Strobe is { } strobeFeature ? warningPayload.GetToggle(strobeFeature.StateKey) : null;
-            var durationW = d.Duration is { } durW ? (int?)warningPayload.GetDouble(durW.StateKey) : null;
-
-            return new SirenDevice(id, sourceId, friendlyName, online, ts, isOnW, toneW, volumeW, durationW,
-                MapUnmappedOrNull(d.UnmappedProperties, p), Strobe: strobeW);
-        }
+            return ParseWarningSiren(d, id, sourceId, friendlyName, p, online, ts);
 
         var isOn = p.GetToggle(d.IsOn.StateKey) ?? false;
         var tone = d.Tone is { } tone_ ? p.GetString(tone_.StateKey) : null;
@@ -372,6 +361,26 @@ public static class Zigbee2MqttStateParser
 
         return new SirenDevice(id, sourceId, friendlyName, online, ts, isOn, tone, volume, duration,
             MapUnmappedOrNull(d.UnmappedProperties, p), Strobe: strobe);
+    }
+
+    private static SirenDevice ParseWarningSiren(
+        DiscoveredSirenDevice d, Guid id, string sourceId, string friendlyName, VendorPayload p, bool online, DateTimeOffset? ts)
+    {
+        var warningPayload = p.TryGet(d.WarningWrapperKey, out var warningEl) && warningEl.ValueKind == JsonValueKind.Object
+            ? new VendorPayload(warningEl)
+            : default;
+        var mode = warningPayload.GetString("mode");
+        var isOnW = mode != null && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase);
+        var toneW = d.Tone is { } && mode != null
+                    && !string.Equals(mode, Zigbee2MqttSirenWarning.WarningModeStop, StringComparison.OrdinalIgnoreCase)
+            ? mode
+            : null;
+        var volumeW = d.Volume is { } volW ? Zigbee2MqttSirenWarning.WarningLevelToPercent(warningPayload.GetString(volW.StateKey)) : null;
+        var strobeW = d.Strobe is { } strobeFeature ? warningPayload.GetToggle(strobeFeature.StateKey) : null;
+        var durationW = d.Duration is { } durW ? (int?)warningPayload.GetDouble(durW.StateKey) : null;
+
+        return new SirenDevice(id, sourceId, friendlyName, online, ts, isOnW, toneW, volumeW, durationW,
+            MapUnmappedOrNull(d.UnmappedProperties, p), Strobe: strobeW);
     }
 
     private static HumidifierDevice ParseHumidifier(

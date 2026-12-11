@@ -56,6 +56,27 @@ public sealed class DiscordSendMessageBlockTests
     }
 
     [Theory]
+    [InlineData("")]
+    [InlineData("not-a-guid")]
+    public async Task Refuses_an_instance_id_that_is_not_a_guid(string instanceId)
+    {
+        var handler = new CapturingHandler();
+        var (context, _) = MakeContext(
+            Guid.NewGuid(),
+            config: new Dictionary<string, string> { ["WebhookUrl"] = WebhookUrl },
+            handler: handler);
+
+        var result = await new DiscordSendMessageBlock().ExecuteAsync(
+            new Dictionary<string, object?> { ["InstanceId"] = instanceId, ["Content"] = "Hello" },
+            context,
+            CancellationToken.None);
+
+        result["Success"].Should().Be(false);
+        ((string?)result["Error"]).Should().Contain("InstanceId");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(null, true)]
     [InlineData(false, true)]
     [InlineData(true, false)]

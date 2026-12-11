@@ -157,41 +157,45 @@ public sealed partial class RtspCameraPlugin
         var token = cts.Token;
         var aim = _aim;
 
-        _ = Task.Run(async () =>
-        {
-            PtzStatus? previous = null;
-            for (var poll = 0; poll < PtzFollowLimit && !token.IsCancellationRequested; poll++)
-            {
-                try
-                {
-                    await Delay(PtzFollowInterval, token).ConfigureAwait(false);
-                    var status = await ptz.GetStatusAsync(token).ConfigureAwait(false);
-                    _ptzStatus = status;
-                    await PublishCanonicalAsync(token).ConfigureAwait(false);
-
-                    var stopped = poll > 0 && (status.Moving is { } moving
-                        ? !moving
-                        : previous is not null && (previous.X, previous.Y) == (status.X, status.Y));
-                    if (stopped)
-                    {
-                        Interlocked.CompareExchange(ref _aim, null, aim);
-                        return;
-                    }
-
-                    previous = status;
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    LogMoveFollowStopped(_host.Logger, ex.Message);
-                    return;
-                }
-            }
-        }, CancellationToken.None);
+        _ = Task.Run(() => FollowMoveAsync(ptz, aim, token), CancellationToken.None);
     }
+
+    private async Task FollowMoveAsync(OnvifPtzClient ptz, Aim? aim, CancellationToken token)
+    {
+        PtzStatus? previous = null;
+        for (var poll = 0; poll < PtzFollowLimit && !token.IsCancellationRequested; poll++)
+        {
+            try
+            {
+                await Delay(PtzFollowInterval, token).ConfigureAwait(false);
+                var status = await ptz.GetStatusAsync(token).ConfigureAwait(false);
+                _ptzStatus = status;
+                await PublishCanonicalAsync(token).ConfigureAwait(false);
+
+                if (poll > 0 && HasStopped(status, previous))
+                {
+                    Interlocked.CompareExchange(ref _aim, null, aim);
+                    return;
+                }
+
+                previous = status;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                LogMoveFollowStopped(_host.Logger, ex.Message);
+                return;
+            }
+        }
+    }
+
+    private static bool HasStopped(PtzStatus status, PtzStatus? previous) =>
+        status.Moving is { } moving
+            ? !moving
+            : previous is not null && (previous.X, previous.Y) == (status.X, status.Y);
 
     private void StopFollowingMove() => Interlocked.Exchange(ref _followCts, null)?.Cancel();
 

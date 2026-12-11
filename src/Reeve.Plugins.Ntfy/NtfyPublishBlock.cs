@@ -10,30 +10,10 @@ public sealed class NtfyPublishBlock : IWorkflowBlockPlugin
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(
         IReadOnlyDictionary<string, object?> inputs, WorkflowBlockContext context, CancellationToken cancellationToken)
     {
-        if (TextInputs.FirstOrDefault(name => inputs.GetValueOrDefault(name) is not (null or string)) is { } notText)
-            return Result(NtfyPublishResult.Failed($"{notText} must be text."));
+        if (!TryReadRequest(inputs, out var request, out var inputError))
+            return Result(NtfyPublishResult.Failed(inputError!));
 
-        if (Text(inputs, "InstanceId") is not { } instanceText || !Guid.TryParse(instanceText, out var instanceId))
-            return Result(NtfyPublishResult.Failed("InstanceId is required and must be the id of an ntfy plugin instance."));
-
-        if (Text(inputs, MessageKey) is not { } message)
-            return Result(NtfyPublishResult.Failed("Message is required."));
-
-        inputs.TryGetValue("Priority", out var priorityInput);
-        if (!NtfyPriority.TryParse(priorityInput, out var priority))
-            return Result(NtfyPublishResult.Failed("Priority must be 1–5 or one of min, low, default, high, urgent."));
-
-        if (!TryTags(inputs.GetValueOrDefault("Tags"), out var tags))
-            return Result(NtfyPublishResult.Failed("Tags must be text: comma-separated tags."));
-
-        var topicOverride = Text(inputs, "Topic");
-        if (topicOverride is not null && !NtfySettings.IsValidTopic(topicOverride))
-            return Result(NtfyPublishResult.Failed("Topic may contain only letters, digits, '-' and '_' (at most 64 characters)."));
-
-        var click = Text(inputs, "ClickUrl");
-        if (click is not null && !(Uri.TryCreate(click, UriKind.Absolute, out var clickUri)
-                                   && (clickUri.Scheme == Uri.UriSchemeHttps || clickUri.Scheme == Uri.UriSchemeHttp)))
-            return Result(NtfyPublishResult.Failed("ClickUrl must be an absolute http:// or https:// URL."));
+        var instanceId = request.InstanceId;
 
         var settingsAccess = context.HostServices?.TryGet<ISettingsStoreAccess>();
         if (settingsAccess is null)
@@ -62,16 +42,77 @@ public sealed class NtfyPublishBlock : IWorkflowBlockPlugin
             return Result(NtfyPublishResult.Failed($"ntfy instance '{instanceId}' is not configured correctly: {error}"));
 
         var ntfyMessage = new NtfyMessage(
-            topicOverride ?? settings!.Topic,
-            message,
+            request.TopicOverride ?? settings!.Topic,
+            request.Message,
             Text(inputs, "Title"),
-            priority,
-            tags,
-            click);
+            request.Priority,
+            request.Tags,
+            request.Click);
 
         using var client = NtfyPublisher.CreateClient(egress);
         return Result(await NtfyPublisher.PublishAsync(client, settings!, ntfyMessage, cancellationToken).ConfigureAwait(false));
     }
+
+    private sealed record PublishRequest(
+        Guid InstanceId, string Message, int? Priority, IReadOnlyList<string>? Tags, string? TopicOverride, string? Click);
+
+    private static bool TryReadRequest(IReadOnlyDictionary<string, object?> inputs, out PublishRequest request, out string? error)
+    {
+        request = null!;
+
+        if (TextInputs.FirstOrDefault(name => inputs.GetValueOrDefault(name) is not (null or string)) is { } notText)
+        {
+            error = $"{notText} must be text.";
+            return false;
+        }
+
+        if (Text(inputs, "InstanceId") is not { } instanceText || !Guid.TryParse(instanceText, out var instanceId))
+        {
+            error = "InstanceId is required and must be the id of an ntfy plugin instance.";
+            return false;
+        }
+
+        if (Text(inputs, MessageKey) is not { } message)
+        {
+            error = "Message is required.";
+            return false;
+        }
+
+        inputs.TryGetValue("Priority", out var priorityInput);
+        if (!NtfyPriority.TryParse(priorityInput, out var priority))
+        {
+            error = "Priority must be 1–5 or one of min, low, default, high, urgent.";
+            return false;
+        }
+
+        if (!TryTags(inputs.GetValueOrDefault("Tags"), out var tags))
+        {
+            error = "Tags must be text: comma-separated tags.";
+            return false;
+        }
+
+        var topicOverride = Text(inputs, "Topic");
+        if (topicOverride is not null && !NtfySettings.IsValidTopic(topicOverride))
+        {
+            error = "Topic may contain only letters, digits, '-' and '_' (at most 64 characters).";
+            return false;
+        }
+
+        var click = Text(inputs, "ClickUrl");
+        if (click is not null && !IsHttpUrl(click))
+        {
+            error = "ClickUrl must be an absolute http:// or https:// URL.";
+            return false;
+        }
+
+        request = new PublishRequest(instanceId, message, priority, tags, topicOverride, click);
+        error = null;
+        return true;
+    }
+
+    private static bool IsHttpUrl(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private static readonly string[] TextInputs = ["InstanceId", MessageKey, "Title", "Topic", "ClickUrl"];
 
