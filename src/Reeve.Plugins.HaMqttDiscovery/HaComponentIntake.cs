@@ -37,7 +37,7 @@ internal sealed partial class HaComponentIntake(
     {
         try
         {
-            await channelNumbers.SaveForFlushedDeviceAsync(deviceId, cancellationToken);
+            await channelNumbers.SaveForFlushedDeviceAsync(deviceId, IsBuilt, cancellationToken);
         }
         finally
         {
@@ -97,7 +97,7 @@ internal sealed partial class HaComponentIntake(
         if (!channelNumbers.HasUnsavedNumbers(deviceId)) return true;
         try
         {
-            await channelNumbers.PersistAsync(cancellationToken);
+            await channelNumbers.PersistAsync(IsBuilt, cancellationToken);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -199,7 +199,7 @@ internal sealed partial class HaComponentIntake(
     {
         try
         {
-            await channelNumbers.PersistAsync(cancellationToken);
+            await channelNumbers.PersistAsync(IsBuilt, cancellationToken);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -215,15 +215,12 @@ internal sealed partial class HaComponentIntake(
         }
     }
 
+    private bool IsBuilt(string deviceId) => ingest.Registry.TryGetDiscoveredDevice(deviceId, out _);
+
     private void RefuseRenumberedDevices()
     {
         foreach (var deviceId in channelNumbers.TakeRenumberedToRefuse())
         {
-            if (!ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
-            {
-                channelNumbers.ClearRenumbered(deviceId);
-                continue;
-            }
             ingest.Registry.Remove(deviceId);
             ingest.DeviceStates.TryRemove(deviceId, out _);
             LogRenumberedDeviceRefused(_logger, instanceId, HaLogText.Safe(deviceId));

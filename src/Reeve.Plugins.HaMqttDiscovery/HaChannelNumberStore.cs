@@ -42,8 +42,6 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
 
     public void ForgetRenumbered() => _renumbered.Clear();
 
-    public void ClearRenumbered(string deviceId) => _renumbered.TryRemove(deviceId, out _);
-
     public bool HasUnsavedNumbers(string deviceId)
     {
         if (settingsStore is null) return false;
@@ -51,7 +49,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         return Numbers.ForDevice(deviceId).Any(pair => !saved.TryGetValue(pair.Key, out var number) || number != pair.Value);
     }
 
-    public async Task SaveForFlushedDeviceAsync(string deviceId, CancellationToken ct)
+    public async Task SaveForFlushedDeviceAsync(string deviceId, Func<string, bool> isBuilt, CancellationToken ct)
     {
         if (!HasUnsavedNumbers(deviceId))
         {
@@ -60,7 +58,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         }
         try
         {
-            await PersistAsync(ct);
+            await PersistAsync(isBuilt, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -70,7 +68,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
         StopAwaitingSave(deviceId);
     }
 
-    public async Task PersistAsync(CancellationToken ct)
+    public async Task PersistAsync(Func<string, bool> isBuilt, CancellationToken ct)
     {
         if (settingsStore is null) return;
         await _persistLock.WaitAsync(ct);
@@ -79,7 +77,7 @@ internal sealed partial class HaChannelNumberStore(Guid instanceId, ISettingsSto
             var storedJson = await settingsStore.WithSettingsStoreAsync(
                 (store, token) => store.GetValueAsync(instanceId.ToString("N"), ChannelMapSettingKey, HaJson.Default.String, token), ct);
             var storedMap = HaChannelNumberMap.Deserialize(storedJson);
-            foreach (var deviceId in Numbers.MergeFrom(storedMap))
+            foreach (var deviceId in Numbers.MergeFrom(storedMap).Where(isBuilt))
             {
                 _renumbered.TryAdd(deviceId, false);
                 StopAwaitingSave(deviceId);
