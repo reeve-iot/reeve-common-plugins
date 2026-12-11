@@ -91,12 +91,7 @@ public sealed class MideaAcConfig
 
         if (raw.Contains(':', StringComparison.Ordinal))
         {
-            if (IPAddress.TryParse(raw, out var v6) && v6.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
-            {
-                return v6;
-            }
-
-            throw new ArgumentException($"DeviceIp '{raw}' is not a valid IPv6 address.");
+            return ParseIpv6(raw);
         }
 
         var parts = raw.Split('.');
@@ -109,38 +104,51 @@ public sealed class MideaAcConfig
         var octets = new byte[4];
         for (var i = 0; i < 4; i++)
         {
-            var part = parts[i];
-
-            if (part.Length is 0 or > 3)
-            {
-                throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {i + 1} is malformed.");
-            }
-
-            if (part.Length > 1 && part[0] == '0')
-            {
-                throw new ArgumentException(
-                    $"DeviceIp '{raw}' is not a valid IP address — octet {i + 1} has a leading zero, " +
-                    "which some parsers read as octal. Write it without padding (e.g. 192.0.2.33).");
-            }
-
-            foreach (var c in part)
-            {
-                if (c is < '0' or > '9')
-                {
-                    throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {i + 1} is not numeric.");
-                }
-            }
-
-            var value = int.Parse(part, CultureInfo.InvariantCulture);
-            if (value > 255)
-            {
-                throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {i + 1} is out of range (0-255).");
-            }
-
-            octets[i] = (byte)value;
+            octets[i] = ParseOctet(raw, parts[i], i + 1);
         }
 
         return new IPAddress(octets);
+    }
+
+    private static IPAddress ParseIpv6(string raw)
+    {
+        if (IPAddress.TryParse(raw, out var v6) && v6.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            return v6;
+        }
+
+        throw new ArgumentException($"DeviceIp '{raw}' is not a valid IPv6 address.");
+    }
+
+    private static byte ParseOctet(string raw, string part, int position)
+    {
+        if (part.Length is 0 or > 3)
+        {
+            throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {position} is malformed.");
+        }
+
+        if (part.Length > 1 && part[0] == '0')
+        {
+            throw new ArgumentException(
+                $"DeviceIp '{raw}' is not a valid IP address — octet {position} has a leading zero, " +
+                "which some parsers read as octal. Write it without padding (e.g. 192.0.2.33).");
+        }
+
+        foreach (var c in part)
+        {
+            if (c is < '0' or > '9')
+            {
+                throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {position} is not numeric.");
+            }
+        }
+
+        var value = int.Parse(part, CultureInfo.InvariantCulture);
+        if (value > 255)
+        {
+            throw new ArgumentException($"DeviceIp '{raw}' is not a valid IP address — octet {position} is out of range (0-255).");
+        }
+
+        return (byte)value;
     }
 
     private static int ParsePort(string? raw)

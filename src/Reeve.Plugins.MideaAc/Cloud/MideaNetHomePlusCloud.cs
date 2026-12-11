@@ -94,25 +94,10 @@ internal sealed partial class MideaNetHomePlusCloud : IMideaCloudClient
 
             foreach (var entry in list.EnumerateArray())
             {
-                if (!string.Equals(StringOrNull(entry, "udpId"), udpid, StringComparison.OrdinalIgnoreCase))
+                if (TryReadToken(entry, udpid, littleEndian) is { } token)
                 {
-                    continue;
+                    found.Add(token);
                 }
-
-                var token = StringOrNull(entry, "token");
-                var key = StringOrNull(entry, "key");
-
-                if (token is null || key is null)
-                {
-                    continue;
-                }
-
-                found.Add(new MideaCloudToken
-                {
-                    Token = token.ToLowerInvariant(),
-                    Key = key.ToLowerInvariant(),
-                    FromLittleEndianUdpid = littleEndian,
-                });
             }
         }
 
@@ -126,6 +111,29 @@ internal sealed partial class MideaNetHomePlusCloud : IMideaCloudClient
 
         LogCredentialsReturned(logger, deviceId);
         return found;
+    }
+
+    private static MideaCloudToken? TryReadToken(JsonElement entry, string udpid, bool littleEndian)
+    {
+        if (!string.Equals(StringOrNull(entry, "udpId"), udpid, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var token = StringOrNull(entry, "token");
+        var key = StringOrNull(entry, "key");
+
+        if (token is null || key is null)
+        {
+            return null;
+        }
+
+        return new MideaCloudToken
+        {
+            Token = token.ToLowerInvariant(),
+            Key = key.ToLowerInvariant(),
+            FromLittleEndianUdpid = littleEndian,
+        };
     }
 
     private async Task LoginAsync(CancellationToken cancellationToken)

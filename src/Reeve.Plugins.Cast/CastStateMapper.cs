@@ -13,16 +13,8 @@ internal static class CastStateMapper
         string receiverJson,
         string? mediaStatusJson)
     {
-        JsonElement receiver;
-        try
-        {
-            using var doc = JsonDocument.Parse(receiverJson);
-            receiver = doc.RootElement.Clone();
-        }
-        catch (JsonException)
-        {
+        if (!TryParseReceiver(receiverJson, out var receiver))
             return null;
-        }
 
         var status = receiver.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.Object
             ? s
@@ -39,79 +31,128 @@ internal static class CastStateMapper
         var builder = CanonicalDeviceBuilder.MediaPlayer(id, sourceId, friendlyName).Online(true);
         var unmapped = new List<CanonicalUnmappedProperty>();
 
-        if (status.ValueKind == JsonValueKind.Object
-            && status.TryGetProperty("volume", out var vol)
-            && vol.ValueKind == JsonValueKind.Object)
-        {
-            if (vol.TryGetProperty("level", out var lvl) && lvl.ValueKind == JsonValueKind.Number)
-                builder.WithVolumePercent((int)Math.Round(lvl.GetDouble() * 100, MidpointRounding.AwayFromZero));
-
-            if (vol.TryGetProperty("muted", out var muted)
-                && muted.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                builder.WithIsMuted(muted.GetBoolean());
-        }
-
-        if (runningApp is { } app)
-        {
-            var appId = app.TryGetProperty("appId", out var aid) ? aid.GetString() : null;
-            var display = app.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
-            builder.WithSource(display ?? appId);
-
-            AddUnmapped(unmapped, "appId", app, "appId");
-            AddUnmapped(unmapped, "transportId", app, "transportId");
-            AddUnmapped(unmapped, "sessionId", app, "sessionId");
-        }
-
-        string? playerState = null;
-        if (mediaStatusJson is not null)
-        {
-            try
-            {
-                using var md = JsonDocument.Parse(mediaStatusJson);
-                var arr = md.RootElement.TryGetProperty("status", out var ms)
-                    && ms.ValueKind == JsonValueKind.Array
-                    && ms.GetArrayLength() > 0
-                        ? ms[0]
-                        : (JsonElement?)null;
-
-                if (arr is { } entry)
-                {
-                    playerState = entry.TryGetProperty("playerState", out var psv) ? psv.GetString() : null;
-
-                    if (entry.TryGetProperty("currentTime", out var ct) && ct.ValueKind == JsonValueKind.Number)
-                        builder.WithPosition(ct.GetDouble());
-
-                    if (entry.TryGetProperty("media", out var m) && m.ValueKind == JsonValueKind.Object)
-                    {
-                        if (m.TryGetProperty("duration", out var dur) && dur.ValueKind == JsonValueKind.Number)
-                            builder.WithDuration(dur.GetDouble());
-
-                        if (m.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object)
-                        {
-                            builder.WithMediaTitle(
-                                meta.TryGetProperty("title", out var t) ? t.GetString() : null);
-                            builder.WithMediaArtist(
-                                (meta.TryGetProperty("artist", out var ar) ? ar.GetString() : null)
-                                ?? (meta.TryGetProperty("subtitle", out var sub) ? sub.GetString() : null));
-                        }
-
-                        AddUnmapped(unmapped, "contentId", m, "contentId");
-                        AddUnmapped(unmapped, "contentType", m, "contentType");
-                        AddUnmapped(unmapped, "streamType", m, "streamType");
-                    }
-
-                    AddUnmapped(unmapped, "mediaSessionId", entry, "mediaSessionId");
-                    AddUnmapped(unmapped, "idleReason", entry, "idleReason");
-                }
-            }
-            catch (JsonException)
-            {
-            }
-        }
+        ApplyVolume(builder, status);
+        ApplyRunningApp(builder, unmapped, runningApp);
+        var playerState = ApplyMediaStatus(builder, unmapped, mediaStatusJson);
 
         builder.WithState(MapState(runningApp, playerState));
         builder.AddUnmapped(unmapped);
         return builder.Build();
+    }
+
+    private static bool TryParseReceiver(string receiverJson, out JsonElement receiver)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(receiverJson);
+            receiver = doc.RootElement.Clone();
+            return true;
+        }
+        catch (JsonException)
+        {
+            receiver = default;
+            return false;
+        }
+    }
+
+    private static bool TryGetOfKind(JsonElement parent, string name, JsonValueKind kind, out JsonElement value) =>
+        parent.TryGetProperty(name, out value) && value.ValueKind == kind;
+
+    private static void ApplyVolume(MediaPlayerDeviceBuilder builder, JsonElement status)
+    {
+        if (status.ValueKind != JsonValueKind.Object
+            || !TryGetOfKind(status, "volume", JsonValueKind.Object, out var vol))
+            return;
+
+        if (TryGetOfKind(vol, "level", JsonValueKind.Number, out var lvl))
+            builder.WithVolumePercent((int)Math.Round(lvl.GetDouble() * 100, MidpointRounding.AwayFromZero));
+
+        if (vol.TryGetProperty("muted", out var muted)
+            && muted.ValueKind is JsonValueKind.True or JsonValueKind.False)
+            builder.WithIsMuted(muted.GetBoolean());
+    }
+
+    private static void ApplyRunningApp(
+        MediaPlayerDeviceBuilder builder,
+        List<CanonicalUnmappedProperty> unmapped,
+        JsonElement? runningApp)
+    {
+        if (runningApp is not { } app)
+            return;
+
+        var appId = app.TryGetProperty("appId", out var aid) ? aid.GetString() : null;
+        var display = app.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
+        builder.WithSource(display ?? appId);
+
+        AddUnmapped(unmapped, "appId", app, "appId");
+        AddUnmapped(unmapped, "transportId", app, "transportId");
+        AddUnmapped(unmapped, "sessionId", app, "sessionId");
+    }
+
+    private static string? ApplyMediaStatus(
+        MediaPlayerDeviceBuilder builder,
+        List<CanonicalUnmappedProperty> unmapped,
+        string? mediaStatusJson)
+    {
+        if (mediaStatusJson is null)
+            return null;
+
+        try
+        {
+            using var md = JsonDocument.Parse(mediaStatusJson);
+            var entry = FirstMediaEntry(md.RootElement);
+            return entry is { } e ? ApplyMediaEntry(builder, unmapped, e) : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static JsonElement? FirstMediaEntry(JsonElement root) =>
+        root.TryGetProperty("status", out var ms)
+        && ms.ValueKind == JsonValueKind.Array
+        && ms.GetArrayLength() > 0
+            ? ms[0]
+            : null;
+
+    private static string? ApplyMediaEntry(
+        MediaPlayerDeviceBuilder builder,
+        List<CanonicalUnmappedProperty> unmapped,
+        JsonElement entry)
+    {
+        var playerState = entry.TryGetProperty("playerState", out var psv) ? psv.GetString() : null;
+
+        if (TryGetOfKind(entry, "currentTime", JsonValueKind.Number, out var ct))
+            builder.WithPosition(ct.GetDouble());
+
+        if (TryGetOfKind(entry, "media", JsonValueKind.Object, out var m))
+            ApplyMedia(builder, unmapped, m);
+
+        AddUnmapped(unmapped, "mediaSessionId", entry, "mediaSessionId");
+        AddUnmapped(unmapped, "idleReason", entry, "idleReason");
+        return playerState;
+    }
+
+    private static void ApplyMedia(
+        MediaPlayerDeviceBuilder builder,
+        List<CanonicalUnmappedProperty> unmapped,
+        JsonElement media)
+    {
+        if (TryGetOfKind(media, "duration", JsonValueKind.Number, out var dur))
+            builder.WithDuration(dur.GetDouble());
+
+        if (TryGetOfKind(media, "metadata", JsonValueKind.Object, out var meta))
+        {
+            builder.WithMediaTitle(meta.TryGetProperty("title", out var t) ? t.GetString() : null);
+            builder.WithMediaArtist(
+                (meta.TryGetProperty("artist", out var ar) ? ar.GetString() : null)
+                ?? (meta.TryGetProperty("subtitle", out var sub) ? sub.GetString() : null));
+        }
+
+        AddUnmapped(unmapped, "contentId", media, "contentId");
+        AddUnmapped(unmapped, "contentType", media, "contentType");
+        AddUnmapped(unmapped, "streamType", media, "streamType");
     }
 
     private static string MapState(JsonElement? runningApp, string? playerState)

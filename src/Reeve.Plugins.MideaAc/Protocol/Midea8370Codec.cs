@@ -124,28 +124,8 @@ internal static class Midea8370Codec
 
         if (IsEncrypted(messageType))
         {
-            if (body.Length < SignatureLength + 16)
+            if (!TryDecryptBody(header, body, sessionKey, out plaintext, out error))
             {
-                error = $"Encrypted envelope body is {body.Length} bytes, too short to hold a signature and a block.";
-                return Midea8370DecodeStatus.Invalid;
-            }
-
-            var ciphertext = body[..^SignatureLength];
-            var signature = body[^SignatureLength..];
-
-            try
-            {
-                plaintext = MideaSecurity.DecryptSession(sessionKey, ciphertext);
-            }
-            catch (Exception ex) when (ex is CryptographicException or ArgumentException)
-            {
-                error = $"Envelope body could not be decrypted: {ex.Message}";
-                return Midea8370DecodeStatus.Invalid;
-            }
-
-            if (!CryptographicOperations.FixedTimeEquals(SignatureOf(header, plaintext), signature))
-            {
-                error = "Envelope signature does not verify.";
                 return Midea8370DecodeStatus.Invalid;
             }
         }
@@ -167,6 +147,44 @@ internal static class Midea8370Codec
         message = new Midea8370Message(messageType, correlation, payload);
         consumed = total;
         return Midea8370DecodeStatus.Ok;
+    }
+
+    private static bool TryDecryptBody(
+        ReadOnlySpan<byte> header,
+        ReadOnlySpan<byte> body,
+        ReadOnlySpan<byte> sessionKey,
+        out byte[] plaintext,
+        out string? error)
+    {
+        plaintext = [];
+
+        if (body.Length < SignatureLength + 16)
+        {
+            error = $"Encrypted envelope body is {body.Length} bytes, too short to hold a signature and a block.";
+            return false;
+        }
+
+        var ciphertext = body[..^SignatureLength];
+        var signature = body[^SignatureLength..];
+
+        try
+        {
+            plaintext = MideaSecurity.DecryptSession(sessionKey, ciphertext);
+        }
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
+        {
+            error = $"Envelope body could not be decrypted: {ex.Message}";
+            return false;
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(SignatureOf(header, plaintext), signature))
+        {
+            error = "Envelope signature does not verify.";
+            return false;
+        }
+
+        error = null;
+        return true;
     }
 
     private static bool IsEncrypted(byte messageType) =>

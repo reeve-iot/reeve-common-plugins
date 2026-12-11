@@ -43,8 +43,55 @@ internal static class MideaDiscoveryProtocol
     {
         device = null;
 
-        int version;
-        ReadOnlySpan<byte> body;
+        if (!TryExtractBody(reply, out var version, out var body, out error))
+        {
+            return false;
+        }
+
+        if (!TryReadDeviceId(body, out var deviceId, out error))
+        {
+            return false;
+        }
+
+        if (!TryDecryptSection(body, out var plain, out error))
+        {
+            return false;
+        }
+
+        if (!TryReadSsid(plain, out var ssid, out var deviceType, out error))
+        {
+            return false;
+        }
+
+        var addressBytes = new byte[4];
+        for (var i = 0; i < 4; i++)
+        {
+            addressBytes[i] = plain[3 - i];
+        }
+
+        device = new MideaDiscoveredDevice
+        {
+            DeviceId = deviceId,
+            DeviceType = deviceType,
+            ProtocolVersion = version,
+            ReportedAddress = new IPAddress(addressBytes),
+            Port = plain[4] | (plain[5] << 8),
+            SerialNumber = Encoding.ASCII.GetString(plain, 8, 32),
+            Ssid = ssid,
+        };
+
+        error = null;
+        return true;
+    }
+
+    private static bool TryExtractBody(
+        ReadOnlySpan<byte> reply,
+        out int version,
+        out ReadOnlySpan<byte> body,
+        out string? error)
+    {
+        version = 0;
+        body = default;
 
         if (reply.Length >= 2 && reply[0] == 0x83 && reply[1] == 0x70)
         {
@@ -82,7 +129,13 @@ internal static class MideaDiscoveryProtocol
             return false;
         }
 
-        var deviceId = 0UL;
+        error = null;
+        return true;
+    }
+
+    private static bool TryReadDeviceId(ReadOnlySpan<byte> body, out ulong deviceId, out string? error)
+    {
+        deviceId = 0UL;
         for (var i = DeviceIdLength - 1; i >= 0; i--)
         {
             deviceId = (deviceId << 8) | body[DeviceIdOffset + i];
@@ -94,6 +147,14 @@ internal static class MideaDiscoveryProtocol
             return false;
         }
 
+        error = null;
+        return true;
+    }
+
+    private static bool TryDecryptSection(ReadOnlySpan<byte> body, out byte[] plain, out string? error)
+    {
+        plain = [];
+
         var encrypted = body[EncryptedSectionOffset..^ReplyTrailerLength];
         if (encrypted.Length == 0 || encrypted.Length % 16 != 0)
         {
@@ -101,7 +162,6 @@ internal static class MideaDiscoveryProtocol
             return false;
         }
 
-        byte[] plain;
         try
         {
             plain = MideaSecurity.DecryptCommandBody(encrypted);
@@ -118,6 +178,15 @@ internal static class MideaDiscoveryProtocol
             return false;
         }
 
+        error = null;
+        return true;
+    }
+
+    private static bool TryReadSsid(byte[] plain, out string ssid, out byte deviceType, out string? error)
+    {
+        ssid = string.Empty;
+        deviceType = 0;
+
         var nameLength = plain[40];
         if (nameLength == 0 || 41 + nameLength > plain.Length)
         {
@@ -127,31 +196,14 @@ internal static class MideaDiscoveryProtocol
 
         // The SSID is whatever the replying host put there; it reaches the log and the health text, so control
         // characters (CR/LF forging log lines, terminal escapes) are replaced first.
-        var ssid = Printable(Encoding.ASCII.GetString(plain, 41, nameLength));
+        ssid = Printable(Encoding.ASCII.GetString(plain, 41, nameLength));
 
         var segments = ssid.Split('_');
-        if (segments.Length < 2 || !byte.TryParse(segments[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var deviceType))
+        if (segments.Length < 2 || !byte.TryParse(segments[1], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out deviceType))
         {
             error = $"Cannot read an appliance type out of SSID '{ssid}' (expected a form like 'net_ac_EEFF').";
             return false;
         }
-
-        var addressBytes = new byte[4];
-        for (var i = 0; i < 4; i++)
-        {
-            addressBytes[i] = plain[3 - i];
-        }
-
-        device = new MideaDiscoveredDevice
-        {
-            DeviceId = deviceId,
-            DeviceType = deviceType,
-            ProtocolVersion = version,
-            ReportedAddress = new IPAddress(addressBytes),
-            Port = plain[4] | (plain[5] << 8),
-            SerialNumber = Encoding.ASCII.GetString(plain, 8, 32),
-            Ssid = ssid,
-        };
 
         error = null;
         return true;
