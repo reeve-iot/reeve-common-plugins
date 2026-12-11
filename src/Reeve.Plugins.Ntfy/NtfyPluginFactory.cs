@@ -128,26 +128,41 @@ public sealed class NtfyPluginFactory : IPluginFactory, IConfigFlowFactory
         var savedServer = Text(prior.GetValueOrDefault(NtfySettings.ServerUrlKey)) ?? NtfySettings.DefaultServerUrl;
         var newServer = entered.TryGetValue(NtfySettings.ServerUrlKey, out var server) && !SameServer(server, savedServer);
 
+        ClearSupersededCredentials(stored, entered, newToken, newPassword, newServer);
+
+        var effective = BuildEffective(stored, prior, newPassword);
+
+        var probe = newToken || newPassword || newServer;
+        if (!probe)
+            foreach (var key in CredentialKeys)
+                effective.Remove(key);
+        return new Plan(effective, stored, probe);
+    }
+
+    private static readonly string[] CredentialKeys = [NtfySettings.AccessTokenKey, NtfySettings.UsernameKey, NtfySettings.PasswordKey];
+
+    private static void ClearSupersededCredentials(
+        Dictionary<string, string> stored, Dictionary<string, string> entered, bool newToken, bool newPassword, bool newServer)
+    {
         if (newToken && !entered.ContainsKey(NtfySettings.UsernameKey) && !newPassword)
             (stored[NtfySettings.UsernameKey], stored[NtfySettings.PasswordKey]) = (string.Empty, string.Empty);
         else if (newPassword && !newToken)
             stored[NtfySettings.AccessTokenKey] = string.Empty;
         else if (newServer && !newToken && !newPassword)
-            foreach (var key in new[] { NtfySettings.AccessTokenKey, NtfySettings.UsernameKey, NtfySettings.PasswordKey })
+            foreach (var key in CredentialKeys)
                 stored[key] = string.Empty;
+    }
 
+    private static Dictionary<string, string> BuildEffective(
+        Dictionary<string, string> stored, IReadOnlyDictionary<string, object?> prior, bool newPassword)
+    {
         var effective = new Dictionary<string, string>(stored, StringComparer.Ordinal);
         foreach (var key in new[] { NtfySettings.ServerUrlKey, NtfySettings.TopicKey })
             if (!effective.ContainsKey(key) && Text(prior.GetValueOrDefault(key)) is { } kept)
                 effective[key] = kept;
         if (newPassword && !effective.ContainsKey(NtfySettings.UsernameKey) && Text(prior.GetValueOrDefault(NtfySettings.UsernameKey)) is { } username)
             effective[NtfySettings.UsernameKey] = username;
-
-        var probe = newToken || newPassword || newServer;
-        if (!probe)
-            foreach (var key in new[] { NtfySettings.AccessTokenKey, NtfySettings.UsernameKey, NtfySettings.PasswordKey })
-                effective.Remove(key);
-        return new Plan(effective, stored, probe);
+        return effective;
     }
 
     private static bool SameServer(string entered, string saved) =>

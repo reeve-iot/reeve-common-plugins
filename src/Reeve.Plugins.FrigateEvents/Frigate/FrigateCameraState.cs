@@ -24,30 +24,7 @@ public sealed class FrigateCameraState
         lock (_gate)
         {
             var current = _current;
-            var next = current;
-
-            if (topic == topics.Available)
-            {
-                next = Availability(value) is { } online ? current with { Online = online } : current;
-            }
-            else if (topic == topics.Motion)
-            {
-                next = OnOff(value) is { } motion ? current with { Motion = motion } : current;
-            }
-            else if (topic == topics.MotionState)
-            {
-                next = OnOff(value) is { } detection ? current with { MotionDetection = detection } : current;
-            }
-            else if (topic == topics.DetectState)
-            {
-                next = OnOff(value) is { } objects ? current with { ObjectDetection = objects } : current;
-            }
-            else if (topic == topics.MotionThresholdState)
-            {
-                next = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold)
-                    ? current with { MotionThreshold = threshold }
-                    : current;
-            }
+            var next = Next(current, topics, topic, value);
 
             if (next == current)
             {
@@ -57,6 +34,38 @@ public sealed class FrigateCameraState
             Volatile.Write(ref _current, next);
             return true;
         }
+    }
+
+    private static Snapshot Next(Snapshot current, FrigateTopics topics, string topic, string value)
+    {
+        if (topic == topics.Available)
+        {
+            return Availability(value) is { } online ? current with { Online = online } : current;
+        }
+
+        if (topic == topics.Motion)
+        {
+            return OnOff(value) is { } motion ? current with { Motion = motion } : current;
+        }
+
+        if (topic == topics.MotionState)
+        {
+            return OnOff(value) is { } detection ? current with { MotionDetection = detection } : current;
+        }
+
+        if (topic == topics.DetectState)
+        {
+            return OnOff(value) is { } objects ? current with { ObjectDetection = objects } : current;
+        }
+
+        if (topic == topics.MotionThresholdState)
+        {
+            return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var threshold)
+                ? current with { MotionThreshold = threshold }
+                : current;
+        }
+
+        return current;
     }
 
     private static bool? Availability(string value) => value.ToUpperInvariant() switch

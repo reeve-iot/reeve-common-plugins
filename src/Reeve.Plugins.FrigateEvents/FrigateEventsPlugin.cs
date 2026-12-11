@@ -226,45 +226,14 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
         try
         {
             if (_stopped) return false;
-            if (_emitLease is not null)
+            if (await ProbeEmitLeaseAsync(cancellationToken).ConfigureAwait(false) is { } stillOwned)
             {
-                try
-                {
-                    if (await _emitLease.IsStillOwnedAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        return !_stopped;
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _host.Logger.LogWarning("Lost the event lease while probing it: {Reason}", ex.Message);
-                }
-
-                await ReleaseLeaseAsync().ConfigureAwait(false);
+                return stillOwned;
             }
 
             if (_stopped) return false;
-            try
+            if (!await TryTakeEmitLeaseAsync(cancellationToken).ConfigureAwait(false))
             {
-                _emitLease = await _ownership.TryAcquireAsync(EventsResource, cancellationToken)
-                    .ConfigureAwait(false);
-                if (_stopped)
-                {
-                    await ReleaseLeaseAsync().ConfigureAwait(false);
-                    return false;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _host.Logger.LogWarning("Could not take the event lease: {Reason}", ex.Message);
                 return false;
             }
 
@@ -282,6 +251,58 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
         }
 
         return acquired;
+    }
+
+    private async Task<bool?> ProbeEmitLeaseAsync(CancellationToken cancellationToken)
+    {
+        if (_emitLease is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (await _emitLease.IsStillOwnedAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return !_stopped;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _host.Logger.LogWarning("Lost the event lease while probing it: {Reason}", ex.Message);
+        }
+
+        await ReleaseLeaseAsync().ConfigureAwait(false);
+        return null;
+    }
+
+    private async Task<bool> TryTakeEmitLeaseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            _emitLease = await _ownership!.TryAcquireAsync(EventsResource, cancellationToken)
+                .ConfigureAwait(false);
+            if (_stopped)
+            {
+                await ReleaseLeaseAsync().ConfigureAwait(false);
+                return false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _host.Logger.LogWarning("Could not take the event lease: {Reason}", ex.Message);
+            return false;
+        }
+
+        return true;
     }
 
     private async Task ReleaseLeaseAsync()

@@ -17,23 +17,7 @@ internal static class NutLineTokenizer
             var c = line[i++];
             if (inQuotes)
             {
-                if (c == '\\')
-                {
-                    if (i >= line.Length)
-                    {
-                        throw new NutProtocolException("Dangling backslash in upsd reply.");
-                    }
-
-                    current.Append(line[i++]);
-                }
-                else if (c == '"')
-                {
-                    inQuotes = false;
-                }
-                else
-                {
-                    current.Append(c);
-                }
+                inQuotes = ConsumeQuoted(c, line, ref i, current);
             }
             else if (c == '"')
             {
@@ -67,5 +51,27 @@ internal static class NutLineTokenizer
         }
 
         return tokens;
+    }
+
+    private static bool ConsumeQuoted(char c, string line, ref int i, StringBuilder current)
+    {
+        if (c == '\\')
+        {
+            if (i >= line.Length)
+            {
+                throw new NutProtocolException("Dangling backslash in upsd reply.");
+            }
+
+            current.Append(line[i++]);
+            return true;
+        }
+
+        if (c == '"')
+        {
+            return false;
+        }
+
+        current.Append(c);
+        return true;
     }
 }

@@ -24,17 +24,8 @@ internal sealed partial record NtfySettings(Uri ServerUri, string Topic, Authent
     {
         settings = null;
 
-        var serverUrl = Trimmed(read(ServerUrlKey)) ?? DefaultServerUrl;
-        if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var serverUri)
-            || (serverUri.Scheme != Uri.UriSchemeHttp && serverUri.Scheme != Uri.UriSchemeHttps))
+        if (!TryReadServerUri(Trimmed(read(ServerUrlKey)) ?? DefaultServerUrl, out var serverUri, out error))
         {
-            error = "Server URL must be an absolute http:// or https:// URL, e.g. https://ntfy.sh.";
-            return false;
-        }
-
-        if (!string.IsNullOrEmpty(serverUri.UserInfo) || !string.IsNullOrEmpty(serverUri.Query) || !string.IsNullOrEmpty(serverUri.Fragment))
-        {
-            error = "Server URL must not carry credentials, a query or a fragment. Put credentials in the token or username fields.";
             return false;
         }
 
@@ -55,42 +46,97 @@ internal sealed partial record NtfySettings(Uri ServerUri, string Topic, Authent
             return false;
         }
 
-        AuthenticationHeaderValue? authorization = null;
-        if (token is not null)
+        if (!TryBuildAuthorization(token, username, password, out var authorization, out error))
         {
-            if (username is not null || password is not null)
-            {
-                error = "Use either an access token or a username and password, not both.";
-                return false;
-            }
-
-            if (token.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
-            {
-                error = "An access token must be a single word, with no spaces or line breaks.";
-                return false;
-            }
-
-            authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
-        else if (username is not null || password is not null)
-        {
-            if (username is null || password is null)
-            {
-                error = "A username needs a password, and a password needs a username.";
-                return false;
-            }
-
-            if (username.Contains(':'))
-            {
-                error = "A username must not contain ':'.";
-                return false;
-            }
-
-            authorization = new AuthenticationHeaderValue(
-                "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}")));
+            return false;
         }
 
         settings = new NtfySettings(serverUri, topic!, authorization);
+        error = null;
+        return true;
+    }
+
+    private static bool TryReadServerUri(string serverUrl, out Uri serverUri, out string? error)
+    {
+        if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var parsed)
+            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps))
+        {
+            serverUri = null!;
+            error = "Server URL must be an absolute http:// or https:// URL, e.g. https://ntfy.sh.";
+            return false;
+        }
+
+        serverUri = parsed;
+        if (!string.IsNullOrEmpty(parsed.UserInfo) || !string.IsNullOrEmpty(parsed.Query) || !string.IsNullOrEmpty(parsed.Fragment))
+        {
+            error = "Server URL must not carry credentials, a query or a fragment. Put credentials in the token or username fields.";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    private static bool TryBuildAuthorization(
+        string? token, string? username, string? password, out AuthenticationHeaderValue? authorization, out string? error)
+    {
+        authorization = null;
+        error = null;
+
+        if (token is not null)
+        {
+            return TryBuildBearer(token, username, password, out authorization, out error);
+        }
+
+        if (username is not null || password is not null)
+        {
+            return TryBuildBasic(username, password, out authorization, out error);
+        }
+
+        return true;
+    }
+
+    private static bool TryBuildBearer(
+        string token, string? username, string? password, out AuthenticationHeaderValue? authorization, out string? error)
+    {
+        authorization = null;
+
+        if (username is not null || password is not null)
+        {
+            error = "Use either an access token or a username and password, not both.";
+            return false;
+        }
+
+        if (token.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
+        {
+            error = "An access token must be a single word, with no spaces or line breaks.";
+            return false;
+        }
+
+        authorization = new AuthenticationHeaderValue("Bearer", token);
+        error = null;
+        return true;
+    }
+
+    private static bool TryBuildBasic(
+        string? username, string? password, out AuthenticationHeaderValue? authorization, out string? error)
+    {
+        authorization = null;
+
+        if (username is null || password is null)
+        {
+            error = "A username needs a password, and a password needs a username.";
+            return false;
+        }
+
+        if (username.Contains(':'))
+        {
+            error = "A username must not contain ':'.";
+            return false;
+        }
+
+        authorization = new AuthenticationHeaderValue(
+            "Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{username}:{password}")));
         error = null;
         return true;
     }
