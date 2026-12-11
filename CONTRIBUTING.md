@@ -58,7 +58,7 @@ waits for it and runs only when a path it reads changed:
 | Job | Paths that start it |
 |---|---|
 | `build-and-test`, with its SonarQube Cloud analysis | `src/`, `tests/`, `tools/`, `.github/`, the shared build files (`Directory.Build.*`, `Directory.Packages.props`, `nuget.config`, `.config/`, `.editorconfig`) and `ReeveCommonPlugins.slnx` |
-| `integration-tests` | `src/`, `tests/*.IntegrationTests.Docker/`, `tools/` and the shared build files |
+| `integration-tests` | `src/`, `tests/*.IntegrationTests.Docker/`, `tools/`, the shared build files and `ReeveCommonPlugins.slnx` |
 
 A change that touches none of these, such as documentation, `CHANGELOG.md`, `THIRD-PARTY-NOTICES.md`, `LICENSE` or
 `renovate.json`, runs no job. A change to `ci.yml` runs every job. So does a run started by hand and every release: the
