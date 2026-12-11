@@ -59,13 +59,8 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
         if (string.IsNullOrWhiteSpace(controllerUrl) || string.IsNullOrWhiteSpace(apiKey))
             return Array.Empty<DiscoveredCandidate>();
 
-        if (!Uri.TryCreate(controllerUrl, UriKind.Absolute, out var baseUri) ||
-            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
-        {
-            logger.LogWarning("UniFi plugin {InstanceId}: ControllerUrl '{Url}' is not a valid absolute http(s) URL; skipping discovery.", instanceId, controllerUrl);
-            lastScan = new DiscoveryOutcome(false, $"Controller URL '{controllerUrl}' is not a valid absolute http(s) URL.");
+        if (!TryParseControllerUri(controllerUrl, out var baseUri))
             return Array.Empty<DiscoveredCandidate>();
-        }
 
         var egress = host.TryGet<IHttpEgress>();
         if (egress is null)
@@ -84,80 +79,118 @@ public sealed class UniFiPlugin : IReevePlugin, IDiscoveryProvider
         var siteName = config.GetValueOrDefault("Site");
         if (string.IsNullOrWhiteSpace(siteName)) siteName = "default";
 
-        string? siteId;
-        try { siteId = await ResolveSiteIdAsync(http, baseUrl, siteName, ct); }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return Array.Empty<DiscoveredCandidate>(); }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "UniFi plugin {InstanceId}: failed to resolve site.", instanceId);
-            lastScan = new DiscoveryOutcome(false, $"Cannot reach the UniFi controller at {baseUri.Host}: {SummarizeError(ex)}");
-            return Array.Empty<DiscoveredCandidate>();
-        }
+        var siteId = await ResolveSiteForScanAsync(http, baseUrl, siteName, baseUri.Host, ct);
         if (siteId is null)
-        {
-            lastScan = new DiscoveryOutcome(false, $"The UniFi controller at {baseUri.Host} returned no sites.");
             return Array.Empty<DiscoveredCandidate>();
-        }
 
-        var results = new List<DiscoveredCandidate>();
-        string? fetchError = null;
-        const int pageLimit = 100;
-        const int maxPages = 100;
-        var offset = 0;
-        for (var page = 0; page < maxPages; page++)
-        {
-            if (ct.IsCancellationRequested) break;
-            JsonDocument doc;
-            try
-            {
-                using var resp = await http.GetAsync($"{baseUrl}/sites/{Uri.EscapeDataString(siteId)}/clients?offset={offset}&limit={pageLimit}", ct);
-                if (!resp.IsSuccessStatusCode)
-                {
-                    logger.LogWarning("UniFi plugin {InstanceId}: clients page returned HTTP {Status}.", instanceId, (int)resp.StatusCode);
-                    fetchError = $"The UniFi controller at {baseUri.Host} returned HTTP {(int)resp.StatusCode} for the client list (check the API key).";
-                    break;
-                }
-                doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "UniFi plugin {InstanceId}: clients fetch failed.", instanceId);
-                fetchError = $"Cannot list clients from the UniFi controller at {baseUri.Host}: {SummarizeError(ex)}";
-                break;
-            }
-
-            using (doc)
-            {
-                if (doc.RootElement.ValueKind != JsonValueKind.Object
-                    || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) break;
-                // A page holds at most what was asked for, and the scan at most MaxClients; a controller that sends
-                // more does not get the rest read.
-                var batch = 0;
-                foreach (var client in data.EnumerateArray())
-                {
-                    if (batch == pageLimit || results.Count >= MaxClients) break;
-                    batch++;
-                    var candidate = MapClient(client);
-                    if (candidate is not null) results.Add(candidate);
-                }
-                if (batch == 0) break;
-                if (results.Count >= MaxClients)
-                {
-                    logger.LogWarning("UniFi plugin {InstanceId}: the controller lists more than {Max} clients; only the first {Offered} are offered.", instanceId, MaxClients, MaxClients);
-                    break;
-                }
-                offset += batch;
-                var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.ValueKind == JsonValueKind.Number
-                    && tc.TryGetInt32(out var t) ? t : 0;
-                if (total > 0 ? offset >= total : batch < pageLimit) break;
-            }
-        }
+        var (results, fetchError) = await ScanClientsAsync(http, baseUrl, siteId, baseUri.Host, ct);
 
         lastScan = results.Count == 0 && fetchError is not null
             ? new DiscoveryOutcome(false, fetchError)
             : new DiscoveryOutcome(true, $"Discovered {results.Count} client(s) from the UniFi controller at {baseUri.Host}.");
         return results;
+    }
+
+    private bool TryParseControllerUri(string controllerUrl, out Uri baseUri)
+    {
+        if (Uri.TryCreate(controllerUrl, UriKind.Absolute, out var parsed) &&
+            (parsed.Scheme == Uri.UriSchemeHttp || parsed.Scheme == Uri.UriSchemeHttps))
+        {
+            baseUri = parsed;
+            return true;
+        }
+
+        baseUri = null!;
+        logger.LogWarning("UniFi plugin {InstanceId}: ControllerUrl '{Url}' is not a valid absolute http(s) URL; skipping discovery.", instanceId, controllerUrl);
+        lastScan = new DiscoveryOutcome(false, $"Controller URL '{controllerUrl}' is not a valid absolute http(s) URL.");
+        return false;
+    }
+
+    private async Task<string?> ResolveSiteForScanAsync(HttpClient http, string baseUrl, string siteName, string controllerHost, CancellationToken ct)
+    {
+        string? siteId;
+        try { siteId = await ResolveSiteIdAsync(http, baseUrl, siteName, ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return null; }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "UniFi plugin {InstanceId}: failed to resolve site.", instanceId);
+            lastScan = new DiscoveryOutcome(false, $"Cannot reach the UniFi controller at {controllerHost}: {SummarizeError(ex)}");
+            return null;
+        }
+        if (siteId is null)
+            lastScan = new DiscoveryOutcome(false, $"The UniFi controller at {controllerHost} returned no sites.");
+        return siteId;
+    }
+
+    private const int PageLimit = 100;
+    private const int MaxPages = 100;
+
+    private readonly record struct ClientPage(JsonDocument? Document, string? Error);
+
+    private async Task<(List<DiscoveredCandidate> Results, string? FetchError)> ScanClientsAsync(
+        HttpClient http, string baseUrl, string siteId, string controllerHost, CancellationToken ct)
+    {
+        var results = new List<DiscoveredCandidate>();
+        var offset = 0;
+        for (var page = 0; page < MaxPages; page++)
+        {
+            if (ct.IsCancellationRequested) break;
+            var fetched = await FetchClientPageAsync(http, $"{baseUrl}/sites/{Uri.EscapeDataString(siteId)}/clients?offset={offset}&limit={PageLimit}", controllerHost, ct);
+            if (fetched.Document is not { } doc) return (results, fetched.Error);
+
+            using (doc)
+            {
+                if (!ReadClientPage(doc, results, ref offset)) break;
+            }
+        }
+
+        return (results, null);
+    }
+
+    private async Task<ClientPage> FetchClientPageAsync(HttpClient http, string url, string controllerHost, CancellationToken ct)
+    {
+        try
+        {
+            using var resp = await http.GetAsync(url, ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                logger.LogWarning("UniFi plugin {InstanceId}: clients page returned HTTP {Status}.", instanceId, (int)resp.StatusCode);
+                return new ClientPage(null, $"The UniFi controller at {controllerHost} returned HTTP {(int)resp.StatusCode} for the client list (check the API key).");
+            }
+            return new ClientPage(JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct)), null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return new ClientPage(null, null); }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "UniFi plugin {InstanceId}: clients fetch failed.", instanceId);
+            return new ClientPage(null, $"Cannot list clients from the UniFi controller at {controllerHost}: {SummarizeError(ex)}");
+        }
+    }
+
+    private bool ReadClientPage(JsonDocument doc, List<DiscoveredCandidate> results, ref int offset)
+    {
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) return false;
+        // A page holds at most what was asked for, and the scan at most MaxClients; a controller that sends
+        // more does not get the rest read.
+        var batch = 0;
+        foreach (var client in data.EnumerateArray())
+        {
+            if (batch == PageLimit || results.Count >= MaxClients) break;
+            batch++;
+            var candidate = MapClient(client);
+            if (candidate is not null) results.Add(candidate);
+        }
+        if (batch == 0) return false;
+        if (results.Count >= MaxClients)
+        {
+            logger.LogWarning("UniFi plugin {InstanceId}: the controller lists more than {Max} clients; only the first {Offered} are offered.", instanceId, MaxClients, MaxClients);
+            return false;
+        }
+        offset += batch;
+        var total = doc.RootElement.TryGetProperty("totalCount", out var tc) && tc.ValueKind == JsonValueKind.Number
+            && tc.TryGetInt32(out var t) ? t : 0;
+        return !(total > 0 ? offset >= total : batch < PageLimit);
     }
 
     // The controller (or anything on the path to an http:// controller) chooses how much it sends; never buffer more

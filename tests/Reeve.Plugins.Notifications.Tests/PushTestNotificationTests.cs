@@ -13,6 +13,49 @@ public sealed class PushTestNotificationTests
     private static readonly Guid User = Guid.NewGuid();
 
     [Fact]
+    public async Task Fcm_test_asks_for_a_user_when_none_is_given()
+    {
+        var plugin = CreatePlugin(
+            new Dictionary<string, string> { ["FcmServiceAccountJson"] = ServiceAccountJson() },
+            new FakeHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)),
+            devices: []);
+
+        var results = await plugin.TestNotificationAsync("Title", "Message");
+
+        var fcm = results.Should().ContainSingle(r => r.ChannelName == "FCM").Subject;
+        fcm.Success.Should().BeFalse();
+        fcm.ErrorMessage.Should().Contain("requires a valid userId");
+    }
+
+    [Fact]
+    public async Task Apns_test_asks_for_a_user_when_none_is_given()
+    {
+        var plugin = CreatePlugin(ApnsConfig(), new FakeHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)), devices: []);
+
+        var results = await plugin.TestNotificationAsync("Title", "Message");
+
+        var apns = results.Should().ContainSingle(r => r.ChannelName == "APNs").Subject;
+        apns.Success.Should().BeFalse();
+        apns.ErrorMessage.Should().Contain("requires a valid userId");
+    }
+
+    [Fact]
+    public async Task Send_reports_every_push_channel_as_failed_when_the_device_lookup_fails()
+    {
+        var push = Substitute.For<IPushDeviceAccess>();
+        var config = ApnsConfig();
+        config["FcmServiceAccountJson"] = ServiceAccountJson();
+        var plugin = CreatePlugin(config, new FakeHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)), devices: [], push: push);
+        push.GetPushDevicesAsync(User, Arg.Any<CancellationToken>())
+            .Returns<IReadOnlyList<PushDeviceInfo>>(_ => throw new InvalidOperationException("directory down"));
+
+        var act = () => plugin.SendNotificationAsync("Title", "Message", userId: User);
+
+        var message = (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message;
+        message.Should().Contain("FCM: directory down").And.Contain("APNs: directory down");
+    }
+
+    [Fact]
     public async Task Fcm_test_fails_when_the_user_has_no_registered_device()
     {
         var plugin = CreatePlugin(

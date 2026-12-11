@@ -362,6 +362,25 @@ public sealed class UniFiPluginFetchTests
         handler.Requests.Count(r => r.Path.Contains("/clients")).Should().BeLessThanOrEqualTo(2);
     }
 
+    [Fact]
+    public async Task DiscoverAsync_returns_empty_without_requesting_clients_when_cancelled_while_resolving_the_site()
+    {
+        using var cts = new CancellationTokenSource();
+        var handler = new RoutingHandler
+        {
+            OnRequest = uri =>
+            {
+                if (!uri.Contains("/clients")) cts.Cancel();
+            },
+        };
+        var plugin = MakePlugin(handler);
+
+        var result = await plugin.DiscoverAsync(cts.Token);
+
+        result.Should().BeEmpty();
+        handler.Requests.Should().NotContain(r => r.Path.Contains("/clients"));
+    }
+
     private static int OffsetOf(string uri)
     {
         var marker = "offset=";
