@@ -19,7 +19,6 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   split into smaller ones, with no change in behaviour.
 - UniFi, Notifications and the shared MQTT broker client: methods above a cognitive complexity of 15 are split into smaller ones, with no change in behaviour.
 - ESPHome and HA MQTT discovery: methods above a cognitive complexity of 15 are split into smaller ones, with no change in behaviour.
-- Repository: SonarQube Cloud now reports methods above a cognitive complexity of 15 (S3776) on pull requests.
 - Zigbee2MQTT: the plugin is split into parts for the broker link, the ingest lease, the device list, topic routing,
   state reporting and device classification, with no change in behaviour.
 - HA MQTT discovery: the plugin is split into parts for the settings, the broker link, the ingest lease, the retained
