@@ -104,6 +104,20 @@ public sealed class ClimateCommandTests
         wire["occupied_heating_setpoint"].Should().Be(21.0);
         wire["occupied_cooling_setpoint"].Should().Be(24.0);
         wire["target_humidity"].Should().Be(45.0);
+        wire["local_temperature_calibration"].Should().Be(-1.0);
+        wire["eco_temperature"].Should().Be(17.0);
+        wire["comfort_temperature"].Should().Be(22.0);
+        wire["away_preset_temperature"].Should().Be(12.0);
+        wire["boost_time"].Should().Be(300.0);
+        wire["away_preset_days"].Should().Be(4.0);
+    }
+
+    [Fact]
+    public void The_target_temperature_is_sent_under_the_heating_setpoint_property()
+    {
+        var wire = Send(Thermostat(), DeviceCommandValue.Number("climate.targetTemperature", 20.5));
+
+        wire.Should().Equal(new Dictionary<string, object?> { ["occupied_heating_setpoint"] = 20.5 });
     }
 
     [Fact]

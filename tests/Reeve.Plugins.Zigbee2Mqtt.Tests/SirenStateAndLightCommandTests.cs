@@ -58,7 +58,7 @@ public sealed class SirenStateAndLightCommandTests
 
         siren.IsOn.Should().BeTrue();
         siren.Tone.Should().Be("burglar");
-        siren.Volume.Should().NotBeNull();
+        siren.Volume.Should().Be(75);
         siren.Strobe.Should().BeTrue();
         siren.Duration.Should().Be(30);
     }
