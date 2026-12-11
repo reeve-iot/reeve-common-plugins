@@ -46,7 +46,20 @@ internal sealed partial class HaValueTemplate
             return false;
 
         var path = new List<PathSegment>();
-        foreach (Match segment in SegmentPattern().Matches(match.Groups["path"].Value))
+        if (!TryParsePath(match.Groups["path"].Value, path))
+            return false;
+
+        var filters = new List<Filter>();
+        if (!TryParseFilters(match.Groups["filters"].Value, filters))
+            return false;
+
+        parsed = new HaValueTemplate(match.Groups["root"].Value == "value_json", path, filters);
+        return true;
+    }
+
+    private static bool TryParsePath(string pathText, List<PathSegment> path)
+    {
+        foreach (Match segment in SegmentPattern().Matches(pathText))
         {
             if (segment.Groups["name"].Success)
                 path.Add(new PathSegment(segment.Groups["name"].Value, null));
@@ -60,8 +73,12 @@ internal sealed partial class HaValueTemplate
                 return false;
         }
 
-        var filters = new List<Filter>();
-        foreach (Match filter in FilterPattern().Matches(match.Groups["filters"].Value))
+        return true;
+    }
+
+    private static bool TryParseFilters(string filtersText, List<Filter> filters)
+    {
+        foreach (Match filter in FilterPattern().Matches(filtersText))
         {
             var name = filter.Groups["filter"].Value;
             var argument = filter.Groups["arg"].Success ? filter.Groups["arg"].Value.Trim() : null;
@@ -73,26 +90,31 @@ internal sealed partial class HaValueTemplate
                 numericArgument = number;
             }
 
-            switch (name)
-            {
-                case "is_defined" when argument is null:
-                    break;
-                case "float":
-                    filters.Add(new Filter(FilterKind.Float, numericArgument));
-                    break;
-                case "int":
-                    filters.Add(new Filter(FilterKind.Int, numericArgument));
-                    break;
-                case "round" when numericArgument is null || (numericArgument is >= 0 and <= 15 && numericArgument % 1 == 0):
-                    filters.Add(new Filter(FilterKind.Round, numericArgument));
-                    break;
-                default:
-                    return false;
-            }
+            if (!TryAddFilter(name, argument, numericArgument, filters))
+                return false;
         }
 
-        parsed = new HaValueTemplate(match.Groups["root"].Value == "value_json", path, filters);
         return true;
+    }
+
+    private static bool TryAddFilter(string name, string? argument, double? numericArgument, List<Filter> filters)
+    {
+        switch (name)
+        {
+            case "is_defined" when argument is null:
+                return true;
+            case "float":
+                filters.Add(new Filter(FilterKind.Float, numericArgument));
+                return true;
+            case "int":
+                filters.Add(new Filter(FilterKind.Int, numericArgument));
+                return true;
+            case "round" when numericArgument is null || (numericArgument is >= 0 and <= 15 && numericArgument % 1 == 0):
+                filters.Add(new Filter(FilterKind.Round, numericArgument));
+                return true;
+            default:
+                return false;
+        }
     }
 
     public bool TryRender(string payload, out string? value)
@@ -117,23 +139,8 @@ internal sealed partial class HaValueTemplate
 
         using (document)
         {
-            var current = document.RootElement;
-            foreach (var segment in _path)
-            {
-                if (segment.Name is { } name)
-                {
-                    if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(name, out current))
-                        return false;
-                }
-                else if (current.ValueKind != JsonValueKind.Array || segment.Index >= current.GetArrayLength())
-                {
-                    return false;
-                }
-                else
-                {
-                    current = current[segment.Index!.Value];
-                }
-            }
+            if (!TryWalkPath(document.RootElement, out var current))
+                return false;
 
             if (current.ValueKind == JsonValueKind.Null)
                 return false;
@@ -142,6 +149,29 @@ internal sealed partial class HaValueTemplate
                 ? ApplyFilters(current.GetString()!, null, out value)
                 : ApplyFilters(null, current, out value);
         }
+    }
+
+    private bool TryWalkPath(JsonElement root, out JsonElement current)
+    {
+        current = root;
+        foreach (var segment in _path)
+        {
+            if (segment.Name is { } name)
+            {
+                if (current.ValueKind != JsonValueKind.Object || !current.TryGetProperty(name, out current))
+                    return false;
+            }
+            else if (current.ValueKind != JsonValueKind.Array || segment.Index >= current.GetArrayLength())
+            {
+                return false;
+            }
+            else
+            {
+                current = current[segment.Index!.Value];
+            }
+        }
+
+        return true;
     }
 
     private bool ApplyFilters(string? text, JsonElement? element, out string? value)
@@ -153,25 +183,11 @@ internal sealed partial class HaValueTemplate
             return true;
         }
 
-        double? number = element is { ValueKind: JsonValueKind.Number } numeric ? numeric.GetDouble()
-            : text is not null && double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed
-            : null;
+        var number = InitialNumber(text, element);
 
         foreach (var filter in _filters)
         {
-            switch (filter.Kind)
-            {
-                case FilterKind.Float:
-                    number ??= filter.Argument;
-                    break;
-                case FilterKind.Int:
-                    number = number is { } toTruncate ? Math.Truncate(toTruncate) : filter.Argument;
-                    break;
-                case FilterKind.Round:
-                    if (number is { } toRound)
-                        number = Math.Round(toRound, (int)(filter.Argument ?? 0), MidpointRounding.AwayFromZero);
-                    break;
-            }
+            number = ApplyFilter(filter, number);
 
             if (number is null)
                 return false;
@@ -179,6 +195,28 @@ internal sealed partial class HaValueTemplate
 
         value = number!.Value.ToString("R", CultureInfo.InvariantCulture);
         return true;
+    }
+
+    private static double? InitialNumber(string? text, JsonElement? element) =>
+        element is { ValueKind: JsonValueKind.Number } numeric ? numeric.GetDouble()
+            : text is not null && double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed
+            : null;
+
+    private static double? ApplyFilter(Filter filter, double? number)
+    {
+        switch (filter.Kind)
+        {
+            case FilterKind.Float:
+                return number ?? filter.Argument;
+            case FilterKind.Int:
+                return number is { } toTruncate ? Math.Truncate(toTruncate) : filter.Argument;
+            case FilterKind.Round:
+                return number is { } toRound
+                    ? Math.Round(toRound, (int)(filter.Argument ?? 0), MidpointRounding.AwayFromZero)
+                    : number;
+            default:
+                return number;
+        }
     }
 
     private sealed record PathSegment(string? Name, int? Index);

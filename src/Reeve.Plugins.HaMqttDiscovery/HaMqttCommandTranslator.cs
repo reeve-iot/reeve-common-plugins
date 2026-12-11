@@ -120,18 +120,9 @@ public static class HaMqttCommandTranslator
             result.Add(LightIsOnKey, stateRoute, isOn ? stateRoute.PayloadOnOrDefault : stateRoute.PayloadOffOrDefault);
         }
 
-        if (d.Brightness is { } brightness && routes.TryGetValue(BrightnessCommandKey, out var brightnessRoute))
+        if (routes.TryGetValue(BrightnessCommandKey, out var brightnessRoute) && BrightnessWire(reader, d) is { } value)
         {
-            var vendorMax = (int)(brightness.MaxValue ?? DefaultHaBrightnessMax);
-            if (vendorMax <= 0)
-            {
-                vendorMax = DefaultHaBrightnessMax;
-            }
-
-            if (reader.GetNumberWire(LightBrightnessKey, p => UnitConverters.PercentToVendorBrightness(p, vendorMax)) is { } value)
-            {
-                result.Add(LightBrightnessKey, brightnessRoute, value.ToString(CultureInfo.InvariantCulture));
-            }
+            result.Add(LightBrightnessKey, brightnessRoute, value.ToString(CultureInfo.InvariantCulture));
         }
 
         if (d.ColorTemperature is { } &&
@@ -143,20 +134,47 @@ public static class HaMqttCommandTranslator
 
         if (d.Color is { } && routes.TryGetValue(ColorCommandKey, out var colorRoute) && reader.GetColor(LightColorKey) is { } rgb)
         {
-            var payload = colorRoute.ColorFormat switch
-            {
-                HaColorFormat.HueSaturation => ColorSpace.ToHueSaturation(rgb.Red, rgb.Green, rgb.Blue) is var (hue, saturation)
-                    ? string.Create(CultureInfo.InvariantCulture, $"{hue},{saturation}") : null,
-                HaColorFormat.Xy => ColorSpace.ToXy(rgb.Red, rgb.Green, rgb.Blue) is var (x, y)
-                    ? string.Create(CultureInfo.InvariantCulture, $"{x},{y}") : null,
-                _ => string.Create(CultureInfo.InvariantCulture, $"{(int)rgb.Red},{(int)rgb.Green},{(int)rgb.Blue}"),
-            };
-            result.Add(LightColorKey, colorRoute, payload);
+            result.Add(LightColorKey, colorRoute, ColorPayload(colorRoute.ColorFormat, rgb));
         }
 
         if (d.Effect is { } && routes.TryGetValue(EffectCommandKey, out var effectRoute) && reader.GetText(LightEffectKey) is { } effect)
         {
             result.Add(LightEffectKey, effectRoute, effect);
+        }
+    }
+
+    private static int? BrightnessWire(DeviceCommandReader reader, DiscoveredLightDevice d)
+    {
+        if (d.Brightness is not { } brightness)
+        {
+            return null;
+        }
+
+        var vendorMax = (int)(brightness.MaxValue ?? DefaultHaBrightnessMax);
+        if (vendorMax <= 0)
+        {
+            vendorMax = DefaultHaBrightnessMax;
+        }
+
+        return reader.GetNumberWire(LightBrightnessKey, p => UnitConverters.PercentToVendorBrightness(p, vendorMax));
+    }
+
+    private static string ColorPayload(HaColorFormat format, ColorValue rgb)
+    {
+        switch (format)
+        {
+            case HaColorFormat.HueSaturation:
+            {
+                var (hue, saturation) = ColorSpace.ToHueSaturation(rgb.Red, rgb.Green, rgb.Blue);
+                return string.Create(CultureInfo.InvariantCulture, $"{hue},{saturation}");
+            }
+            case HaColorFormat.Xy:
+            {
+                var (x, y) = ColorSpace.ToXy(rgb.Red, rgb.Green, rgb.Blue);
+                return string.Create(CultureInfo.InvariantCulture, $"{x},{y}");
+            }
+            default:
+                return string.Create(CultureInfo.InvariantCulture, $"{(int)rgb.Red},{(int)rgb.Green},{(int)rgb.Blue}");
         }
     }
 
@@ -168,48 +186,42 @@ public static class HaMqttCommandTranslator
 
         if (reader.GetToggle(LightIsOnKey) is { } isOn)
         {
-            payload["state"] = isOn ? "ON" : "OFF";
-            sentKeys.Add(LightIsOnKey);
+            AddJsonField(payload, sentKeys, "state", LightIsOnKey, isOn ? "ON" : "OFF");
         }
 
-        if (d.Brightness is { } brightness)
+        if (BrightnessWire(reader, d) is { } brightnessWire)
         {
-            var vendorMax = (int)(brightness.MaxValue ?? DefaultHaBrightnessMax);
-            if (vendorMax <= 0)
-                vendorMax = DefaultHaBrightnessMax;
-            if (reader.GetNumberWire(LightBrightnessKey, p => UnitConverters.PercentToVendorBrightness(p, vendorMax)) is { } value)
-            {
-                payload["brightness"] = value;
-                sentKeys.Add(LightBrightnessKey);
-            }
+            AddJsonField(payload, sentKeys, "brightness", LightBrightnessKey, brightnessWire);
         }
 
-        if (d.ColorTemperature is { })
+        if (d.ColorTemperature is { } && JsonColorTemperature(reader, jsonLight) is { } colorTempWire)
         {
-            var colorTemp = jsonLight.ColorTempKelvin
-                ? reader.GetNumberWire(LightColorTemperatureKey, kelvin => (int)Math.Round(kelvin, MidpointRounding.AwayFromZero))
-                : reader.GetNumberWire(LightColorTemperatureKey, UnitConverters.KelvinToMireds);
-            if (colorTemp is { } wire)
-            {
-                payload["color_temp"] = wire;
-                sentKeys.Add(LightColorTemperatureKey);
-            }
+            AddJsonField(payload, sentKeys, "color_temp", LightColorTemperatureKey, colorTempWire);
         }
 
         if (d.Color is { } && reader.GetColor(LightColorKey) is { } rgb && JsonColor(jsonLight.ColorFormat, rgb) is { } color)
         {
-            payload["color"] = color;
-            sentKeys.Add(LightColorKey);
+            AddJsonField(payload, sentKeys, "color", LightColorKey, color);
         }
 
         if (d.Effect is { } && reader.GetText(LightEffectKey) is { } effect)
         {
-            payload["effect"] = effect;
-            sentKeys.Add(LightEffectKey);
+            AddJsonField(payload, sentKeys, "effect", LightEffectKey, effect);
         }
 
         if (payload.Count > 0)
             result.Add(sentKeys, commandTopic, payload.ToJsonString());
+    }
+
+    private static int? JsonColorTemperature(DeviceCommandReader reader, HaJsonLightCommand jsonLight) =>
+        jsonLight.ColorTempKelvin
+            ? reader.GetNumberWire(LightColorTemperatureKey, kelvin => (int)Math.Round(kelvin, MidpointRounding.AwayFromZero))
+            : reader.GetNumberWire(LightColorTemperatureKey, UnitConverters.KelvinToMireds);
+
+    private static void AddJsonField(JsonObject payload, List<string> sentKeys, string field, string commandKey, JsonNode value)
+    {
+        payload[field] = value;
+        sentKeys.Add(commandKey);
     }
 
     private static JsonObject? JsonColor(HaColorFormat format, ColorValue rgb)

@@ -111,151 +111,188 @@ public sealed partial class ESPHomeApiClient : IAsyncDisposable
 
     private async Task RunConnectionLoopAsync(CancellationToken token)
     {
-        var backoffMs = 1000;
-        const int maxBackoffMs = 60000;
+        var backoffMs = InitialBackoffMs;
 
         while (!token.IsCancellationRequested)
         {
-            Connection? connection = null;
-            TcpClient? tcp = null;
-            string? failure = null;
-            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-            Volatile.Write(ref attemptCts, attempt);
-            var keyGeneration = Volatile.Read(ref keyChanges);
-            try
-            {
-                var key = encryptionKey is null ? null : await encryptionKey(attempt.Token);
-                var choice = ChooseTransport(key is not null, encryptionAdvertised, encryptionLearned);
-                if (choice == ApiTransportChoice.WaitForKey)
-                {
-                    if (encryptionStatus != ApiEncryptionStatus.KeyRequired)
-                    {
-                        encryptionStatus = ApiEncryptionStatus.KeyRequired;
-                        logger.LogWarning("[ESPHome:{Host}] The node requires API encryption and no encryption key is set for it; not connecting until one is.", host);
-                    }
-                }
-                else
-                {
-                    if (encryptionStatus is ApiEncryptionStatus.KeyRequired or ApiEncryptionStatus.KeyUnavailable)
-                    {
-                        encryptionStatus = ApiEncryptionStatus.None;
-                    }
-
-                    LogConnecting(logger, host, choice == ApiTransportChoice.Encrypted ? "encrypted" : "plaintext");
-                    tcp = new TcpClient();
-                    await tcp.ConnectAsync(host, port, attempt.Token);
-                    var stream = tcp.GetStream();
-                    var transport = choice == ApiTransportChoice.Encrypted
-                        ? await EncryptAsync(stream, key!, attempt.Token)
-                        : new PlaintextFrameTransport(stream);
-                    if (Volatile.Read(ref keyChanges) != keyGeneration)
-                    {
-                        transport.Dispose();
-                        await attempt.CancelAsync();
-                        attempt.Token.ThrowIfCancellationRequested();
-                    }
-
-                    connection = new Connection(tcp, stream, transport, Interlocked.Increment(ref generation));
-                    encryptionStatus = ApiEncryptionStatus.None;
-                    current = connection;
-                    isConnected = true;
-                    OnConnected?.Invoke();
-
-                    await RunConnectionAsync(connection, attempt.Token);
-                    if (!connection.Framed) failure = "The connection ended before the node sent a complete message";
-                    else if (transport is PlaintextFrameTransport)
-                    {
-                        encryptionLearned = false;
-                        encryptionAdvertised = false;
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (OperationCanceledException) when (attempt.IsCancellationRequested)
-            {
-                failure = "The encryption key changed; reconnecting";
-            }
-            catch (ApiKeyUnavailableException ex)
-            {
-                failure = ex.Message;
-                encryptionStatus = ApiEncryptionStatus.KeyUnavailable;
-            }
-            catch (ApiEncryptionException ex)
-            {
-                failure = ex.Message;
-                switch (ex.Status)
-                {
-                    case ApiEncryptionStatus.KeyRequired:
-                        encryptionLearned = true;
-                        break;
-                    case ApiEncryptionStatus.NotEnabledOnNode:
-                        encryptionLearned = false;
-                        encryptionAdvertised = false;
-                        encryptionStatus = ex.Status;
-                        break;
-                    default:
-                        encryptionStatus = ex.Status;
-                        break;
-                }
-            }
-            catch (Exception ex)
-            {
-                failure = ex.Message;
-            }
-            finally
-            {
-                Interlocked.CompareExchange(ref attemptCts, null, attempt);
-                tcp?.Dispose();
-                CleanupConnection();
-            }
+            var outcome = await RunAttemptAsync(token);
 
             if (token.IsCancellationRequested) break;
-            if (connection?.Framed == true) backoffMs = 1000;
-            if (failure != null)
+            if (outcome.Framed) backoffMs = InitialBackoffMs;
+            if (outcome.Failure != null)
             {
-                logger.LogWarning("[ESPHome:{Host}] Connection lost or failed: {Message}. Reconnecting in {Backoff}ms...", host, failure, backoffMs);
+                logger.LogWarning("[ESPHome:{Host}] Connection lost or failed: {Message}. Reconnecting in {Backoff}ms...", host, outcome.Failure, backoffMs);
             }
 
-            if (Interlocked.Exchange(ref wakeRequested, 0) == 1)
+            if (ConsumeWakeRequest())
             {
-                backoffMs = 1000;
+                backoffMs = InitialBackoffMs;
                 continue;
             }
 
-            using (var delay = CancellationTokenSource.CreateLinkedTokenSource(token))
-            {
-                Volatile.Write(ref backoffCts, delay);
-                try
-                {
-                    if (Volatile.Read(ref wakeRequested) == 0)
-                    {
-                        await Task.Delay(backoffMs, delay.Token);
-                    }
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    break;
-                }
-                catch (OperationCanceledException)
-                {
-                }
-                finally
-                {
-                    Volatile.Write(ref backoffCts, null);
-                }
-            }
+            if (!await WaitBeforeReconnectAsync(backoffMs, token)) break;
 
-            if (Interlocked.Exchange(ref wakeRequested, 0) == 1)
+            if (ConsumeWakeRequest())
             {
-                backoffMs = 1000;
+                backoffMs = InitialBackoffMs;
                 continue;
             }
 
-            backoffMs = Math.Min(backoffMs * 2, maxBackoffMs);
+            backoffMs = Math.Min(backoffMs * 2, MaxBackoffMs);
         }
+    }
+
+    private const int InitialBackoffMs = 1000;
+    private const int MaxBackoffMs = 60000;
+
+    private readonly record struct AttemptOutcome(string? Failure, bool Framed);
+
+    private sealed class AttemptState
+    {
+        public TcpClient? Tcp { get; set; }
+
+        public Connection? Connection { get; set; }
+    }
+
+    private bool ConsumeWakeRequest() => Interlocked.Exchange(ref wakeRequested, 0) == 1;
+
+    private async Task<bool> WaitBeforeReconnectAsync(int backoffMs, CancellationToken token)
+    {
+        using var delay = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Volatile.Write(ref backoffCts, delay);
+        try
+        {
+            if (Volatile.Read(ref wakeRequested) == 0)
+            {
+                await Task.Delay(backoffMs, delay.Token);
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            Volatile.Write(ref backoffCts, null);
+        }
+
+        return true;
+    }
+
+    private async Task<AttemptOutcome> RunAttemptAsync(CancellationToken token)
+    {
+        var state = new AttemptState();
+        string? failure = null;
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+        Volatile.Write(ref attemptCts, attempt);
+        var keyGeneration = Volatile.Read(ref keyChanges);
+        try
+        {
+            failure = await ConnectAndRunAsync(state, attempt, keyGeneration);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        catch (OperationCanceledException) when (attempt.IsCancellationRequested)
+        {
+            failure = "The encryption key changed; reconnecting";
+        }
+        catch (ApiKeyUnavailableException ex)
+        {
+            failure = ex.Message;
+            encryptionStatus = ApiEncryptionStatus.KeyUnavailable;
+        }
+        catch (ApiEncryptionException ex)
+        {
+            failure = ex.Message;
+            RecordEncryptionFailure(ex);
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref attemptCts, null, attempt);
+            state.Tcp?.Dispose();
+            CleanupConnection();
+        }
+
+        return new AttemptOutcome(failure, state.Connection?.Framed == true);
+    }
+
+    private void RecordEncryptionFailure(ApiEncryptionException ex)
+    {
+        switch (ex.Status)
+        {
+            case ApiEncryptionStatus.KeyRequired:
+                encryptionLearned = true;
+                break;
+            case ApiEncryptionStatus.NotEnabledOnNode:
+                encryptionLearned = false;
+                encryptionAdvertised = false;
+                encryptionStatus = ex.Status;
+                break;
+            default:
+                encryptionStatus = ex.Status;
+                break;
+        }
+    }
+
+    private async Task<string?> ConnectAndRunAsync(AttemptState state, CancellationTokenSource attempt, int keyGeneration)
+    {
+        var key = encryptionKey is null ? null : await encryptionKey(attempt.Token);
+        var choice = ChooseTransport(key is not null, encryptionAdvertised, encryptionLearned);
+        if (choice == ApiTransportChoice.WaitForKey)
+        {
+            if (encryptionStatus != ApiEncryptionStatus.KeyRequired)
+            {
+                encryptionStatus = ApiEncryptionStatus.KeyRequired;
+                logger.LogWarning("[ESPHome:{Host}] The node requires API encryption and no encryption key is set for it; not connecting until one is.", host);
+            }
+
+            return null;
+        }
+
+        if (encryptionStatus is ApiEncryptionStatus.KeyRequired or ApiEncryptionStatus.KeyUnavailable)
+        {
+            encryptionStatus = ApiEncryptionStatus.None;
+        }
+
+        LogConnecting(logger, host, choice == ApiTransportChoice.Encrypted ? "encrypted" : "plaintext");
+        var tcp = new TcpClient();
+        state.Tcp = tcp;
+        await tcp.ConnectAsync(host, port, attempt.Token);
+        var stream = tcp.GetStream();
+        var transport = choice == ApiTransportChoice.Encrypted
+            ? await EncryptAsync(stream, key!, attempt.Token)
+            : new PlaintextFrameTransport(stream);
+        if (Volatile.Read(ref keyChanges) != keyGeneration)
+        {
+            transport.Dispose();
+            await attempt.CancelAsync();
+            attempt.Token.ThrowIfCancellationRequested();
+        }
+
+        var connection = new Connection(tcp, stream, transport, Interlocked.Increment(ref generation));
+        state.Connection = connection;
+        encryptionStatus = ApiEncryptionStatus.None;
+        current = connection;
+        isConnected = true;
+        OnConnected?.Invoke();
+
+        await RunConnectionAsync(connection, attempt.Token);
+        if (!connection.Framed) return "The connection ended before the node sent a complete message";
+        if (transport is PlaintextFrameTransport)
+        {
+            encryptionLearned = false;
+            encryptionAdvertised = false;
+        }
+
+        return null;
     }
 
     private async Task<ApiFrameTransport> EncryptAsync(NetworkStream stream, byte[] key, CancellationToken token)
@@ -396,30 +433,38 @@ public sealed partial class ESPHomeApiClient : IAsyncDisposable
                 connection.LastMessageTicks = DateTimeOffset.UtcNow.UtcTicks;
                 connection.Framed = true;
 
-                var message = ParseMessage(frame.Type, frame.Payload);
-                if (message != null)
-                {
-                    if (message is DisconnectResponse) break;
-
-#pragma warning disable CS0612
-                    if (message is AuthenticationResponse auth && auth.InvalidPassword)
-#pragma warning restore CS0612
-                    {
-                         logger.LogError("[ESPHome:{Host}] Authentication failed: invalid password", host);
-                         OnAuthenticationFailed?.Invoke();
-                         break;
-                    }
-
-                    if (OnMessageReceived != null)
-                    {
-                        await OnMessageReceived(message, connection.Generation, token);
-                    }
-                }
+                if (!await HandleFrameAsync(connection, frame, token)) break;
             }
         }
         catch (Exception ex) when (LogUnexpectedReceiveFault(ex)) { throw; }
         catch (OperationCanceledException) { }
     }
+
+    private async Task<bool> HandleFrameAsync(Connection connection, ApiFrame frame, CancellationToken token)
+    {
+        var message = ParseMessage(frame.Type, frame.Payload);
+        if (message == null) return true;
+        if (message is DisconnectResponse) return false;
+
+        if (IsInvalidPasswordResponse(message))
+        {
+            logger.LogError("[ESPHome:{Host}] Authentication failed: invalid password", host);
+            OnAuthenticationFailed?.Invoke();
+            return false;
+        }
+
+        if (OnMessageReceived != null)
+        {
+            await OnMessageReceived(message, connection.Generation, token);
+        }
+
+        return true;
+    }
+
+#pragma warning disable CS0612
+    private static bool IsInvalidPasswordResponse(IMessage message) =>
+        message is AuthenticationResponse auth && auth.InvalidPassword;
+#pragma warning restore CS0612
 
     private bool LogUnexpectedReceiveFault(Exception exception)
     {

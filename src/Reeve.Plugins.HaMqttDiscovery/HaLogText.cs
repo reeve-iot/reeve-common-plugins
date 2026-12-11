@@ -19,19 +19,22 @@ internal static class HaLogText
         var truncated = value.Length > maxLength;
         var length = truncated ? maxLength : value.Length;
         return string.Create(length + (truncated ? 1 : 0), (Value: value, Length: length, Truncated: truncated), static (buffer, state) =>
+            Fill(buffer, state.Value, state.Length, state.Truncated));
+    }
+
+    private static void Fill(Span<char> buffer, string value, int length, bool truncated)
+    {
+        var i = 0;
+        while (i < length)
         {
-            var i = 0;
-            while (i < state.Length)
-            {
-                var width = UnitsAt(state.Value, i, out var unsafeHere);
-                var cut = i + width > state.Length;
-                for (var j = 0; j < width && i + j < state.Length; j++)
-                    buffer[i + j] = unsafeHere || cut ? '?' : state.Value[i + j];
-                i += width;
-            }
-            if (state.Truncated)
-                buffer[^1] = '…';
-        });
+            var width = UnitsAt(value, i, out var unsafeHere);
+            var cut = i + width > length;
+            for (var j = 0; j < width && i + j < length; j++)
+                buffer[i + j] = unsafeHere || cut ? '?' : value[i + j];
+            i += width;
+        }
+        if (truncated)
+            buffer[^1] = '…';
     }
 
     /// <summary>Whether <paramref name="value"/> holds a character <see cref="Safe"/> would replace.</summary>
