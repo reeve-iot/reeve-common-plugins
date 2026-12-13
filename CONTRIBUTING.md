@@ -169,6 +169,10 @@ X25519 comes from BouncyCastle.Cryptography (MIT).
 Open a pull request against `main`. Keep it to one topic, update the documentation the change affects in the same
 pull request, and make sure CI is green. A change that users will notice gets a line in `CHANGELOG.md`.
 
+CodeRabbit reviews a pull request once, when it is opened against `main`. Later pushes are not reviewed automatically:
+comment `@coderabbitai review` to review the commits since the last review, or `@coderabbitai full review` to review the
+whole change again. Pull requests from Renovate are skipped. Its settings live in `.coderabbit.yaml`.
+
 ## Releasing
 
 A release is cut by pushing a tag:
