@@ -9,7 +9,7 @@ The plugin is not a notification sink, so the *Send Notification* block does not
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.4.0 support.
+- A Reeve host with Reeve SDK 1.9.0 support.
 - A Discord webhook URL: in your Discord server settings, open Integrations, then Webhooks, then New Webhook, choose a
   channel and copy the URL.
 

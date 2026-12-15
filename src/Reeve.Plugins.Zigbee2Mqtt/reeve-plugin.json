@@ -6,6 +6,6 @@
   "dllAssetName": "Reeve.Plugins.Zigbee2Mqtt.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input" ],
-  "minSdkVersion": "1.4.0",
+  "minSdkVersion": "1.9.0",
   "permissions": []
 }
