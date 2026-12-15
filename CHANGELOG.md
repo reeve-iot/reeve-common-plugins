@@ -11,6 +11,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ### Changed
 
+- Every plugin is built against Reeve SDK 1.9.0 and declares `minSdkVersion` 1.9.0, so it needs a Reeve host with SDK
+  1.9.0 support. `ReeveWorkflow.Abstractions` moves to 1.3.1, the lowest version the SDK 1.9.0 packages accept.
 - Cast, DLNA, ESPHome and Frigate events: a failure in a background task that was swallowed silently, such as the
   ownership fence loop, the connection teardown or the motion heartbeat, is now logged.
 - Internal clean-up with no change in behaviour in Discord webhook, HA MQTT discovery, Midea AC, Notifications and UniFi.
