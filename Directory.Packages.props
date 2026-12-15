@@ -40,8 +40,8 @@
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="18.13.1" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
     <PackageVersion Include="NSubstitute" Version="6.2.0" />
-    <PackageVersion Include="OpenTelemetry" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.22.0" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
   </ItemGroup>
 
