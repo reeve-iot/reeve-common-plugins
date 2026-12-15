@@ -9,6 +9,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-15
+
+Built on Reeve SDK 1.9.0. Every plugin needs a Reeve host with SDK 1.9.0 support.
+
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.9.0 and declares `minSdkVersion` 1.9.0, so it needs a Reeve host with SDK
