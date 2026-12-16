@@ -76,7 +76,8 @@ public class MideaAcPluginLeaseTests
         await using var plugin = NewPlugin(OwnershipThatGrants(lease), _ => transport);
 
         await plugin.StartAsync(CancellationToken.None);
-        await WaitForAsync(() => transport.IsDisposed);
+        await WaitForAsync(() => transport.IsDisposed
+            && lease.ReceivedCalls().Any(call => call.GetMethodInfo().Name == nameof(IPluginConnectionLease.DisposeAsync)));
 
         transport.IsDisposed.Should().BeTrue();
         await lease.Received().DisposeAsync();
