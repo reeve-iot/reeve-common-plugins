@@ -17,6 +17,20 @@ public sealed class CSharpScriptBlockTests
         Dictionary<string, object?> inputs, WorkflowBlockContext? context = null, CancellationToken cancellationToken = default) =>
         new CSharpScriptBlock(compiler).ExecuteAsync(inputs, context ?? Scripts.BlockContext(host), cancellationToken);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task A_node_without_code_is_refused_before_anything_compiles(string? code)
+    {
+        var inputs = new Dictionary<string, object?> { ["a"] = 1L };
+        if (code is not null) inputs["Code"] = code;
+
+        await FluentActions.Awaiting(() => Run(inputs)).Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*Code*");
+        host.ReceivedCalls().Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Runs_the_script_over_its_inputs_and_returns_what_it_wrote_to_Output()
     {

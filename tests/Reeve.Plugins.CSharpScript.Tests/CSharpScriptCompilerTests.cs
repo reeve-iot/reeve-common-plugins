@@ -144,6 +144,42 @@ public sealed class CSharpScriptCompilerTests
         await FluentActions.Awaiting(() => compiler.CompileAsync(code, CancellationToken.None)).Should().NotThrowAsync();
     }
 
+    public static TheoryData<string, string> ScriptsNamingRestTypes() => new()
+    {
+        { "TypedDeviceSummaryResponse", "TypedDeviceSummaryResponse first = (await Host.ListDevicesAsync()).First();" },
+        { "TypedDeviceDetailResponse", "TypedDeviceDetailResponse detail = await Host.GetDeviceAsync(System.Guid.NewGuid());" },
+        { "DeviceHistoryQuery", "var history = await Host.GetDeviceHistoryAsync(System.Guid.NewGuid(), new DeviceHistoryQuery());" },
+        { "SceneSummaryResponse", "SceneSummaryResponse scene = (await Host.GetScenesAsync()).First();" },
+    };
+
+    public static TheoryData<string, string> ScriptsNamingSdkRecords() => new()
+    {
+        { "DeviceSummary", "DeviceSummary first = (await Host.ListDevicesAsync()).First();" },
+        { "DeviceDetail", "DeviceDetail detail = await Host.GetDeviceAsync(System.Guid.NewGuid());" },
+        { "DeviceHistoryFilter", "var history = await Host.GetDeviceHistoryAsync(System.Guid.NewGuid(), new DeviceHistoryFilter());" },
+        { "SceneSummary", "SceneSummary scene = (await Host.GetScenesAsync()).First();" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ScriptsNamingRestTypes))]
+    public async Task A_script_naming_a_rest_contract_type_is_refused_with_a_diagnostic_that_names_the_type(string typeName, string code)
+    {
+        var failure = await FluentActions.Awaiting(() => compiler.CompileAsync(code, CancellationToken.None))
+            .Should().ThrowAsync<CSharpScriptCompilationException>();
+
+        var errors = failure.Which.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
+        errors.Should().Contain(d => d.Id == "CS0246");
+        errors.Should().Contain(d => d.GetMessage().Contains(typeName));
+    }
+
+    [Theory]
+    [MemberData(nameof(ScriptsNamingSdkRecords))]
+    public async Task The_same_script_written_with_the_sdk_record_compiles(string typeName, string code)
+    {
+        await FluentActions.Awaiting(() => compiler.CompileAsync(code, CancellationToken.None))
+            .Should().NotThrowAsync(typeName);
+    }
+
     [Fact]
     public async Task A_cancelled_compile_ends_as_cancelled()
     {
