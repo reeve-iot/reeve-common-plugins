@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Reeve.Plugins.Cast/Reeve.Plugins.Cast.csproj" />
+    <Project Path="src/Reeve.Plugins.CSharpScript/Reeve.Plugins.CSharpScript.csproj" />
     <Project Path="src/Reeve.Plugins.DLNA/Reeve.Plugins.DLNA.csproj" />
     <Project Path="src/Reeve.Plugins.DiscordWebhook/Reeve.Plugins.DiscordWebhook.csproj" />
     <Project Path="src/Reeve.Plugins.ESPHome/Reeve.Plugins.ESPHome.csproj" />
@@ -16,6 +17,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.Cast.Tests/Reeve.Plugins.Cast.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.CSharpScript.Tests/Reeve.Plugins.CSharpScript.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.DLNA.Tests/Reeve.Plugins.DLNA.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.DLNA.IntegrationTests.Docker/Reeve.Plugins.DLNA.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.DiscordWebhook.Tests/Reeve.Plugins.DiscordWebhook.Tests.csproj" />

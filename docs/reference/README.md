@@ -19,3 +19,4 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Notifications](notifications.md) | [README](../../src/Reeve.Plugins.Notifications/README.md) | `notifications` |
 | [Discord Webhook](discord-webhook.md) | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) | `discord-webhook` |
 | [ntfy](ntfy.md) | [README](../../src/Reeve.Plugins.Ntfy/README.md) | `ntfy` |
+| [C# Script](csharp-script.md) | [README](../../src/Reeve.Plugins.CSharpScript/README.md) | `csharp-script` |

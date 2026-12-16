@@ -23,6 +23,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Notifications | `notifications` | output | webhooks, email (SMTP) and mobile push (FCM, APNs) | [README](src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | output, workflow block | Discord webhooks | [README](src/Reeve.Plugins.DiscordWebhook/README.md) |
 | ntfy | `ntfy` | output, workflow block | an ntfy server (ntfy.sh or self-hosted) | [README](src/Reeve.Plugins.Ntfy/README.md) |
+| C# Script | `csharp-script` | workflow block | runs a workflow's C# scripts, which reach Reeve through the script host as the workflow's owner | [README](src/Reeve.Plugins.CSharpScript/README.md) |
 
 ## Requirements
 

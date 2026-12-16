@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "csharp-script",
+  "displayName": "C# Script",
+  "description": "The C# Script workflow block: runs C# code in a workflow, with the block's inputs and outputs and the script host acting as the workflow owner.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.CSharpScript.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "block" ],
+  "minSdkVersion": "1.9.0",
+  "permissions": [
+    { "code": "workflows.script-host", "required": true },
+    { "code": "http.outbound", "required": false }
+  ],
+  "hosts": [ "*" ]
+}
