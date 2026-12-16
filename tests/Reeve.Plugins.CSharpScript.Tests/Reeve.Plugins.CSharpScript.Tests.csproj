@@ -30,4 +30,11 @@
     <None Include="..\..\src\Reeve.Plugins.CSharpScript\reeve-plugin.json" Link="reeve-plugin.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Target Name="CopyUninstrumentedPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <UninstrumentedPluginFile Include="..\..\src\Reeve.Plugins.CSharpScript\bin\$(Configuration)\$(TargetFramework)\**" />
+    </ItemGroup>
+    <Copy SourceFiles="@(UninstrumentedPluginFile)" DestinationFiles="@(UninstrumentedPluginFile->'$(OutDir)plugin-copy\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

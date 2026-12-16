@@ -14,7 +14,7 @@ public sealed class PluginLoadContextTests
 {
     private const int CollectionAttempts = 20;
 
-    private static readonly string PluginPath = Path.Combine(AppContext.BaseDirectory, "Reeve.Plugins.CSharpScript.dll");
+    private static readonly string PluginPath = Path.Combine(AppContext.BaseDirectory, "plugin-copy", "Reeve.Plugins.CSharpScript.dll");
 
     [Fact]
     public async Task A_script_run_by_the_plugin_in_its_own_load_context_uses_the_hosts_shared_types()
