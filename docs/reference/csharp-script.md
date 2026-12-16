@@ -83,7 +83,7 @@ source at once both compile it, and the first to finish is kept. A run that hold
 | Contract | Test |
 |---|---|
 | A script runs over its inputs, sees no configuration keys, receives `DeviceRef`, `RoomRef` and `Guid` inputs, and reaches the script host with the values and token it gave | `CSharpScriptBlockTests` |
-| Each failure carries its code, a missing script host fails before compiling, a cancelled node ends as a cancellation, a `TaskCanceledException` the script raises passes through unwrapped, and a node saved for the built-in block runs through the plugin's factory | `CSharpScriptBlockTests` |
-| `#r` is refused, also through `#load`; every example of the SDK environment compiles; the cache hits, evicts the least recently used and still runs an evicted script that a caller holds | `CSharpScriptCompilerTests` |
+| Each failure carries its code, a node without code and a missing script host fail before compiling, a cancelled node ends as a cancellation, a `TaskCanceledException` the script raises passes through unwrapped, and a node saved for the built-in block runs through the plugin's factory | `CSharpScriptBlockTests` |
+| `#r` is refused, also through `#load`; every example of the SDK environment compiles; a script naming a REST contract type is refused with a diagnostic naming it, and the same script with the SDK record compiles; the cache hits, evicts the least recently used and still runs an evicted script that a caller holds | `CSharpScriptCompilerTests` |
 | A script run by the plugin loaded into the SDK's `PluginLoadContext` uses the host's shared types, and the plugin's context is collected after it is retired, both once a script ran and once one failed to compile | `PluginLoadContextTests` |
 | Distinct scripts do not retain their compilations, and a recompiled script's assembly is unloaded once nothing runs it | `CSharpScriptCompilerRetentionTests` |
