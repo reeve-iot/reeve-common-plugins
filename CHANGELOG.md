@@ -9,6 +9,14 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- C# Script (`csharp-script`): a new plugin that provides the `CSharpScript` workflow block, which Reeve no longer
+  ships built in. It keeps the block's id, configuration and dynamic ports, so existing workflows run unchanged once it
+  is installed. Scripts run in the plugin's pool with the script host acting as the workflow's owner; the plugin
+  requests `workflows.script-host` and, optionally, `http.outbound` to any host. A failure carries the code
+  `csharp-script-compilation-failed`, `csharp-script-runtime-error` or `csharp-script-host-not-granted`.
+
 ## 1.5.0 - 2026-12-15
 
 Built on Reeve SDK 1.9.0. Every plugin needs a Reeve host with SDK 1.9.0 support.

@@ -43,6 +43,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) |
 | ntfy | `ntfy` | [README](../../src/Reeve.Plugins.Ntfy/README.md) |
+| C# Script | `csharp-script` | [README](../../src/Reeve.Plugins.CSharpScript/README.md) (no instance: the plugin adds a workflow block) |
 
 ### Signature
 

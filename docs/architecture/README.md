@@ -2,12 +2,12 @@
 
 ## Purpose and scope
 
-This repository holds thirteen in-process plugins for the Reeve backend. A plugin is a .NET assembly that the
+This repository holds fourteen in-process plugins for the Reeve backend. A plugin is a .NET assembly that the
 backend loads into its own process: no sidecar container and no code in the frontend. Each plugin talks to one kind
 of device or service (Cast, DLNA, ESPHome, UniFi, Zigbee2MQTT, Home Assistant MQTT discovery, Midea air
-conditioners, NUT UPS servers, RTSP/ONVIF cameras, Frigate) or delivers notifications (webhook, email and push,
-Discord, ntfy). Every plugin describes its configuration with a schema and its views with server-driven UI, so the
-Reeve frontend needs no plugin-specific code.
+conditioners, NUT UPS servers, RTSP/ONVIF cameras, Frigate), delivers notifications (webhook, email and push,
+Discord, ntfy) or provides a workflow block (C# Script). Every plugin describes its configuration with a schema and
+its views with server-driven UI, so the Reeve frontend needs no plugin-specific code.
 
 The plugins live in one repository so that one SDK version covers all of them and a breaking SDK change fails the
 whole set at once. Releases stay independent: every plugin has its own version and its own OCI artifact.
