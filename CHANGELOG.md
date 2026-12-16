@@ -9,6 +9,11 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## csharp-script 1.0.0 - 2026-12-16
+
+Built on Reeve SDK 1.9.0. It needs Reeve 1.5.0, the first release that serves the script host to a pooled block and no
+longer ships the block built in.
+
 ### Added
 
 - C# Script (`csharp-script`): a new plugin that provides the `CSharpScript` workflow block, which Reeve no longer
