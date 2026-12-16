@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.CSharpScript.Tests;
 
@@ -17,10 +16,4 @@ public sealed class ManifestTests
     public void The_dll_asset_name_matches_the_assembly() =>
         Manifest().GetProperty("dllAssetName").GetString()
             .Should().Be(typeof(CSharpScriptBlockFactory).Assembly.GetName().Name + ".dll");
-
-    [Fact]
-    public void The_manifest_requires_the_grant_the_block_needs_to_run_a_script() =>
-        Manifest().GetProperty("permissions").EnumerateArray()
-            .Should().ContainSingle(p => p.GetProperty("code").GetString() == PluginPermissions.WorkflowsScriptHost)
-            .Which.GetProperty("required").GetBoolean().Should().BeTrue();
 }

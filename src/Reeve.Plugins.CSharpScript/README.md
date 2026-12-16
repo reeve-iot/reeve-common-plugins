@@ -3,7 +3,8 @@
 Provides the `CSharpScript` workflow block, which compiles a node's C# code and runs it with the node's inputs, its
 outputs and Reeve's script host. Reeve ships no script block of its own since 1.5.0. This plugin registers the block
 under the id, display name, category and configuration of the one Reeve used to ship, so a workflow that holds a C#
-Script node runs again unchanged once the plugin is installed.
+Script node runs again once the plugin is installed. Only a Catch branch or error policy that tells the built-in
+block's failures apart needs a look; see [Failures](#failures).
 
 The plugin has no instances and no configuration: installing it adds the block to the workflow editor's palette.
 
@@ -93,11 +94,20 @@ a `double`, text, a date or an id as a `string`, and a list or an object as a `J
 | Code | When |
 |---|---|
 | `csharp-script-compilation-failed` | The code does not compile. The message gives the number of errors and the first one with its line and column. |
-| `csharp-script-runtime-error` | The script threw. The message carries the exception's message. A cancellation the script raises itself while the node is still running, such as an HTTP timeout, counts as a runtime error. |
+| `csharp-script-runtime-error` | The script threw. The message carries the exception's message. An `OperationCanceledException` the script raises itself while the node is still running counts as a runtime error. |
 | `csharp-script-host-not-granted` | The plugin's grant lacks `workflows.script-host`. Nothing is compiled. |
 
 A node whose `Code` is empty fails with `block-failed`. A node that is cancelled or times out ends as the engine
-records a cancellation or a timeout, not with one of these codes. The codes reach the run's `_error.code`, so a Try/Catch or an error policy can tell them apart.
+records a cancellation or a timeout, not with one of these codes. A `TaskCanceledException` the script raises itself
+while the node is still running, such as an `HttpClient` timeout, is not wrapped: it fails the node with
+`block-failed`, and the engine retries it when the node has a retry policy. The codes reach the run's `_error.code`,
+so a Try/Catch or an error policy can tell them apart.
+
+The block Reeve used to ship failed differently: every failure had the code `block-failed`, and a compile error or an
+exception from the script arrived as `CSharpScriptCompilationException` or `CSharpScriptExecutionException`. The
+plugin's failures arrive in a Catch branch as the pool's coded failure, with one of the codes above in
+`_error.code`. A Catch branch or error policy that matched `block-failed` or one of those exception types for a C#
+Script node must match the new codes instead.
 
 ### Compilation cache
 

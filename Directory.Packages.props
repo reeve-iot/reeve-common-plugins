@@ -15,6 +15,7 @@
     <PackageVersion Include="Reeve.Contracts" Version="$(ReeveSdkVersion)" />
     <PackageVersion Include="Reeve.Ble.Decoding" Version="$(ReeveBleDecodingVersion)" />
     <PackageVersion Include="Reeve.PluginAuthoring.TestKit" Version="$(ReeveSdkVersion)" />
+    <PackageVersion Include="Reeve.PluginPackaging" Version="$(ReeveSdkVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Plugin runtime dependencies">

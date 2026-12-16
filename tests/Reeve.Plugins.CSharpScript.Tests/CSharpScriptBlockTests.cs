@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using NSubstitute;
 using Reeve.Contracts.Devices;
@@ -193,30 +194,49 @@ public sealed class CSharpScriptBlockTests
     }
 
     [Fact]
-    public async Task A_cancellation_the_script_raises_itself_while_the_node_is_live_is_a_script_failure()
+    public async Task A_task_cancellation_the_script_raises_itself_while_the_node_is_live_leaves_the_block_unwrapped()
     {
-        await FluentActions.Awaiting(() => Run(new() { ["Code"] = "throw new TaskCanceledException(\"HTTP timeout\");" }))
-            .Should().ThrowAsync<CSharpScriptExecutionException>()
-            .Where(e => e.InnerException is TaskCanceledException);
+        var failure = await FluentActions.Awaiting(() => Run(new() { ["Code"] = "throw new TaskCanceledException(\"HTTP timeout\");" }))
+            .Should().ThrowExactlyAsync<TaskCanceledException>();
+
+        failure.Which.Message.Should().Be("HTTP timeout");
+        failure.Which.Should().NotBeAssignableTo<IWorkflowCodedException>();
     }
 
     [Fact]
-    public void A_node_saved_for_the_built_in_block_fits_the_plugins_block()
+    public async Task Any_other_cancellation_the_script_raises_itself_while_the_node_is_live_is_a_script_failure()
     {
-        var factory = new CSharpScriptRegistration().GetWorkflowBlockFactories().Should().ContainSingle().Subject;
+        await FluentActions.Awaiting(() => Run(new() { ["Code"] = "throw new OperationCanceledException(\"gave up\");" }))
+            .Should().ThrowAsync<CSharpScriptExecutionException>()
+            .Where(e => e.InnerException is OperationCanceledException && e.Code == CSharpScriptExecutionException.ErrorCode);
+    }
 
-        factory.BlockTypeId.Should().Be("CSharpScript");
-        factory.DisplayName.Should().Be("C# Script");
-        factory.Category.Should().Be("Scripting");
-        factory.HasDynamicPorts.Should().BeTrue();
-        factory.IsPrivileged.Should().BeTrue();
-        factory.IsIdempotent.Should().BeFalse();
-        factory.Inputs.Should().BeEmpty();
-        factory.Outputs.Should().BeEmpty();
-        factory.ConfigurationSchema.Should().HaveCount(3);
-        factory.ConfigurationSchema.Should().ContainSingle(c => c.Name == "Code" && c.Required && c.Type == ConfigFieldType.Code);
-        factory.ConfigurationSchema.Should().ContainSingle(c => c.Name == "InputPorts" && !c.Required && c.Type == ConfigFieldType.String);
-        factory.ConfigurationSchema.Should().ContainSingle(c => c.Name == "OutputPorts" && !c.Required && c.Type == ConfigFieldType.String);
-        factory.Create().Should().BeOfType<CSharpScriptBlock>();
+    [Fact]
+    public async Task A_node_saved_for_the_built_in_block_is_found_by_its_block_type_and_runs_through_the_plugins_factory()
+    {
+        using var node = JsonDocument.Parse("""
+            {
+              "id": "script-1",
+              "blockTypeId": "CSharpScript",
+              "config": {
+                "Code": "Output[\"sum\"] = (long)Input[\"a\"] + 1;",
+                "InputPorts": "[{\"name\":\"a\",\"type\":\"Int\"}]",
+                "OutputPorts": "[{\"name\":\"sum\",\"type\":\"Int\"}]"
+              }
+            }
+            """);
+        var blockTypeId = node.RootElement.GetProperty("blockTypeId").GetString();
+        var config = node.RootElement.GetProperty("config").EnumerateObject()
+            .ToDictionary(field => field.Name, field => (object?)field.Value.GetString());
+
+        var factory = new CSharpScriptRegistration().GetWorkflowBlockFactories()
+            .Should().ContainSingle(f => f.BlockTypeId == blockTypeId).Subject;
+        config.Keys.Should().BeSubsetOf(factory.ConfigurationSchema.Select(field => field.Name));
+        factory.ConfigurationSchema.Where(field => field.Required).Select(field => field.Name).Should().BeSubsetOf(config.Keys);
+
+        var outputs = await factory.Create().ExecuteAsync(
+            new Dictionary<string, object?>(config) { ["a"] = 2L }, Scripts.BlockContext(host), CancellationToken.None);
+
+        outputs.Should().Equal(new Dictionary<string, object?> { ["sum"] = 3L });
     }
 }

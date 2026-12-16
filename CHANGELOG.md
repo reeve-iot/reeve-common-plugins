@@ -17,10 +17,14 @@ longer ships the block built in.
 ### Added
 
 - C# Script (`csharp-script`): a new plugin that provides the `CSharpScript` workflow block, which Reeve no longer
-  ships built in. It keeps the block's id, configuration and dynamic ports, so existing workflows run unchanged once it
-  is installed. Scripts run in the plugin's pool with the script host acting as the workflow's owner; the plugin
+  ships built in. It keeps the block's id, configuration and dynamic ports, so existing workflows run once it is
+  installed. Scripts run in the plugin's pool with the script host acting as the workflow's owner; the plugin
   requests `workflows.script-host` and, optionally, `http.outbound` to any host. A failure carries the code
-  `csharp-script-compilation-failed`, `csharp-script-runtime-error` or `csharp-script-host-not-granted`.
+  `csharp-script-compilation-failed`, `csharp-script-runtime-error` or `csharp-script-host-not-granted` and arrives in
+  a Catch branch as the pool's coded failure, where the built-in block's failures had the code `block-failed` and the
+  exception type `CSharpScriptCompilationException` or `CSharpScriptExecutionException`: a Catch branch or error
+  policy that matched those must match the new codes. A `TaskCanceledException` a script raises itself, such as an
+  HTTP timeout, still fails the node with `block-failed` and is retried under the node's retry policy.
 
 ## 1.5.0 - 2026-12-15
 

@@ -32,30 +32,44 @@ The failures are coded exceptions (`IWorkflowCodedException`), so the pool repor
 | `CSharpScriptExecutionException` | `csharp-script-runtime-error` |
 | `CSharpScriptHostMissingException` | `csharp-script-host-not-granted` |
 
-An `OperationCanceledException` passes through unwrapped only while the node's token is cancelled, so a cancelled
-run ends as a cancellation. Any other exception from the script, a cancellation the script raised itself while the
-token was live included, becomes a `CSharpScriptExecutionException` that keeps the original as its inner exception.
+An `OperationCanceledException` passes through unwrapped while the node's token is cancelled, so a cancelled run
+ends as a cancellation. A `TaskCanceledException` the script raises itself while the token is live, such as an
+`HttpClient` timeout, passes through unwrapped too: the pool reports it as `block_failed` of kind `task_cancelled`,
+Reeve raises it again as a `TaskCanceledException`, and the engine retries it under the node's retry policy, as it
+does for any block. It carries no code of its own, so its `_error.code` is `block-failed`. Any other exception from
+the script, an `OperationCanceledException` it raised itself while the token was live included, becomes a
+`CSharpScriptExecutionException` that keeps the original as its inner exception.
 
 ## Compiling
 
-The compiler builds a Roslyn script over `CSharpScriptContext` as its globals type, with the references and imports
-of the SDK's `CSharpScriptEnvironment`, the one list the editor's cheat sheet is drawn from too. It collects the
+The compiler builds a Roslyn script compilation (`CSharpCompilation.CreateScriptCompilation`) over
+`CSharpScriptContext` as its globals type, with the references and imports of the SDK's `CSharpScriptEnvironment`,
+the one list the editor's cheat sheet is drawn from too. The remaining references, the reference and source
+resolvers and the compile options are those of Roslyn's default `ScriptOptions`, the framework's core library
+included. It does not go through Roslyn's `Script` API: that API creates a load context per compile that never
+unloads, and the context's type comes from the plugin's own copy of Roslyn, so the plugin could never be unloaded
+again after its first compile. It collects the
 compilation's errors and warnings, adds an error for every `#r` directive in any syntax tree (a file pulled in with
 `#load` included), and refuses the script when there is an error. Otherwise it emits the assembly into memory. A
 script with no code to run, a file of comments for example, emits nothing and runs as a no-op.
 
 ## Load contexts
 
-Each emitted assembly is loaded into a collectible `ScriptLoadContext` of its own. The context resolves every
-reference of the script, the SDK, `Reeve.Contracts`, `ReeveWorkflow.Abstractions`, `Microsoft.Extensions.Logging.Abstractions`
-and the framework, by asking the load context the plugin itself was loaded into. That context hands out the
-host-shared copies the backend passes to every plugin, so a `DeviceRef` in `Input` and the `IScriptHostServices`
-behind `Host` are the types the script was compiled against, and the cast of the globals succeeds. A script context
-that fell back to the process's default context would see other copies of those assemblies wherever the plugin's
-context does not share the default one, and the script would fail to start with an `InvalidCastException`.
+Each emitted assembly is loaded into a plain collectible `AssemblyLoadContext` of its own, and the compiler calls the
+submission's entry point through a delegate. The context resolves nothing itself, so every reference of the script
+comes from the process's default context: the framework, and the SDK, `Reeve.Contracts`,
+`ReeveWorkflow.Abstractions` and `Microsoft.Extensions.Logging.Abstractions`, which the SDK's `PluginLoadContext`
+leaves to the default context for every plugin. These are the copies the plugin and the host use, so a `DeviceRef`
+in `Input` and the `IScriptHostServices` behind `Host` are the types the script was compiled against, and the cast of
+the globals succeeds.
+
+The script context is a type of the runtime, not of the plugin. A context type defined in the plugin would tie every
+script context to the plugin assembly, whose static cache holds the scripts' delegates, which hold their contexts:
+the plugin's load context could then never be collected after an update or an uninstall.
 
 The compiler keeps only the submission's entry delegate, never the Roslyn `Compilation`. Once a script has left the
-cache and no run holds its delegate, nothing references its load context and the runtime unloads it.
+cache and no run holds its delegate, nothing references its load context and the runtime unloads it. When the plugin
+is updated or uninstalled, nothing outside its load context references it, so it unloads after its scripts.
 
 ## Cache
 
@@ -69,7 +83,7 @@ source at once both compile it, and the first to finish is kept. A run that hold
 | Contract | Test |
 |---|---|
 | A script runs over its inputs, sees no configuration keys, receives `DeviceRef`, `RoomRef` and `Guid` inputs, and reaches the script host with the values and token it gave | `CSharpScriptBlockTests` |
-| Each failure carries its code, a missing script host fails before compiling, and a cancelled node ends as a cancellation | `CSharpScriptBlockTests` |
+| Each failure carries its code, a missing script host fails before compiling, a cancelled node ends as a cancellation, a `TaskCanceledException` the script raises passes through unwrapped, and a node saved for the built-in block runs through the plugin's factory | `CSharpScriptBlockTests` |
 | `#r` is refused, also through `#load`; every example of the SDK environment compiles; the cache hits, evicts the least recently used and still runs an evicted script that a caller holds | `CSharpScriptCompilerTests` |
-| A script run by the plugin loaded into a load context of its own, whose shared assemblies come from another context, uses that context's types | `PluginLoadContextTests` |
+| A script run by the plugin loaded into the SDK's `PluginLoadContext` uses the host's shared types, and the plugin's context is collected after it is retired, both once a script ran and once one failed to compile | `PluginLoadContextTests` |
 | Distinct scripts do not retain their compilations, and a recompiled script's assembly is unloaded once nothing runs it | `CSharpScriptCompilerRetentionTests` |

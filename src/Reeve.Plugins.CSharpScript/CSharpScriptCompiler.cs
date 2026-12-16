@@ -1,12 +1,13 @@
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Scripting;
 using Reeve.PluginAbstractions;
-using RoslynScript = Microsoft.CodeAnalysis.CSharp.Scripting.CSharpScript;
 
 namespace Reeve.Plugins.CSharpScript;
 
@@ -20,8 +21,20 @@ internal sealed class CSharpScriptCompiler
         .WithReferences(CSharpScriptEnvironment.ReferencedAssemblies)
         .WithImports(CSharpScriptEnvironment.Imports);
 
-    private static readonly AssemblyLoadContext PluginLoadContext =
-        AssemblyLoadContext.GetLoadContext(typeof(CSharpScriptCompiler).Assembly)!;
+    private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.Latest, kind: SourceCodeKind.Script);
+
+    private static readonly CSharpCompilationOptions CompilationOptions = new(
+        OutputKind.DynamicallyLinkedLibrary,
+        usings: Options.Imports,
+        optimizationLevel: Options.OptimizationLevel,
+        checkOverflow: Options.CheckOverflow,
+        allowUnsafe: Options.AllowUnsafe,
+        warningLevel: Options.WarningLevel,
+        sourceReferenceResolver: Options.SourceResolver,
+        metadataReferenceResolver: Options.MetadataResolver,
+        assemblyIdentityComparer: DesktopAssemblyIdentityComparer.Default);
+
+    private static readonly ImmutableArray<MetadataReference> References = CoreLibrary().AddRange(Options.MetadataReferences);
 
     private static readonly Func<object?[], Task<object>> NoCode = _ => Task.FromResult<object>(null!);
 
@@ -70,16 +83,26 @@ internal sealed class CSharpScriptCompiler
         {
             await script.Run([context, null]).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (!PassesThrough(ex, cancellationToken))
         {
             throw new CSharpScriptExecutionException(ex);
         }
     }
 
+    private static bool PassesThrough(Exception exception, CancellationToken cancellationToken) =>
+        exception is TaskCanceledException
+        || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested);
+
     private CompiledScript Compile(string code, string hash, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref compileCount);
-        var compilation = RoslynScript.Create<object>(code, Options, typeof(CSharpScriptContext)).GetCompilation();
+        var compilation = CSharpCompilation.CreateScriptCompilation(
+            $"script-{hash}",
+            CSharpSyntaxTree.ParseText(code, ParseOptions, cancellationToken: cancellationToken),
+            References,
+            CompilationOptions,
+            returnType: typeof(object),
+            globalsType: typeof(CSharpScriptContext));
         var diagnostics = RefusedReferenceDirectives(compilation, cancellationToken)
             .Concat(compilation.GetDiagnostics(cancellationToken)
                 .Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning))
@@ -104,7 +127,7 @@ internal sealed class CSharpScriptCompiler
             return new CompiledScript(hash, NoCode);
 
         image.Position = 0;
-        var loadContext = new ScriptLoadContext($"script-{hash[..16]}", PluginLoadContext);
+        var loadContext = new AssemblyLoadContext($"script-{hash[..16]}", isCollectible: true);
         var assembly = loadContext.LoadFromStream(image);
         var run = ScriptEntryPoint.Bind(assembly, entryPoint.ContainingType.MetadataName, entryPoint.MetadataName);
         return new CompiledScript(hash, run);
@@ -136,6 +159,9 @@ internal sealed class CSharpScriptCompiler
         recency.Remove(node);
         recency.AddFirst(node);
     }
+
+    private static ImmutableArray<MetadataReference> CoreLibrary() =>
+        [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)];
 
     private static IEnumerable<Diagnostic> RefusedReferenceDirectives(Compilation compilation, CancellationToken cancellationToken) =>
         compilation.SyntaxTrees
