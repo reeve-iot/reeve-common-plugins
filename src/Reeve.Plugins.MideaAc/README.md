@@ -54,8 +54,9 @@ them from then on without contacting the cloud again.
 The plugin fetches new credentials only when the unit itself rejects the handshake. A timeout, a dropped connection
 or a corrupt frame never triggers a fetch. Each replica makes at most one fetch attempt per hour, counted from the
 attempt, so the vendor's shared credential API is not flooded; the limit is kept in memory and a restart clears it.
-A failed discovery probe is likewise not repeated on that replica for an hour. The discovered id is kept while the
-instance runs, and setting `DeviceId` skips the probe.
+A discovery probe is a single UDP datagram and is not limited: every reconnect attempt, on its own backoff, probes
+again until the unit answers, so a unit that was unreachable when the instance started is found within about two
+minutes of answering. The discovered id is kept while the instance runs, and setting `DeviceId` skips the probe.
 
 The built-in service accounts are public mailboxes shared by every client that uses them. If someone changes their
 password, automatic fetching stops working for everyone; enter your own NetHome Plus account in that case.
@@ -138,7 +139,7 @@ in …` with the error, or as an error after a rejected handshake or a failed re
 | The unit drops off Wi-Fi and comes back only after a power cycle | It was polled too often. Keep `PollIntervalSeconds` at 30 or more, and make sure no other client polls it as well. |
 | The unit disappears from the network after about a day | Midea Wi-Fi modules need outbound internet access even though control is local. Do not block the unit's own internet access. |
 | The device is unavailable and health reads Healthy `follower` on a single replica | The plugin is waiting after a failed attempt. Read the reason in the backend log, or in the Degraded message while an attempt runs, and use the rows below. |
-| Discovery failed | The unit did not answer on UDP 6445, often because it is switched off at the wall or the port is filtered. The next probe is allowed an hour later; power the unit on, or set `DeviceId` to skip the probe. |
+| Discovery failed | The unit did not answer on UDP 6445, often because it is switched off at the wall or the port is filtered. Every reconnect attempt probes again, so the plugin recovers by itself once the unit answers; set `DeviceId` to skip the probe. |
 | `The previous credential acquisition attempt was … min ago` | A fetch was attempted less than an hour ago on this replica and failed, or the unit rejected the fetched credentials. The reason of the failed fetch is in the earlier backend log line (`… (attempt 1) …`). Fix that cause (rows below), then wait for the time the message names, restart the instance, or enter `Token` and `Key`. |
 | A cloud login error while using the built-in account | Enter your own NetHome Plus account in `MideaAccount` and `MideaPassword`. |
 | `The device rejected the credentials entered manually` | Correct `Token` and `Key`, or clear both to let the plugin fetch them. |

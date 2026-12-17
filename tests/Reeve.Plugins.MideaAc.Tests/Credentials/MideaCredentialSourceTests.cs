@@ -175,77 +175,77 @@ public class MideaCredentialSourceTests
     }
 
     [Fact]
-    public async Task A_device_that_never_answers_is_probed_once_per_window()
+    public async Task A_silent_device_is_probed_again_on_every_attempt()
     {
         var silent = new SilentDevice();
-        var now = new DateTimeOffset(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
-        var source = NewSource(AutoConfig(), new CountingCloud(), transport: silent, clock: () => now);
+        var source = NewSource(AutoConfig(), new CountingCloud(), transport: silent);
 
         await Silent(source);
-        silent.Probes.Should().Be(1);
+        await Silent(source);
+        await Silent(source);
 
-        now = now.AddMinutes(59);
-        var refused = await Refuses(source);
-
-        silent.Probes.Should().Be(1, "an offline device must not cost a discovery round-trip per attempt");
-        refused.Message.Should().Contain("did not answer", "the reason is the device's silence, not the cloud fuse");
+        silent.Probes.Should().Be(3, "a failed discovery is never remembered beyond the attempt that saw it");
     }
 
     [Fact]
-    public async Task After_the_window_the_silent_device_is_probed_once_more()
+    public async Task A_device_that_answers_on_the_second_attempt_yields_its_credentials()
     {
-        var silent = new SilentDevice();
-        var now = new DateTimeOffset(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
-        var source = NewSource(AutoConfig(), new CountingCloud(), transport: silent, clock: () => now);
+        var device = new SilentDevice { AnswersAfterwards = new CountingDiscovery() };
+        var source = NewSource(AutoConfig(), new CountingCloud(), transport: device);
 
         await Silent(source);
-        now = now.AddMinutes(59);
-        await Refuses(source);
-        silent.Probes.Should().Be(1);
+        var credentials = await source.GetAsync(CancellationToken.None);
 
-        now = now.AddMinutes(2);
-        await Silent(source);
-
-        silent.Probes.Should().Be(2, "one probe per window — a device that comes back must still be found");
+        credentials.DeviceId.Should().Be(123456789012345);
+        source.LastFailure.Should().BeNull();
+        device.Probes.Should().Be(2);
     }
 
     [Fact]
-    public async Task An_unreachable_device_is_probed_once_per_window_too()
+    public async Task An_unreachable_device_is_probed_again_on_the_next_attempt()
     {
         var unreachable = new SilentDevice { RefuseSendWith = SocketError.HostUnreachable };
-        var now = new DateTimeOffset(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
-        var source = NewSource(AutoConfig(), new CountingCloud(), transport: unreachable, clock: () => now);
+        var source = NewSource(AutoConfig(), new CountingCloud(), transport: unreachable);
 
         await Silent(source);
-        now = now.AddMinutes(59);
-        await Refuses(source);
+        await Silent(source);
 
-        unreachable.Probes.Should().Be(1, "a socket that refuses to send is a failed probe like any other");
+        unreachable.Probes.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_discovery_that_failed_does_not_start_the_credential_fuse()
+    {
+        var device = new SilentDevice { AnswersAfterwards = new CountingDiscovery() };
+        var cloud = new CountingCloud();
+        var source = NewSource(AutoConfig(), cloud, transport: device);
+
+        await Silent(source);
+        await source.GetAsync(CancellationToken.None);
+
+        cloud.Calls.Should().Be(1);
     }
 
     [Fact]
     public async Task What_the_device_says_when_it_answers_replaces_the_stale_silence()
     {
         var device = new SilentDevice { AnswersAfterwards = new CountingDiscovery { DeviceType = 0xA1 } };
-        var now = new DateTimeOffset(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
-        var source = NewSource(AutoConfig(), new CountingCloud(), transport: device, clock: () => now);
+        var source = NewSource(AutoConfig(), new CountingCloud(), transport: device);
 
         await Silent(source);
         source.LastFailure.Should().Contain("did not answer");
 
-        now = now.AddMinutes(61);
         var thrown = await Refuses(source);
 
         (source.LastFailure ?? thrown.Message).Should().Contain("0xA1").And.NotContain("did not answer");
     }
 
     [Fact]
-    public async Task A_probe_the_caller_cancelled_does_not_spend_the_window()
+    public async Task A_cancelled_probe_is_not_a_discovery_failure_and_the_next_attempt_probes()
     {
         using var stopping = new CancellationTokenSource();
         var silent = new SilentDevice { CancelOnProbe = stopping };
-        var now = new DateTimeOffset(2026, 7, 31, 12, 0, 0, TimeSpan.Zero);
-        var source = NewSource(AutoConfig(), new CountingCloud(), transport: silent, clock: () => now);
+        var source = NewSource(AutoConfig(), new CountingCloud(), transport: silent);
 
         Func<Task> cancelled = async () => await source.GetAsync(stopping.Token);
         await cancelled.Should().ThrowAsync<OperationCanceledException>();
@@ -253,7 +253,7 @@ public class MideaCredentialSourceTests
         silent.CancelOnProbe = null;
         await Silent(source);
 
-        silent.Probes.Should().Be(2, "a cancelled probe learned nothing about the device");
+        silent.Probes.Should().Be(2, "a cancelled probe learned nothing about the device, so the next attempt probes");
     }
 
     [Fact]

@@ -26,7 +26,6 @@ internal sealed partial class MideaCredentialSource
 
     private MideaCredentials? current;
     private DateTimeOffset? lastAcquisitionAttempt;
-    private (DateTimeOffset At, string Reason)? lastFailedProbe;
     private ulong? discoveredDeviceId;
 
     public MideaCredentialSource(
@@ -140,21 +139,6 @@ internal sealed partial class MideaCredentialSource
             return remembered;
         }
 
-        if (lastFailedProbe is { } failed)
-        {
-            var sinceProbe = clock() - failed.At;
-            if (sinceProbe >= TimeSpan.Zero && sinceProbe < MinimumTimeBetweenAcquisitions)
-            {
-                var nextProbe = MinimumTimeBetweenAcquisitions - sinceProbe;
-                LastFailure =
-                    $"Discovery of the device at {config.DeviceIp} failed {sinceProbe.TotalMinutes:0} min ago: {failed.Reason} " +
-                    $"The next probe is allowed in {nextProbe.TotalMinutes:0} min (the probe shares the one-per-hour limit). " +
-                    "Setting deviceId in the configuration skips the probe entirely.";
-                logger.LogWarning("{Reason}", LastFailure);
-                throw new MideaCredentialException(LastFailure);
-            }
-        }
-
         MideaDiscoveredDevice device;
         try
         {
@@ -164,12 +148,10 @@ internal sealed partial class MideaCredentialSource
         }
         catch (MideaDiscoveryException ex)
         {
-            lastFailedProbe = (clock(), ex.Message);
             LastFailure = ex.Message;
             throw;
         }
 
-        lastFailedProbe = null;
         LastFailure = null;
 
         if (!device.IsAirConditioner)
