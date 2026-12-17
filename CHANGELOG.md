@@ -9,6 +9,17 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+## 1.5.1 - 2026-12-17
+
+Built on Reeve SDK 1.9.0.
+
+### Fixed
+
+- Midea AC: a failed discovery of the device id is no longer remembered for an hour. After the device had been
+  unreachable on UDP 6445 for a short time, every reconnect attempt kept failing with the cached failure until the
+  instance was reloaded by hand. Each reconnect attempt now probes again, so the unit comes back as soon as it answers.
+  The limit of one credential fetch per hour is unchanged.
+
 ## csharp-script 1.0.0 - 2026-12-16
 
 Built on Reeve SDK 1.9.0. It needs Reeve 1.5.0, the first release that serves the script host to a pooled block and no
