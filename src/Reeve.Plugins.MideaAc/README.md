@@ -55,8 +55,8 @@ The plugin fetches new credentials only when the unit itself rejects the handsha
 or a corrupt frame never triggers a fetch. Each replica makes at most one fetch attempt per hour, counted from the
 attempt, so the vendor's shared credential API is not flooded; the limit is kept in memory and a restart clears it.
 A discovery probe is a single UDP datagram and is not limited: every reconnect attempt, on its own backoff, probes
-again until the unit answers, so a unit that was unreachable for a while is found as soon as the path is open. The
-discovered id is kept while the instance runs, and setting `DeviceId` skips the probe.
+again until the unit answers, so a unit that was unreachable when the instance started is found within about two
+minutes of answering. The discovered id is kept while the instance runs, and setting `DeviceId` skips the probe.
 
 The built-in service accounts are public mailboxes shared by every client that uses them. If someone changes their
 password, automatic fetching stops working for everyone; enter your own NetHome Plus account in that case.
