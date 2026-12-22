@@ -44,6 +44,9 @@ public static class FrigateEventProjection
             Payload: new DeviceEventPayload { SoundClass = label },
             OccurredAtUtc: DateTimeOffset.UtcNow);
 
+    public static DeviceEventOccurredEvent ToListening(string? label)
+        => new(Guid.Empty, DeviceEventTypeTokens.CameraListening, new DeviceEventPayload { SoundClass = label }, DateTimeOffset.UtcNow);
+
     public static DeviceEventOccurredEvent ToMotionDetected()
         => new(Guid.Empty, DeviceEventTypeTokens.CameraMotionDetected, new DeviceEventPayload(), DateTimeOffset.UtcNow);
 

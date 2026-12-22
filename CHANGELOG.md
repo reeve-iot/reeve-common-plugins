@@ -9,6 +9,20 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+Built on Reeve SDK 1.13.0. Every plugin needs a Reeve host with SDK 1.13.0 support, so update Reeve first.
+
+### Added
+
+- Frigate events: with `SoundDetection` on, the plugin reports `camera.listening` every 5 seconds while Frigate
+  receives audio from the camera, with the sounds going on at that moment. The baby monitor needs these reports; without
+  them it shows that nobody hears the camera. Set Frigate's `audio.max_not_heard` to 3 to 5 for a baby monitor.
+
+### Changed
+
+- Every plugin is built against Reeve SDK 1.13.0 and declares `minSdkVersion` 1.13.0.
+- Notifications and ntfy: on a host with SDK 1.13.0 a workflow notification that a channel did not take is retried for
+  up to 24 hours, as an alert is, and no longer fails the workflow block.
+
 ## midea-ac 1.5.1 - 2026-12-17
 
 Built on Reeve SDK 1.9.0.

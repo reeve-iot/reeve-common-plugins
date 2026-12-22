@@ -7,7 +7,7 @@ select.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support.
+- A Reeve host with Reeve SDK 1.13.0 support.
 - For email, an SMTP server the Reeve backend can reach.
 - For push, a client app that registers its own push token with Reeve for the user being notified
   (`POST /api/users/me/push-devices` with `platform` `Android`, `iOS` or `Web` and the `token`), built against
@@ -89,12 +89,12 @@ reachable device, or a send whose only channels were push and every device was r
 unregistered device does not fail a send that another device or channel took.
 
 The plugin sets no timeout of its own: an HTTP request waits up to 100 seconds and SMTP uses the mail client's
-default. Reeve limits each alert delivery call to 30 seconds.
+default. Reeve limits each delivery call to 30 seconds.
 
-Alert delivery runs on one replica. A failed or timed-out call, or an instance that is not running on that
-replica, is retried after 30 seconds, 2 minutes, 10 minutes and 30 minutes; the fifth failed attempt marks the
-delivery Failed. Delivery is at least once, and the whole instance is retried, so a channel that took the first
-attempt can receive the notification twice. Put channels that must not repeat in an instance of their own.
+A failed or timed-out call, or an instance that is not running, is retried for up to 24 hours, for an alert and for a
+workflow notification alike; the workflow's notification block does not fail. Delivery is at least once, and the whole
+instance is retried, so a channel that took the first attempt can receive the notification again on every retry.
+Put channels that must not repeat in an instance of their own.
 
 ## Testing a configuration
 

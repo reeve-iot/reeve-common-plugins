@@ -9,7 +9,7 @@ One instance can serve every ESPHome node on the network.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support.
+- A Reeve host with Reeve SDK 1.13.0 support.
 - ESPHome nodes with the `api:` component enabled, reachable from the Reeve backend on TCP port 6053
   (or the port the node advertises).
 - For automatic discovery, mDNS (`_esphomelib._tcp`) must reach the backend. When the backend runs in a

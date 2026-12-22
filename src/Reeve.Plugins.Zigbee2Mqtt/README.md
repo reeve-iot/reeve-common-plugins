@@ -9,7 +9,7 @@ One instance is one bridge, identified by its topic prefix on one broker.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support.
+- A Reeve host with Reeve SDK 1.13.0 support.
 - A running Zigbee2MQTT bridge and the MQTT broker it publishes to. Reeve ships no broker of its own.
 - Every Reeve backend replica must reach the broker at the address in `Host`. A loopback address such as `localhost`
   names the replica itself.

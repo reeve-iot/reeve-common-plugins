@@ -2,12 +2,15 @@ namespace Reeve.Plugins.FrigateEvents.Frigate;
 
 public readonly record struct FrigateAudioOutcome(
     string? SoundStarted = null,
-    bool DetectionStateChanged = false);
+    bool DetectionStateChanged = false,
+    bool AudioArrived = false);
 
 public sealed class FrigateAudioState
 {
+    private const string LevelSuffix = "dBFS";
+
     private static readonly HashSet<string> ReservedSuffixes =
-        new(StringComparer.OrdinalIgnoreCase) { "state", "set", "all", "dBFS", "rms", "transcription" };
+        new(StringComparer.OrdinalIgnoreCase) { "state", "set", "all", LevelSuffix, "rms", "transcription" };
 
 
     private const int MaxSounding = 64;
@@ -27,6 +30,25 @@ public sealed class FrigateAudioState
             {
                 return _detection;
             }
+        }
+    }
+
+    public IReadOnlyList<string> Sounding
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _sounding];
+            }
+        }
+    }
+
+    public void ForgetSounds()
+    {
+        lock (_gate)
+        {
+            _sounding.Clear();
         }
     }
 
@@ -68,7 +90,9 @@ public sealed class FrigateAudioState
             return new FrigateAudioOutcome(DetectionStateChanged: true);
         }
 
-        return default;
+        return string.Equals(suffix, LevelSuffix, StringComparison.OrdinalIgnoreCase)
+            ? new FrigateAudioOutcome(AudioArrived: true)
+            : default;
     }
 
     private FrigateAudioOutcome Started(string label)

@@ -10,7 +10,7 @@ The plugin has no instances and no configuration: installing it adds the block t
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support.
+- A Reeve host with Reeve SDK 1.13.0 support.
 - C# scripting switched on (`Managed:Capabilities:CSharpScripting`, on by default). With it off, Reeve refuses the
   block's registration and the palette does not list it.
 - A plugin pool to run the plugin in. Give it a pool of its own; see [Security](#security).

@@ -9,7 +9,7 @@ One instance follows one Frigate camera.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support, with the camera already added.
+- A Reeve host with Reeve SDK 1.13.0 support, with the camera already added.
 - A Frigate that publishes to an MQTT broker the Reeve backend can reach. A loopback address such
   as `localhost` names the backend replica itself.
 - For sounds: the Frigate camera's stream has the `audio` role, with the sounds you want under `listen`.
@@ -54,6 +54,7 @@ path, a port out of range, or a switch that is not `true` or `false`.
 | `camera.objectDetected` | `<prefix>/events` | The label, the zone (first current zone, else first entered zone), the confidence and Frigate's tracked-object id |
 | `camera.plateRecognized` | the same message, when it carries `recognized_license_plate` | The plate and its score, the vehicle's label and zone, and the vehicle's tracked-object id |
 | `camera.soundDetected` | `<prefix>/<camera>/audio/<label>` | The sound label, once each time it turns `ON` |
+| `camera.listening` | `<prefix>/<camera>/audio/dBFS`, with `SoundDetection` on | Frigate hears the camera, see below |
 | `camera.motionDetected` | `<prefix>/<camera>/motion`, with `ReportMotion` on | A heartbeat, see below |
 
 An object is reported once, on the first message Frigate publishes about it, also across a failover between
@@ -64,6 +65,17 @@ tracked-object id as the event id, which automations read as `${trigger.eventId}
 With `SoundDetection` on, the plugin publishes `ON` to `<prefix>/<camera>/audio/set` to switch Frigate's
 audio detection on for the camera. With `ReportMotion` on, it publishes an empty message to
 `<prefix>/onConnect` to ask for the camera's current activity (see below). It writes nothing else to Frigate.
+
+### Listening
+
+The baby monitor needs to know that somebody listens to the camera, so `SoundDetection` must be on for a camera it
+watches. Frigate publishes the sound level about once a second while audio arrives from the stream. As long as it
+does, the plugin sends `camera.listening` every 5 seconds, once for each sound going on now with its label, or once
+without a label. When the levels stop, the reports stop, and after 20 seconds the baby monitor shows that nobody
+hears the camera. Reeve does not store these reports and shows them nowhere else.
+
+A sound goes on until Frigate turns it `OFF`, which it does `max_not_heard` seconds after it last heard it (Frigate's
+default is 30). Set `audio.max_not_heard` to 3 to 5 for a baby monitor.
 
 ### Motion
 
@@ -114,6 +126,9 @@ A broker or Frigate outage shows on this instance's health, not on the camera, w
   sound label longer than 64 characters is ignored.
 - Reeve does not serve Frigate's snapshots or clips for these events: the camera's media routes ask the
   plugin that owns the camera, which knows nothing about Frigate's ids.
+- After a broker reconnect or a Frigate restart, a sound that was already going on is named again only after it ended
+  and started again, because its end may have been lost.
+- A microphone that delivers silence still counts as heard.
 - A broker that keeps no retained `<prefix>/available` message, combined with an outage shorter than the
   2-second tick, or a broker that drops QoS 0 messages, can leave a heartbeat running until Frigate's next
   `OFF`.
@@ -126,6 +141,7 @@ A broker or Frigate outage shows on this instance's health, not on the camera, w
 | Healthy, but no detections for the camera | `FrigateCameraName` must match the camera's key in Frigate exactly. |
 | Motion lasts about 30 seconds too long | Set `motion.mqtt_off_delay` to about 5 in Frigate. |
 | No sounds | Give the stream the `audio` role in Frigate and list the sounds under `listen`; the health message says when Frigate reports audio detection off. |
+| The baby monitor shows that nobody hears the camera | Turn on `SoundDetection`, then check in Frigate that the camera's stream has the `audio` role and that its log shows no audio errors. |
 | The id is rejected | The camera id looks like `0f8fad5b-d9cb-469f-a165-70867728950e`, not a name. |
 
 ## How it works
