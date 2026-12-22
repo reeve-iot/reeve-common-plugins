@@ -19,6 +19,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
     private volatile bool _availabilitySeen;
     private volatile bool _cameraDisabled;
     private int _linkLost;
+    private long? _listeningReportedAt;
 
     private const int FollowUpAsks = 2;
     private static readonly TimeSpan AskEvery = TimeSpan.FromSeconds(4);
@@ -120,7 +121,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
     private async Task HandleAsync(MqttInboundMessage message, CancellationToken cancellationToken)
     {
         HasHeardBroker = true;
-        if (reportMotion) NoteReconnect(message);
+        NoteReconnect(message);
         await TryRequestAudioAsync(cancellationToken).ConfigureAwait(false);
         await TrySeedAsync(cancellationToken).ConfigureAwait(false);
 
@@ -158,6 +159,8 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
         }
 
         if (!restarted) return;
+        Audio.ForgetSounds();
+        if (!reportMotion) return;
         _heartbeat?.Stop();
         _seedOwed = true;
         BeginFollowUpAsks();
@@ -283,6 +286,26 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
         if (outcome.SoundStarted is { } label)
         {
             await eventOccurred(FrigateEventProjection.ToSoundDetected(label), null).ConfigureAwait(false);
+        }
+
+        if (outcome.AudioArrived)
+        {
+            await ReportListeningAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task ReportListeningAsync()
+    {
+        if (_listeningReportedAt is { } reportedAt && _clock.GetElapsedTime(reportedAt) < CameraListeningReporting.RepeatEvery)
+        {
+            return;
+        }
+
+        _listeningReportedAt = _clock.GetTimestamp();
+        IReadOnlyList<string?> sounds = Audio.Sounding;
+        foreach (var label in sounds.Count == 0 ? [null] : sounds)
+        {
+            await eventOccurred(FrigateEventProjection.ToListening(label), null).ConfigureAwait(false);
         }
     }
 

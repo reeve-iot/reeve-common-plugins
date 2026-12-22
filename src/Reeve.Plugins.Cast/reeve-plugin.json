@@ -6,6 +6,6 @@
   "dllAssetName": "Reeve.Plugins.Cast.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input" ],
-  "minSdkVersion": "1.9.0",
+  "minSdkVersion": "1.13.0",
   "permissions": []
 }

@@ -54,7 +54,7 @@ public sealed class FrigateEventsPluginFactory : IPluginFactory
         new PluginConfigField(CameraEventFeedConfiguration.SoundDetectionKey, "Also report sounds",
             PluginConfigFieldType.Boolean, Required: false, Sensitive: false, DefaultValue: "false",
             Description: "Reports what the camera HEARS as well as what it sees — a dog, a smoke alarm, a "
-                       + "baby crying. Your Frigate has to be listening first: give the stream the 'audio' "
+                       + "baby crying. The baby monitor needs it. Your Frigate has to be listening first: give the stream the 'audio' "
                        + "role and list the sounds you care about under 'listen'. That runs a classifier on "
                        + "the sound continuously, so it costs CPU whether or not anything happens."),
         new PluginConfigField(CameraEventFeedConfiguration.ReportMotionKey, "Report motion",

@@ -52,6 +52,17 @@ so a working link delivers it at once.
   `audio/set` once the link is up. If Frigate still reports `audio/state` `OFF`, its configuration disables
   audio for the camera.
 
+## Listening reports
+
+`audio/dBFS` is the evidence that audio arrives: Frigate publishes it for every chunk it analyses, about once a
+second, and stops when the stream delivers none or audio detection is off. The plugin has no timer for this. A level
+message that comes `CameraListeningReporting.RepeatEvery` (5 s) or more after the last report sends the next one, so
+the reports stop by themselves with the levels.
+
+Each report names the labels that are `ON` at that moment. Frigate does not retain a label's `OFF`, so a reconnect,
+recognised by a second `online` on `<prefix>/available`, clears them all: a label whose `OFF` was lost would
+otherwise be reported as going on forever.
+
 ## Motion heartbeat
 
 The heartbeat repeats every `CameraMotionReporting.RepeatEvery` (2 s); the host ends the stretch

@@ -13,7 +13,7 @@ Title and message may carry any UTF-8 text.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.9.0 support.
+- A Reeve host with Reeve SDK 1.13.0 support.
 - An ntfy server that accepts publishes to the topic, anonymously or with an access token or a username and
   password.
 
@@ -123,8 +123,8 @@ idempotent: every run publishes another message.
 Health is per replica and kept in memory; the `Ntfy.Publish` block does not change it.
 
 A sink delivery the server did not take (unreachable, refused, timed out, or a misconfigured instance) throws with
-the reason. Reeve then retries an alert delivery, and a workflow's notification block fails after the other sinks
-were tried. A forwarded system alert that fails is logged as a warning.
+the reason. Reeve then retries it for up to 24 hours, for an alert and for a workflow notification alike; the
+workflow's notification block does not fail. A forwarded system alert that fails is logged as a warning.
 
 ## Limits
 
