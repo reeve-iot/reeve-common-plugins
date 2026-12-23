@@ -13,7 +13,7 @@ to that device.
   API key for it. Create the key under
   Settings > Control Plane > Integrations.
 - The Reeve backend can reach the controller over HTTP(S).
-- A Reeve host with Reeve SDK 1.13.0 support.
+- A Reeve host with Reeve SDK 1.14.1 support.
 
 ## Installation
 

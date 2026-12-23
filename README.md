@@ -27,7 +27,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 ## Requirements
 
-A Reeve host with Reeve SDK 1.13.0 support. Every build declares `minSdkVersion` 1.13.0, so an older host refuses to
+A Reeve host with Reeve SDK 1.14.1 support. Every build declares `minSdkVersion` 1.14.1, so an older host refuses to
 install it, and a host verifies only ML-DSA-65 signatures.
 
 ## Installation

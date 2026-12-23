@@ -6,7 +6,7 @@
   "dllAssetName": "Reeve.Plugins.CSharpScript.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "block" ],
-  "minSdkVersion": "1.13.0",
+  "minSdkVersion": "1.14.1",
   "permissions": [
     { "code": "workflows.script-host", "required": true },
     { "code": "http.outbound", "required": false }

@@ -9,7 +9,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
-Built on Reeve SDK 1.13.0. Every plugin needs a Reeve host with SDK 1.13.0 support, so update Reeve first.
+## 1.6.0 - 2026-12-23
+
+Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
 
 ### Added
 
@@ -19,7 +21,7 @@ Built on Reeve SDK 1.13.0. Every plugin needs a Reeve host with SDK 1.13.0 suppo
 
 ### Changed
 
-- Every plugin is built against Reeve SDK 1.13.0 and declares `minSdkVersion` 1.13.0.
+- Every plugin is built against Reeve SDK 1.14.1 and declares `minSdkVersion` 1.14.1.
 - Notifications and ntfy: on a host with SDK 1.13.0 a workflow notification that a channel did not take is retried for
   up to 24 hours, as an alert is, and no longer fails the workflow block.
 
