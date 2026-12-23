@@ -40,7 +40,7 @@ public class HaDeviceRegistryTests
             ObjectId = "test_switch",
             StateTopic = "test/state",
             CommandTopic = "test/set",
-            AvailabilityTopic = "test/availability",
+            Availability = [new("test/availability")],
             DeviceSourceId = "switch_1"
         };
 

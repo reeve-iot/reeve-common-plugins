@@ -54,10 +54,12 @@ source id is the first identifier (a single string, or the first entry of the li
 pair becomes `<a>_<b>`), else the first connection as `<type>_<value>`, else the component's `unique_id`, else
 `<component>_<node id>_<object id>`, or `<component>_<object id>` when the topic has no node id.
 
-The device type is chosen from its components in this order: `light`, `climate`, `cover`, `lock`, `fan`, a
-smoke or CO `binary_sensor`, a gas `binary_sensor`, `switch` with power metering (outlet), `switch`,
-`sensor`/`binary_sensor`, and `number`/`select` controls. The other components of the device are kept as
-unmapped properties.
+The device type is chosen from its components in this order: `light`, `climate`, `cover`, `lock`, `fan`, `valve`,
+`humidifier`, `water_heater`, `vacuum`, `alarm_control_panel`, a smoke or CO `binary_sensor`, a gas
+`binary_sensor`, `switch` with power metering (outlet), `switch`, and a sensor for everything else that has a
+state. The other components of the device, and readings Reeve has no capability for, are kept as unmapped
+properties; one whose component has a command topic, such as a `number` or a `select`, is writable. A device with
+no state at all, such as a lone `button`, is added as an unknown device that cannot be controlled.
 
 ### What is read from a config
 
@@ -71,10 +73,16 @@ component. Each takes its platform from `p` and inherits the device-level `dev`,
 `p`, or missing from a re-published config, is removed; an empty payload removes them all. A component without
 `p` makes the whole config refused, with a warning.
 
-The first `availability` entry with a topic, or `availability_topic`, is followed. Its payload, after the
-entry's `value_template` or `availability_template`, marks the device online when it equals
-`payload_available` (default `online`) and offline when it equals `payload_not_available` (default `offline`).
-Any other payload is ignored.
+Every `availability` entry with a topic, or `availability_topic`, is followed. A payload, after the entry's
+`value_template` or `availability_template`, means online when it equals `payload_available` (default `online`)
+and offline when it equals `payload_not_available` (default `offline`). Any other payload is ignored.
+`availability_mode` says how several topics count together:
+
+| Mode | The device is online when |
+|---|---|
+| `latest` (default) | the last payload received on any of the topics says so |
+| `any` | at least one topic says so |
+| `all` | every topic says so |
 
 A binary sensor compares the value with `payload_on` (default `ON`) and `payload_off` (default `OFF`), given as
 strings, booleans or numbers, ignoring case; any other value is ignored. A Zigbee2MQTT door sensor
@@ -94,8 +102,14 @@ Every component subscribed to a state topic receives each message and reads its 
 template. A climate topic with no template of its own uses the climate's `value_template`.
 
 Lock, cover (including a custom stop payload), fan and climate commands go out with the payloads and modes the
-config declares. A fan percentage is scaled into the device's own speed range, rounded and clamped. A
-thermostat that can cool declares dual setpoint topics instead of a single one.
+config declares. A fan's speed is shown and set in percent and scaled to and from the device's own speed range; a
+reported speed above that range is taken as a percentage already. A thermostat's `heat_cool` mode is Reeve's
+automatic mode, unless the thermostat offers `auto` too. Its low and high setpoints are shown, and can be set when
+the config names their command topics.
+
+A valve with `reports_position` is shown and set in percent open. A water heater is on in every mode except `off`.
+A vacuum offers the commands its `supported_features` list. An alarm panel is read-only, because Reeve has no code
+to send.
 
 ### Templates
 
@@ -112,7 +126,8 @@ A command template (`command_template` and the per-topic ones such as `brightnes
 `temperature_command_template` and `set_position_template`) may be literal text with `{{ value }}`
 placeholders, each optionally followed by `| int`, `| float` or `| round(n)`, and by `| default(<literal>)`,
 which has no effect. The placeholder receives the payload that would otherwise be sent, and the result is
-trimmed. `set_position_template` also accepts `{{ position }}`. Any other command template is refused: that
+trimmed. `set_position_template` also accepts `{{ position }}`. A lock's `command_template` also accepts
+`{{ code }}`, which renders as nothing. Any other command template is refused: that
 command topic is not used, its feature is not offered as controllable, and a warning names the template.
 
 ### Lights
@@ -124,6 +139,7 @@ command topic is not used, its feature is not offered as controllable, and a war
   features follow `supported_color_modes`: brightness for any mode beyond `onoff` (or `brightness: true`),
   colour temperature for `color_temp` (in kelvin when `color_temp_kelvin` is set), and colour for `rgb`,
   `rgbw`, `rgbww`, `hs` or `xy`, sent in the first of RGB, HS or XY that the light lists.
+- Every JSON command carries `state`, so a brightness, colour or effect command turns the light on.
 - White channels are not controlled.
 - A `schema: template` light is refused with a warning.
 
@@ -139,9 +155,10 @@ number across restarts and failovers.
 
 A discovery config names the topics its commands go to, and anything that can publish under the discovery prefix
 can write a config. `AllowedCommandTopics` limits where those commands may go. It covers every topic the plugin
-publishes a command to: `command_topic`, `set_position_topic` and each `…_command_topic` it reads
-(`brightness_`, `color_temp_`, `rgb_`, `hs_`, `xy_`, `effect_`, `temperature_`, `temperature_low_`,
-`temperature_high_`, `mode_`, `fan_mode_`, `preset_mode_` and `percentage_command_topic`), after `~` is expanded.
+publishes a command to: `command_topic`, `set_position_topic`, `set_fan_speed_topic` and each `…_command_topic` it
+reads (`brightness_`, `color_temp_`, `rgb_`, `hs_`, `xy_`, `effect_`, `temperature_`, `temperature_low_`,
+`temperature_high_`, `mode_`, `fan_mode_`, `preset_mode_`, `percentage_`, `target_humidity_` and
+`power_command_topic`), after `~` is expanded.
 The plugin publishes to no other device-supplied topic.
 
 The value is a list of patterns separated by commas or line breaks; spaces around a pattern are ignored, so a
@@ -198,6 +215,25 @@ publishes them, and a new holder publishes `online` again. Resync re-publishes t
 that follow the birth convention re-send their configs. On a broker shared with Home Assistant this is Home
 Assistant's own status topic: each Reeve birth makes the producers re-send their configs, and when Reeve's
 connection drops its retained `offline` replaces Home Assistant's retained status.
+
+## Bridging Home Assistant
+
+Entities that Home Assistant itself controls reach Reeve through an add-on that publishes them in this format, such
+as the custom integration
+[MQTT Discovery Statestream](https://github.com/RogerSelwyn/mqtt_discoverystream_ha). In its configuration:
+
+- Set `discovery_topic` to a prefix of its own, for example `reeve`, and enter the same prefix in
+  `DiscoveryPrefix`. Under `homeassistant`, Home Assistant would discover its own entities again.
+- Set `local_status` to `topic: homeassistant`. Home Assistant's MQTT last will goes to `homeassistant/status` by
+  default, so the devices go offline when Home Assistant crashes, not only when it stops cleanly.
+- Set `publish_attributes` to `true`; positions, setpoints and modes are read from those topics.
+
+That last will is not retained by default. When the instance reconnects while Home Assistant is down after a crash,
+the devices show as online until Home Assistant is back.
+
+A thermostat's low and high setpoints are read-only, since the add-on names no command topics for them. After Home
+Assistant restarts, a fan can show one speed step too low until its speed changes, because the add-on rounds the
+step down.
 
 ## Health
 

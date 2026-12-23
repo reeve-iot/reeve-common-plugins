@@ -8,15 +8,15 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 internal sealed partial class HaStateReporter(Guid instanceId, IPluginHostServices hostServices, HaIngestState ingest, ILogger logger)
 {
 
-    public async Task ReportAvailabilityAsync(
-        HaDeviceRegistry.AvailabilityEntry entry, string topic, string payload, CancellationToken cancellationToken)
+    public async Task ReportAvailabilityAsync(string topic, string payload, CancellationToken cancellationToken)
     {
-        if (HaStateIngest.Availability(entry, payload) is not { } online)
+        var devices = ingest.Registry.ResolveAvailability(topic, payload);
+        if (devices.Count == 0)
         {
             LogAvailabilityPayloadIgnored(logger, instanceId, topic);
             return;
         }
-        foreach (var deviceSourceId in entry.DeviceSourceIds)
+        foreach (var (deviceSourceId, online) in devices)
         {
             await hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(deviceSourceId, online, cancellationToken);
         }
@@ -100,6 +100,6 @@ internal sealed partial class HaStateReporter(Guid instanceId, IPluginHostServic
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Availability payload on {Topic} matches neither available nor not-available; ignored.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[HaDiscovery:{Id}] Availability payload on {Topic} decides the availability of no device; ignored.")]
     private static partial void LogAvailabilityPayloadIgnored(ILogger logger, Guid id, string topic);
 }

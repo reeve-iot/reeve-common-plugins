@@ -28,6 +28,9 @@ subscription.
 Commands are published at QoS 1, never retained, with the configured message expiry. The retained birth and
 will on `<DiscoveryPrefix>/status` carry no expiry.
 
+Each component follows its own availability topics. The last answer of every topic is kept, and the component's
+`availability_mode` combines them. A topic that carries both availability and state is read for both.
+
 ## Settling
 
 Retained configs, and live configs of a device that is still buffered, are held back and registered per device
@@ -68,8 +71,8 @@ The command route keeps the device's own payloads, including a cover's stop payl
 
 Lock and cover tokens are positional (lock: locked, unlocked, jammed; cover: open, close, stop), so their token
 maps are built per device from those slots. Climate and fan presets have static maps; the vendor `off` maps to
-`system_off` or `stopped`, and the combined heat-cool mode has no canonical counterpart and is dropped at
-discovery.
+`system_off` or `stopped`, and `heat_cool` maps to `auto`. A thermostat that offers `heat_cool` and no `auto` is
+sent `heat_cool` for the automatic mode.
 
 Every command topic passes `AllowedCommandTopics` when its config is read; a refused topic builds no route, so
 nothing can be sent to it. Each publish checks its topics against the same policy once more and publishes

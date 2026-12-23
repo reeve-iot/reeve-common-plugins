@@ -45,6 +45,25 @@ internal static class HaReportedKeys
             case DiscoveredClimateDevice d:
                 Add(ref keys, reportedStateKeys, d.CurrentTemperature, "climate.currentTemperature");
                 Add(ref keys, reportedStateKeys, d.TargetTemperature, "climate.targetTemperature");
+                Add(ref keys, reportedStateKeys, d.HeatingSetpoint, "climate.heatingSetpoint");
+                Add(ref keys, reportedStateKeys, d.CoolingSetpoint, "climate.coolingSetpoint");
+                break;
+            case DiscoveredFanDevice d:
+                Add(ref keys, reportedStateKeys, d.SpeedPercent, "fan.percent");
+                break;
+            case DiscoveredValveDevice d:
+                Add(ref keys, reportedStateKeys, d.Position, "valve.position");
+                break;
+            case DiscoveredHumidifierDevice d:
+                Add(ref keys, reportedStateKeys, d.CurrentHumidity, "humidifier.currentHumidity");
+                Add(ref keys, reportedStateKeys, d.TargetHumidity, "humidifier.targetHumidity");
+                break;
+            case DiscoveredWaterHeaterDevice d:
+                Add(ref keys, reportedStateKeys, d.CurrentTemperature, "waterheater.currentTemperature");
+                Add(ref keys, reportedStateKeys, d.TargetTemperature, "waterheater.targetTemperature");
+                break;
+            case DiscoveredVacuumDevice d:
+                Add(ref keys, reportedStateKeys, d.BatteryLevel, "vacuum.batteryLevel");
                 break;
             case DiscoveredCoverDevice d:
                 Add(ref keys, reportedStateKeys, d.Position, "cover.position");

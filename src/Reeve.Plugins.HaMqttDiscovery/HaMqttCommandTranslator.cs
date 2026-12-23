@@ -10,7 +10,7 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 public sealed record HaMqttCommand(string CommandTopic, string Payload);
 
-public static class HaMqttCommandTranslator
+public static partial class HaMqttCommandTranslator
 {
 
     private const string LightIsOnKey = "light.isOn";
@@ -91,6 +91,18 @@ public static class HaMqttCommandTranslator
             case DeviceType.Outlet when discovered is DiscoveredOutletDevice outlet:
                 TranslateOutlet(reader, outlet, routes, result);
                 break;
+            case DeviceType.Valve when discovered is DiscoveredValveDevice:
+                TranslateValve(reader, routes, result);
+                break;
+            case DeviceType.Humidifier when discovered is DiscoveredHumidifierDevice:
+                TranslateHumidifier(reader, routes, result);
+                break;
+            case DeviceType.WaterHeater when discovered is DiscoveredWaterHeaterDevice:
+                TranslateWaterHeater(reader, routes, result);
+                break;
+            case DeviceType.Vacuum when discovered is DiscoveredVacuumDevice:
+                TranslateVacuum(reader, routes, result);
+                break;
 
             default:
                 break;
@@ -137,7 +149,7 @@ public static class HaMqttCommandTranslator
             result.Add(LightColorKey, colorRoute, ColorPayload(colorRoute.ColorFormat, rgb));
         }
 
-        if (d.Effect is { } && routes.TryGetValue(EffectCommandKey, out var effectRoute) && reader.GetText(LightEffectKey) is { } effect)
+        if (d.Effect is { } && routes.TryGetValue(EffectCommandKey, out var effectRoute) && reader.GetOpenEnumText(LightEffectKey) is { } effect)
         {
             result.Add(LightEffectKey, effectRoute, effect);
         }
@@ -204,13 +216,15 @@ public static class HaMqttCommandTranslator
             AddJsonField(payload, sentKeys, "color", LightColorKey, color);
         }
 
-        if (d.Effect is { } && reader.GetText(LightEffectKey) is { } effect)
+        if (d.Effect is { } && reader.GetOpenEnumText(LightEffectKey) is { } effect)
         {
             AddJsonField(payload, sentKeys, "effect", LightEffectKey, effect);
         }
 
-        if (payload.Count > 0)
-            result.Add(sentKeys, commandTopic, payload.ToJsonString());
+        if (payload.Count == 0)
+            return;
+        payload.TryAdd("state", "ON");
+        result.Add(sentKeys, commandTopic, payload.ToJsonString());
     }
 
     private static int? JsonColorTemperature(DeviceCommandReader reader, HaJsonLightCommand jsonLight) =>
@@ -309,7 +323,7 @@ public static class HaMqttCommandTranslator
         if (d.Mode is { } mode && routes.TryGetValue(SystemModeCommandKey, out var modeRoute))
         {
             var wireMap = BuildClimateModeWireMap(mode.AllowedValues);
-            if (reader.GetTokenWire(ClimateModeKey, wireMap) is { } payload)
+            if ((VendorPayloadOf(modeRoute, reader.GetToken(ClimateModeKey)) ?? reader.GetTokenWire(ClimateModeKey, wireMap)) is { } payload)
             {
                 result.Add(ClimateModeKey, modeRoute, payload);
             }
@@ -349,18 +363,20 @@ public static class HaMqttCommandTranslator
         }
 
         if (d.PresetMode is { } && routes.TryGetValue(FanPresetModeCommandKey, out var presetModeRoute)
-            && reader.GetText(FanPresetModeKey) is { } preset)
+            && reader.GetOpenEnumText(FanPresetModeKey) is { } preset)
         {
             result.Add(FanPresetModeKey, presetModeRoute, preset);
         }
 
-        if (d.SpeedPercent is { } speed && routes.TryGetValue(FanSpeedCommandKey, out var speedRoute) &&
+        if (d.SpeedPercent is { } && routes.TryGetValue(FanSpeedCommandKey, out var speedRoute) && speedRoute.Scale is { } speed &&
             reader.GetNumber(FanPercentKey) is { } percent)
         {
-            var vendor = ScalePercentToVendorSpeed(percent, speed.MinValue, speed.MaxValue);
-            result.Add(FanPercentKey, speedRoute, vendor.ToString(CultureInfo.InvariantCulture));
+            result.Add(FanPercentKey, speedRoute, speed.FromPercent(percent).ToString(CultureInfo.InvariantCulture));
         }
     }
+
+    private static string? VendorPayloadOf(HaCommandRoute route, string? token) =>
+        token is null ? null : route.Payloads?.GetValueOrDefault(token);
 
     private static string Setpoint(HaCommandRoute route, double celsius)
     {
@@ -369,20 +385,6 @@ public static class HaMqttCommandTranslator
         var degrees = UnitConverters.CelsiusToFahrenheit(celsius);
         var stepped = Math.Round(Math.Round(degrees / fahrenheit.Step, MidpointRounding.AwayFromZero) * fahrenheit.Step, 6);
         return stepped.ToString(CultureInfo.InvariantCulture);
-    }
-
-    private static int ScalePercentToVendorSpeed(double percent, double? rangeMin, double? rangeMax)
-    {
-        var min = rangeMin ?? 1;
-        var max = rangeMax ?? 100;
-        if (max <= min)
-        {
-            return UnitConverters.ClampInt((int)Math.Round(percent, MidpointRounding.AwayFromZero), 0, 100);
-        }
-
-        var fraction = Math.Clamp(percent, 0, 100) / 100.0;
-        var scaled = min + (fraction * (max - min));
-        return UnitConverters.ClampInt((int)Math.Round(scaled, MidpointRounding.AwayFromZero), (int)Math.Round(min), (int)Math.Round(max));
     }
 
     private sealed class Outgoing
@@ -503,7 +505,9 @@ public sealed record HaCommandRoute(
     HaJsonLightCommand? JsonLight = null,
     HaColorFormat ColorFormat = HaColorFormat.None,
     HaFahrenheitSetpoint? Fahrenheit = null,
-    HaCommandTemplate? Template = null)
+    HaCommandTemplate? Template = null,
+    HaPercentScale? Scale = null,
+    IReadOnlyDictionary<string, string>? Payloads = null)
 {
     public string Render(string payload) =>
         Template is null ? payload

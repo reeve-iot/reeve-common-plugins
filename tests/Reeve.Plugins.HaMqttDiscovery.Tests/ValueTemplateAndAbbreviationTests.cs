@@ -62,7 +62,7 @@ public sealed class ValueTemplateAndAbbreviationTests
         config.Should().NotBeNull();
         config!.StateTopic.Should().Be("tasmota/relay1/stat/POWER");
         config.CommandTopic.Should().Be("cmnd/tasmota/relay1");
-        config.AvailabilityTopic.Should().Be("tasmota/relay1/LWT");
+        config.Availability[0].Topic.Should().Be("tasmota/relay1/LWT");
         config.UniqueId.Should().Be("relay1");
         config.DeviceSourceId.Should().Be("relay1-device");
         config.DeviceManufacturer.Should().Be("Tasmota");
@@ -154,6 +154,6 @@ public sealed class ValueTemplateAndAbbreviationTests
             result.DiscoveredDevice, routes!);
 
         light.ColorTemperature.Should().Be(4000);
-        commands.Should().ContainSingle().Which.Should().Be(new HaMqttCommand("ct/set", """{"color_temp":3000}"""));
+        commands.Should().ContainSingle().Which.Should().Be(new HaMqttCommand("ct/set", """{"color_temp":3000,"state":"ON"}"""));
     }
 }

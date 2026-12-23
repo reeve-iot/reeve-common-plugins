@@ -17,19 +17,20 @@ internal sealed class HaTopicRouter(
     {
         var receivedAtUtc = DateTimeOffset.UtcNow;
         if (string.IsNullOrWhiteSpace(topic)) return;
-        if (ingest.Registry.TryGetAvailabilityEntry(topic, out var availEntry) && availEntry is not null)
+        var isDeviceTopic = false;
+        if (ingest.Registry.TryGetAvailabilityEntry(topic, out _))
         {
-            await states.ReportAvailabilityAsync(availEntry, topic, payload, cancellationToken);
-            return;
+            isDeviceTopic = true;
+            await states.ReportAvailabilityAsync(topic, payload, cancellationToken);
         }
 
         if (ingest.Registry.TryGetStateEntries(topic, out var stateEntries))
         {
+            isDeviceTopic = true;
             await states.ReportStateAsync(stateEntries, payload, receivedAtUtc, retained, cancellationToken);
-            return;
         }
 
-        if (IsDiscoveryTopic(topic, out var componentType, out var nodeId, out var objectId))
+        if (!isDeviceTopic && IsDiscoveryTopic(topic, out var componentType, out var nodeId, out var objectId))
             await RouteDiscoveryAsync(topic, componentType, nodeId, objectId, payload, retained, cancellationToken);
     }
 

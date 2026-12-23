@@ -42,7 +42,14 @@ public sealed class ReportedKeyCatalogTests
             { "lock", Lock(), CanonicalCapabilityCatalog.Lock },
             { "smoke/co detector", SmokeCo(), CanonicalCapabilityCatalog.SmokeCoDetector },
             { "gas detector", GasDetector(), CanonicalCapabilityCatalog.GasDetector },
+            { "fan", new DiscoveredFanDevice("f", "f", null, T, SpeedPercent: N), CanonicalCapabilityCatalog.Fan },
+            { "valve", new DiscoveredValveDevice("v", "v", null, T, Position: N), CanonicalCapabilityCatalog.Valve },
+            { "humidifier", new DiscoveredHumidifierDevice("h", "h", null, T, N, N), CanonicalCapabilityCatalog.Humidifier },
+            { "water heater", new DiscoveredWaterHeaterDevice("w", "w", null, T, N, N), CanonicalCapabilityCatalog.WaterHeater },
+            { "vacuum", new DiscoveredVacuumDevice("r", "r", null, BatteryLevel: N), CanonicalCapabilityCatalog.Vacuum },
         };
+
+    private static DiscoveredToggleFeature T => new(OneKey, OneKey, IsControllable: false);
 
     private static DiscoveredNumericFeature N => new(OneKey, OneKey, IsControllable: false);
 

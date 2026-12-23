@@ -26,6 +26,10 @@ internal static class HaStateIngest
                 return true;
             case HaStateRead.JsonLight:
                 return JsonLight(entry, payload, state, reported);
+            case HaStateRead.Percent:
+                return Percent(entry, payload, state, reported);
+            case HaStateRead.Valve:
+                return Valve(entry, payload, state, reported);
             case HaStateRead.Color:
                 return Render(entry, payload, out var color) && CommaColor(entry.ColorFormat, color, state, reported);
             default:
@@ -37,10 +41,66 @@ internal static class HaStateIngest
                         return false;
                     value = onOff;
                 }
+                if (entry.Tokens is { } tokens)
+                {
+                    if (!tokens.TryMap(HaStateValues.Text(value), out var token))
+                        return false;
+                    value = JsonSerializer.Serialize(token, HaJson.Default.String);
+                }
                 Set(state, reported, entry.StateKey, value);
                 return true;
         }
     }
+
+    private static bool Percent(HaDeviceRegistry.StateSubscriptionEntry entry, string payload, IDictionary<string, string> state, ISet<string>? reported)
+    {
+        if (!Render(entry, payload, out var rendered) || PercentOf(entry, HaStateValues.Text(rendered)) is not { } percent)
+            return false;
+        Set(state, reported, entry.StateKey!, percent.ToString(CultureInfo.InvariantCulture));
+        return true;
+    }
+
+    private static int? PercentOf(HaDeviceRegistry.StateSubscriptionEntry entry, string text) =>
+        entry.Scale is { } scale && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number)
+            ? scale.ToPercent(number)
+            : null;
+
+    private static bool Valve(HaDeviceRegistry.StateSubscriptionEntry entry, string payload, IDictionary<string, string> state, ISet<string>? reported)
+    {
+        if (!Render(entry, payload, out var rendered))
+            return false;
+        var (movement, position) = ValveParts(HaStateValues.Text(rendered));
+        var saysClosed = IsAnyOf(movement, entry.Binary!.Off);
+        var percent = PercentOf(entry, position) ?? (saysClosed && entry.Scale is not null ? 0 : null);
+        var isOpen = percent is { } reportedPosition ? reportedPosition > 0
+            : IsAnyOf(movement, entry.Binary.On, "opening", "closing") ? true
+            : saysClosed ? false
+            : (bool?)null;
+        if (isOpen is null)
+            return false;
+        Set(state, reported, entry.StateKey!, isOpen.Value ? "true" : "false");
+        if (percent is { } value)
+            Set(state, reported, "position", value.ToString(CultureInfo.InvariantCulture));
+        return true;
+    }
+
+    private static (string Movement, string Position) ValveParts(string text)
+    {
+        if (!text.StartsWith('{'))
+            return (text, text);
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            string Field(string name) => doc.RootElement.TryGetProperty(name, out var value) ? value.ToString() : string.Empty;
+            return (Field("state"), Field("position"));
+        }
+        catch (JsonException)
+        {
+            return (text, text);
+        }
+    }
+
+    private static bool IsAnyOf(string text, params string[] values) => values.Contains(text, StringComparer.OrdinalIgnoreCase);
 
     private static string? Binary(HaDeviceRegistry.HaBinaryPayloads payloads, string rendered)
     {
@@ -52,7 +112,7 @@ internal static class HaStateIngest
         return null;
     }
 
-    public static bool? Availability(HaDeviceRegistry.AvailabilityEntry entry, string payload)
+    public static bool? Availability(HaDeviceRegistry.AvailabilitySubscriber entry, string payload)
     {
         string text;
         if (entry.Template is null)
@@ -66,9 +126,9 @@ internal static class HaStateIngest
             text = HaStateValues.Text(rendered);
         }
 
-        if (string.Equals(text, entry.PayloadAvailable, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(text, entry.Source.PayloadAvailable, StringComparison.OrdinalIgnoreCase))
             return true;
-        if (string.Equals(text, entry.PayloadNotAvailable, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(text, entry.Source.PayloadNotAvailable, StringComparison.OrdinalIgnoreCase))
             return false;
         return null;
     }

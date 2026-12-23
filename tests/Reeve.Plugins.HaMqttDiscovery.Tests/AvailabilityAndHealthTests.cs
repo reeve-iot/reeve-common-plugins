@@ -22,7 +22,7 @@ public class AvailabilityAndHealthTests
         var config = HaComponentConfig.Parse("switch", "", "test_switch", json);
 
         config.Should().NotBeNull();
-        config!.AvailabilityTopic.Should().Be("test/availability");
+        config!.Availability[0].Topic.Should().Be("test/availability");
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public class AvailabilityAndHealthTests
         var config = HaComponentConfig.Parse("light", "", "light_device", json);
 
         config.Should().NotBeNull();
-        config!.AvailabilityTopic.Should().Be("device/availability");
+        config!.Availability[0].Topic.Should().Be("device/availability");
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public class AvailabilityAndHealthTests
             ObjectId = "device_switch",
             StateTopic = "zigbee2mqtt/device/state",
             CommandTopic = "zigbee2mqtt/device/set",
-            AvailabilityTopic = "zigbee2mqtt/bridge/state",
+            Availability = [new("zigbee2mqtt/bridge/state")],
             DeviceSourceId = "switch_device"
         };
 
@@ -90,7 +90,7 @@ public class AvailabilityAndHealthTests
             ObjectId = "light_1",
             StateTopic = "zigbee2mqtt/light_1/state",
             CommandTopic = "zigbee2mqtt/light_1/set",
-            AvailabilityTopic = availTopic,
+            Availability = [new(availTopic)],
             DeviceSourceId = "light_1"
         };
 
@@ -101,7 +101,7 @@ public class AvailabilityAndHealthTests
             ObjectId = "switch_1",
             StateTopic = "zigbee2mqtt/switch_1/state",
             CommandTopic = "zigbee2mqtt/switch_1/set",
-            AvailabilityTopic = availTopic,
+            Availability = [new(availTopic)],
             DeviceSourceId = "switch_1"
         };
 
@@ -129,7 +129,7 @@ public class AvailabilityAndHealthTests
         var config = HaComponentConfig.Parse("switch", "", "simple_switch", json);
 
         config.Should().NotBeNull();
-        config!.AvailabilityTopic.Should().BeNull();
+        config!.Availability.Should().BeEmpty();
     }
 
     [Fact]
@@ -148,7 +148,7 @@ public class AvailabilityAndHealthTests
                 ObjectId = $"{type}_1",
                 StateTopic = $"test/{type}/state",
                 CommandTopic = $"test/{type}/set",
-                AvailabilityTopic = availTopic,
+                Availability = [new(availTopic)],
                 DeviceSourceId = $"{type}_device"
             };
 
@@ -170,7 +170,7 @@ public class AvailabilityAndHealthTests
             ObjectId = "temperature",
             DeviceClass = "temperature",
             StateTopic = "zigbee2mqtt/sensor/temperature",
-            AvailabilityTopic = "zigbee2mqtt/bridge/state",
+            Availability = [new("zigbee2mqtt/bridge/state")],
             DeviceSourceId = "sensor_temp"
         };
 
@@ -191,7 +191,7 @@ public class AvailabilityAndHealthTests
             NodeId = "",
             ObjectId = "test_switch",
             StateTopic = "test/state",
-            AvailabilityTopic = "test/online",
+            Availability = [new("test/online")],
             DeviceSourceId = "switch_1"
         };
 
@@ -224,7 +224,7 @@ public class AvailabilityAndHealthTests
             NodeId = "",
             ObjectId = "read_only_sensor",
             StateTopic = "zigbee2mqtt/sensor/value",
-            AvailabilityTopic = "zigbee2mqtt/bridge/state",
+            Availability = [new("zigbee2mqtt/bridge/state")],
             DeviceSourceId = "sensor_readonly"
         };
 

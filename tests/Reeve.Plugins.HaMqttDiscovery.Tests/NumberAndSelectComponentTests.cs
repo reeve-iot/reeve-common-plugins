@@ -39,7 +39,7 @@ public class NumberComponentTests
     }
 
     [Fact]
-    public void Map_WithNumberComponent_ReturnUnknownDeviceWithNumberControl()
+    public void Map_WithNumberComponent_ReturnsSensorWithNumberControl()
     {
         var number = new HaComponentConfig
         {
@@ -59,11 +59,11 @@ public class NumberComponentTests
 
         var device = HaDeviceMapper.Map("device_1", "Custom Device", "source/1", [number]);
 
-        device.Should().BeOfType<DiscoveredUnknownDevice>();
-        var unknownDevice = (DiscoveredUnknownDevice)device;
-        unknownDevice.UnmappedProperties.Should().NotBeNull();
-        unknownDevice.UnmappedProperties.Should().HaveCount(1);
-        var brightnessProp = unknownDevice.UnmappedProperties!.First();
+        device.Should().BeOfType<DiscoveredSensorDevice>();
+        var sensor = (DiscoveredSensorDevice)device;
+        sensor.UnmappedProperties.Should().NotBeNull();
+        sensor.UnmappedProperties.Should().HaveCount(1);
+        var brightnessProp = sensor.UnmappedProperties!.First();
         brightnessProp.Key.Should().Be("brightness");
         brightnessProp.ValueType.Should().Be("number");
         brightnessProp.IsControllable.Should().BeTrue();
@@ -141,7 +141,7 @@ public class SelectComponentTests
     }
 
     [Fact]
-    public void Map_WithSelectComponent_ReturnUnknownDeviceWithSelectControl()
+    public void Map_WithSelectComponent_ReturnsSensorWithSelectControl()
     {
         var select = new HaComponentConfig
         {
@@ -158,13 +158,13 @@ public class SelectComponentTests
 
         var device = HaDeviceMapper.Map("device_1", "Climate Device", "source/1", [select]);
 
-        device.Should().BeOfType<DiscoveredUnknownDevice>();
-        var unknownDevice = (DiscoveredUnknownDevice)device;
-        unknownDevice.UnmappedProperties.Should().NotBeNull();
-        unknownDevice.UnmappedProperties.Should().HaveCount(1);
-        var modeProp = unknownDevice.UnmappedProperties!.First();
+        device.Should().BeOfType<DiscoveredSensorDevice>();
+        var sensor = (DiscoveredSensorDevice)device;
+        sensor.UnmappedProperties.Should().NotBeNull();
+        sensor.UnmappedProperties.Should().HaveCount(1);
+        var modeProp = sensor.UnmappedProperties!.First();
         modeProp.Key.Should().Be("operation_mode");
-        modeProp.ValueType.Should().Be("select");
+        modeProp.ValueType.Should().Be("enum");
         modeProp.IsControllable.Should().BeTrue();
         modeProp.AllowedValues.Should().BeEquivalentTo(["heat", "cool", "dry", "auto"]);
     }
@@ -209,7 +209,7 @@ public class SelectComponentTests
 public class NumberAndSelectComponentCombinedTests
 {
     [Fact]
-    public void Map_WithMultipleNumbersAndSelects_ReturnUnknownDeviceWithAllControls()
+    public void Map_WithMultipleNumbersAndSelects_ReturnsSensorWithAllControls()
     {
         var components = new[]
         {
@@ -254,15 +254,15 @@ public class NumberAndSelectComponentCombinedTests
 
         var device = HaDeviceMapper.Map("light_advanced", "Advanced Light", "source/1", components);
 
-        device.Should().BeOfType<DiscoveredUnknownDevice>();
-        var unknownDevice = (DiscoveredUnknownDevice)device;
-        unknownDevice.UnmappedProperties.Should().NotBeNull();
-        unknownDevice.UnmappedProperties.Should().HaveCount(3);
+        device.Should().BeOfType<DiscoveredSensorDevice>();
+        var sensor = (DiscoveredSensorDevice)device;
+        sensor.UnmappedProperties.Should().NotBeNull();
+        sensor.UnmappedProperties.Should().HaveCount(3);
 
-        var props = unknownDevice.UnmappedProperties!.ToList();
+        var props = sensor.UnmappedProperties!.ToList();
         props.Should().Contain(p => p.Key == "brightness" && p.ValueType == "number");
         props.Should().Contain(p => p.Key == "color_temp" && p.ValueType == "number");
-        props.Should().Contain(p => p.Key == "effect" && p.ValueType == "select");
+        props.Should().Contain(p => p.Key == "effect" && p.ValueType == "enum");
     }
 
     [Fact]

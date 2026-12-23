@@ -177,10 +177,10 @@ internal sealed class HaCommandPublisher(
 
     private static string StringPayload(string text, HaCommandRoute route)
     {
-        if (IsAnyOf(text, "ON", "true", "1"))
-            return route.PayloadOn ?? "ON";
-        if (IsAnyOf(text, "OFF", "false", "0"))
-            return route.PayloadOff ?? "OFF";
+        if (route.PayloadOn is { } payloadOn && IsAnyOf(text, "ON", "true", "1"))
+            return payloadOn;
+        if (route.PayloadOff is { } payloadOff && IsAnyOf(text, "OFF", "false", "0"))
+            return payloadOff;
         return text;
     }
 
