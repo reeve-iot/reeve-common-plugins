@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -24,7 +25,6 @@ public sealed partial class HaDeviceRegistry
     private int _componentCount;
     private readonly ConcurrentDictionary<string, List<HaComponentConfig>> _deviceComponents = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImmutableArray<StateSubscriptionEntry>> _stateTopicMap = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, AvailabilityEntry> _availabilityTopicMap = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Dictionary<string, HaCommandRoute>> _commandRoutes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, ImmutableHashSet<string>> _componentTopics = new(StringComparer.OrdinalIgnoreCase);
 
@@ -65,14 +65,11 @@ public sealed partial class HaDeviceRegistry
         HaValueTemplate? Template = null,
         HaColorFormat ColorFormat = HaColorFormat.None,
         bool ColorTempKelvin = false,
-        HaBinaryPayloads? Binary = null);
+        HaBinaryPayloads? Binary = null,
+        HaPercentScale? Scale = null,
+        ValueMap<string>? Tokens = null);
 
     internal sealed record HaBinaryPayloads(string On, string Off);
-    internal sealed record AvailabilityEntry(
-        IReadOnlyList<string> DeviceSourceIds,
-        HaValueTemplate? Template = null,
-        string PayloadAvailable = "online",
-        string PayloadNotAvailable = "offline");
 
     public sealed record RegistrationResult(
         string DeviceSourceId,
@@ -179,26 +176,8 @@ public sealed partial class HaDeviceRegistry
             foreach (var topic in topics)
             {
                 RemoveStateEntries(topic, compKey);
-
-                RemoveAvailabilityDevice(topic, deviceSourceId);
+                RemoveAvailabilitySubscribers(topic, compKey);
             }
-        }
-    }
-
-    private void RemoveAvailabilityDevice(string topic, string deviceSourceId)
-    {
-        if (!_availabilityTopicMap.TryGetValue(topic, out var availEntry))
-            return;
-
-        var updatedIds = availEntry.DeviceSourceIds.Where(id => !string.Equals(id, deviceSourceId, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (updatedIds.Count == 0)
-        {
-            if (_availabilityTopicMap.TryRemove(topic, out _))
-                _droppedTopics.Enqueue(topic);
-        }
-        else
-        {
-            _availabilityTopicMap[topic] = availEntry with { DeviceSourceIds = updatedIds.AsReadOnly() };
         }
     }
 
@@ -312,9 +291,6 @@ public sealed partial class HaDeviceRegistry
         return found;
     }
 
-    internal bool TryGetAvailabilityEntry(string topic, out AvailabilityEntry? entry) =>
-        _availabilityTopicMap.TryGetValue(topic, out entry);
-
     public bool TryGetCommandRoutes(string deviceSourceId, out Dictionary<string, HaCommandRoute>? routes) =>
         _commandRoutes.TryGetValue(deviceSourceId, out routes);
 
@@ -352,7 +328,10 @@ public sealed partial class HaDeviceRegistry
         if (_componentTopics.TryGetValue(compKey, out var previousTopics))
         {
             foreach (var topic in previousTopics)
+            {
                 RemoveStateEntries(topic, compKey);
+                RemoveAvailabilitySubscribers(topic, compKey);
+            }
         }
 
         RemoveComponentRoutes(deviceSourceId, compKey);
@@ -395,4 +374,6 @@ internal enum HaStateRead
     MergeJson,
     JsonLight,
     Color,
+    Percent,
+    Valve,
 }

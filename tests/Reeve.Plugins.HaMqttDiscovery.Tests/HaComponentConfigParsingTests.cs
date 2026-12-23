@@ -34,7 +34,7 @@ public class HaComponentConfigParsingTests
         config.CommandTopic.Should().Be("zigbee2mqtt/kitchen_light/set");
         config.BrightnessStateTopic.Should().Be("zigbee2mqtt/kitchen_light/brightness");
         config.BrightnessCommandTopic.Should().Be("zigbee2mqtt/kitchen_light/set/brightness");
-        config.AvailabilityTopic.Should().Be("zigbee2mqtt/bridge/state");
+        config.Availability[0].Topic.Should().Be("zigbee2mqtt/bridge/state");
         config.DeviceSourceId.Should().Be("zigbee2mqtt_0x123456");
         config.DeviceName.Should().Be("Kitchen Light Device");
         config.DeviceModel.Should().Be("IKEA Tradfri E27");
@@ -78,7 +78,7 @@ public class HaComponentConfigParsingTests
         config.MinTemp.Should().Be(5);
         config.MaxTemp.Should().Be(35);
         config.TempStep.Should().Be(0.5);
-        config.AvailabilityTopic.Should().Be("zigbee2mqtt/bridge/state");
+        config.Availability[0].Topic.Should().Be("zigbee2mqtt/bridge/state");
         config.DeviceSourceId.Should().Be("zigbee2mqtt_0x789abc");
     }
 
@@ -106,7 +106,7 @@ public class HaComponentConfigParsingTests
         config.CommandTopic.Should().Be("zigbee2mqtt/blind/set/state");
         config.PositionTopic.Should().Be("zigbee2mqtt/blind/position");
         config.SetPositionTopic.Should().Be("zigbee2mqtt/blind/set/position");
-        config.AvailabilityTopic.Should().Be("zigbee2mqtt/bridge/state");
+        config.Availability[0].Topic.Should().Be("zigbee2mqtt/bridge/state");
         config.DeviceSourceId.Should().Be("zigbee2mqtt_0xaabbcc");
     }
 
@@ -134,7 +134,7 @@ public class HaComponentConfigParsingTests
         config.CommandTopic.Should().Be("zigbee2mqtt/lock/set/state");
         config.PayloadLock.Should().Be("LOCK");
         config.PayloadUnlock.Should().Be("UNLOCK");
-        config.AvailabilityTopic.Should().Be("zigbee2mqtt/bridge/state");
+        config.Availability[0].Topic.Should().Be("zigbee2mqtt/bridge/state");
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public class HaComponentConfigParsingTests
         config.PresetModes.Should().BeEquivalentTo(["low", "medium", "high"]);
         config.PercentageStateTopic.Should().Be("zigbee2mqtt/fan/percentage");
         config.PercentageCommandTopic.Should().Be("zigbee2mqtt/fan/set/percentage");
-        config.AvailabilityTopic.Should().Be("zigbee2mqtt/bridge/state");
+        config.Availability[0].Topic.Should().Be("zigbee2mqtt/bridge/state");
     }
 
     [Fact]
@@ -316,6 +316,6 @@ public class HaComponentConfigParsingTests
         var config = HaComponentConfig.Parse("switch", "", "test_switch", json);
 
         config.Should().NotBeNull();
-        config!.AvailabilityTopic.Should().Be("homeassistant/availability/1");
+        config!.Availability[0].Topic.Should().Be("homeassistant/availability/1");
     }
 }

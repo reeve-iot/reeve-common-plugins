@@ -11,6 +11,9 @@ public sealed partial class HaCommandTemplate
 
     private const int MatchTimeoutMilliseconds = 250;
 
+    /// <summary>The variable that holds the code of a lock. Reeve has no code to send, so it renders as nothing.</summary>
+    public const string CodeVariable = "code";
+
     public static bool TryParse(string template, out HaCommandTemplate? parsed) =>
         TryParse(template, ["value"], out parsed);
 
@@ -43,14 +46,17 @@ public sealed partial class HaCommandTemplate
             if (!TryLiteral(template[position..expression.Index], parts))
                 return false;
             var placeholder = PlaceholderPattern().Match(expression.Value);
-            if (!placeholder.Success || !variables.Contains(placeholder.Groups["variable"].Value))
+            var variable = placeholder.Groups["variable"].Value;
+            if (!placeholder.Success || !variables.Contains(variable))
                 return false;
+            position = expression.Index + expression.Length;
+            if (variable == CodeVariable)
+                continue;
             HaValueTemplate? filters = null;
             var numericFilters = DefaultFilterPattern().Replace(placeholder.Groups["filters"].Value, string.Empty).Trim();
             if (numericFilters.Length > 0 && !HaValueTemplate.TryParse($"{{{{ value {numericFilters} }}}}", out filters))
                 return false;
             parts.Add(new Part(null, filters));
-            position = expression.Index + expression.Length;
         }
 
         if (!TryLiteral(template[position..], parts))

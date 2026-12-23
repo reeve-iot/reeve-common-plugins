@@ -5,6 +5,8 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 internal static class HaMqttCanonicalMaps
 {
+    private const string HeatCoolMode = "heat_cool";
+
     public static readonly ValueMap<string> ClimateMode = EnumTokenMap
         .Validated(ClimateModeTokens.All)
         .Map("off", ClimateModeTokens.SystemOff)
@@ -19,12 +21,33 @@ internal static class HaMqttCanonicalMaps
         .Map("auto", ClimateModeTokens.Auto)
         .Map("AUTO", ClimateModeTokens.Auto)
         .Map("Auto", ClimateModeTokens.Auto)
+        .Map(HeatCoolMode, ClimateModeTokens.Auto)
         .Map("dry", ClimateModeTokens.Dry)
         .Map("DRY", ClimateModeTokens.Dry)
         .Map("Dry", ClimateModeTokens.Dry)
         .Map("fan_only", ClimateModeTokens.FanOnly)
         .Map("FAN_ONLY", ClimateModeTokens.FanOnly)
         .Build();
+
+    /// <summary>
+    /// The payload that stands for automatic mode on a thermostat that offers <c>heat_cool</c> and no <c>auto</c>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string>? AutoModePayload(IReadOnlyList<string>? modes) =>
+        modes is not null && modes.Contains(HeatCoolMode) && !modes.Contains(ClimateModeTokens.Auto, StringComparer.OrdinalIgnoreCase)
+            ? new Dictionary<string, string>(StringComparer.Ordinal) { [ClimateModeTokens.Auto] = HeatCoolMode }
+            : null;
+
+    public static readonly ValueMap<string> AlarmState = IdentityMap(AlarmControlPanelStateTokens.All);
+
+    public static readonly ValueMap<string> VacuumActivity = IdentityMap(VacuumActivityTokens.All);
+
+    private static ValueMap<string> IdentityMap(IReadOnlyList<string> tokens)
+    {
+        var builder = EnumTokenMap.Validated(tokens);
+        foreach (var token in tokens)
+            builder.Map(token, token);
+        return builder.Build();
+    }
 
     public static readonly ValueMap<string> FanMode = EnumTokenMap
         .Validated(FanModeTokens.All)

@@ -8,7 +8,7 @@ using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-public static class HaMqttStateParser
+public static partial class HaMqttStateParser
 {
     public static CanonicalDevice? Parse(
         TypedDiscoveredDevice discovered,
@@ -53,6 +53,11 @@ public static class HaMqttStateParser
                 DiscoveredCoverDevice cover => ParseCover(cover, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
                 DiscoveredClimateDevice climate => ParseClimate(climate, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
                 DiscoveredFanDevice fan => ParseFan(fan, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
+                DiscoveredValveDevice valve => ParseValve(valve, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
+                DiscoveredHumidifierDevice humidifier => ParseHumidifier(humidifier, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
+                DiscoveredWaterHeaterDevice heater => ParseWaterHeater(heater, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
+                DiscoveredVacuumDevice vacuum => ParseVacuum(vacuum, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
+                DiscoveredAlarmControlPanelDevice panel => ParseAlarmPanel(panel, id, sourceId, friendlyName, payload, online, lastUpdateUtc),
                 _ => null,
             };
 
@@ -248,7 +253,7 @@ public static class HaMqttStateParser
             state = p.GetMapped(sc.StateKey, coverMap);
         }
 
-        var position = (int)(p.GetDouble(d.Position.StateKey) ?? 0);
+        var position = (int?)p.GetDouble(d.Position.StateKey);
 
         return new CoverDevice(id, sourceId, friendlyName, online, ts, position, state,
             Moving: null,
@@ -281,7 +286,11 @@ public static class HaMqttStateParser
             builder.WithBatteryLow(p.GetToggle(bl.StateKey));
         }
 
-        return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build();
+        return builder.AddUnmapped(MapUnmapped(d.UnmappedProperties, p)).Build() with
+        {
+            HeatingSetpoint = HaTemperature.ToCelsius(ReadDoubleOrNull(p, d.HeatingSetpoint?.StateKey), d.HeatingSetpoint?.Unit),
+            CoolingSetpoint = HaTemperature.ToCelsius(ReadDoubleOrNull(p, d.CoolingSetpoint?.StateKey), d.CoolingSetpoint?.Unit),
+        };
     }
 
     private static FanDevice ParseFan(
@@ -296,6 +305,7 @@ public static class HaMqttStateParser
             FanMode: null,
             oscillating, batteryLow,
             MapUnmappedOrNull(d.UnmappedProperties, p),
+            Percent: ReadIntOrNull(p, d.SpeedPercent?.StateKey),
             PresetMode: presetMode);
     }
 

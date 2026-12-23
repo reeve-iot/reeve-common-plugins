@@ -399,7 +399,7 @@ public class HaDeviceMapperTests
     }
 
     [Fact]
-    public void Map_WithUnknownComponent_ReturnUnknownDevice()
+    public void Map_WithUnknownComponent_ReturnsSensorWithItsStateAsProperty()
     {
         var component = new HaComponentConfig
         {
@@ -412,7 +412,15 @@ public class HaDeviceMapperTests
 
         var device = HaDeviceMapper.Map("unknown_1", "Unknown Device", "source/1", [component]);
 
-        device.Should().BeOfType<DiscoveredUnknownDevice>();
+        device.Should().BeOfType<DiscoveredSensorDevice>().Which.UnmappedProperties.Should().ContainSingle().Which.Key.Should().Be("unknown");
+    }
+
+    [Fact]
+    public void Map_WithUnknownComponentWithoutState_ReturnsUnknownDevice()
+    {
+        var button = new HaComponentConfig { ComponentType = "button", ObjectId = "push", CommandTopic = "push/set" };
+
+        HaDeviceMapper.Map("push", "Push", "source/1", [button]).Should().BeOfType<DiscoveredUnknownDevice>();
     }
 
     [Fact]

@@ -16,12 +16,26 @@ Built on Reeve SDK 1.13.0. Every plugin needs a Reeve host with SDK 1.13.0 suppo
 - Frigate events: with `SoundDetection` on, the plugin reports `camera.listening` every 5 seconds while Frigate
   receives audio from the camera, with the sounds going on at that moment. The baby monitor needs these reports; without
   them it shows that nobody hears the camera. Set Frigate's `audio.max_not_heard` to 3 to 5 for a baby monitor.
+- Home Assistant MQTT Discovery: valves, humidifiers, water heaters, vacuums and alarm panels (read-only) are added
+  with their own device types. `number`, `select` and readings without a capability are shown as properties. A device
+  that was added as unknown changes its type, so check the dashboards and automations that use it.
+- Home Assistant MQTT Discovery: the README describes how to bridge Home Assistant's own entities to Reeve.
 
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.13.0 and declares `minSdkVersion` 1.13.0.
 - Notifications and ntfy: on a host with SDK 1.13.0 a workflow notification that a channel did not take is retried for
   up to 24 hours, as an alert is, and no longer fails the workflow block.
+
+### Fixed
+
+- Home Assistant MQTT Discovery: commands to JSON lights carry `state`, so brightness, colour and effect take effect.
+- Home Assistant MQTT Discovery: light effects and fan presets can be set.
+- Home Assistant MQTT Discovery: a fan's speed is reported, and is shown and set in percent whatever its speed range.
+- Home Assistant MQTT Discovery: a lock whose command template contains `{{ code }}` can be controlled.
+- Home Assistant MQTT Discovery: every availability topic is followed, and `availability_mode` is respected.
+- Home Assistant MQTT Discovery: a thermostat's `heat_cool` mode and its low and high setpoints are read.
+- Home Assistant MQTT Discovery: a cover that reports no position no longer shows 0 %.
 
 ## midea-ac 1.5.1 - 2026-12-17
 

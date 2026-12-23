@@ -15,10 +15,8 @@ public sealed class HaComponentConfig
 
     public string? StateTopic { get; init; }
     public string? CommandTopic { get; init; }
-    public string? AvailabilityTopic { get; init; }
-    public string? AvailabilityTemplate { get; init; }
-    public string? PayloadAvailable { get; init; }
-    public string? PayloadNotAvailable { get; init; }
+    public IReadOnlyList<HaAvailabilityTopic> Availability { get; init; } = [];
+    public HaAvailabilityMode AvailabilityMode { get; init; }
 
     public string? BrightnessStateTopic { get; init; }
     public string? BrightnessCommandTopic { get; init; }
@@ -91,6 +89,23 @@ public sealed class HaComponentConfig
     public string? PayloadStop { get; init; }
     public double? PositionOpen { get; init; }
     public double? PositionClosed { get; init; }
+    public bool ReportsPosition { get; init; }
+
+    public string? CurrentHumidityTopic { get; init; }
+    public string? TargetHumidityStateTopic { get; init; }
+    public string? TargetHumidityCommandTopic { get; init; }
+    public double? MinHumidity { get; init; }
+    public double? MaxHumidity { get; init; }
+
+    public string? PowerCommandTopic { get; init; }
+
+    public IReadOnlyList<string>? SupportedFeatures { get; init; }
+    public IReadOnlyList<string>? FanSpeedList { get; init; }
+    public string? SetFanSpeedTopic { get; init; }
+    public string? PayloadStart { get; init; }
+    public string? PayloadPause { get; init; }
+    public string? PayloadReturnToBase { get; init; }
+    public string? PayloadLocate { get; init; }
 
     public double? MinValue { get; init; }
     public double? MaxValue { get; init; }
@@ -143,7 +158,6 @@ public sealed class HaComponentConfig
     {
         var device = ReadDevice(root);
         var uniqueId = ReadString(root, "unique_id");
-        var availability = ReadAvailability(root);
         var (colorStateTopic, colorStateFormat) = ReadColorTopic(root, "state");
         var commands = new CommandTopicReader(root, componentType, commandTopics);
         var (colorCommandTopic, colorCommandFormat) = commands.ReadColor();
@@ -161,10 +175,8 @@ public sealed class HaComponentConfig
             UnitOfMeasurement = ReadString(root, "unit_of_measurement"),
             StateTopic = ReadString(root, "state_topic"),
             CommandTopic = commands.ReadTopic("command_topic"),
-            AvailabilityTopic = availability?.Topic,
-            AvailabilityTemplate = availability?.Template,
-            PayloadAvailable = availability?.PayloadAvailable,
-            PayloadNotAvailable = availability?.PayloadNotAvailable,
+            Availability = ReadAvailability(root),
+            AvailabilityMode = ReadAvailabilityMode(root),
             BrightnessStateTopic = ReadString(root, "brightness_state_topic"),
             BrightnessCommandTopic = commands.ReadTopic("brightness_command_topic"),
             BrightnessScale = ReadDouble(root, "brightness_scale"),
@@ -221,6 +233,20 @@ public sealed class HaComponentConfig
             PayloadStop = ReadString(root, "payload_stop"),
             PositionOpen = ReadDouble(root, "position_open"),
             PositionClosed = ReadDouble(root, "position_closed"),
+            ReportsPosition = ReadBool(root, "reports_position"),
+            CurrentHumidityTopic = ReadString(root, "current_humidity_topic"),
+            TargetHumidityStateTopic = ReadString(root, "target_humidity_state_topic"),
+            TargetHumidityCommandTopic = commands.ReadTopic("target_humidity_command_topic"),
+            MinHumidity = ReadDouble(root, "min_humidity"),
+            MaxHumidity = ReadDouble(root, "max_humidity"),
+            PowerCommandTopic = commands.ReadTopic("power_command_topic"),
+            SupportedFeatures = ReadStringList(root, "supported_features"),
+            FanSpeedList = ReadStringList(root, "fan_speed_list"),
+            SetFanSpeedTopic = commands.ReadTopic("set_fan_speed_topic"),
+            PayloadStart = ReadString(root, "payload_start"),
+            PayloadPause = ReadString(root, "payload_pause"),
+            PayloadReturnToBase = ReadString(root, "payload_return_to_base"),
+            PayloadLocate = ReadString(root, "payload_locate"),
             MinValue = ReadDouble(root, "min"),
             MaxValue = ReadDouble(root, "max"),
             Step = ReadDouble(root, "step"),
@@ -326,7 +352,7 @@ public sealed class HaComponentConfig
             if (topic is null || CommandTemplateKey(componentType, topicKey) is not { } templateKey
                 || ReadString(root, templateKey) is not { } text)
                 return topic;
-            if (HaCommandTemplate.TryParse(text, TemplateVariables(templateKey), out var template))
+            if (HaCommandTemplate.TryParse(text, TemplateVariables(componentType, templateKey), out var template))
             {
                 Templates[templateKey] = template!;
                 return topic;
@@ -358,19 +384,23 @@ public sealed class HaComponentConfig
 
         private static string? CommandTemplateKey(string componentType, string topicKey) => topicKey switch
         {
-            "command_topic" when componentType is "light" or "cover" => null,
+            "command_topic" when componentType is "light" or "cover" or "vacuum" or "alarm_control_panel" => null,
             "command_topic" => "command_template",
             "set_position_topic" => "set_position_template",
             _ when topicKey.EndsWith("_command_topic", StringComparison.Ordinal) => $"{topicKey[..^"_topic".Length]}_template",
             _ => null,
         };
 
-        private static IReadOnlyCollection<string> TemplateVariables(string templateKey) =>
-            templateKey == "set_position_template" ? PositionTemplateVariables : ValueTemplateVariables;
+        private static IReadOnlyCollection<string> TemplateVariables(string componentType, string templateKey) =>
+            templateKey == "set_position_template" ? PositionTemplateVariables
+            : componentType == "lock" ? LockTemplateVariables
+            : ValueTemplateVariables;
 
         private static readonly string[] ValueTemplateVariables = ["value"];
 
         private static readonly string[] PositionTemplateVariables = ["value", "position"];
+
+        private static readonly string[] LockTemplateVariables = ["value", HaCommandTemplate.CodeVariable];
     }
 
     private static readonly IReadOnlyDictionary<string, string> EmptyTemplates = new Dictionary<string, string>();
@@ -427,31 +457,39 @@ public sealed class HaComponentConfig
             : null;
 
     private static bool ReadBool(JsonElement el, string property) =>
-        el.TryGetProperty(property, out var val) && val.ValueKind == JsonValueKind.True;
+        el.TryGetProperty(property, out var val)
+        && (val.ValueKind == JsonValueKind.True || (val.ValueKind == JsonValueKind.Number && val.GetDouble() != 0));
 
-    private sealed record Availability(string Topic, string? Template, string? PayloadAvailable, string? PayloadNotAvailable);
-
-    private static Availability? ReadAvailability(JsonElement root)
+    private static IReadOnlyList<HaAvailabilityTopic> ReadAvailability(JsonElement root)
     {
         if (ReadString(root, "availability_topic") is { } topic)
-            return new Availability(topic, ReadString(root, "availability_template"),
-                ReadScalar(root, "payload_available"), ReadScalar(root, "payload_not_available"));
+            return [AvailabilityOf(root, topic, "availability_template")];
 
         if (!root.TryGetProperty("availability", out var availability))
-            return null;
+            return [];
 
-        var entries = availability.ValueKind switch
+        JsonElement[] entries = availability.ValueKind switch
         {
-            JsonValueKind.Array => availability.EnumerateArray().ToArray(),
+            JsonValueKind.Array => [.. availability.EnumerateArray().Take(MaxListEntries)],
             JsonValueKind.Object => [availability],
             _ => [],
         };
         return entries
-            .Where(entry => entry.ValueKind == JsonValueKind.Object && ReadString(entry, "topic") is not null)
-            .Select(entry => new Availability(ReadString(entry, "topic")!, ReadString(entry, "value_template"),
-                ReadScalar(entry, "payload_available"), ReadScalar(entry, "payload_not_available")))
-            .FirstOrDefault();
+            .Where(entry => entry.ValueKind == JsonValueKind.Object && !string.IsNullOrWhiteSpace(ReadString(entry, "topic")))
+            .Select(entry => AvailabilityOf(entry, ReadString(entry, "topic")!, "value_template"))
+            .ToList();
     }
+
+    private static HaAvailabilityTopic AvailabilityOf(JsonElement source, string topic, string templateKey) =>
+        new(topic, ReadString(source, templateKey), ReadScalar(source, "payload_available") ?? "online",
+            ReadScalar(source, "payload_not_available") ?? "offline");
+
+    private static HaAvailabilityMode ReadAvailabilityMode(JsonElement root) => ReadString(root, "availability_mode") switch
+    {
+        "all" => HaAvailabilityMode.All,
+        "any" => HaAvailabilityMode.Any,
+        _ => HaAvailabilityMode.Latest,
+    };
 
     private static string? ReadScalar(JsonElement el, string property) =>
         el.TryGetProperty(property, out var val)

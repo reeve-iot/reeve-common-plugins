@@ -253,7 +253,7 @@ internal static class HaStateValues
     public static string Normalize(string raw)
     {
         var trimmed = raw.Trim();
-        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
+        if (trimmed.StartsWith('{') || trimmed.StartsWith('[') || trimmed.StartsWith('"'))
         {
             try
             {

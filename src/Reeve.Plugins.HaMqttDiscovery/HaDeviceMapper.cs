@@ -1,10 +1,11 @@
+using System.Globalization;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.Values;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-public static class HaDeviceMapper
+public static partial class HaDeviceMapper
 {
     private const string BatteryLowName = "Battery Low";
 
@@ -76,8 +77,8 @@ public static class HaDeviceMapper
             .ToList();
         components = components.Where(c => !IsExtraReading(c, readingKeys)).ToList();
 
-        IReadOnlyCollection<DiscoveredUnmappedProperty> Unmapped(params string[] excludedTypes) =>
-            [..CollectUnmapped(components, excludedTypes), ..extraUnmapped];
+        IReadOnlyCollection<DiscoveredUnmappedProperty> Unmapped(string mainType, params string[] mappedReadings) =>
+            [..CollectUnmapped(components, mainType, mappedReadings), ..extraUnmapped];
 
         var hasLight = components.Any(c => c.ComponentType == "light");
         var hasClimate = components.Any(c => c.ComponentType == ClimateComponent);
@@ -87,8 +88,6 @@ public static class HaDeviceMapper
         var switches = components.Where(c => c.ComponentType == SwitchComponent).ToList();
         var sensors = components.Where(c => c.ComponentType == SensorComponent).ToList();
         var binarySensors = components.Where(c => c.ComponentType == BinarySensorComponent).ToList();
-        var numbers = components.Where(c => c.ComponentType == NumberComponent).ToList();
-        var selects = components.Where(c => c.ComponentType == SelectComponent).ToList();
 
         var hasSmoke = binarySensors.Any(c => string.Equals(c.DeviceClass, SmokeDeviceClass, StringComparison.OrdinalIgnoreCase));
         var hasCO = binarySensors.Any(c => string.Equals(c.DeviceClass, CarbonMonoxideDeviceClass, StringComparison.OrdinalIgnoreCase));
@@ -99,36 +98,36 @@ public static class HaDeviceMapper
             return MapLight(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "light"), Unmapped("light"));
 
         if (hasClimate)
-            return MapClimate(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == ClimateComponent), binarySensors, Unmapped(ClimateComponent, SensorComponent, BinarySensorComponent));
+            return MapClimate(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == ClimateComponent), binarySensors, Unmapped(ClimateComponent, BinaryBattery));
 
         if (hasCover)
-            return MapCover(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == CoverComponent), binarySensors, Unmapped(CoverComponent, BinarySensorComponent));
+            return MapCover(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == CoverComponent), binarySensors, Unmapped(CoverComponent, BinaryBattery));
 
         if (hasLock)
-            return MapLock(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "lock"), sensors, binarySensors, Unmapped("lock", SensorComponent, BinarySensorComponent));
+            return MapLock(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "lock"), sensors, binarySensors, Unmapped("lock", BatterySensor, BinaryBattery));
 
         if (hasFan)
-            return MapFan(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "fan"), binarySensors, Unmapped("fan", BinarySensorComponent));
+            return MapFan(sourceId, friendlyName, sourceTopic, components.First(c => c.ComponentType == "fan"), binarySensors, Unmapped("fan", BinaryBattery));
+
+        if (MapAppliance(sourceId, friendlyName, sourceTopic, components, type => Unmapped(type)) is { } appliance)
+            return appliance;
 
         if (hasSmoke || hasCO)
-            return MapSmokeCoDetector(sourceId, friendlyName, sourceTopic, hasSmoke, hasCO, binarySensors, sensors, Unmapped(BinarySensorComponent, SensorComponent));
+            return MapSmokeCoDetector(sourceId, friendlyName, sourceTopic, hasSmoke, hasCO, binarySensors, sensors, Unmapped(string.Empty, DetectorReadings));
 
         if (hasGas)
-            return MapGasDetector(sourceId, friendlyName, sourceTopic, binarySensors, sensors, Unmapped(BinarySensorComponent, SensorComponent));
+            return MapGasDetector(sourceId, friendlyName, sourceTopic, binarySensors, sensors, Unmapped(string.Empty, GasDetectorReadings));
 
         if (switches.Count > 0 && hasPowerMetrics)
-            return MapOutlet(sourceId, friendlyName, sourceTopic, switches, sensors, Unmapped(SwitchComponent, SensorComponent), channelNumbers);
+            return MapOutlet(sourceId, friendlyName, sourceTopic, switches, sensors, Unmapped(SwitchComponent, PowerReadings), channelNumbers);
 
         if (switches.Count > 0)
-            return MapSwitch(sourceId, friendlyName, sourceTopic, switches, binarySensors, Unmapped(SwitchComponent, BinarySensorComponent), channelNumbers);
+            return MapSwitch(sourceId, friendlyName, sourceTopic, switches, binarySensors, Unmapped(SwitchComponent, BinaryBattery), channelNumbers);
 
-        if (sensors.Count > 0 || binarySensors.Count > 0)
-            return MapSensor(sourceId, friendlyName, sourceTopic, sensors, binarySensors, Unmapped(SensorComponent, BinarySensorComponent));
-
-        if (numbers.Count > 0 || selects.Count > 0)
-            return MapUnknownWithControls(sourceId, friendlyName, sourceTopic, numbers, selects, Unmapped(NumberComponent, SelectComponent));
-
-        return new DiscoveredUnknownDevice(sourceId, friendlyName, sourceTopic, Unmapped());
+        var properties = Unmapped(string.Empty, SensorReadings);
+        return sensors.Count > 0 || binarySensors.Count > 0 || properties.Count > 0
+            ? MapSensor(sourceId, friendlyName, sourceTopic, sensors, binarySensors, properties)
+            : new DiscoveredUnknownDevice(sourceId, friendlyName, sourceTopic);
     }
 
     private static readonly string[] JsonLightDimmableModes = ["brightness", ColorTempKey, "hs", "xy", "rgb", "rgbw", "rgbww", "white"];
@@ -246,7 +245,7 @@ public static class HaDeviceMapper
         var extraUnmapped = new List<DiscoveredUnmappedProperty>();
         if (climate.FanModeCommandTopic != null || climate.FanModeStateTopic != null)
         {
-            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, SelectComponent, null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
+            extraUnmapped.Add(new DiscoveredUnmappedProperty("fan_mode", "Fan Mode", climate.FanModeCommandTopic != null, EnumValue, null, climate.FanModes ?? ["auto", "low", "medium", "high"], null, "climate fan mode"));
         }
 
         if (extraUnmapped.Count > 0)
@@ -315,7 +314,7 @@ public static class HaDeviceMapper
         {
             speedPercent = new DiscoveredNumericFeature(
                 "fan_speed", "Speed", fan.PercentageCommandTopic != null,
-                fan.SpeedRangeMin ?? 1, fan.SpeedRangeMax ?? 100, 1, "%");
+                0, 100, 1, "%");
         }
 
         return new DiscoveredFanDevice(sourceId, friendlyName, sourceTopic, state,
@@ -461,52 +460,6 @@ public static class HaDeviceMapper
             GasDetected: null);
     }
 
-    private static DiscoveredUnknownDevice MapUnknownWithControls(
-        string sourceId, string friendlyName, string sourceTopic,
-        List<HaComponentConfig> numbers, List<HaComponentConfig> selects,
-        IReadOnlyCollection<DiscoveredUnmappedProperty> unmapped)
-    {
-        var controlProperties = new List<DiscoveredUnmappedProperty>();
-
-        foreach (var number in numbers.Where(c => c.StateTopic != null))
-        {
-            var prop = new DiscoveredUnmappedProperty(
-                GetStateKey(number),
-                number.Name ?? number.ObjectId,
-                number.CommandTopic != null,
-                NumberComponent,
-                null,
-                null,
-                number.UnitOfMeasurement,
-                $"number/{number.ObjectId} (min={number.MinValue}, max={number.MaxValue}, step={number.Step})");
-            controlProperties.Add(prop);
-        }
-
-        foreach (var select in selects.Where(c => c.StateTopic != null))
-        {
-            var prop = new DiscoveredUnmappedProperty(
-                GetStateKey(select),
-                select.Name ?? select.ObjectId,
-                select.CommandTopic != null,
-                SelectComponent,
-                null,
-                select.Options ?? [],
-                null,
-                $"select/{select.ObjectId}");
-            controlProperties.Add(prop);
-        }
-
-        var allUnmapped = controlProperties.Count > 0
-            ? unmapped.Count > 0
-                ? [..controlProperties, ..unmapped]
-                : controlProperties
-            : unmapped.Count > 0
-                ? unmapped
-                : null;
-
-        return new DiscoveredUnknownDevice(sourceId, friendlyName, sourceTopic, allUnmapped);
-    }
-
     private static List<DiscoveredSwitchChannel> BuildSwitchChannels(List<HaComponentConfig> switches, IReadOnlyDictionary<string, int>? channelNumbers)
     {
         var channels = new List<DiscoveredSwitchChannel>();
@@ -555,21 +508,49 @@ public static class HaDeviceMapper
          deviceClass.Equals(VoltageFeature, StringComparison.OrdinalIgnoreCase) ||
          deviceClass.Equals(CurrentFeature, StringComparison.OrdinalIgnoreCase));
 
-    private static IReadOnlyCollection<DiscoveredUnmappedProperty> CollectUnmapped(IReadOnlyList<HaComponentConfig> components, params string[] excludedTypes)
-    {
-        var excluded = new HashSet<string>(excludedTypes, StringComparer.OrdinalIgnoreCase);
-        return BuildUnmappedFromComponents(components.Where(c => !excluded.Contains(c.ComponentType)).ToList());
-    }
+    private const string EnumValue = "enum";
+    private const string BatterySensor = "sensor/battery";
+    private const string BinaryBattery = "binary_sensor/battery";
 
-    private static IReadOnlyCollection<DiscoveredUnmappedProperty> BuildUnmappedFromComponents(IReadOnlyList<HaComponentConfig> components) =>
+    private static readonly string[] PowerReadings = ["sensor/power", "sensor/energy", "sensor/voltage", "sensor/current"];
+
+    private static readonly string[] DetectorReadings =
+        [BatterySensor, BinaryBattery, "binary_sensor/smoke", "binary_sensor/carbon_monoxide", "sensor/carbon_monoxide"];
+
+    private static readonly string[] GasDetectorReadings = [BatterySensor, BinaryBattery, "binary_sensor/gas"];
+
+    private static readonly string[] SensorReadings =
+    [
+        .. PowerReadings, BatterySensor, BinaryBattery,
+        "sensor/temperature", "sensor/humidity", "sensor/illuminance", "sensor/carbon_dioxide", "sensor/volatile_organic_compounds",
+        "sensor/pm1", "sensor/pm25", "sensor/pm10", "sensor/aqi", "sensor/sound_pressure",
+        "binary_sensor/motion", "binary_sensor/door", "binary_sensor/window", "binary_sensor/opening", "binary_sensor/garage_door",
+        "binary_sensor/occupancy", "binary_sensor/presence", "binary_sensor/moisture", "binary_sensor/vibration", "binary_sensor/tamper",
+    ];
+
+    private static IReadOnlyCollection<DiscoveredUnmappedProperty> CollectUnmapped(
+        IReadOnlyList<HaComponentConfig> components, string mainType, string[] mappedReadings) =>
         components
-            .Where(c => c.StateTopic != null)
+            .Where(c => c.StateTopic != null && c.ComponentType != mainType
+                && !(IsReading(c) && mappedReadings.Contains($"{c.ComponentType}/{c.DeviceClass}", StringComparer.OrdinalIgnoreCase)))
             .Select(c => UnmappedOf(c, GetStateKey(c)))
             .ToList();
 
     private static DiscoveredUnmappedProperty UnmappedOf(HaComponentConfig c, string stateKey) =>
-        new(stateKey, c.Name ?? c.ObjectId, c.CommandTopic != null, c.ComponentType, null, null, c.UnitOfMeasurement,
-            $"{c.ComponentType}/{c.ObjectId}");
+        new(stateKey, c.Name ?? c.ObjectId, c.CommandTopic != null, UnmappedValueType(c), null, c.Options, c.UnitOfMeasurement, UnmappedDescription(c));
+
+    private static string UnmappedValueType(HaComponentConfig c) => c.ComponentType switch
+    {
+        NumberComponent => "number",
+        SelectComponent => EnumValue,
+        BinarySensorComponent => "boolean",
+        SensorComponent when c.UnitOfMeasurement is not null || c.StateClass is not null => "number",
+        _ => "string",
+    };
+
+    private static string UnmappedDescription(HaComponentConfig c) => c.ComponentType == NumberComponent
+        ? string.Create(CultureInfo.InvariantCulture, $"number/{c.ObjectId} (min={c.MinValue}, max={c.MaxValue}, step={c.Step})")
+        : $"{c.ComponentType}/{c.ObjectId}";
 
     public static IReadOnlyDictionary<HaComponentConfig, string> ReadingStateKeys(IReadOnlyList<HaComponentConfig> components)
     {
