@@ -6,7 +6,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.13.0 support. Every plugin build declares the `minSdkVersion` it was built against,
+- A Reeve host with Reeve SDK 1.14.1 support. Every plugin build declares the `minSdkVersion` it was built against,
   and an older host refuses the install with `sdk_too_old`. A host from before the SDK split rejects the manifest
   outright.
 - Network reachability from every backend replica to the device or service the plugin talks to. Any replica may

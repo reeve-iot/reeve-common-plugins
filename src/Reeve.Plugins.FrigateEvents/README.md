@@ -9,7 +9,7 @@ One instance follows one Frigate camera.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.13.0 support, with the camera already added.
+- A Reeve host with Reeve SDK 1.14.1 support, with the camera already added.
 - A Frigate that publishes to an MQTT broker the Reeve backend can reach. A loopback address such
   as `localhost` names the backend replica itself.
 - For sounds: the Frigate camera's stream has the `audio` role, with the sounds you want under `listen`.
