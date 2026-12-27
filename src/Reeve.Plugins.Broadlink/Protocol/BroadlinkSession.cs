@@ -46,9 +46,6 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         }
     }
 
-    public async Task PingAsync(CancellationToken cancellationToken) =>
-        await transport.SendAsync(BroadlinkWire.BuildPing(), cancellationToken).ConfigureAwait(false);
-
     public async Task AuthenticateAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);

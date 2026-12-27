@@ -23,8 +23,8 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | | The device's IPv4 address as four plain decimal numbers, such as `192.0.2.33`. A host name, an IPv6 address and a part with a leading zero are refused. |
-| `PollIntervalSeconds` | Integer | no | 10 for A1 and A2, 60 for every other device | Poll period. A value below 5 is raised to 5 with a warning. |
+| `Host` | Text | yes | | The device's IPv4 address as four plain decimal numbers, such as `192.0.2.33`. A host name, an IPv6 address, a part with a leading zero, and an address that starts with 0 or with 224 and above are refused. |
+| `PollIntervalSeconds` | Integer | no | 10 for A1 and A2, 60 for every other device | Poll period, at most 120. A value below 5 is raised to 5 with a warning; one above 120 is refused. |
 | `Port` | Integer | no | `80` | The device's UDP port, 1–65535. Change it only behind NAT. |
 
 Invalid configuration makes the instance NotConfigured with a message naming the field; starting it never fails.
@@ -83,7 +83,7 @@ and an RM4 with its sensor cable), and two writable properties:
 | Property | Value | What writing it does |
 |---|---|---|
 | `broadlink.send_command` | the name of a learned code | Transmits that code. The property lists the learned names as its allowed values. |
-| `broadlink.send_code` | a Broadlink code in base64, with or without a `b64:` prefix | Transmits the code as it is. Codes learned with Home Assistant or the Broadlink tools work unchanged. |
+| `broadlink.send_code` | a Broadlink code in base64, with or without a `b64:` prefix | Transmits the code as it is. Codes learned with Home Assistant or the Broadlink tools work unchanged. A remote without a radio refuses a radio code. |
 
 Write them from the device's page in the operator surface, from a workflow with the **Set Raw Device Property**
 block, or through `POST /api/devices/{id}/raw-properties`. Both properties read as empty: a remote does not know what
@@ -115,6 +115,10 @@ Learned codes belong to the plugin instance. Deleting the instance and adding it
 | `The device at … is a …, which this plugin does not support.` | A Broadlink device outside the supported families. | Nothing; see [Supported devices](#supported-devices). |
 | `follower — another replica holds the device connection` | Normal on a host with several replicas. | Nothing. |
 
-A command sent while the device is unreachable fails and says that nothing was sent.
+A command sent while the device is unreachable fails and says that nothing was sent. A command that the device does
+not confirm ends in a timeout that says it may have been executed.
+
+A command is also refused when a different Broadlink device answers at the configured address, which happens when the
+router gives the address away. Correct the address of the instance, or reserve it on the router.
 
 How the plugin works inside is in the [Broadlink internals](../../docs/reference/broadlink.md).

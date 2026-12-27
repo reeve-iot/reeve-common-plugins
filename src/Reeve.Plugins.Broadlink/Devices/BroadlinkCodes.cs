@@ -12,6 +12,9 @@ internal static class BroadlinkCodes
     private const uint MinCarrierKilohertz = 300_000;
     private const uint MaxCarrierKilohertz = 950_000;
 
+    public static bool IsRadioCode(ReadOnlySpan<byte> packet) =>
+        (!packet.IsEmpty && packet[0] is Rm4RfType or 0xB2 or 0xB4 or 0xD7) || IsRm4RfPacket(packet);
+
     public static bool IsRm4RfPacket(ReadOnlySpan<byte> packet)
     {
         if (packet.Length < Rm4RfHeaderLength)

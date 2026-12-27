@@ -42,11 +42,10 @@ internal sealed class Rig : IAsyncDisposable
         [BroadlinkConfig.PortKey] = simulated.EndPoint.Port.ToString(CultureInfo.InvariantCulture),
     };
 
-    public static BroadlinkPlugin NewPlugin(SimulatedDevice simulated, FakePluginHostServices host) =>
+    public static BroadlinkPlugin NewPlugin(SimulatedDevice simulated, IPluginHostServices host) =>
         new(Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21"), ConfigFor(simulated), host)
         {
             PollIntervalOverride = TimeSpan.FromMilliseconds(40),
-            RequestTimeout = TimeSpan.FromMilliseconds(400),
             ReconnectBackoffMin = TimeSpan.FromMilliseconds(20),
             ReconnectBackoffMax = TimeSpan.FromMilliseconds(40),
             FollowerRetryInterval = TimeSpan.FromMilliseconds(20),
@@ -60,12 +59,14 @@ internal sealed class Rig : IAsyncDisposable
         return host.With<IObjectStorageAccess>(new StorageAccess(host.InMemoryObjectStorage));
     }
 
-    public static async Task<Rig> StartAsync(string kind, Action<SimulatedDevice>? arrange = null)
+    public static async Task<Rig> StartAsync(
+        string kind, Action<SimulatedDevice>? arrange = null, Action<BroadlinkPlugin>? configure = null)
     {
         var simulated = Simulate(kind);
         arrange?.Invoke(simulated);
         var host = NewHost();
         var plugin = NewPlugin(simulated, host);
+        configure?.Invoke(plugin);
         var rig = new Rig(simulated, host, plugin);
         await plugin.StartAsync(CancellationToken.None);
         return rig;
