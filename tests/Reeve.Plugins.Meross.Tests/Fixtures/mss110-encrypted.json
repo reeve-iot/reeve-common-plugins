@@ -1,0 +1,206 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678920-Kpippo-mss100.json.txt",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "mss110",
+    "subType": "un",
+    "version": "7.0.0",
+    "chipType": "rtl8710cm",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "7.3.37",
+    "homekitVersion": "6.3",
+    "compileTime": "2024/04/12-19:13:08",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1719610948,
+    "timezone": "America/St_Johns",
+    "timeRule": [
+     [
+      1647149400,
+      -9000,
+      1
+     ],
+     [
+      1667709000,
+      -12600,
+      0
+     ],
+     [
+      1678599000,
+      -9000,
+      1
+     ],
+     [
+      1699158600,
+      -12600,
+      0
+     ],
+     [
+      1710048600,
+      -9000,
+      1
+     ],
+     [
+      1730608200,
+      -12600,
+      0
+     ],
+     [
+      1741498200,
+      -9000,
+      1
+     ],
+     [
+      1762057800,
+      -12600,
+      0
+     ],
+     [
+      1772947800,
+      -9000,
+      1
+     ],
+     [
+      1793507400,
+      -12600,
+      0
+     ],
+     [
+      1805002200,
+      -9000,
+      1
+     ],
+     [
+      1825561800,
+      -12600,
+      0
+     ],
+     [
+      1836451800,
+      -9000,
+      1
+     ],
+     [
+      1857011400,
+      -12600,
+      0
+     ],
+     [
+      1867901400,
+      -9000,
+      1
+     ],
+     [
+      1888461000,
+      -12600,
+      0
+     ],
+     [
+      1899351000,
+      -9000,
+      1
+     ],
+     [
+      1919910600,
+      -12600,
+      0
+     ],
+     [
+      1930800600,
+      -9000,
+      1
+     ],
+     [
+      1951360200,
+      -12600,
+      0
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "YKL1WiEdsQl2htET",
+    "who": 1
+   }
+  },
+  "digest": {
+   "togglex": [
+    {
+     "channel": 0,
+     "onoff": 1,
+     "lmTime": 1719586359
+    }
+   ],
+   "triggerx": [],
+   "timerx": []
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.Config.OverTemp": {},
+  "Appliance.Config.NtpSite": {},
+  "Appliance.Encrypt.Suite": {},
+  "Appliance.Encrypt.ECDHE": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 3
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.OverTemp": {},
+  "Appliance.Control.ToggleX": {},
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1
+  },
+  "Appliance.Digest.TimerX": {},
+  "Appliance.Control.TriggerX": {},
+  "Appliance.Digest.TriggerX": {}
+ },
+ "replies": {
+  "Appliance.Control.ToggleX": {
+   "channel": 4294967295,
+   "togglex": [
+    {
+     "channel": 0,
+     "onoff": 1,
+     "lmTime": 1719611174
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.Control.ToggleX": [
+   {
+    "togglex": []
+   }
+  ]
+ },
+ "recordedSets": []
+}

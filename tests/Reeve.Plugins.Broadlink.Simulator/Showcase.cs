@@ -14,7 +14,7 @@ public static class Showcase
 
     public static SimulatedDevice Create(string kind, IPAddress address, int port)
     {
-        (ushort ProductId, DeviceBehaviour Behaviour) made = kind switch
+        (ushort ProductId, IDeviceBehaviour Behaviour) made = kind switch
         {
             "sp2" => (0x2720, new PlugBehaviour(PlugGeneration.Plain) { On = true }),
             "sp2s" => (0x2711, new PlugBehaviour(PlugGeneration.MeteredS2) { On = true, Watts = 42.5 }),
