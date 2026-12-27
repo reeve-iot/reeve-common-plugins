@@ -9,6 +9,21 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- Android TV and Google TV (`androidtv-remote`): a new plugin that controls an Android TV or Google TV over the home
+  network with the protocol of Google's remote control app. It pairs with the code on the screen and shows the TV as a
+  media player with power, volume, mute and the apps you name. Raw commands press the keys of the remote control and
+  open any app or link.
+- Home Connect (`home-connect`): a new plugin for Bosch, Siemens, Neff, Gaggenau and other appliances of a Home Connect
+  account, through the official cloud API and with an application you register yourself. It shows programmes, state,
+  remaining time, doors, temperatures and lights, chooses, starts, pauses and stops programmes, and sets temperatures of
+  cooling compartments. The sign-in uses a code, so Reeve needs no public address.
+- LG ThinQ (`lg-thinq`): a new plugin that watches and controls the LG appliances of a ThinQ account through LG's
+  official ThinQ Connect cloud API with a personal access token and LG's API key: air conditioners, air purifiers,
+  dehumidifiers, hoods, kimchi refrigerators, washers and dryers. Changes arrive over LG's push connection,
+  notifications such as the end of a wash as device events, and the energy usage LG keeps once a day.
+
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
