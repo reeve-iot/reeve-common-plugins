@@ -270,4 +270,18 @@ public sealed class AfterWakeTests
 
         woken.AppId().Should().Be(counts ? "com.example.radio" : null);
     }
+
+    [Fact]
+    public async Task An_app_the_TV_tells_after_the_wake_is_the_open_one()
+    {
+        await using var night = await Night.FallsAsync(10, muted: false, 10, mutedLater: false);
+        await night.Tv.SwitchAsync(true);
+        var woken = await night.Host.StateAsync(s => s.IsOn is true, "the TV on");
+
+        await night.Tv.OpenAppAsync("com.example.radio");
+        var told = await night.Host.StateAsync(s => s.AppId() is not null, "the app");
+
+        woken.AppId().Should().BeNull();
+        told.Source.Should().Be("Radio");
+    }
 }
