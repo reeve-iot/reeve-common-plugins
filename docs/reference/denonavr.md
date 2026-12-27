@@ -122,9 +122,9 @@ The source, sound mode and telnet event tables are ported from [denonavr](https:
 (MIT), and the state and volume mapping from Home Assistant's `denonavr` integration (Apache-2.0); see
 [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
 
-## Assumptions
+## Taken from denonavr
 
-No recording settles these points; the plugin and the simulator follow denonavr:
+On these points the plugin and the simulator follow denonavr:
 
 - `formiPhoneAppPower.xml?1+PowerStandby` puts only the main zone into standby. denonavr uses it as the counterpart of
   the telnet command `ZMOFF`, and the same URL with 2 and 3 for the other zones. A receiver that goes into standby as a

@@ -111,9 +111,9 @@ it. A polled state reports no keys in `ReportedKeys`.
 
 ## Verification
 
-No real device was used. The tests run the plugin against a simulator in the test project that answers with the recorded
-answers of real devices, taken from the traces that [meross_lan](https://github.com/krahabb/meross_lan) ships for its
-own emulator: `mss210`, `mss310`, `mss310r`, `msl320cpr`, `msl450`, `msg100`, `msg200`, `mrs100` with old and new
+The tests run the plugin against a simulator in the test project that answers with the recorded answers of real
+devices, taken from the traces that [meross_lan](https://github.com/krahabb/meross_lan) ships for its own emulator:
+`mss210`, `mss310`, `mss310r`, `msl320cpr`, `msl450`, `msg100`, `msg200`, `mrs100` with old and new
 firmware, `mts200`, `mts200b`, `msh300` with `ms100` and `mts100v3`, `msh300hk` with `ms200`, `mts150` and `gs559`, and
 for the refusals `mss110` (encrypted), `em06` and `mts960`. The simulator checks the signature of every message with
 code of its own and applies each `SET` to its state; a garage door and a shutter report the old position until their
