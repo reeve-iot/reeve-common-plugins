@@ -40,7 +40,9 @@ key again. When the answer is lost, the key stays, with the identifier the acces
 announced over mDNS if the port was looked up. The instance opens no connection with it, and Unpair uses it to withdraw
 the pairing. The accessory's long-term key was never learned, so its signature cannot be checked: only the pairing's
 own accessory accepts the controller's key. When what answers rejects that key, Unpair deletes it only if the accessory
-names the kept identifier; otherwise it could be a stranger, and the key stays until Forget is ticked.
+names the kept identifier; otherwise it could be a stranger, and the key stays until Forget is ticked. An
+accessory that is still storing the pairing when Unpair runs rejects the key too, and then needs a reset; HAP-python and
+HAP-NodeJS store the pairing before they answer.
 
 The Pair and Unpair actions open a short connection of their own from the replica the action runs on. They do not need
 the lease: an unpaired holder keeps no connection, and an accessory accepts several connections of one controller. The

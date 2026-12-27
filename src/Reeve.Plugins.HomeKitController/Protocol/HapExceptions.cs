@@ -31,6 +31,8 @@ internal sealed class HapPairingUnconfirmedException(string message, Exception i
 
 internal sealed class HapPairingNotHeldException(string message, Exception inner) : HapProtocolException(message, inner);
 
+internal sealed class HapRemovalUnconfirmedException(string message, Exception inner) : HapProtocolException(message, inner);
+
 internal sealed class HapOtherAccessoryException(string message) : HapProtocolException(message);
 
 internal sealed class HapConnectionLostException(string message, Exception inner) : HapProtocolException(message, inner);

@@ -175,7 +175,7 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
                 ["Success"] = true,
                 ["Description"] = removedOnAccessory
                     ? "The accessory no longer holds the pairing, and the stored keys were deleted."
-                    : "The stored keys were deleted. The accessory still holds the pairing and needs a factory reset before it can be paired again.",
+                    : "The stored keys were deleted. The accessory may still hold the pairing; it then needs a factory reset before it can be paired again.",
             });
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -221,10 +221,15 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
         {
             return $"{ex.Message} Nothing was changed.";
         }
+        catch (HapRemovalUnconfirmedException ex)
+        {
+            return $"The accessory did not confirm the removal: {ex.Message} The pairing may have been removed. Run this action again; " +
+                "if the accessory then no longer accepts the pairing, tick Forget to delete the stored keys.";
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return $"The pairing could not be removed from the accessory: {ex.Message} " +
-                "Nothing was changed. Tick Forget to delete the stored keys anyway.";
+                "Nothing was changed. Forget deletes the stored keys anyway; the accessory may then need a factory reset before it can be paired again.";
         }
     }
 }

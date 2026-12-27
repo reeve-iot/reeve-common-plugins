@@ -148,8 +148,17 @@ internal sealed class HapClient : IHapSession
         return refused;
     }
 
-    public Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken) =>
-        HapPairingProtocol.RemovePairingAsync(connection, controllerPairingId, cancellationToken);
+    public async Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await HapPairingProtocol.RemovePairingAsync(connection, controllerPairingId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or HapConnectionLostException)
+        {
+            throw new HapRemovalUnconfirmedException(ex.Message, ex);
+        }
+    }
 
     private async Task<IReadOnlyDictionary<HapCharacteristicId, int>> PutAsync(byte[] body, string what, CancellationToken cancellationToken)
     {

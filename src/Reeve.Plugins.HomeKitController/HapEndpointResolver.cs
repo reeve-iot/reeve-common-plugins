@@ -64,6 +64,13 @@ internal sealed class MdnsHapEndpointResolver(IHapBrowser browser) : IHapEndpoin
                 "Change the accessory address.");
         }
 
+        if (accessoryPairingId is not null)
+        {
+            throw new InvalidOperationException(
+                $"The accessory {accessoryPairingId} was not found at {host} over mDNS. Another device may have this address: check it, and " +
+                "correct the accessory address if it is wrong. If multicast does not reach this backend, set the Port field.");
+        }
+
         throw new InvalidOperationException(
             $"No HomeKit accessory at {host} answered the mDNS query. If multicast does not reach this backend, set the Port field.");
     }

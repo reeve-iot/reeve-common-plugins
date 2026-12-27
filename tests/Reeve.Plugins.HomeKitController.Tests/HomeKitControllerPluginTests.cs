@@ -793,4 +793,67 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
 
         (await Store(host).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
     }
+
+    private HomeKitControllerPlugin PluginOf(TestHost host, IHapEndpointResolver resolver)
+    {
+        var plugin = Plugin(host);
+        plugin.Connector = new HapConnector(TimeSpan.FromSeconds(30));
+        plugin.EndpointResolver = resolver;
+        return plugin;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Unpair_that_does_not_find_the_accessory_at_the_address_asks_to_correct_it_and_warns_about_forget(bool confirmed)
+    {
+        var host = Host();
+        await Store(host).SaveAsync(FakeConnector.Pairing with { AccessoryPublicKey = confirmed ? [1, 2, 3] : [] }, CancellationToken.None);
+        var stranger = new HapAdvertisement(["192.0.2.40"], 40001, "11:11:11:11:11:11");
+        var plugin = new HomeKitControllerPlugin(Instance, new Dictionary<string, string> { ["Host"] = "192.0.2.40" }, host)
+        {
+            Connector = connector,
+            EndpointResolver = new MdnsHapEndpointResolver(new HeardOnTheNetwork(stranger)),
+        };
+        plugins.Add(plugin);
+
+        var result = await RunAsync(plugin, host, "unpair", []);
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should()
+            .Contain(Hap.PairingId).And.Contain("Another device may have this address").And.Contain("orrect the accessory address")
+            .And.Contain("may then need a factory reset");
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Forget_says_only_that_the_accessory_may_still_hold_the_pairing(bool confirmed)
+    {
+        var host = Host();
+        await Store(host).SaveAsync(FakeConnector.Pairing with { AccessoryPublicKey = confirmed ? [1, 2, 3] : [] }, CancellationToken.None);
+
+        var result = await RunAsync(Plugin(host), host, "unpair", new() { ["Forget"] = "true" });
+
+        result.Should().BeOfType<ConfigFlowResult.Finish>().Which.FinalConfig["Description"].Should().BeOfType<string>()
+            .Which.Should().Contain("may still hold the pairing").And.Contain("factory reset");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_removal_whose_answer_is_lost_is_not_reported_as_nothing_changed(bool confirmed)
+    {
+        await using var accessory = new ScriptedAccessory();
+        var host = Host();
+        await Store(host).SaveAsync(confirmed ? accessory.Pairing : accessory.Pairing with { AccessoryPublicKey = [] }, CancellationToken.None);
+        var plugin = PluginOf(host, new FakeResolver { Address = accessory.Endpoint.Host, Port = accessory.Endpoint.Port });
+
+        var unpairing = RunAsync(plugin, host, "unpair", []);
+        await accessory.Requests.ReadAsync(TestContext.Current.CancellationToken);
+        accessory.HangUp();
+
+        (await unpairing).Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should()
+            .Contain("may have been removed").And.Contain("Forget").And.NotContain("Nothing was changed");
+    }
 }

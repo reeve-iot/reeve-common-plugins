@@ -9,17 +9,6 @@ public sealed class EndpointResolverTests
     private const string OtherId = "11:11:11:11:11:11";
     private const string Address = "192.0.2.40";
 
-    private sealed class HeardOnTheNetwork(params HapAdvertisement[] advertisements) : IHapBrowser
-    {
-        public int Scans { get; private set; }
-
-        public Task<IReadOnlyList<HapAdvertisement>> BrowseAsync(CancellationToken cancellationToken)
-        {
-            Scans++;
-            return Task.FromResult<IReadOnlyList<HapAdvertisement>>(advertisements);
-        }
-    }
-
     private static Task<HapEndpoint> ResolveAsync(string? pairingId, params HapAdvertisement[] heard) => ResolveAtAsync(Address, pairingId, heard);
 
     private static Task<HapEndpoint> ResolveAtAsync(string host, string? pairingId, params HapAdvertisement[] heard) =>

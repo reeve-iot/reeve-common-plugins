@@ -226,12 +226,25 @@ internal sealed class FakeConnector : IHapConnector
     }
 }
 
+internal sealed class HeardOnTheNetwork(params HapAdvertisement[] advertisements) : IHapBrowser
+{
+    public int Scans { get; private set; }
+
+    public Task<IReadOnlyList<HapAdvertisement>> BrowseAsync(CancellationToken cancellationToken)
+    {
+        Scans++;
+        return Task.FromResult<IReadOnlyList<HapAdvertisement>>(advertisements);
+    }
+}
+
 internal sealed class FakeResolver : IHapEndpointResolver
 {
     public Task<HapEndpoint> ResolveAsync(HomeKitConfig config, string? accessoryPairingId, CancellationToken cancellationToken) =>
-        Task.FromResult(new HapEndpoint(config.Host, Port ?? config.Port ?? 51826));
+        Task.FromResult(new HapEndpoint(Address ?? config.Host, Port ?? config.Port ?? 51826));
 
     public int? Port { get; init; }
+
+    public string? Address { get; init; }
 }
 
 internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
