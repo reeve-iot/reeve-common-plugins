@@ -34,9 +34,10 @@ need nothing else.
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
-The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers
-in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices
-runs in a container. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, MQTT clients, ntfy, Samsung TV, Sonos and HomeKit) start
+real servers in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of
+these devices runs in a container. They need a Docker daemon. When none is reachable, the Apple TV, Denon, Samsung TV and
+HomeKit suites skip, and the DLNA, MQTT, ntfy and Sonos suites fail. The Samsung TV suite builds its
 simulated TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its
 CA as `ca.crt` beside the copy of that Dockerfile in the test output:
 
@@ -48,6 +49,7 @@ dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker -c Release
 ```
 
 The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
@@ -109,7 +111,7 @@ The summary of the run lists the selected projects and the reason for each. To s
 run:
 
 ```bash
-dotnet run --project tools/test-selection -- changed "$(git merge-base origin/main HEAD)"
+git diff --name-only --no-renames -z origin/main...HEAD | dotnet run --project tools/test-selection -- changed
 ```
 
 The selection refuses two things with an error: an `Include` that starts with an MSBuild property other than
