@@ -32,7 +32,7 @@ public sealed class SamsungTvPluginUnitTests
     [InlineData(null, null, false)]
     public void A_device_is_the_paired_TV_only_when_its_identifier_or_its_hardware_address_says_so(string? id, string? mac, bool same)
     {
-        SamsungTvSettings.TryParse(Config(), out var settings, out _);
+        SamsungTvSettings.TryParse(Config(), out var settings, out var error).Should().BeTrue(error);
 
         settings!.IsSameTv(new SamsungTvDeviceInfo(id, "TV", null, mac, "on", false)).Should().Be(same);
     }
