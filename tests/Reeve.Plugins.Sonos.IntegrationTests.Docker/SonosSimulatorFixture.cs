@@ -23,14 +23,15 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
 
     public SonosSimulatorFixture()
     {
-        var simulator = Path.Combine(AppContext.BaseDirectory, "simulator");
-        container = new ContainerBuilder(PythonImage)
-            .WithResourceMapping(DirectoryPath.Of(simulator), DirectoryPath.Of("/sim"))
-            .WithCommand("python", "-u", "/sim/sonos_simulator.py", "/sim/household.json")
-            .WithWaitStrategy(Wait.ForUnixContainer()
-                .UntilMessageIsLogged("Sonos simulator ready", wait => wait.WithTimeout(ReadinessTimeout)))
-            .Build();
+        container = Simulator().Build();
     }
+
+    internal static ContainerBuilder Simulator(params string[] options) =>
+        new ContainerBuilder(PythonImage)
+            .WithResourceMapping(DirectoryPath.Of(Path.Combine(AppContext.BaseDirectory, "simulator")), DirectoryPath.Of("/sim"))
+            .WithCommand(["python", "-u", "/sim/sonos_simulator.py", "/sim/household.json", .. options])
+            .WithWaitStrategy(Wait.ForUnixContainer()
+                .UntilMessageIsLogged("Sonos simulator ready", wait => wait.WithTimeout(ReadinessTimeout)));
 
     public async ValueTask InitializeAsync()
     {
@@ -84,7 +85,7 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
             .ToList();
     }
 
-    private static bool DockerAvailable()
+    internal static bool DockerAvailable()
     {
         try
         {

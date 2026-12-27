@@ -95,7 +95,7 @@ EMPTY_TRANSPORT = {
     "state": "STOPPED", "uri": "", "enqueuedUri": "", "playMode": "NORMAL",
     "track": 0, "tracks": 0, "duration": "0:00:00", "position": "0:00:00",
     "title": None, "artist": None, "album": None, "streamContent": None, "itemClass": "object.item.audioItem.musicTrack",
-    "enqueuedTitle": None, "queue": [],
+    "enqueuedTitle": None, "queue": [], "transitionReads": 0,
 }
 
 
@@ -429,8 +429,15 @@ class Speaker:
     def RenderingControl_GetEQ(self, args, request_host):
         return {"CurrentValue": "0"}
 
+    def begin_transition(self):
+        self.transport["transitionReads"] = self.me.get("transitionReads", 0)
+
     def AVTransport_GetTransportInfo(self, args, request_host):
-        return {"CurrentTransportState": self.transport["state"], "CurrentTransportStatus": "OK", "CurrentSpeed": "1"}
+        state = self.transport["state"]
+        if state == "PLAYING" and self.transport["transitionReads"] > 0:
+            self.transport["transitionReads"] -= 1
+            state = "TRANSITIONING"
+        return {"CurrentTransportState": state, "CurrentTransportStatus": "OK", "CurrentSpeed": "1"}
 
     def AVTransport_GetPositionInfo(self, args, request_host):
         transport = self.transport
@@ -472,6 +479,8 @@ class Speaker:
         self.require_coordinator()
         if not self.transport["uri"]:
             raise UpnpError(701)
+        if self.transport["state"] != "PLAYING":
+            self.begin_transition()
         self.transport["state"] = "PLAYING"
 
     def AVTransport_Pause(self, args, request_host):
@@ -490,6 +499,7 @@ class Speaker:
         if not transport["queue"] or transport["track"] >= len(transport["queue"]):
             raise UpnpError(711)
         load_queue_track(transport, transport["track"] + 1)
+        self.begin_transition()
 
     def AVTransport_Previous(self, args, request_host):
         self.require_coordinator()
@@ -497,6 +507,7 @@ class Speaker:
         if not transport["queue"] or transport["track"] <= 1:
             raise UpnpError(711)
         load_queue_track(transport, transport["track"] - 1)
+        self.begin_transition()
 
     def AVTransport_Seek(self, args, request_host):
         self.require_coordinator()
@@ -702,7 +713,7 @@ def event_properties(household, subscription):
         ])}
     if path == "/MediaRenderer/AVTransport/Event":
         return {"LastChange": last_change("urn:schemas-upnp-org:metadata-1-0/AVT/", [
-            ("TransportState", "", transport["state"]),
+            ("TransportState", "", "TRANSITIONING" if transport["transitionReads"] > 0 else transport["state"]),
             ("CurrentPlayMode", "", transport["playMode"]),
             ("CurrentCrossfadeMode", "", "0"),
             ("NumberOfTracks", "", str(transport["tracks"])),

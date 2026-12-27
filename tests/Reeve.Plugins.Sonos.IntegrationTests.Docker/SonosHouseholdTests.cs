@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
+using Reeve.Plugins.Sonos.Tests;
 using Xunit;
 
 namespace Reeve.Plugins.Sonos.IntegrationTests;
@@ -26,16 +27,10 @@ public sealed class SonosHouseholdTests(SonosSimulatorFixture simulator)
     private static readonly string[] Favorites = ["Radio Paradise", "Evening Jazz", "The Hobbit"];
     private static readonly string[] Rooms = [LivingRoom, Kitchen, Office, Patio, Bedroom];
 
-    private sealed class RealHttpEgress : IHttpEgress
-    {
-        public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
-            new() { Timeout = options?.Timeout ?? TimeSpan.FromSeconds(10) };
-    }
-
-    private sealed class Session(PluginHarness harness, FakePluginHostServices host, IInputPlugin plugin) : IAsyncDisposable
+    private sealed class Session(PluginHarness harness, SignallingHost host, IInputPlugin plugin) : IAsyncDisposable
     {
         public IInputPlugin Plugin => plugin;
-        public FakePluginHostServices Host => host;
+        public SignallingHost Host => host;
 
         public MediaPlayerDevice State(string uid) =>
             (MediaPlayerDevice)host.DeviceEventSink.CanonicalStateChanges.Last(c => c.DeviceSourceId == uid).State;
@@ -54,22 +49,14 @@ public sealed class SonosHouseholdTests(SonosSimulatorFixture simulator)
         }
     }
 
-    private static string PluginDll()
-    {
-        var output = new DirectoryInfo(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar));
-        var configuration = output.Parent!.Name;
-        var repository = output.Parent.Parent!.Parent!.Parent!.Parent!.FullName;
-        return Path.Combine(repository, "src", "Reeve.Plugins.Sonos", "bin", configuration, output.Name, "Reeve.Plugins.Sonos.dll");
-    }
-
     private async Task<Session> StartAsync()
     {
         simulator.SkipIfUnavailable();
         await simulator.ResetAsync();
 
         var harness = new PluginHarness();
-        var host = new FakePluginHostServices().With<IHttpEgress>(new RealHttpEgress());
-        var plugin = await harness.StartAsync(PluginDll(), new Dictionary<string, string>
+        var host = new SignallingHost().With<IHttpEgress>(new UnguardedEgress());
+        var plugin = await harness.StartAsync(BuiltPlugin.Path, new Dictionary<string, string>
         {
             ["DiscoveryMode"] = "StaticOnly",
             ["StaticSpeakers"] = simulator.StaticSpeaker,
@@ -77,15 +64,8 @@ public sealed class SonosHouseholdTests(SonosSimulatorFixture simulator)
         }, host);
         var session = new Session(harness, host, (IInputPlugin)plugin);
 
-        await WaitUntilAsync(() => Rooms.All(uid => host.DeviceEventSink.CanonicalStateChanges.Any(c => c.DeviceSourceId == uid)));
+        await host.WhenPublishedAsync(Rooms);
         return session;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        while (!condition())
-            await Task.Delay(50, timeout.Token);
     }
 
     private static string? Vendor(MediaPlayerDevice device, string key) =>
@@ -204,6 +184,19 @@ public sealed class SonosHouseholdTests(SonosSimulatorFixture simulator)
 
         await session.Plugin.TriggerResyncAsync(default);
         session.State(LivingRoom).Should().BeEquivalentTo(new { MediaTitle = "All Blues", Position = 125d, Volume = 22 });
+    }
+
+    [Fact]
+    public async Task A_speaker_that_is_still_changing_tracks_is_buffering_until_it_plays()
+    {
+        await using var session = await StartAsync();
+        await simulator.PatchAsync(new JsonObject { ["speakers"] = new JsonObject { [LivingRoom] = new JsonObject { ["transitionReads"] = 1 } } });
+
+        await session.SendAsync(LivingRoom, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next));
+        session.State(LivingRoom).Should().BeEquivalentTo(new { State = MediaPlayerStateTokens.Buffering, MediaTitle = "All Blues" });
+
+        await session.Plugin.TriggerResyncAsync(default);
+        session.State(LivingRoom).State.Should().Be(MediaPlayerStateTokens.Playing);
     }
 
     [Fact]

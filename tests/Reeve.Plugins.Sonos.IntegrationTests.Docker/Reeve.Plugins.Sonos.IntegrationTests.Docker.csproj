@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Reeve.Plugins.Sonos.Tests\Signal.cs" Link="Shared\Signal.cs" />
+    <Compile Include="..\Reeve.Plugins.Sonos.Tests\SignallingHost.cs" Link="Shared\SignallingHost.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="simulator\sonos_simulator.py;simulator\household.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
