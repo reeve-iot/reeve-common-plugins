@@ -199,9 +199,9 @@ public sealed class CommandTests
     }
 
     [Theory]
-    [InlineData("p304m", 22)]
-    [InlineData("hs300", 9)]
-    public async Task Confirming_a_command_on_a_strip_reads_no_meters(string kind, int mostRequests)
+    [InlineData("p304m", 3)]
+    [InlineData("hs300", 1)]
+    public async Task Confirming_a_command_on_a_strip_reads_no_meters(string kind, int requestsPerRead)
     {
         await using var rig = await Rig.ServingAsync(kind, time: time => time with { Poll = TimeSpan.FromHours(1) });
         rig.Device.Faults.IgnoresCommands = true;
@@ -209,8 +209,9 @@ public sealed class CommandTests
 
         await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true))).Should().ThrowAsync<TimeoutException>();
 
-        var sent = rig.Device.Log.Entries.Skip(before).TakeWhile(entry => !IsMeter(entry)).Count();
-        sent.Should().BeGreaterThanOrEqualTo(8).And.BeLessThanOrEqualTo(mostRequests);
+        const int readsOfTheCommand = 7;
+        var ofTheCommand = rig.Device.Log.Entries.Skip(before).Take(readsOfTheCommand * requestsPerRead + 1).ToList();
+        ofTheCommand.Should().HaveCount(readsOfTheCommand * requestsPerRead + 1).And.NotContain(entry => IsMeter(entry));
     }
 
     private static bool IsMeter(string entry) => entry.Contains("get_energy_usage") || entry.Contains("get_realtime");

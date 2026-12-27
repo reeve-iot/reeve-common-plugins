@@ -19,14 +19,18 @@ repeats, and a CRC-32 of the whole packet, computed with the constant `5A6B7C8D`
 with another number or a wrong checksum is ignored. The plugin takes the address from the sender of the answer, never
 from its content.
 
-The MAC address identifies a device. When both probes are answered for one, or a KLAP answer arrives for a device that
-is served without a login, the plugin tries the KLAP login first, because it proves who answers, and moves the device
-only when that succeeds. When it fails, a device that was never served over KLAP is served with the old Kasa protocol,
-the health report says so, and the same answer is not tried again for 15 minutes, or 5 when it did not respond
-properly. The old Tapo login is never such a fallback. A device that has once been served over KLAP is never moved to
-a protocol without that proof, also after a restart or on another replica when the `storage` permission is granted;
-such an answer is ignored and named in the health report. A device found at another address is moved there only when
-it does not answer at its old one, so a stray answer cannot divert a device that is being served.
+The MAC address identifies a device. An answer that offers the KLAP login for it stands above every other: from then
+on the device is served only after a KLAP login succeeded, and gets no command and reports no state over the old Kasa
+protocol or the old Tapo login, even when it was served that way before. This ends when three searches in a row bring
+no KLAP answer for it. A device that has once been served over KLAP keeps the rule, also after a restart or on another
+replica when the `storage` permission is granted. Until the login succeeds the device is offline, and the health
+report names the reason.
+
+Up to eight different KLAP answers for one MAC address are tried side by side, and the first that signs in and names
+that MAC address is used; with more, none is tried and the health report says so. An address whose login was refused
+is left alone for 15 minutes, whatever port or model it announces, and at most eight new addresses are tried for one
+device in that time. A device that is found at another address is moved there only when it does not answer at its old
+one, so a stray answer cannot divert a device that is being served.
 
 A search runs at the start, every `ScanIntervalMinutes`, after a resync, and when a device goes offline, with at
 least 30 s between two searches. An answer that cannot be read is skipped.

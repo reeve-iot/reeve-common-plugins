@@ -248,7 +248,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             var found = await scanner!.ScanAsync(targets, cancellationToken).ConfigureAwait(false);
             await AdmitAsync(found, listed.SelectMany(entry => entry.Addresses).ToHashSet()).ConfigureAwait(false);
 
-            var answered = found.SelectMany(answers => new[] { answers.Klap, answers.Other }).OfType<FoundDevice>().Select(device => device.EndPoint.Address).ToHashSet();
+            var answered = found.SelectMany(answers => answers.All).Select(device => device.EndPoint.Address).ToHashSet();
             problems.AddRange(listed
                 .Where(entry => entry.Addresses.Count > 0 && !entry.Addresses.Any(address => answered.Contains(address) || IsServedAt(address)))
                 .Select(entry => $"{entry.Entry}: no TP-Link device answered."));
@@ -332,7 +332,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             return;
         }
 
-        var device = answers.Served;
+        var device = answers.Any;
         var worker = new DeviceWorker(
             device, remembered, Connect, host.DeviceEvents, ownership, memory!, RequestScan, Timings, config!.PollInterval, Clock, logger);
         workers[device.SourceId] = worker;

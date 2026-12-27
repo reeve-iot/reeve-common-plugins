@@ -1,20 +1,27 @@
 namespace Reeve.Plugins.TpLink.Discovery;
 
-internal sealed record FoundAnswers(FoundDevice? Klap, FoundDevice? Other)
+internal sealed record FoundAnswers(IReadOnlyList<FoundDevice> Klaps, FoundDevice? Other)
 {
-    public FoundDevice Any => Klap ?? Other!;
+    public const int MaxKlaps = 8;
 
-    public FoundDevice Served => Offer is null ? Any : Other!;
+    public FoundDevice Any => Klaps.Count > 0 ? Klaps[0] : Other!;
 
-    public FoundDevice? Offer => Other?.Speech == DeviceSpeech.KasaTcp ? Klap : null;
+    public IEnumerable<FoundDevice> All => Other is null ? Klaps : Klaps.Append(Other);
+
+    public bool HasTooManyKlaps => Klaps.Count > MaxKlaps;
 
     public static FoundAnswers Of(FoundDevice device) =>
-        device.Speech == DeviceSpeech.Klap ? new FoundAnswers(device, null) : new FoundAnswers(null, device);
+        device.Speech == DeviceSpeech.Klap ? new FoundAnswers([device], null) : new FoundAnswers([], device);
 
-    public FoundAnswers With(FoundDevice device) =>
-        device.Speech == DeviceSpeech.Klap
-            ? this with { Klap = Klap ?? device }
-            : this with { Other = Other is null || Rank(device.Speech) < Rank(Other.Speech) ? device : Other };
+    public FoundAnswers With(FoundDevice device)
+    {
+        if (device.Speech != DeviceSpeech.Klap)
+        {
+            return this with { Other = Other is null || Rank(device.Speech) < Rank(Other.Speech) ? device : Other };
+        }
+
+        return HasTooManyKlaps || Klaps.Any(known => known.EndPoint.Equals(device.EndPoint)) ? this : this with { Klaps = [.. Klaps, device] };
+    }
 
     private static int Rank(DeviceSpeech speech) => speech switch
     {

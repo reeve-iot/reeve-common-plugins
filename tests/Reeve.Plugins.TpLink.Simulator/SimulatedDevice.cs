@@ -35,6 +35,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     private CancellationTokenSource stop = new();
     private UdpClient? datagrams;
     private int searches;
+    private readonly TaskCompletionSource answered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TcpListener? stream;
     private HttpServer? http;
 
@@ -62,6 +63,10 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     public int Searches => Volatile.Read(ref searches);
 
+    public Task Answered => answered.Task;
+
+    public Task AnswersAfter { get; set; } = Task.CompletedTask;
+
     public string? AnnouncedEncryption { get; set; }
 
     public IPEndPoint DiscoveryEndPoint => new(address, Speech == Speech.Kasa ? ports.Kasa : ports.Discovery);
@@ -76,8 +81,9 @@ public sealed class SimulatedDevice : IAsyncDisposable
         http?.Dispose();
     }
 
-    public void PowerOn(IPAddress? newAddress = null)
+    public void PowerOn(IPAddress? newAddress = null, bool onNewHttpPort = false)
     {
+        ports = onNewHttpPort ? ports with { Http = 0 } : ports;
         address = newAddress ?? address;
         stop = new CancellationTokenSource();
         Open();
@@ -123,7 +129,9 @@ public sealed class SimulatedDevice : IAsyncDisposable
                 var probe = await client.ReceiveAsync(cancellationToken);
                 if (!Faults.Hangs && answer(probe.Buffer) is { } reply)
                 {
+                    await AnswersAfter.WaitAsync(cancellationToken);
                     await client.SendAsync(reply, probe.RemoteEndPoint, cancellationToken);
+                    answered.TrySetResult();
                 }
             }
             catch (SocketException) when (!cancellationToken.IsCancellationRequested)

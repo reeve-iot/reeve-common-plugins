@@ -129,38 +129,125 @@ public sealed class HostileNetworkTests
         fake.Face.On.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_false_klap_answer_neither_displaces_an_old_kasa_device_nor_is_asked_again_and_again()
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task The_real_device_is_found_among_false_answers_in_any_order(bool falseKlapFirst, bool kasaFirst)
     {
-        var (real, fake) = (Rig.Simulate("hs100"), Unproven(1));
-        await using var rig = new Rig([real, fake], broadcast: true);
+        var (real, falseKlap, falseKasa) = (Rig.Simulate("p100"), Unproven(1), Rig.Simulate("hs100"));
+        (falseKlapFirst ? real : falseKlap).AnswersAfter = (falseKlapFirst ? falseKlap : real).Answered;
+        if (kasaFirst)
+        {
+            (falseKlapFirst ? falseKlap : real).AnswersAfter = falseKasa.Answered;
+        }
+        else
+        {
+            falseKasa.AnswersAfter = Task.WhenAll(real.Answered, falseKlap.Answered);
+        }
+
+        await using var rig = new Rig([falseKlap, real, falseKasa], broadcast: true);
         await rig.StartAsync();
         await rig.HasStateAsync();
 
         await rig.SendAsync(Rig.Socket(1, true));
-        await AwaitSearchesAsync(rig, fake, 3);
 
         real.Face.On.Should().BeTrue();
-        fake.Log.Greetings.Should().Be(1);
-        rig.LastAvailability().Should().BeNull();
-        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
-        rig.Plugin.GetHealth().Message.Should().Contain("served without a login").And.Contain("rejected the TP-Link account");
+        falseKasa.Face.On.Should().BeFalse();
+        falseKasa.Log.Entries.Should().NotContain(entry => entry.Contains("set_"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Without_a_klap_login_nothing_is_read_from_or_sent_to_the_kasa_answer(bool hasAccount)
+    {
+        var (real, fake) = (Unproven(1), Rig.Simulate("hs100"));
+        await using var rig = new Rig([real, fake], config =>
+        {
+            if (!hasAccount)
+            {
+                config.Remove(TpLinkConfig.EmailKey);
+                config.Remove(TpLinkConfig.PasswordKey);
+            }
+        }, broadcast: true);
+        await rig.StartAsync();
+
+        var reason = hasAccount ? "rejected the TP-Link account" : "needs the e-mail and password";
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains(reason) == true, "the reason is named", rig.Describe);
+        await AwaitSearchesAsync(rig, real, 2);
+        await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true))).Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{reason}*not sent*");
+
+        fake.Face.On.Should().BeFalse();
+        rig.StatesOf().Should().BeEmpty();
     }
 
     [Fact]
-    public async Task An_old_kasa_device_is_served_after_a_false_klap_answer_came_first()
+    public async Task A_kasa_device_under_a_false_klap_answer_is_offline_until_that_answer_has_stopped()
     {
         var (real, fake) = (Rig.Simulate("hs100"), Unproven(1));
-        real.PowerOff();
+        fake.PowerOff();
         await using var rig = new Rig([real, fake], broadcast: true);
         await rig.StartAsync();
-        await Wait.Until(() => fake.Log.Greetings == 1, "the false device was tried", rig.Describe);
-        real.PowerOn();
+        await rig.HasStateAsync();
+        fake.PowerOn();
 
         await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await Wait.Until(() => rig.LastAvailability() == false, "the device is offline", rig.Describe);
+        await AwaitSearchesAsync(rig, fake, 4);
+        rig.Plugin.GetHealth().Message.Should().Contain("rejected the TP-Link account");
+        await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
+        real.Face.On.Should().BeFalse();
+        fake.Log.Greetings.Should().Be(1);
 
+        fake.PowerOff();
+        real.Face.On = true;
+        for (var search = 0; search < 4; search++)
+        {
+            var seen = real.Log.Entries.Count;
+            await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+            await Wait.Until(() => real.Log.Entries.Count >= seen + 3, "another search reached the device", rig.Describe);
+        }
+
+        await Wait.Until(() => rig.Last<OutletDevice>().Channels[0].IsOn, "the device is served again", rig.Describe);
+    }
+
+    [Fact]
+    public async Task A_false_answer_that_keeps_changing_its_port_gets_no_further_logins_and_a_real_one_is_tried_at_once()
+    {
+        var (real, fake) = (Rig.Simulate("p100"), Unproven(1));
+        real.PowerOff();
+        await using var rig = new Rig([fake, real], broadcast: true);
+        await rig.StartAsync();
+        await Wait.Until(() => fake.Log.Greetings == 1, "the false device was tried", rig.Describe);
+
+        for (var change = 0; change < 4; change++)
+        {
+            fake.PowerOff();
+            fake.PowerOn(onNewHttpPort: true);
+            await AwaitSearchesAsync(rig, fake, 1);
+        }
+
+        fake.Log.Greetings.Should().Be(1);
+        real.PowerOn();
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
         await rig.HasStateAsync();
-        fake.Log.Greetings.Should().BeLessThanOrEqualTo(2);
+        real.Log.SignIns.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task More_klap_answers_than_can_be_tried_are_refused_and_named()
+    {
+        var crowd = Enumerable.Range(0, 9).Select(_ => Unproven(1)).ToList();
+        crowd[0].AnswersAfter = Task.WhenAll(crowd.Skip(1).Select(device => device.Answered));
+        await using var rig = new Rig(crowd, broadcast: true);
+        await rig.StartAsync();
+
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("More than 8 different answers") == true, "the crowd is named", rig.Describe);
+
+        crowd.Sum(device => device.Log.Greetings).Should().Be(0);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
     }
 
     [Fact]
