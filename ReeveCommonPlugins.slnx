@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Reeve.Plugins.AppleTv/Reeve.Plugins.AppleTv.csproj" />
     <Project Path="src/Reeve.Plugins.BambuLab/Reeve.Plugins.BambuLab.csproj" />
     <Project Path="src/Reeve.Plugins.Broadlink/Reeve.Plugins.Broadlink.csproj" />
     <Project Path="src/Reeve.Plugins.Cast/Reeve.Plugins.Cast.csproj" />
@@ -25,6 +26,8 @@
     <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker/Reeve.Plugins.AppleTv.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.BambuLab.Tests/Reeve.Plugins.BambuLab.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Broadlink.Simulator/Reeve.Plugins.Broadlink.Simulator.csproj" />
     <Project Path="tests/Reeve.Plugins.Broadlink.Tests/Reeve.Plugins.Broadlink.Tests.csproj" />

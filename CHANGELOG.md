@@ -13,6 +13,9 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 
 ### Added
 
+- Apple TV (`apple-tv`): a new plugin that controls an Apple TV HD or 4K with tvOS 15 or later over the home network.
+  It pairs with the PINs on the screen and shows the Apple TV as a media player with power, apps, playback, volume and
+  what is playing; raw commands press the keys of the remote and enter text.
 - Denon and Marantz AV receivers (`denonavr`), a port of Home Assistant's `denonavr` integration: one instance per
   receiver, with power, volume, mute and source for the main zone, zone 2 and zone 3, and the sound mode, what is
   playing and the transport buttons in the main zone. State is polled over HTTP and, with pushed updates on, read at
