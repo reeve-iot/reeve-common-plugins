@@ -9,6 +9,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- UniFi Protect: a new plugin, `unifi-protect`, that brings the cameras, doorbells, floodlights and sensors of a UniFi
+  Protect console into Reeve through the console's integration API and an API key, with live video through the media
+  plane, motion, smart detections and doorbell rings.
+
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0, so it needs a Reeve host with

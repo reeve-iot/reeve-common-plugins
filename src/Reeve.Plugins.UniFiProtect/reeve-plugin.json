@@ -1,0 +1,21 @@
+{
+  "pluginTypeId": "unifi-protect",
+  "displayName": "UniFi Protect",
+  "description": "Bring the cameras, doorbells, floodlights and sensors of a UniFi Protect console into Reeve, with live video, motion and smart detections.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.UniFiProtect.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minSdkVersion": "1.15.0",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": true
+    }
+  ],
+  "hosts": [
+    "config:ControllerUrl:url"
+  ]
+}

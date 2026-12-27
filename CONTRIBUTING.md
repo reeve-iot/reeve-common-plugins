@@ -28,6 +28,9 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
+The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
+the test process; they need no Docker.
+
 The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
 need a Docker daemon and skip when none is reachable:
 
@@ -105,6 +108,7 @@ src/Reeve.Plugins.<Name>/             one plugin: its project, reeve-plugin.json
 src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
+tests/*.Simulator/                    stand-in devices that tests run in-process
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
 Directory.Packages.props              every package version, including the Reeve SDK
