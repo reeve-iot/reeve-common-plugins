@@ -267,6 +267,11 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 of the Meross tests. The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
+The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
+aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
+local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
+Connect client ID or secret.
+
 The Bambu Lab plugin takes its printer model, print stage, nozzle and report field tables, the rules that read them
 and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
 (AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab

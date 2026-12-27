@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.HomeConnect.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the behaviour of the home_connect integration ported to C# and changed in Reeve.Plugins.HomeConnect.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/home_connect" />
+    <ReeveThirdPartyWork Include="aiohomeconnect"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2026 Martin Hjelmare"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the API requests, error handling and event stream reading ported to C# and changed in Reeve.Plugins.HomeConnect.dll"
+                         Source="https://github.com/MartinHjelmare/aiohomeconnect" />
+  </ItemGroup>
+
+</Project>

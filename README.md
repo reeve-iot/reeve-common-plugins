@@ -30,6 +30,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Reolink | `reolink` | input | a Reolink camera, doorbell or recorder over its local HTTP API; the picture through Reeve's media plane | [README](src/Reeve.Plugins.Reolink/README.md) |
 | Samsung Smart TV | `samsungtv` | input | a Samsung TV with Tizen over its local remote-control WebSocket and UPnP | [README](src/Reeve.Plugins.SamsungTv/README.md) |
 | HomeKit Device | `homekit-controller` | input | a HomeKit accessory or bridge over the HomeKit Accessory Protocol (IP, found by mDNS) | [README](src/Reeve.Plugins.HomeKitController/README.md) |
+| Home Connect | `home-connect` | input | the appliances of a Home Connect account (Bosch, Siemens, Neff and others) through the official cloud API | [README](src/Reeve.Plugins.HomeConnect/README.md) |
 | Frigate detections | `frigate-events` | input | a Frigate NVR over MQTT, reporting onto a camera already in Reeve | [README](src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | output | webhooks, email (SMTP) and mobile push (FCM, APNs) | [README](src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | output, workflow block | Discord webhooks | [README](src/Reeve.Plugins.DiscordWebhook/README.md) |

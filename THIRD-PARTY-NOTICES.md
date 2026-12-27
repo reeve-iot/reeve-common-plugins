@@ -51,6 +51,8 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
 | [Home Assistant Core](https://github.com/home-assistant/core) `apple_tv` integration | the behaviour ported into `src/Reeve.Plugins.AppleTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Home Assistant Core](https://github.com/home-assistant/core) `samsungtv` integration | the behaviour ported into `src/Reeve.Plugins.SamsungTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [Home Assistant Core](https://github.com/home-assistant/core) `home_connect` integration | the behaviour ported into `src/Reeve.Plugins.HomeConnect`, and the API answers under `tests/Reeve.Plugins.HomeConnect.Tests/Fixtures`, which no artifact carries | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [aiohomeconnect](https://github.com/MartinHjelmare/aiohomeconnect) | the API requests, error handling and event stream reading ported to C# and changed in `src/Reeve.Plugins.HomeConnect/Protocol`; Copyright 2026 Martin Hjelmare | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 
 The ESPHome licence puts only the project's C and C++ runtime under GPLv3; its protocol definitions are among the
 parts published under MIT.
