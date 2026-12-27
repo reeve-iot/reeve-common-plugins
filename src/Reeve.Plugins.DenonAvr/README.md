@@ -15,7 +15,7 @@ shipped.
   on port 80. HEOS speakers without a receiver interface are not supported.
 - "Network Control" set to "Always On" on the receiver, or the receiver stops answering in standby.
 - The Reeve backend reaches the receiver on port 80 or 8080 and, for pushed updates, on port 23.
-- A Reeve host with Reeve SDK 1.15.0 support.
+- A Reeve host with Reeve SDK 1.14.1 support.
 
 ## Installation
 

@@ -16,10 +16,6 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   playing and the transport buttons in the main zone. State is polled over HTTP and, with pushed updates on, read at
   once when the receiver reports a change over telnet.
 
-### Changed
-
-- Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0, so update Reeve first.
-
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
