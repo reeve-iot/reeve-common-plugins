@@ -254,7 +254,9 @@ public sealed class ConsoleFaultTests
     [Theory]
     [InlineData(PatchAnswer.ConnectionCut)]
     [InlineData(PatchAnswer.GatewayTimeout)]
-    public async Task A_command_whose_answer_is_lost_is_reported_as_possibly_carried_out(PatchAnswer answer)
+    [InlineData(PatchAnswer.Unreadable)]
+    [InlineData(PatchAnswer.ErrorAsSuccess)]
+    public async Task A_command_without_a_clear_answer_is_reported_as_possibly_carried_out(PatchAnswer answer)
     {
         await using var direct = await DirectPlugin.StartConnectedAsync();
         direct.Simulator.PatchAnswer = answer;
@@ -265,14 +267,36 @@ public sealed class ConsoleFaultTests
     }
 
     [Fact]
-    public async Task A_command_the_console_accepts_succeeds_whatever_the_answer_holds()
+    public async Task Two_brightness_commands_reach_the_light_in_the_order_they_were_given()
     {
         await using var direct = await DirectPlugin.StartConnectedAsync();
-        direct.Simulator.PatchAnswer = PatchAnswer.Unreadable;
+        direct.Simulator.HoldLightReads = true;
+        var first = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", Brightness(17), CancellationToken.None);
+        await direct.Simulator.HeldLightReads.First.WaitAsync(Awaiting.Limit);
 
-        await direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", TurnOn, CancellationToken.None);
+        var second = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", Brightness(100), CancellationToken.None);
+        await direct.Plugin.SendDeviceCommandAsync($"camera-{World.Driveway}",
+            DeviceCommand.Single(DeviceType.Camera, DeviceCommandValue.Toggle("camera.statusLight", false)), CancellationToken.None);
+        direct.Simulator.HeldLightReads.Count.Should().Be(1, "the second command waits for the first");
+        direct.Simulator.HeldLightReads.Release();
+        await Task.WhenAll(first, second).WaitAsync(Awaiting.Limit);
 
-        await direct.Host.EventuallyState<LightDevice>($"light-{World.Floodlight}", light => light.IsOn, "the light to be on");
+        direct.Simulator.Requests.Where(request => request.Path == $"/lights/{World.Floodlight}")
+            .Select(request => (int)JsonNode.Parse(request.Body)!["lightDeviceSettings"]!["ledLevel"]!)
+            .Should().Equal(1, 6);
+    }
+
+    [Fact]
+    public async Task A_brightness_command_that_cannot_read_the_light_says_that_nothing_was_sent()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.RefuseEveryKey = true;
+
+        var command = () => direct.Plugin.SendDeviceCommandAsync(
+            $"light-{World.Floodlight}", Brightness(50), CancellationToken.None);
+
+        (await command.Should().ThrowAsync<ProtectApiException>()).WithMessage("*refused the API key*brightness was not sent*");
+        direct.Simulator.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -326,7 +350,12 @@ public sealed class ConsoleFaultTests
 
         direct.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
             health.Status == PluginHealthStatus.Unknown && health.Message!.Contains("stopped"));
+        await direct.Plugin.DisposeAsync();
+        direct.Plugin.GetHealth().Message.Should().Contain("stopped");
     }
+
+    private static DeviceCommand Brightness(double percent)
+        => DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", percent));
 
     private static DeviceCommand TurnOn
         => DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true));

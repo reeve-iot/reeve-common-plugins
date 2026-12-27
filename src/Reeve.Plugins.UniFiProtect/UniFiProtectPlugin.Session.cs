@@ -174,12 +174,7 @@ public sealed partial class UniFiProtectPlugin
 
         foreach (var (device, state) in listed)
         {
-            var entry = new DeviceEntry(state)
-            {
-                DeclaredAs = IsReportedOffline(device) && !ProtectProjection.Online(state)
-                    ? _devices.GetValueOrDefault(device)?.DeclaredAs
-                    : null,
-            };
+            var entry = new DeviceEntry(state);
             _devices[device] = entry;
             await PublishAsync(device, entry, live).ConfigureAwait(false);
         }
@@ -214,8 +209,12 @@ public sealed partial class UniFiProtectPlugin
 
     private async Task PublishAsync(ProtectDeviceRef device, DeviceEntry entry, CancellationToken live)
     {
+        if (IsReportedOffline(device) && !ProtectProjection.Online(entry.State))
+        {
+            return;
+        }
+
         var declaredAs = ProtectProjection.DescriptorKey(device.Kind, entry.State);
-        var stillOffline = IsReportedOffline(device) && !ProtectProjection.Online(entry.State);
         if (!string.Equals(declaredAs, entry.DeclaredAs, StringComparison.Ordinal))
         {
             await _host.DeviceEvents.DeviceDiscoveredAsync(ProtectProjection.Discovered(device, entry.State), live)
@@ -226,11 +225,7 @@ public sealed partial class UniFiProtectPlugin
         var motion = device.Kind == ProtectDeviceKind.Camera && ProtectProjection.Online(entry.State)
             && _events.HasMotion(device.Id);
         var canonical = ProtectProjection.Canonical(device, entry.State, motion, _clock.GetUtcNow());
-        if (!stillOffline)
-        {
-            await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, live).ConfigureAwait(false);
-        }
-
+        await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, live).ConfigureAwait(false);
         if (!canonical.Online || !_reportedOnline.GetValueOrDefault(device))
         {
             await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, canonical.Online, live)
@@ -350,7 +345,7 @@ public sealed partial class UniFiProtectPlugin
         await PublishAsync(camera, entry, live).ConfigureAwait(false);
         if (_events.HasMotion(cameraId))
         {
-            await ReportAsync(cameraId, MotionHeartbeat(), live).ConfigureAwait(false);
+            await ReportMotionAsync(cameraId, live).ConfigureAwait(false);
         }
     }
 
@@ -363,9 +358,14 @@ public sealed partial class UniFiProtectPlugin
 
         foreach (var cameraId in _events.CamerasInMotion())
         {
-            await ReportAsync(cameraId, MotionHeartbeat(), live).ConfigureAwait(false);
+            await ReportMotionAsync(cameraId, live).ConfigureAwait(false);
         }
     }
+
+    private Task ReportMotionAsync(string cameraId, CancellationToken live)
+        => IsReportedOffline(new ProtectDeviceRef(ProtectDeviceKind.Camera, cameraId))
+            ? Task.CompletedTask
+            : ReportAsync(cameraId, MotionHeartbeat(), live);
 
     private DeviceEventOccurredEvent MotionHeartbeat()
         => new(Guid.Empty, DeviceEventTypeTokens.CameraMotionDetected, new DeviceEventPayload(), _clock.GetUtcNow());
@@ -373,7 +373,7 @@ public sealed partial class UniFiProtectPlugin
     private async Task ReportAsync(string cameraId, DeviceEventOccurredEvent occurred, CancellationToken live)
     {
         var camera = new ProtectDeviceRef(ProtectDeviceKind.Camera, cameraId);
-        if (!_devices.ContainsKey(camera) || IsReportedOffline(camera))
+        if (!_devices.ContainsKey(camera))
         {
             return;
         }

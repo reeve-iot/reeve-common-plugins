@@ -18,6 +18,7 @@ Every request goes to `<ControllerUrl>/proxy/protect/integration/v1` with the ke
 |---|---|
 | `GET /meta/info` | checks the key and reads the Protect version |
 | `GET /cameras`, `/lights`, `/sensors` | the devices and their state |
+| `GET /lights/{id}` | the light's settings, read before a brightness command |
 | `PATCH /cameras/{id}`, `/lights/{id}` | a command |
 | `GET /cameras/{id}/rtsps-stream` | the stream addresses, asked each time the media plane needs one |
 | `GET /cameras/{id}/snapshot` | named to the host as the camera's snapshot origin, with the key as a header |
@@ -60,19 +61,23 @@ it, retries every 10 to 15 s and reports Healthy.
 Commands and media questions need no session: any replica writes a command with one `PATCH` and reads the stream
 address with one `GET`. The state change comes back on the holder's stream. A resync on a replica without the lease
 is forwarded to the holder. A resync without a connection to the console, or whose connection ends before it is done,
-fails and says so.
+fails with the reason. Reeve's resync endpoint does not pass that reason on: the operator sees a general server error,
+and finds the reason in the instance's health and in the backend's log.
 
 ## Commands
 
 A command is turned into one `PATCH` body before anything is sent, so a command with a value the plugin cannot
 carry is refused whole. Only canonical commands are accepted. A source id that is not `camera-`, `light-` or
 `sensor-` followed by letters, digits and dashes is refused, so a command can address nothing else on the console.
-A command whose answer does not arrive within 10 s, is cut off, or is a gateway error (502, 504) fails as a timeout,
-because the console may have carried it out. Any success status counts, whatever the answer holds.
+A command fails as a timeout, because the console may have carried it out, when its answer does not arrive within 10 s,
+is cut off, is a gateway error (502, 504), or is a success status without the changed device, which the OpenAPI document
+promises as the answer.
 
 A brightness command first reads the light and sends its whole `lightDeviceSettings` back with the new level, as Home
-Assistant does, because the document does not say whether the console merges a partial object or replaces it. The
-status light of a camera is sent as `ledSettings.isEnabled` alone, also as Home Assistant does.
+Assistant does, because the document does not say whether the console merges a partial object or replaces it. Brightness
+commands for one light run one after another on a replica. A change made to the same settings in Protect between the
+read and the write is undone. The status light of a camera is sent as `ledSettings.isEnabled` alone, also as Home
+Assistant does.
 
 ## Failure handling
 
@@ -84,7 +89,9 @@ publishes them. A device that the console no longer lists after a reconnect is r
 console removes while connected is removed in Reeve.
 
 The host reads any state report as a sign that the device is online, so a device already reported unavailable gets no
-state report until the console calls it connected again.
+state report until the console calls it connected again; a new name or setting shows then too. Rings and detections of
+such a camera are still reported, because the console sends device changes and events over two separate streams and an
+event can arrive first. Only its motion is held back.
 
 What happens while there is no connection is lost: the API has no call for past events, so a ring or a detection during
 an outage is never reported.

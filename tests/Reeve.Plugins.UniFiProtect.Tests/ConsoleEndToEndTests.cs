@@ -168,7 +168,7 @@ public sealed class ConsoleEndToEndTests
         await running.Host.EventuallyUnavailable(source);
         running.Host.DeviceEventSink.Reset();
 
-        await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["micVolume"] = 41 });
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["micVolume"] = 41, ["name"] = "Gate" });
         await running.Simulator.UpdateDeviceAsync("lights", World.Floodlight, new JsonObject { ["isLightOn"] = true });
         await running.Host.EventuallyState<LightDevice>($"light-{World.Floodlight}", light => light.IsOn, "a later update");
         await running.Plugin.TriggerResyncAsync(CancellationToken.None);
@@ -178,10 +178,30 @@ public sealed class ConsoleEndToEndTests
 
         await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "CONNECTED" });
         await running.Host.EventuallyState<CameraDevice>(
-            source, camera => camera.Online && camera.MicrophoneVolume == 41, "the camera to come back with what changed");
+            source, camera => camera.Online && camera.MicrophoneVolume == 41 && camera.FriendlyName == "Gate", "the camera to come back with what changed");
         await Awaiting.Eventually(
             () => running.Host.DeviceEventSink.AvailabilityChanges.LastOrDefault(change => change.DeviceSourceId == source)?.Online is true,
             "the camera to be reported available");
+    }
+
+    [Fact]
+    public async Task A_ring_and_a_detection_are_reported_even_while_the_camera_reads_offline()
+    {
+        await using var running = await DirectPlugin.StartConnectedAsync();
+        var source = $"camera-{World.Doorbell}";
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Doorbell, new JsonObject { ["state"] = "DISCONNECTED" });
+        await running.Host.EventuallyUnavailable(source);
+
+        await running.Simulator.StartEventAsync("motion", World.Doorbell);
+        await running.Simulator.StartEventAsync("ring", World.Doorbell);
+        await running.Simulator.StartEventAsync("smartDetectZone", World.Doorbell, "person");
+
+        await Awaiting.Eventually(
+            () => running.Host.DeviceEventSink.DeviceEvents.Any(occurred =>
+                occurred.Event.EventType == DeviceEventTypeTokens.CameraObjectDetected),
+            "the detection");
+        running.Host.DeviceEventSink.DeviceEvents.Select(occurred => (occurred.DeviceSourceId, occurred.Event.EventType))
+            .Should().Equal((source, DeviceEventTypeTokens.CameraDoorbellPressed), (source, DeviceEventTypeTokens.CameraObjectDetected));
     }
 
     [Fact]

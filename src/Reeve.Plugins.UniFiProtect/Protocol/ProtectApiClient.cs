@@ -56,9 +56,30 @@ internal sealed class ProtectApiClient : IDisposable
             ?? throw new ProtectApiException($"The console at {_console} did not answer {what} with an object.");
     }
 
-    public Task PatchAsync(ProtectDeviceKind kind, string id, JsonObject change, CancellationToken cancellationToken)
-        => SendAsync(HttpMethod.Patch, $"{kind.Collection()}/{id}", change, $"the change to {kind.Singular()} {id}",
-            cancellationToken);
+    public async Task PatchAsync(
+        ProtectDeviceKind kind, string id, JsonObject change, CancellationToken cancellationToken)
+    {
+        var what = $"the change to {kind.Singular()} {id}";
+        var answer = await SendAsync(HttpMethod.Patch, $"{kind.Collection()}/{id}", change, what, cancellationToken)
+            .ConfigureAwait(false);
+        if (!NamesDevice(answer, id))
+        {
+            throw new ProtectApiException(
+                $"The console at {_console} answered {what} with something other than the device.", mayHaveRun: true);
+        }
+    }
+
+    private static bool NamesDevice(string answer, string id)
+    {
+        try
+        {
+            return (JsonNode.Parse(answer) as JsonObject)?.Text("id") == id;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     public async Task<JsonObject> GetRtspsStreamsAsync(string cameraId, CancellationToken cancellationToken)
     {

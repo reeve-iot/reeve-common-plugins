@@ -146,7 +146,10 @@ A sensor whose mount or settings change is declared again with its new capabilit
 - One instance is one console.
 - Requests time out after 10 s. A lost connection is retried every 10 to 15 s.
 - Rings, detections and motion during an outage are lost; the console has no call to read them later.
-- A brightness below 17 % is refused; turn the light off instead.
+- A brightness below 17 % is refused, so an automation that asks for 10 % fails. Home Assistant sets the lowest level
+  instead. To darken the light, turn it off.
+- A resync while the console is not connected fails, and Reeve shows a general server error. The instance's health has
+  the reason; the devices are read again when the connection is back.
 - A sensor whose `featureFlags` the console does not report is left out, with a warning in the log.
 
 ## Troubleshooting

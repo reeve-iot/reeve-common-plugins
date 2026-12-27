@@ -44,6 +44,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
     private enum LinkStatus
     {
         Stopped,
+        NotPermitted,
         Connecting,
         Connected,
         Standby,
@@ -78,6 +79,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
             _logger.LogWarning(
                 "UniFi Protect instance {InstanceId} is not granted 'http.outbound', so it cannot reach the console.",
                 _instanceId);
+            _link = new Link(LinkStatus.NotPermitted, null);
             return Task.CompletedTask;
         }
 
@@ -251,14 +253,6 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
                 now);
         }
 
-        if (_api is null)
-        {
-            return new PluginHealthReport(
-                PluginHealthStatus.Degraded,
-                "The 'http.outbound' permission is not granted, so the console cannot be reached.",
-                now);
-        }
-
         var link = _link;
         var console = configuration.BaseUri.Authority;
         return link.Status switch
@@ -267,6 +261,10 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
             LinkStatus.Standby => new PluginHealthReport(
                 PluginHealthStatus.Healthy, $"Another replica holds the connection to the console at {console}.", now),
             LinkStatus.Failed => new PluginHealthReport(PluginHealthStatus.Degraded, link.Message, now),
+            LinkStatus.NotPermitted => new PluginHealthReport(
+                PluginHealthStatus.Degraded,
+                "The 'http.outbound' permission is not granted, so the console cannot be reached.",
+                now),
             LinkStatus.Stopped => new PluginHealthReport(PluginHealthStatus.Unknown, "The plugin is stopped.", now),
             _ => new PluginHealthReport(PluginHealthStatus.Healthy, $"Connecting to the console at {console}.", now),
         };

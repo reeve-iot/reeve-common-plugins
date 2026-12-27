@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Plugins.UniFiProtect.Protocol;
 
@@ -5,6 +7,8 @@ namespace Reeve.Plugins.UniFiProtect;
 
 public sealed partial class UniFiProtectPlugin
 {
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _lightTurns = new(StringComparer.Ordinal);
+
     public bool SupportsTypedCommands => true;
 
     public Task SendDeviceCommandAsync(
@@ -22,12 +26,41 @@ public sealed partial class UniFiProtectPlugin
             $"{deviceSourceId} is not a device of this UniFi Protect console, so nothing was sent.");
 
         var change = ProtectCommands.ToPatch(device.Kind, command);
-        if (ProtectCommands.ChangesLightLevel(change))
+        if (!ProtectCommands.ChangesLightLevel(change))
         {
-            var light = await api.GetAsync(device.Kind, device.Id, cancellationToken).ConfigureAwait(false);
-            ProtectCommands.CompleteLightSettings(change, light);
+            await WriteAsync(api, device, change, cancellationToken).ConfigureAwait(false);
+            return;
         }
 
+        var turn = _lightTurns.GetOrAdd(device.Id, _ => new SemaphoreSlim(1, 1));
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            ProtectCommands.CompleteLightSettings(change, await ReadLightAsync(api, device, cancellationToken).ConfigureAwait(false));
+            await WriteAsync(api, device, change, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            turn.Release();
+        }
+    }
+
+    private static async Task<JsonObject> ReadLightAsync(
+        ProtectApiClient api, ProtectDeviceRef light, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await api.GetAsync(light.Kind, light.Id, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ProtectApiException ex)
+        {
+            throw new ProtectApiException($"{ex.Message} The new brightness was not sent.", ex);
+        }
+    }
+
+    private static async Task WriteAsync(
+        ProtectApiClient api, ProtectDeviceRef device, JsonObject change, CancellationToken cancellationToken)
+    {
         try
         {
             await api.PatchAsync(device.Kind, device.Id, change, cancellationToken).ConfigureAwait(false);

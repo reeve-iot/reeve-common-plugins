@@ -19,6 +19,7 @@ public enum PatchAnswer
     ConnectionCut,
     GatewayTimeout,
     Unreadable,
+    ErrorAsSuccess,
     EchoesTheKey,
 }
 
@@ -28,7 +29,20 @@ public sealed class HeldRequests
 
     public Task First => _first.Task;
 
-    internal void Arrived() => _first.TrySetResult();
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _count;
+
+    public int Count => _count;
+
+    public void Release() => _released.TrySetResult();
+
+    internal void Arrived()
+    {
+        Interlocked.Increment(ref _count);
+        _first.TrySetResult();
+    }
+
+    internal Task ReleasedAsync(CancellationToken cancellationToken) => _released.Task.WaitAsync(cancellationToken);
 }
 
 public sealed class ProtectSimulator : IAsyncDisposable
@@ -95,6 +109,10 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     public bool HoldLists { get; set; }
 
+    public bool HoldLightReads { get; set; }
+
+    public HeldRequests HeldLightReads { get; } = new();
+
     public bool PartialEventUpdates { get; set; }
 
     public PatchAnswer PatchAnswer { get; set; }
@@ -157,6 +175,13 @@ public sealed class ProtectSimulator : IAsyncDisposable
                 HeldLists.Arrived();
                 await _stopped.Task.WaitAsync(context.RequestAborted);
                 return;
+            }
+
+            if (HoldLightReads && context.Request.Method == "GET" && context.Request.Path.StartsWithSegments(Root + "/lights")
+                && context.Request.Path != Root + "/lights")
+            {
+                HeldLightReads.Arrived();
+                await HeldLightReads.ReleasedAsync(context.RequestAborted);
             }
 
             await next(context);
@@ -280,6 +305,11 @@ public sealed class ProtectSimulator : IAsyncDisposable
         if (PatchAnswer == PatchAnswer.EchoesTheKey)
         {
             return BadRequest($"The key {ApiKey} may not do this");
+        }
+
+        if (PatchAnswer == PatchAnswer.ErrorAsSuccess)
+        {
+            return Json(new JsonObject { ["error"] = "Something went wrong", ["name"] = "API_ERROR" });
         }
 
         if (await UpdateDeviceAsync(collection, id, change) is not { } updated)
@@ -561,6 +591,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _stopped.TrySetResult();
+        HeldLightReads.Release();
         foreach (var subscriber in Locked(() => _subscribers.ToList()))
         {
             subscriber.Socket.Abort();
