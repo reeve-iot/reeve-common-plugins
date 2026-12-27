@@ -124,8 +124,6 @@ A TV that moves several levels with one press ends at the first level at or past
 - Home Assistant reports a command as done when it was sent. The plugin waits for the TV's report where there is one.
 - Home Assistant offers only volume up and down. The plugin also sets a volume, by stepping.
 - Home Assistant opens a configured app by its package or its link. The plugin takes both for one app.
-- Entering text, voice, app icons and browsing the apps as media are not included. The description of the text messages
-  contradicts itself, and Reeve's media player has no place for the others.
 
 ## Tests
 

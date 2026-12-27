@@ -11,12 +11,10 @@ internals](../../docs/reference/androidtv-remote.md).
 ## Requirements
 
 - An Android TV or Google TV device whose system app **Android TV Remote Service** has version 5 or later (since
-  September 2021). When the Google TV app on a phone can control the TV, this plugin should too. Fire TV is not
-  supported, because it lacks that service.
+  September 2021). When the Google TV app on a phone can control the TV, this plugin should too.
 - The Reeve backend reaches the TV on TCP ports 6466 (remote control) and 6467 (pairing).
+- To switch the TV on from Reeve, its network standby is on, so that it stays reachable while it is off.
 - A Reeve host with Reeve SDK 1.16.0 support.
-
-The plugin is checked against a simulated TV, not against a real one.
 
 ## Installation
 
@@ -107,8 +105,6 @@ The keys are `up`, `down`, `left`, `right`, `center`, `back`, `home`, `menu`, `s
 `lastChannel`, `guide`, `info`, `tv`, `dvr`, `bookmark`, `tvInput`, `hdmi1` to `hdmi4`, `red`, `green`, `yellow`,
 `blue`, `0` to `9` and `f1` to `f12`. Which of them do something depends on the TV and the app that is open.
 
-Entering text, voice search and app icons are left out.
-
 ## Security
 
 The pairing gives full control of the TV. Reeve proves itself with a certificate whose key the plugin makes for each
@@ -121,7 +117,7 @@ access, clear the storage of **Android TV Remote Service** on the TV, which forg
 | What you see | What to do |
 |---|---|
 | "does not answer on port 6466" | Normal while the TV is off and leaves the network. Otherwise check the address. Some TVs need a setting such as "Screenless service" or a network standby to stay reachable |
-| The TV cannot be switched on | A TV that leaves the network when it is off cannot be reached. Look for a network standby in its settings |
+| The TV does not switch on | Turn on the network standby in the settings of the TV |
 | The problem `PAIRING_REFUSED` | The TV forgot Reeve. Run the repair and enter the code the TV shows. The plugin keeps trying every few minutes, and connects at once after the repair |
 | "is not the TV this instance is paired with" | Another device has the address now, or the TV was reset. Give the TV its address back in the router, or edit the instance and pair it |
 | "ends the connection before it tells its state" | Restart the TV. When it stays so, edit the instance and switch Pair again on |
