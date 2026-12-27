@@ -27,7 +27,7 @@ The first answer after the instance starts or takes the lease is the identity of
 a later login that finds another MAC address is logged out and nothing else is sent. A device swapped behind a live
 session should not know its token, so that the next request leads to a login and the same check; should it accept the
 token, the full reading once a minute, which asks for the MAC address too, notices it. The MAC address is the identity
-because every device reports it with `GetLocalLink` and Home Assistant ties its configuration to it. Home Assistant
+because Home Assistant ties its configuration of a device to it, and a device that does not report it is refused. Home Assistant
 builds its device and entity ids from the UID of `GetP2p` when the device reports one; the plugin does not, because not
 every device does, and an id must not change when it starts to. A serial number is reported too, but nothing shows that
 it is unique. The picture is an exception on a replica that does not hold the device: it knows only the configured address, so

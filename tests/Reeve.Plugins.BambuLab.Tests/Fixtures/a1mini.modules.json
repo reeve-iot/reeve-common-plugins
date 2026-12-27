@@ -1,0 +1,4 @@
+[
+  { "name": "ota", "project_name": "N1", "sw_ver": "01.04.00.00", "hw_ver": "OTA", "sn": "0300AA000000000" },
+  { "name": "esp32", "project_name": "N1", "sw_ver": "01.09.25.42", "hw_ver": "AP05", "sn": "0300AA000000000" }
+]

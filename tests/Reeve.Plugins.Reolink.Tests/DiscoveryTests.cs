@@ -206,8 +206,12 @@ public class DiscoveryTests
     [Fact]
     public async Task A_camera_connected_later_whose_first_reading_fails_in_part_is_declared_once_it_is_complete()
     {
-        await using var rig = await Rig.StartAsync(SimulatedDevice.Nvr(), describeInterval: TimeSpan.FromMinutes(10));
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Nvr(), describeInterval: TimeSpan.FromMinutes(10),
+            prepare: simulator => simulator.FailingCommands["GetIsp"] = -17);
         await rig.UntilOnlineAsync(Rig.Camera(1));
+        rig.Simulator.FailingCommands.Clear();
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
         int Readings() => rig.Simulator.Received.Count(r => r is { Command: "GetIsp", Param: """{"channel":2}""" });
         rig.Simulator.CommandReceived += _ =>
         {
