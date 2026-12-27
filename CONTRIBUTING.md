@@ -34,9 +34,10 @@ need nothing else.
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
-The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers
-in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices
-runs in a container. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, MQTT clients, ntfy, Samsung TV, Sonos and HomeKit) start
+real servers in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of
+these devices runs in a container. They need a Docker daemon. When none is reachable, the Apple TV, Denon, Samsung TV and
+HomeKit suites skip, and the DLNA, MQTT, ntfy and Sonos suites fail. The Samsung TV suite builds its
 simulated TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its
 CA as `ca.crt` beside the copy of that Dockerfile in the test output:
 
@@ -48,6 +49,7 @@ dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker -c Release
 ```
 
 The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
@@ -109,7 +111,7 @@ The summary of the run lists the selected projects and the reason for each. To s
 run:
 
 ```bash
-dotnet run --project tools/test-selection -- changed "$(git merge-base origin/main HEAD)"
+git diff --name-only --no-renames -z origin/main...HEAD | dotnet run --project tools/test-selection -- changed
 ```
 
 The selection refuses two things with an error: an `Include` that starts with an MSBuild property other than
@@ -253,6 +255,11 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 of the Meross tests. The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
+The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
+aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
+local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
+Connect client ID or secret.
+
 The Bambu Lab plugin takes its printer model, print stage, nozzle and report field tables, the rules that read them
 and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
 (AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab
@@ -272,11 +279,6 @@ The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Pro
 kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
 from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
-
-The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
-aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
-local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
-Connect client ID or secret.
 
 ## Proposing a change
 
