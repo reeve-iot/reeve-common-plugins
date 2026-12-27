@@ -20,6 +20,12 @@ internal sealed record OnvifTimings
 
     public TimeSpan PullSpacing { get; init; } = TimeSpan.FromMilliseconds(500);
 
+    public TimeSpan Confirm { get; init; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan LongestUnconfirmed { get; init; } = TimeSpan.FromMinutes(5);
+
+    public TimeSpan OldestEvent { get; init; } = TimeSpan.FromSeconds(15);
+
     public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(15);
 
     public TimeSpan Follow { get; init; } = TimeSpan.FromMilliseconds(500);

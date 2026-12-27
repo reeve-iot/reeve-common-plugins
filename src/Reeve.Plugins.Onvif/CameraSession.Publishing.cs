@@ -16,7 +16,7 @@ internal sealed partial class CameraSession
     private sealed record Published(string DescriptionKey, string? StateKey, CanonicalDevice? State, bool Online);
 
     private sealed record Outlook(
-        bool Online, IReadOnlyList<DeviceReport> Reports, IReadOnlyList<DeviceEventOccurredEvent> Events, bool Motion);
+        bool Online, IReadOnlyList<DeviceReport>? Reports, IReadOnlyList<DeviceEventOccurredEvent> Events, bool Motion);
 
     private async Task PublishAsync(CancellationToken live)
     {
@@ -54,12 +54,10 @@ internal sealed partial class CameraSession
 
         if (!outlook.Online)
         {
-            foreach (var id in await memory.GetDevicesAsync(live).ConfigureAwait(false))
+            var remembered = await memory.GetDevicesAsync(live).ConfigureAwait(false);
+            foreach (var id in remembered.Prepend(OnvifCanonical.CameraId(instance)).Where(id => !_published.ContainsKey(id)).Distinct().ToList())
             {
-                if (!_published.ContainsKey(id))
-                {
-                    await LoseAsync(id, new Published("", null, null, false), live).ConfigureAwait(false);
-                }
+                await LoseAsync(id, new Published("", null, OnvifCanonical.Unmet(instance, id), false), live).ConfigureAwait(false);
             }
 
             foreach (var (id, known) in _published.Where(p => p.Value.Online).ToList())
@@ -70,16 +68,9 @@ internal sealed partial class CameraSession
             return;
         }
 
-        foreach (var report in outlook.Reports)
+        if (outlook.Reports is { } reports)
         {
-            await PublishAsync(report, live).ConfigureAwait(false);
-        }
-
-        await memory.RememberAsync(outlook.Reports.Select(report => report.SourceId), live).ConfigureAwait(false);
-
-        foreach (var (id, known) in _published.Where(p => p.Value.Online && outlook.Reports.All(r => r.SourceId != p.Key)).ToList())
-        {
-            await LoseAsync(id, known, live).ConfigureAwait(false);
+            await PublishAsync(reports, live).ConfigureAwait(false);
         }
 
         foreach (var occurred in outlook.Events)
@@ -88,6 +79,39 @@ internal sealed partial class CameraSession
         }
 
         await BeatWhileMovingAsync(outlook.Motion, live).ConfigureAwait(false);
+    }
+
+    private List<DeviceEventOccurredEvent> TakeEvents(DateTimeOffset now)
+    {
+        var events = new List<DeviceEventOccurredEvent>();
+        while (_waiting.TryDequeue(out var occurred))
+        {
+            if (now - occurred.OccurredAtUtc <= timings.OldestEvent)
+            {
+                events.Add(occurred);
+            }
+            else
+            {
+                LogEventTooOld(logger, occurred.EventType, occurred.OccurredAtUtc);
+            }
+        }
+
+        return events;
+    }
+
+    private async Task PublishAsync(IReadOnlyList<DeviceReport> reports, CancellationToken live)
+    {
+        foreach (var report in reports)
+        {
+            await PublishAsync(report, live).ConfigureAwait(false);
+        }
+
+        await memory.RememberAsync(reports.Select(report => report.SourceId), live).ConfigureAwait(false);
+
+        foreach (var (id, known) in _published.Where(p => p.Value.Online && reports.All(r => r.SourceId != p.Key)).ToList())
+        {
+            await LoseAsync(id, known, live).ConfigureAwait(false);
+        }
     }
 
     private Outlook? Look()
@@ -109,13 +133,18 @@ internal sealed partial class CameraSession
                 return _problem is null ? null : new Outlook(false, [], [], false);
             }
 
-            if (!_settled && now < _settleBy)
+            var settled = _settled || now >= _settleBy;
+            if (!settled && _published.GetValueOrDefault(OnvifCanonical.CameraId(instance)) is not { Online: true })
             {
                 return null;
             }
 
-            IReadOnlyList<DeviceEventOccurredEvent> events = [.. _waiting];
-            _waiting.Clear();
+            var events = TakeEvents(now);
+            if (!settled)
+            {
+                return new Outlook(true, null, events, _board.State(CameraSignal.Motion) is true);
+            }
+
             return new Outlook(true, Reports(_camera, now), events, _board.State(CameraSignal.Motion) is true);
         }
     }

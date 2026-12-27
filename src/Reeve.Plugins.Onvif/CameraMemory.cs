@@ -8,7 +8,7 @@ using Reeve.Plugins.Onvif.Camera;
 
 namespace Reeve.Plugins.Onvif;
 
-internal sealed record RememberedCamera(string? Identity, IReadOnlyList<string> Devices);
+internal sealed record RememberedCamera(string? Identity, IReadOnlyList<string> Devices, string? Profile = null);
 
 internal enum CameraMatch
 {
@@ -47,6 +47,36 @@ internal sealed partial class CameraMemory(IObjectStorage? storage, Guid instanc
             }
 
             return _known.Identity == identity ? CameraMatch.Same : CameraMatch.Another;
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    public async Task<string?> GetProfileAsync(CancellationToken cancellationToken)
+    {
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LoadAsync(cancellationToken).ConfigureAwait(false);
+            return _known.Profile;
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    public async Task ChooseAsync(string? profile, CancellationToken cancellationToken)
+    {
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (profile is not null && _known.Profile != profile)
+            {
+                await SaveAsync(_known with { Profile = profile }, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {

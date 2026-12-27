@@ -48,7 +48,9 @@ internal sealed class SignIn(CameraModel camera)
         var account = Hash($"{camera.Username}:{Realm}:{camera.Password}");
         var request = Hash($"{method}:{target}");
         var expected = Hash($"{account}:{_nonce}:{Field("nc")}:{Field("cnonce")}:auth:{request}");
-        return Field("username") == camera.Username && Field("nonce") == _nonce && Field("uri") == target && Field("qop") == "auth"
+        return (fields.TryGetValue("username*", out var encoded)
+                ? encoded.StartsWith("UTF-8''", StringComparison.Ordinal) && Uri.UnescapeDataString(encoded[7..]) == camera.Username
+                : Field("username") == camera.Username) && Field("nonce") == _nonce && Field("uri") == target && Field("qop") == "auth"
             && Field("opaque") == "op" && Field("response") == expected && _seen.TryAdd($"{_nonce}{Field("nc")}", true);
     }
 

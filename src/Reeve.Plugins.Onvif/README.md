@@ -51,7 +51,7 @@ camera that already has another instance is listed as well; dismiss it.
 | Permission | Required | Used for |
 |---|---|---|
 | `http.outbound` | yes | The camera's ONVIF services and the check of its still picture, only to the host in the instance's own `Host` (any port). |
-| `storage` | no | Remembering which camera the instance belongs to, as a hash of its serial number, and its devices. With it, a swapped camera is noticed after a restart, and a camera that is off while the plugin starts reads offline. |
+| `storage` | no | Remembering which camera the instance belongs to, as a hash of its serial number, its devices and the chosen profile. With it, a swapped camera is noticed after a restart, the chosen profile stays the same, and the tamper sensor, inputs and relays of a camera that is off while the plugin starts read offline like the camera itself. |
 
 WS-Discovery sends a UDP multicast to port 3702 and needs no permission. The picture needs none either, since the media
 plane dials the stream. Without `http.outbound` the instance is NotConfigured and names the missing grant.
@@ -91,7 +91,7 @@ The plugin connects only to the address in `Host`. From the addresses the camera
 takes the port and the path.
 
 A state the camera has not told is shown as unknown, never as "no motion" or "off". That holds after a start, after the
-camera restarts, and while its events do not work. A relay output has no state until the camera reports one or Reeve
+camera restarts, and while its events do not work. Motion that the camera has not confirmed for 5 minutes becomes unknown. A relay output has no state until the camera reports one or Reeve
 switches it; one that returns by itself reads off again after its delay.
 
 ### Events
@@ -103,7 +103,8 @@ switches it; one that returns by itself reads off again after its delay.
 | `camera.doorbellPressed` | once when a visitor or ring event starts |
 | `raw` with the value `lineCrossed` | on every line crossing, with the name of the camera's rule as the zone |
 
-A detection that is already going on when the plugin starts, or connects again, is not reported.
+A detection that is already going on when the plugin starts, or connects again, is not reported. An event that cannot be
+delivered within 15 seconds is logged instead, so a doorbell never rings late.
 
 ### Another camera at the same address
 
@@ -127,6 +128,7 @@ The action **Restart the camera** of the instance asks for a confirmation and th
 | Degraded | another camera answers at the address (`Another camera answers at this address: …`) |
 | Degraded | the camera no longer reports its serial number; its devices go on working |
 | Degraded | the camera has no media profile, or not the one in `Profile`; the message lists the ones it has |
+| Degraded | the camera reports its events and fails to tell its settings; the devices stay online |
 | Degraded | the camera's events do not work (`The camera reports no events: …`); the picture and the controls do |
 | Degraded | the camera failed to tell a part of its description (`The camera did not tell …`); what it told before is kept |
 | Unknown | the plugin has started and the camera has not answered yet |

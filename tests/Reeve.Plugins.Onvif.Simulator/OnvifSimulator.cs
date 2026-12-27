@@ -92,6 +92,8 @@ public sealed class OnvifSimulator : IAsyncDisposable
         _subscriptions.Publish(message);
     }
 
+    public void RememberSilently(string key, SimulatedState state) => Change(camera => camera.States[key] = state);
+
     public void Pass(TimeSpan time)
     {
         lock (_gate)

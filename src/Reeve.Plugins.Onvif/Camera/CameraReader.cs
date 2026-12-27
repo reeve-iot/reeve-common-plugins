@@ -6,7 +6,8 @@ internal sealed class CameraReader(OnvifCameraClient client, string? wantedProfi
 {
     private const string PreferredEncoding = "H264";
 
-    public async Task<CameraDescription> DescribeAsync(CameraDescription? before, CancellationToken cancellationToken)
+    public async Task<CameraDescription> DescribeAsync(
+        CameraDescription? before, string? chosen, CancellationToken cancellationToken)
     {
         await client.ReadClockAsync(cancellationToken).ConfigureAwait(false);
         var services = await client.GetServicesAsync(cancellationToken).ConfigureAwait(false);
@@ -14,7 +15,7 @@ internal sealed class CameraReader(OnvifCameraClient client, string? wantedProfi
         var profiles = await reading.OptionalAsync<IReadOnlyList<VideoProfile>>("its media profiles", before?.Profiles,
             async () => await client.GetProfilesAsync(services, cancellationToken).ConfigureAwait(false),
             accessIsVital: true).ConfigureAwait(false) ?? [];
-        var video = Pick(profiles, before?.Video?.Token);
+        var video = Pick(profiles, chosen);
         var information = await reading.OptionalAsync("its device information", before?.Information,
             async () => await client.GetInformationAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
         var ptz = await ReadPtzAsync(services, profiles, video, before, reading, cancellationToken).ConfigureAwait(false);

@@ -12,6 +12,7 @@ internal sealed class OnvifCameraClient(OnvifSoapClient soap, OnvifEndpoint endp
     private const int LongestName = 80;
     private const int LongestToken = 64;
 
+    private static readonly TimeSpan LongestDelay = TimeSpan.FromDays(1);
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(2);
 
     private readonly CameraAddresses _addresses = new(endpoint);
@@ -311,7 +312,8 @@ internal sealed class OnvifCameraClient(OnvifSoapClient soap, OnvifEndpoint endp
     {
         try
         {
-            return text is null ? TimeSpan.Zero : XmlConvert.ToTimeSpan(text);
+            var length = text is null ? TimeSpan.Zero : XmlConvert.ToTimeSpan(text);
+            return length > TimeSpan.Zero && length <= LongestDelay ? length : TimeSpan.Zero;
         }
         catch (Exception ex) when (ex is FormatException or OverflowException)
         {

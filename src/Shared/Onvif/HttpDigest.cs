@@ -41,7 +41,7 @@ internal sealed partial class HttpDigest
             : Hash($"{account}:{_nonce}:{request}");
 
         var header = new StringBuilder()
-            .Append(CultureInfo.InvariantCulture, $"username=\"{Escaped(username)}\", realm=\"{Escaped(_realm)}\", ")
+            .Append(CultureInfo.InvariantCulture, $"{Named(username)}, realm=\"{Escaped(_realm)}\", ")
             .Append(CultureInfo.InvariantCulture, $"nonce=\"{Escaped(_nonce)}\", uri=\"{uri}\", response=\"{response}\"");
         if (_algorithm is not null)
         {
@@ -60,6 +60,10 @@ internal sealed partial class HttpDigest
 
         return new AuthenticationHeaderValue("Digest", header.ToString());
     }
+
+    private static string Named(string username) => Ascii.IsValid(username)
+        ? $"username=\"{Escaped(username)}\""
+        : $"username*=UTF-8''{Uri.EscapeDataString(username)}";
 
     private static HttpDigest? Read(string parameter)
     {

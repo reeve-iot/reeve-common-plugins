@@ -24,4 +24,7 @@ internal enum PropertyOperation
 }
 
 internal sealed record CameraReading(
-    CameraSignal Signal, string Key, bool? Active, PropertyOperation Operation, string? Token, string? Rule);
+    CameraSignal Signal, string Key, bool? Active, PropertyOperation Operation, string? Token, string? Rule)
+{
+    public DateTimeOffset? OccurredAt { get; init; }
+}

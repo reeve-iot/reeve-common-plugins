@@ -33,6 +33,13 @@ internal static class OnvifCanonical
 
     public static string RelayId(Guid instance, string token) => $"{CameraId(instance)}-relay-{Uri.EscapeDataString(token)}";
 
+    public static CanonicalDevice? Unmet(Guid instance, string id) =>
+        id == CameraId(instance)
+            ? new CameraDevice(Guid.Empty, id, FallbackName, Online: false, LastUpdateUtc: null)
+            : id == TamperId(instance) || id.StartsWith($"{CameraId(instance)}-input-", StringComparison.Ordinal)
+                ? new SensorDevice(Guid.Empty, id, FallbackName, Online: false, LastUpdateUtc: null)
+                : null;
+
     public static string Name(DeviceInformation? information) =>
         (information?.Manufacturer, information?.Model) switch
         {

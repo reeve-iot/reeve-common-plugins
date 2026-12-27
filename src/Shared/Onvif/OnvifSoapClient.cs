@@ -24,6 +24,8 @@ internal sealed class OnvifSoapClient
 {
     private const int LongestReason = 200;
 
+    private static readonly TimeSpan LargestClockOffset = TimeSpan.FromDays(36_500);
+
     private static readonly string[] AccessFaults = ["NotAuthorized", "FailedAuthentication", "FailedCheck"];
 
     private readonly HttpClient _http;
@@ -220,7 +222,8 @@ internal sealed class OnvifSoapClient
             var cameraNow = new DateTimeOffset(
                 Part("Date", "Year"), Part("Date", "Month"), Part("Date", "Day"),
                 Part("Time", "Hour"), Part("Time", "Minute"), Part("Time", "Second"), TimeSpan.Zero);
-            return cameraNow - _utcNow();
+            var offset = cameraNow - _utcNow();
+            return offset.Duration() <= LargestClockOffset ? offset : TimeSpan.Zero;
         }
         catch (Exception ex) when (ex is OnvifException or ArgumentOutOfRangeException or FormatException or OverflowException)
         {

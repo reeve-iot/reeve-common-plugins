@@ -130,6 +130,9 @@ internal static class Say
     public static SimulatedState Person(bool on) =>
         new("RuleEngine/MyRuleDetector/PeopleDetect", CameraModel.Item("Source", "000"), CameraModel.Item("State", Flag(on)));
 
+    public static SimulatedState Ring(bool on) =>
+        new("RuleEngine/MyRuleDetector/Visitor", CameraModel.Item("Source", "000"), CameraModel.Item("State", Flag(on)));
+
     public static SimulatedState Tamper(bool on) =>
         new("RuleEngine/TamperDetector/Tamper",
             CameraModel.Item(VideoSource, "vsc_vs0") + CameraModel.Item("VideoAnalyticsConfigurationToken", "va0")

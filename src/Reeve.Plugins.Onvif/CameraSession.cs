@@ -10,7 +10,7 @@ using Reeve.Plugins.Shared.Onvif;
 namespace Reeve.Plugins.Onvif;
 
 internal sealed partial class CameraSession(
-    Guid instance, string? wantedProfile, OnvifCameraClient client, CameraMemory memory, CameraMedia media, IDeviceEventSink sink, ILogger logger, TimeProvider clock,
+    Guid instance, string? wantedProfile, OnvifCameraClient client, CameraMemory memory, CameraMedia media, SignInPause signIn, IDeviceEventSink sink, ILogger logger, TimeProvider clock,
     OnvifTimings timings)
 {
     private const int MostWaitingEvents = 256;
@@ -33,6 +33,7 @@ internal sealed partial class CameraSession(
     private bool _pulled;
     private DateTimeOffset _settleBy;
     private string? _problem;
+    private string? _readingProblem;
     private string? _eventsProblem;
     private string? _publishProblem;
 
@@ -103,6 +104,11 @@ internal sealed partial class CameraSession(
                 : $"The camera has no picture in Reeve, because it has no profile named '{wantedProfile}'. {ProfileList(camera)}");
         }
 
+        if (_readingProblem is { } reading)
+        {
+            notices.Add($"The camera reports its events and fails to tell its settings, so the last known ones are kept: {reading}.");
+        }
+
         if (_unproven)
         {
             notices.Add("The camera no longer tells its serial number, so Reeve cannot tell whether it is still the same camera. Its devices "
@@ -144,6 +150,12 @@ internal sealed partial class CameraSession(
 
     private async Task<(TimeSpan Pause, bool CanHurry)> DescribeAsync(CancellationToken live)
     {
+        if (signIn.Left is var left && left > TimeSpan.Zero)
+        {
+            Lose("The camera refused the sign-in a short while ago. Check the user name and the password.");
+            return (left, false);
+        }
+
         try
         {
             CameraDescription? before;
@@ -152,7 +164,8 @@ internal sealed partial class CameraSession(
                 before = _camera;
             }
 
-            var camera = await _reader.DescribeAsync(before, live).ConfigureAwait(false);
+            var camera = await _reader.DescribeAsync(
+                before, await memory.GetProfileAsync(live).ConfigureAwait(false), live).ConfigureAwait(false);
             var match = await memory.MatchAsync(camera.Information, live).ConfigureAwait(false);
             if (match == CameraMatch.Another)
             {
@@ -162,18 +175,28 @@ internal sealed partial class CameraSession(
                 return (timings.Retry, true);
             }
 
+            if (wantedProfile is null)
+            {
+                await memory.ChooseAsync(camera.Video?.Token, live).ConfigureAwait(false);
+            }
+
             Accept(camera, match);
             media.Learn(camera);
             return (camera.Incomplete ? timings.Retry : timings.Describe, true);
         }
         catch (OnvifAccessException ex)
         {
+            signIn.Begin();
             Lose($"The camera refuses the sign-in: {ex.Message}. Check the user name and the password.");
             return (timings.RefusedSignIn, false);
         }
         catch (OnvifException ex)
         {
-            Lose($"The camera is not reachable: {ex.Message}.");
+            if (!KeepWhileListening(ex.Message))
+            {
+                Lose($"The camera is not reachable: {ex.Message}.");
+            }
+
             return (timings.Retry, true);
         }
         catch (Exception ex) when (!live.IsCancellationRequested)
@@ -181,6 +204,20 @@ internal sealed partial class CameraSession(
             LogUnexpected(logger, ex, "reading the camera");
             Lose($"Reading the camera failed unexpectedly ({ex.GetType().Name}); the log has the reason.");
             return (timings.Retry, true);
+        }
+    }
+
+    private bool KeepWhileListening(string reason)
+    {
+        lock (_gate)
+        {
+            if (!_online || !_pulled)
+            {
+                return false;
+            }
+
+            _readingProblem = reason;
+            return true;
         }
     }
 
@@ -196,6 +233,7 @@ internal sealed partial class CameraSession(
             }
 
             (_camera, _online, _problem, _unproven) = (camera, true, null, match == CameraMatch.Unproven);
+            _readingProblem = null;
         }
 
         if (returned)
@@ -213,7 +251,6 @@ internal sealed partial class CameraSession(
         {
             isNew = _problem != problem;
             (_online, _problem) = (false, problem);
-            _waiting.Clear();
         }
 
         if (isNew)
@@ -234,7 +271,6 @@ internal sealed partial class CameraSession(
 
             var started = clock.GetTimestamp();
             TimeSpan pause;
-            _pulled = false;
             try
             {
                 await FollowEventsAsync(service, live).ConfigureAwait(false);
@@ -293,6 +329,7 @@ internal sealed partial class CameraSession(
         {
             _board.Forget();
             _settled = true;
+            _pulled = false;
             _eventsProblem = lasted ? null : reason;
         }
 
@@ -337,6 +374,7 @@ internal sealed partial class CameraSession(
     private async Task PullAsync(EventSubscription subscription, CancellationToken live)
     {
         const int FirstPulls = 3;
+        var confirmed = clock.GetTimestamp();
         for (var round = 1; ; round = Math.Min(round + 1, FirstPulls + 1))
         {
             var started = clock.GetTimestamp();
@@ -344,11 +382,16 @@ internal sealed partial class CameraSession(
             await QuietlyAsync(subscription.RenewWhenDueAsync(live), "The subscription was not renewed").ConfigureAwait(false);
             var reply = await subscription.PullAsync(
                 subscription.Hold(first ? timings.FirstPull : timings.Pull), timings.Request, live).ConfigureAwait(false);
-            _pulled = true;
             var found = Apply(reply);
             if (first && (found == 0 || round == FirstPulls))
             {
                 Settle();
+            }
+
+            if (clock.GetElapsedTime(confirmed) >= timings.Confirm)
+            {
+                confirmed = clock.GetTimestamp();
+                await ConfirmAsync(subscription, live).ConfigureAwait(false);
             }
 
             _publish.Give();
@@ -357,6 +400,25 @@ internal sealed partial class CameraSession(
             {
                 await Task.Delay(rest, clock, live).ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task ConfirmAsync(EventSubscription subscription, CancellationToken live)
+    {
+        bool active;
+        lock (_gate)
+        {
+            if (_board.ForgetUnconfirmed(clock.GetUtcNow() - timings.LongestUnconfirmed))
+            {
+                LogUnconfirmed(logger);
+            }
+
+            active = _board.HasActive;
+        }
+
+        if (active)
+        {
+            await QuietlyAsync(subscription.SynchronizeAsync(live), "The camera did not repeat the state of its events").ConfigureAwait(false);
         }
     }
 
@@ -380,12 +442,12 @@ internal sealed partial class CameraSession(
     {
         lock (_gate)
         {
-            _eventsProblem = null;
+            (_eventsProblem, _pulled) = (null, true);
             var found = 0;
             foreach (var reading in EventMessages.Read(reply, VideoSources.Of(_camera!.Profiles, _camera.Video)))
             {
                 found++;
-                if (_board.Apply(reading) && OnvifCanonical.Event(reading) is var (type, payload))
+                if (_board.Apply(reading, clock.GetUtcNow()) && OnvifCanonical.Event(reading) is var (type, payload))
                 {
                     Enqueue(new DeviceEventOccurredEvent(Guid.Empty, type, payload, clock.GetUtcNow()));
                 }
@@ -460,6 +522,12 @@ internal sealed partial class CameraSession(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The camera's events ended and what they said is unknown until they are back: {Reason}")]
     private static partial void LogEventsLost(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The camera never said that a motion or detection ended and does not confirm it; it is unknown now.")]
+    private static partial void LogUnconfirmed(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "An event {Type} from {Occurred} could not be delivered in time and is dropped.")]
+    private static partial void LogEventTooOld(ILogger logger, string type, DateTimeOffset occurred);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "{What}: {Reason}")]
     private static partial void LogEventDetail(ILogger logger, string what, string reason);

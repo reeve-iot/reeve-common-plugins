@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using Reeve.Plugins.Shared.Onvif;
 
@@ -38,6 +39,8 @@ internal static class EventMessages
         }
 
         var data = Items(message.Child("Data"));
+        DateTimeOffset? occurredAt = DateTimeOffset.TryParse((string?)message.Attribute("UtcTime"), CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal, out var time) ? time : null;
         var operation = Operation((string?)message.Attribute("PropertyOperation"));
         var key = string.Join('|', source.Concat(Items(message.Child("Key"))).Select(item => $"{item.Name}={item.Value}").Prepend(topic));
         if (key.Length > LongestKey)
@@ -57,7 +60,10 @@ internal static class EventMessages
                 _ => null,
             };
             yield return new CameraReading(
-                signal, $"{key}|{signal}", active, operation, token is { Length: <= LongestToken } ? token : null, rule);
+                signal, $"{key}|{signal}", active, operation, token is { Length: <= LongestToken } ? token : null, rule)
+            {
+                OccurredAt = occurredAt,
+            };
         }
     }
 

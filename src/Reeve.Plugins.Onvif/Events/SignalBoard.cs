@@ -5,8 +5,13 @@ internal sealed class SignalBoard
     private const int MostStates = 512;
     private const int MostInputs = 32;
 
-    private readonly Dictionary<string, (CameraSignal Signal, string? Token, bool Active)> _states = new(StringComparer.Ordinal);
+    private static readonly TimeSpan RingPause = TimeSpan.FromSeconds(10);
+
+    private readonly Dictionary<string, Known> _states = new(StringComparer.Ordinal);
     private readonly HashSet<CameraSignal> _offered = [];
+
+    private sealed record Known(CameraSignal Signal, string? Token, bool Active, DateTimeOffset ConfirmedAt, DateTimeOffset? OccurredAt);
+
     private readonly List<string> _inputs = [];
 
     public bool IsFull => _states.Count >= MostStates;
@@ -28,7 +33,17 @@ internal sealed class SignalBoard
         return state;
     }
 
-    public bool Apply(CameraReading reading)
+    public bool HasActive => _states.Values.Any(known => known.Active);
+
+    public bool ForgetUnconfirmed(DateTimeOffset confirmedBefore)
+    {
+        var stale = _states.Where(state => state.Value is { Active: true } known && known.ConfirmedAt < confirmedBefore
+            && known.Signal is not (CameraSignal.DigitalInput or CameraSignal.Relay or CameraSignal.Tamper)).ToList();
+        stale.ForEach(state => _states.Remove(state.Key));
+        return stale.Count > 0;
+    }
+
+    public bool Apply(CameraReading reading, DateTimeOffset now)
     {
         _offered.Add(reading.Signal);
         if (reading is { Signal: CameraSignal.DigitalInput, Token: { } input } && !_inputs.Contains(input) && _inputs.Count < MostInputs)
@@ -36,7 +51,7 @@ internal sealed class SignalBoard
             _inputs.Add(input);
         }
 
-        var before = _states.TryGetValue(reading.Key, out var known) ? known.Active : (bool?)null;
+        var before = _states.GetValueOrDefault(reading.Key);
         if (reading.Operation == PropertyOperation.Deleted || reading.Active is not { } active)
         {
             _states.Remove(reading.Key);
@@ -48,9 +63,13 @@ internal sealed class SignalBoard
             return false;
         }
 
-        _states[reading.Key] = (reading.Signal, reading.Token, active);
-        return active && before is not true && reading.Operation != PropertyOperation.Initialized;
+        _states[reading.Key] = new Known(reading.Signal, reading.Token, active, now, reading.OccurredAt);
+        return active && reading.Operation != PropertyOperation.Initialized && (before is not { Active: true } || IsNextRing(reading, before));
     }
+
+    private static bool IsNextRing(CameraReading reading, Known before) =>
+        reading is { Signal: CameraSignal.Doorbell, Operation: PropertyOperation.None }
+        && reading.OccurredAt - before.OccurredAt >= RingPause;
 
     private static bool IsCrossing(CameraReading reading) =>
         reading is { Signal: CameraSignal.LineCrossed, Active: null, Operation: PropertyOperation.Changed or PropertyOperation.None };

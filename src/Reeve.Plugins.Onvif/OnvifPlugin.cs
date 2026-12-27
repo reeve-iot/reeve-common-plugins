@@ -93,10 +93,11 @@ public sealed partial class OnvifPlugin
         var http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Pull + (Timings.Request * 2) });
         var client = new OnvifCameraClient(
             new OnvifSoapClient(http, _config.Endpoint, Clock.GetUtcNow, answersHttpDigest: true), _config.Endpoint, Timings.Request);
-        var media = new CameraMedia(client, _memory, _config.Endpoint, _config.Profile, http, _logger, Clock, Timings);
+        var signIn = new SignInPause(Clock, Timings.RefusedSignIn);
+        var media = new CameraMedia(client, _memory, signIn, _config.Endpoint, _config.Profile, http, _logger, Clock, Timings);
         var lifetime = new CancellationTokenSource();
         (_http, _client, _media, _lifetime) = (http, client, media, lifetime);
-        _worker = Task.Run(() => RunAsync(_config, client, media, lifetime.Token), CancellationToken.None);
+        _worker = Task.Run(() => RunAsync(_config, client, media, signIn, lifetime.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -215,7 +216,8 @@ public sealed partial class OnvifPlugin
     private Task RestartCameraAsync(CancellationToken cancellationToken) =>
         _client is { } client ? client.RestartAsync(cancellationToken) : throw new InvalidOperationException(NotRunning);
 
-    private async Task RunAsync(OnvifConfig config, OnvifCameraClient client, CameraMedia media, CancellationToken ct)
+    private async Task RunAsync(
+        OnvifConfig config, OnvifCameraClient client, CameraMedia media, SignInPause signIn, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -224,7 +226,7 @@ public sealed partial class OnvifPlugin
                 var lease = await AcquireAsync(ct).ConfigureAwait(false);
                 if (lease is not null || _ownership is null)
                 {
-                    await HoldAsync(config, client, media, lease, ct).ConfigureAwait(false);
+                    await HoldAsync(config, client, media, signIn, lease, ct).ConfigureAwait(false);
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -261,13 +263,14 @@ public sealed partial class OnvifPlugin
     }
 
     private async Task HoldAsync(
-        OnvifConfig config, OnvifCameraClient client, CameraMedia media, IPluginConnectionLease? lease, CancellationToken ct)
+        OnvifConfig config, OnvifCameraClient client, CameraMedia media, SignInPause signIn, IPluginConnectionLease? lease,
+        CancellationToken ct)
     {
         try
         {
             using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, lease?.Lost ?? CancellationToken.None);
             var session = new CameraSession(
-                _instanceId, config.Profile, client, _memory, media, _host.DeviceEvents, _logger, Clock, Timings);
+                _instanceId, config.Profile, client, _memory, media, signIn, _host.DeviceEvents, _logger, Clock, Timings);
             _session = session;
             await session.RunAsync(lease, held.Token).ConfigureAwait(false);
         }

@@ -91,7 +91,7 @@ public class TopicTests
     {
         var board = new SignalBoard();
         void Say(string rule, bool on, PropertyOperation operation = PropertyOperation.Changed) =>
-            board.Apply(new CameraReading(CameraSignal.Motion, rule, on, operation, null, rule));
+            board.Apply(new CameraReading(CameraSignal.Motion, rule, on, operation, null, rule), DateTimeOffset.UnixEpoch);
 
         board.State(CameraSignal.Motion).Should().BeNull();
         Say("a", false);
@@ -110,7 +110,7 @@ public class TopicTests
         var board = new SignalBoard();
         for (var i = 0; i < 5000; i++)
         {
-            board.Apply(new CameraReading(CameraSignal.DigitalInput, $"{i}", false, PropertyOperation.Changed, $"{i}", null));
+            board.Apply(new CameraReading(CameraSignal.DigitalInput, $"{i}", false, PropertyOperation.Changed, $"{i}", null), DateTimeOffset.UnixEpoch);
         }
 
         board.IsFull.Should().BeTrue();
