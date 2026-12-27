@@ -17,6 +17,8 @@ public sealed class AppleTvPairingFlowTests
 
         public bool AirPlayOff { get; init; }
 
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Task<(int Port, string Name)> FindAsync(string host, CancellationToken cancellationToken) =>
             throw new AppleTvUnreachableException("No Apple TV answers.");
 
@@ -28,15 +30,19 @@ public sealed class AppleTvPairingFlowTests
         private Task<IPinPairing> Start(string what)
         {
             Started.Add(what);
-            return Task.FromResult<IPinPairing>(new Pairing());
+            return Task.FromResult<IPinPairing>(new Pairing(Closed));
         }
 
-        private sealed class Pairing : IPinPairing
+        private sealed class Pairing(TaskCompletionSource closed) : IPinPairing
         {
             public Task<HapCredentials> FinishAsync(int pin, CancellationToken cancellationToken) =>
                 Task.FromResult(new HapCredentials([1], [2], "tv-1"u8.ToArray(), [4]));
 
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            public ValueTask DisposeAsync()
+            {
+                closed.TrySetResult();
+                return ValueTask.CompletedTask;
+            }
         }
     }
 
@@ -87,7 +93,48 @@ public sealed class AppleTvPairingFlowTests
 
         var step = result.Should().BeOfType<ConfigFlowResult.NextStep>().Which.Step;
         step.Id.Should().Be(AppleTvPluginFactory.DeviceStepId);
-        step.Description.Should().Be("AirPlay is off.");
+        step.Description.Should().StartWith("AirPlay is off.").And.Contain("Remove it there");
+    }
+
+    [Fact]
+    public async Task A_pairing_nobody_finishes_expires_and_closes_its_connection()
+    {
+        using var services = new ObservedHost();
+        var pairer = new FakePairer();
+        var factory = new AppleTvPluginFactory { Pairer = pairer, Flows = new PairingFlows { Lifetime = TimeSpan.FromMilliseconds(1) } };
+        var run = new PairingRun(factory, services, new() { ["host"] = "192.0.2.20", ["companionPort"] = "49160" });
+
+        await run.StartAsync();
+
+        await pairer.Closed.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        (await run.EnterAsync(AppleTvPluginFactory.CompanionPinStepId, "1234")).Should().BeOfType<ConfigFlowResult.Error>();
+    }
+
+    [Fact]
+    public async Task A_PIN_shown_after_its_pairing_ended_is_closed_at_once()
+    {
+        var pairer = new FakePairer();
+        var flow = new PairingFlow("192.0.2.20", 49160, 7000, "TV");
+        await flow.DisposeAsync();
+
+        var act = () => flow.StartCompanionAsync(pairer, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*took too long*");
+        pairer.Closed.Task.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_lost_AirPlay_step_says_that_the_remote_control_stays_paired()
+    {
+        using var services = new ObservedHost();
+        var run = Run(new FakePairer(), services, ("host", "192.0.2.20"), ("companionPort", "49160"));
+        await run.StartAsync();
+        await run.EnterAsync(AppleTvPluginFactory.CompanionPinStepId, "1234");
+        await run.AbandonAsync();
+
+        var result = await run.EnterAsync(AppleTvPluginFactory.AirPlayPinStepId, "1234");
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("Remotes and Devices");
     }
 
     [Theory]

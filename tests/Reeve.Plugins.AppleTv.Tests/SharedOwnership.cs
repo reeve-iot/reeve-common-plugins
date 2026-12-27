@@ -18,6 +18,8 @@ internal sealed class SharedOwnership
 
     public Exception? HolderFailure { get; set; }
 
+    public Exception? AcquireFailure { get; set; }
+
     public Replica ForReplica() => new(this);
 
     public bool IsHeld(string resourceId)
@@ -36,6 +38,17 @@ internal sealed class SharedOwnership
         }
     }
 
+    public void Fence(string resourceId)
+    {
+        Lease? lost;
+        lock (gate)
+        {
+            holders.Remove(resourceId, out lost);
+        }
+
+        lost?.Fence();
+    }
+
     internal sealed class Replica(SharedOwnership owner) : IPluginConnectionOwnership
     {
         private int acquireAttempts;
@@ -49,6 +62,12 @@ internal sealed class SharedOwnership
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref acquireAttempts);
+            if (owner.AcquireFailure is { } failure)
+            {
+                owner.AcquireFailure = null;
+                throw failure;
+            }
+
             lock (owner.gate)
             {
                 if (owner.holders.ContainsKey(resourceId))
@@ -139,7 +158,12 @@ internal sealed class SharedOwnership
 
     private sealed class Lease(SharedOwnership owner, string resourceId, Replica holder) : IPluginConnectionLease
     {
+        private readonly CancellationTokenSource lost = new();
         private bool released;
+
+        public CancellationToken Lost => lost.Token;
+
+        public void Fence() => lost.Cancel();
 
         public string ResourceId => resourceId;
 

@@ -8,22 +8,34 @@ namespace Reeve.Plugins.AppleTv.Links;
 internal sealed class NowPlayingState
 {
     private const int DefaultSkipSeconds = 15;
+    private const string NothingTakesIt = "nothing that plays takes it now";
 
     private readonly MrpPlayerStateManager players = new();
     private double? volume;
 
     public string? OutputDevice { get; private set; }
 
-    public void Handle(ProtocolMessage message)
+    public bool Handle(ProtocolMessage message)
     {
         players.MessageReceived(message);
-        ReadDevice(message);
+        return ReadDevice(message);
     }
+
+    public bool HasVolume(double percent) => volume is { } known && Math.Abs(known - percent) < 0.05;
+
+    public static string? RefusalOf(SendCommandResultMessage? result) => result switch
+    {
+        null or { SendError: SendError.Types.Enum.NoError, HandlerReturnStatus: HandlerReturnStatus.Types.Enum.Success } => null,
+        { SendError: SendError.Types.Enum.NoCommandHandlers } => NothingTakesIt,
+        { SendError: not SendError.Types.Enum.NoError } => $"{result.SendError}",
+        { HandlerReturnStatus: HandlerReturnStatus.Types.Enum.NoActionableNowPlayingItem } => NothingTakesIt,
+        _ => $"{result.HandlerReturnStatus}",
+    };
 
     public int SkipSeconds(Command command) =>
         players.Playing.CommandInfoFor(command)?.PreferredIntervals is { Count: > 0 } preferred ? (int)preferred[0] : DefaultSkipSeconds;
 
-    private void ReadDevice(ProtocolMessage message)
+    private bool ReadDevice(ProtocolMessage message)
     {
         if (message.Type is ProtocolMessage.Types.Type.DeviceInfoMessage or ProtocolMessage.Types.Type.DeviceInfoUpdateMessage
             && message.GetExtension(DeviceInfoMessageExtensions.DeviceInfoMessage) is { } device)
@@ -31,12 +43,15 @@ internal sealed class NowPlayingState
             OutputDevice = string.IsNullOrEmpty(device.ClusterID) ? device.DeviceUID : device.ClusterID;
         }
 
-        if (message.Type is ProtocolMessage.Types.Type.VolumeDidChangeMessage
-            && message.GetExtension(VolumeDidChangeMessageExtensions.VolumeDidChangeMessage) is { } change
-            && change.OutputDeviceUID == OutputDevice)
+        if (message.Type is not ProtocolMessage.Types.Type.VolumeDidChangeMessage
+            || message.GetExtension(VolumeDidChangeMessageExtensions.VolumeDidChangeMessage) is not { } change
+            || change.OutputDeviceUID != OutputDevice)
         {
-            volume = change.Volume * 100.0;
+            return false;
         }
+
+        volume = change.Volume * 100.0;
+        return true;
     }
 
     public NowPlaying Read(MrpPowerState powerState)

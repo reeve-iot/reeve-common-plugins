@@ -25,10 +25,15 @@ internal sealed class AppleTvPairer : IAppleTvPairer
         catch (Exception ex)
         {
             await channel.DisposeAsync().ConfigureAwait(false);
-            if (ex is AuthenticationException or ProtocolException)
-                throw new AppleTvUnreachableException(
-                    $"The Apple TV at {host} does not start the pairing. After several wrong PINs it refuses for a while.", ex);
-            throw;
+            throw ex switch
+            {
+                AuthenticationException => new AppleTvUnreachableException(
+                    $"The Apple TV at {host} refuses to start the pairing. After several wrong PINs it does so for a while; wait a few minutes.", ex),
+                ProtocolException => new AppleTvUnreachableException(
+                    $"The device at {host} accepts connections on port {port} but does not answer the pairing. " +
+                    "Check the address and the Companion port, and wake or restart the Apple TV.", ex),
+                _ => ex,
+            };
         }
     }
 
@@ -48,6 +53,9 @@ internal sealed class AppleTvPairer : IAppleTvPairer
         {
             connection?.Dispose();
             cancellationToken.ThrowIfCancellationRequested();
+            if (ex is AuthenticationException or KeyNotFoundException)
+                throw new AppleTvUnreachableException(
+                    $"The Apple TV at {host} refuses to start the AirPlay pairing. After several wrong PINs it does so for a while; wait a few minutes.", ex);
             throw new AppleTvUnreachableException(
                 $"The Apple TV at {host} does not start the AirPlay pairing on port {port}. " +
                 "Switch AirPlay on in its settings, or finish without Now playing.", ex);

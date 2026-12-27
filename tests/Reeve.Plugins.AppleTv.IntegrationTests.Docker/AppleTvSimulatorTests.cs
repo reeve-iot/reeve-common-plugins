@@ -241,6 +241,36 @@ public sealed class AppleTvSimulatorTests(AppleTvSimulatorFixture tv)
         seen["mrpVolume"]!.GetValue<double>().Should().BeApproximately(0.8, 0.001);
     }
 
+    [Fact]
+    public async Task An_AirPlay_volume_that_does_not_change_is_a_timeout()
+    {
+        using var host = new ObservedHost();
+        await using var plugin = await StartedAsync(host);
+        await tv.PlayAsync("change_volume_control", new { available = true });
+        await host.StateAsync(s => s.Volume == 50, "the AirPlay volume");
+        await tv.DoAsync("stick_volume");
+
+        var act = () => plugin.SendDeviceCommandAsync(DeviceId, Commands.Volume(80), CancellationToken.None);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*no new volume*");
+        await plugin.SendDeviceCommandAsync(DeviceId, Commands.Volume(50), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("CommandFailed", "*CommandFailed*")]
+    [InlineData("NoActionableNowPlayingItem", "*nothing that plays takes it now*")]
+    public async Task A_command_the_app_does_not_carry_out_fails(string status, string reason)
+    {
+        using var host = new ObservedHost();
+        await using var plugin = await StartedAsync(host);
+        await tv.PlayAsync("example_music");
+        await tv.DoAsync("answer_commands_with", new { status });
+
+        var act = () => plugin.SendDeviceCommandAsync(DeviceId, Commands.Transport("next"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(reason);
+    }
+
     [Theory]
     [InlineData("menu", 5, "menu")]
     [InlineData("up", 1, "up")]

@@ -81,18 +81,66 @@ public sealed class CompanionLinkTests
         using var host = new ObservedHost();
         var config = new Dictionary<string, string>
         {
-            ["host"] = LoopbackCompanion.Host,
-            ["companionPort"] = $"{tv.Port}",
+            ["host"] = "192.0.2.20",
             ["deviceId"] = "tv-1",
             ["companionCredentials"] = tv.Credentials.ToString(),
         };
-        await using var plugin = new AppleTvPlugin(Guid.NewGuid(), config, host);
+        await using var plugin = new AppleTvPlugin(Guid.NewGuid(), config, host) { Connector = new LoopbackConnector(tv) };
         await plugin.StartAsync(CancellationToken.None);
         await host.OnlineAsync(true);
 
         var act = () => plugin.SendDeviceCommandAsync("tv-1", Commands.Source("Netflix"), CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*refused the command*No request handler*");
+    }
+
+    private sealed class LoopbackConnector(LoopbackCompanion tv) : IAppleTvConnector
+    {
+        public Task<AppleTvSession> ConnectAsync(AppleTvSettings settings, CancellationToken cancellationToken) =>
+            new AppleTvConnector().ConnectAsync(Settings(tv), cancellationToken);
+    }
+
+    [Fact]
+    public async Task A_key_press_cut_off_before_the_answer_still_releases_the_key()
+    {
+        await using var tv = new LoopbackCompanion { Capabilities = 0, UnansweredCommand = "_hidC" };
+        await using var session = await ConnectAsync(tv);
+        using var caller = new CancellationTokenSource();
+
+        var press = session.Companion.PressAsync(HidCommand.Up, TimeSpan.Zero, caller.Token);
+        await tv.UntilReceivedAsync(1);
+        await caller.CancelAsync();
+        await tv.UntilReceivedAsync(2);
+
+        tv.Received.Should().Equal("_hidC _hBtS=1 _hidC=1", "_hidC _hBtS=2 _hidC=1");
+        await press.Awaiting(p => p).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Theory]
+    [InlineData("tv-1")]
+    [InlineData("tv-2")]
+    public async Task Another_device_at_the_address_is_not_a_refused_pairing(string pairedWith)
+    {
+        await using var tv = new LoopbackCompanion();
+        await using var paired = new LoopbackCompanion();
+        var credentials = paired.Credentials;
+        var act = () => new AppleTvConnector().ConnectAsync(Settings(tv) with
+        {
+            CompanionCredentials = new(credentials.Ltpk, credentials.Ltsk, System.Text.Encoding.UTF8.GetBytes(pairedWith), credentials.ClientId),
+        }, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*not the Apple TV this instance is paired with*address*");
+    }
+
+    [Fact]
+    public async Task A_device_that_never_answers_the_pairing_is_not_blamed_on_wrong_PINs()
+    {
+        await using var mute = new LoopbackCompanion { AnswersPairing = false };
+
+        var act = () => new AppleTvPairer().StartCompanionAsync(LoopbackCompanion.Host, mute.Port, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*does not answer the pairing*"))
+            .Which.Message.Should().NotContain("wrong PINs");
     }
 
     [Fact]
@@ -146,6 +194,6 @@ public sealed class CompanionLinkTests
         var refused = () => new AppleTvPairer().StartCompanionAsync(LoopbackCompanion.Host, busy.Port, CancellationToken.None);
 
         await wrong.Should().ThrowAsync<AppleTvControlLibrary.Auth.AuthenticationException>();
-        await refused.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*refuses for a while*");
+        await refused.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*After several wrong PINs*");
     }
 }

@@ -38,7 +38,9 @@ internal sealed class ObservedHost : IPluginHostServices, IDisposable
     private readonly FakePluginHostServices inner = new();
     private readonly CollectingLogger logger = new();
 
-    public ObservedHost() => DeviceEvents = new SignallingSink(inner.DeviceEventSink, Signal);
+    public ObservedHost() => DeviceEvents = new SignallingSink(inner.DeviceEventSink, Signal, this);
+
+    public Exception? NextStateFailure { get; set; }
 
     public Signal Signal { get; } = new();
 
@@ -89,7 +91,7 @@ internal sealed class ObservedHost : IPluginHostServices, IDisposable
 
     public void Dispose() => inner.Dispose();
 
-    private sealed class SignallingSink(RecordingDeviceEventSink recorded, Signal signal) : IDeviceEventSink
+    private sealed class SignallingSink(RecordingDeviceEventSink recorded, Signal signal, ObservedHost host) : IDeviceEventSink
     {
         public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken) =>
             ThenRaise(recorded.DeviceDiscoveredAsync(device, cancellationToken));
@@ -101,8 +103,13 @@ internal sealed class ObservedHost : IPluginHostServices, IDisposable
             ThenRaise(recorded.DeviceStateChangedAsync(deviceSourceId, stateJson, cancellationToken));
 
         public Task DeviceStateChangedAsync(
-            string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken) =>
-            ThenRaise(recorded.DeviceStateChangedAsync(deviceSourceId, state, rawVendorPayload, cancellationToken));
+            string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken)
+        {
+            if (host.NextStateFailure is not { } failure)
+                return ThenRaise(recorded.DeviceStateChangedAsync(deviceSourceId, state, rawVendorPayload, cancellationToken));
+            host.NextStateFailure = null;
+            return Task.FromException(failure);
+        }
 
         public Task DeviceCapabilitiesChangedAsync(
             string deviceSourceId, CapabilityAvailabilityDescriptor descriptor, CancellationToken cancellationToken) =>

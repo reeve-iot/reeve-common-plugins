@@ -20,7 +20,11 @@ internal interface IAppleTvPairer
 
 internal sealed class PairingFlow(string host, int companionPort, int airPlayPort, string name) : IAsyncDisposable
 {
+    private readonly Lock gate = new();
+    private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private IPinPairing? running;
+
+    public Task Ended => ended.Task;
 
     public string Host => host;
 
@@ -35,13 +39,28 @@ internal sealed class PairingFlow(string host, int companionPort, int airPlayPor
     public async Task StartCompanionAsync(IAppleTvPairer pairer, CancellationToken cancellationToken)
     {
         await StopRunningAsync().ConfigureAwait(false);
-        running = await pairer.StartCompanionAsync(host, companionPort, cancellationToken).ConfigureAwait(false);
+        await ShowAsync(await pairer.StartCompanionAsync(host, companionPort, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     public async Task StartAirPlayAsync(IAppleTvPairer pairer, CancellationToken cancellationToken)
     {
         await StopRunningAsync().ConfigureAwait(false);
-        running = await pairer.StartAirPlayAsync(host, airPlayPort, cancellationToken).ConfigureAwait(false);
+        await ShowAsync(await pairer.StartAirPlayAsync(host, airPlayPort, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+    }
+
+    private async Task ShowAsync(IPinPairing pairing)
+    {
+        lock (gate)
+        {
+            if (!ended.Task.IsCompleted)
+            {
+                running = pairing;
+                return;
+            }
+        }
+
+        await pairing.DisposeAsync().ConfigureAwait(false);
+        throw new AppleTvUnreachableException("The pairing took too long and was ended. Start again.");
     }
 
     public async Task<HapCredentials> FinishAsync(int pin, CancellationToken cancellationToken)
@@ -57,16 +76,33 @@ internal sealed class PairingFlow(string host, int companionPort, int airPlayPor
         if (Interlocked.Exchange(ref running, null) is { } pairing) await pairing.DisposeAsync().ConfigureAwait(false);
     }
 
-    public async ValueTask DisposeAsync() => await StopRunningAsync().ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        lock (gate) ended.TrySetResult();
+        await StopRunningAsync().ConfigureAwait(false);
+    }
 }
 
 internal sealed class PairingFlows
 {
     private readonly ConcurrentDictionary<string, PairingFlow> flows = new(StringComparer.Ordinal);
 
+    public TimeSpan Lifetime { get; init; } = TimeSpan.FromMinutes(10);
+
     public PairingFlow? Find(string flowId) => flows.GetValueOrDefault(flowId);
 
-    public void Add(string flowId, PairingFlow flow) => flows[flowId] = flow;
+    public void Add(string flowId, PairingFlow flow)
+    {
+        flows[flowId] = flow;
+        _ = ExpireAsync(flowId, flow);
+    }
+
+    private async Task ExpireAsync(string flowId, PairingFlow flow)
+    {
+        await flow.Ended.WaitAsync(Lifetime).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        flows.TryRemove(KeyValuePair.Create(flowId, flow));
+        await flow.DisposeAsync().ConfigureAwait(false);
+    }
 
     public async Task EndAsync(string flowId)
     {

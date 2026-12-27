@@ -33,6 +33,8 @@ internal interface ICompanionLink : IAsyncDisposable
 
     IReadOnlyDictionary<string, string> Apps { get; }
 
+    Task ReadAppsAsync(CancellationToken cancellationToken);
+
     Task PressAsync(HidCommand key, TimeSpan hold, CancellationToken cancellationToken);
 
     Task ReleaseAsync(HidCommand key, CancellationToken cancellationToken);

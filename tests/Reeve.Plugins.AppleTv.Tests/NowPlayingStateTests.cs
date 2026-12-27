@@ -53,6 +53,35 @@ public sealed class NowPlayingStateTests
         Playing(state, m => m.PlaybackRate = rate).Read(MrpPowerState.On).Phase.ToString().Should().Be(phase);
     }
 
+    [Theory]
+    [InlineData(SendError.Types.Enum.NoError, HandlerReturnStatus.Types.Enum.Success, null)]
+    [InlineData(SendError.Types.Enum.NoError, HandlerReturnStatus.Types.Enum.CommandFailed, "CommandFailed")]
+    [InlineData(SendError.Types.Enum.NoError, HandlerReturnStatus.Types.Enum.SkipAdProhibited, "SkipAdProhibited")]
+    [InlineData(SendError.Types.Enum.NoError, HandlerReturnStatus.Types.Enum.NoActionableNowPlayingItem, "nothing that plays takes it now")]
+    [InlineData(SendError.Types.Enum.NoCommandHandlers, HandlerReturnStatus.Types.Enum.Success, "nothing that plays takes it now")]
+    [InlineData(SendError.Types.Enum.NotSupported, HandlerReturnStatus.Types.Enum.Success, "NotSupported")]
+    public void Both_the_sending_and_the_handling_of_a_command_can_fail(
+        SendError.Types.Enum sending, HandlerReturnStatus.Types.Enum handling, string? refusal)
+    {
+        NowPlayingState.RefusalOf(new SendCommandResultMessage { SendError = sending, HandlerReturnStatus = handling }).Should().Be(refusal);
+    }
+
+    [Theory]
+    [InlineData("tv", true)]
+    [InlineData("speaker", false)]
+    public void Only_the_volume_of_the_own_output_counts_as_reported(string output, bool counts)
+    {
+        var state = new NowPlayingState();
+        state.Handle(Message(ProtocolMessage.Types.Type.DeviceInfoMessage, DeviceInfoMessageExtensions.DeviceInfoMessage,
+            new DeviceInfoMessage { DeviceUID = "tv" })).Should().BeFalse();
+
+        state.Handle(Message(ProtocolMessage.Types.Type.VolumeDidChangeMessage, VolumeDidChangeMessageExtensions.VolumeDidChangeMessage,
+            new VolumeDidChangeMessage { OutputDeviceUID = output, Volume = 0.35f })).Should().Be(counts);
+
+        state.HasVolume(35).Should().Be(counts);
+        state.HasVolume(36).Should().BeFalse();
+    }
+
     [Fact]
     public void A_paused_song_is_described_and_its_position_stays_within_its_length()
     {

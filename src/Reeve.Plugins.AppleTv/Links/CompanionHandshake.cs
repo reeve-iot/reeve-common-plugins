@@ -20,12 +20,24 @@ internal static class CompanionHandshake
             new Dictionary<string, object?> { [AuthenticationTypeKey] = 4 },
             [new((int)TlvValue.SeqNo, [1]), new((int)TlvValue.PublicKey, publicKey)], 2, cancellationToken).ConfigureAwait(false);
 
-        var proof = srp.Verify1(credentials, Field(challenge, TlvValue.PublicKey), Field(challenge, TlvValue.EncryptedData));
+        var proof = Prove(srp, credentials, challenge);
         await ExchangeAsync(channel, FrameType.PV_Next, [],
             [new((int)TlvValue.SeqNo, [3]), new((int)TlvValue.EncryptedData, proof)], 4, cancellationToken).ConfigureAwait(false);
 
         var (output, input) = srp.Verify2(CompanionProtocol.SRP_SALT, CompanionProtocol.SRP_OUTPUT_INFO, CompanionProtocol.SRP_INPUT_INFO);
         channel.Connection.EnableEncryption(output, input);
+    }
+
+    private static byte[] Prove(SrpAuthHandler srp, HapCredentials credentials, Dictionary<int, byte[]> challenge)
+    {
+        try
+        {
+            return srp.Verify1(credentials, Field(challenge, TlvValue.PublicKey), Field(challenge, TlvValue.EncryptedData));
+        }
+        catch (AuthenticationException ex)
+        {
+            throw new AppleTvIdentityException(ex);
+        }
     }
 
     public static Task<Dictionary<int, byte[]>> StartPairingAsync(CompanionChannel channel, CancellationToken cancellationToken) =>

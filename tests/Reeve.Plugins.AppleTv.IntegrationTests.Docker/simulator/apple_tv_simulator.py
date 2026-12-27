@@ -18,7 +18,7 @@ from pyatv.protocols.airplay.server_auth import BaseAirPlayServerAuth
 from pyatv.protocols.airplay.utils import decode_plist_body, encode_plist_body
 from pyatv.protocols.companion.api import SystemStatus
 from pyatv.protocols.companion.connection import FrameType
-from pyatv.protocols.mrp import protobuf
+from pyatv.protocols.mrp import messages, protobuf
 from pyatv.support.http import BasicHttpServer, HttpResponse
 from zeroconf import Zeroconf
 
@@ -55,6 +55,8 @@ class World:
         self.received = []
         self.refuse_pairing = False
         self.silent = False
+        self.volume_stuck = False
+        self.handler_status = None
         self.connections = set()
         self.companion = companion.FakeCompanionState()
         self.companion.rti_text = None
@@ -131,6 +133,19 @@ class TunnelledMrpService(mrp.FakeMrpService):
     def send_to_client(self, message):
         if self.channel.transport is not None:
             self.channel.send_protobuf(message)
+
+    def handle_set_volume(self, message, inner):
+        if not self.channel.world.volume_stuck:
+            super().handle_set_volume(message, inner)
+
+    def handle_send_command(self, message, inner):
+        status = self.channel.world.handler_status
+        if status is None:
+            super().handle_send_command(message, inner)
+            return
+        result = messages.create(protobuf.SEND_COMMAND_RESULT_MESSAGE, identifier=message.identifier)
+        protobuf.extract_inner(result).handlerReturnStatus = protobuf.HandlerReturnStatus.Enum.Value(status)
+        self.send_to_client(result)
 
     def dispatch(self, message):
         name = message.Type.Name(message.type).lower().replace("_message", "")
@@ -292,6 +307,10 @@ class Control:
             self.world.refuse_pairing = arguments["refuse"]
         elif name == "silence":
             self.world.silent = arguments["silent"]
+        elif name == "stick_volume":
+            self.world.volume_stuck = True
+        elif name == "answer_commands_with":
+            self.world.handler_status = arguments["status"]
         elif name in ("drop_connections", "reset"):
             for transport in list(self.world.connections):
                 transport.abort()

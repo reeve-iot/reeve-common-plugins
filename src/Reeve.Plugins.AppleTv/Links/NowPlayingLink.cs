@@ -17,6 +17,8 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
     private readonly NowPlayingState state = new();
     private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private TaskCompletionSource volumeReported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     private NowPlayingLink(Ap2Session session, HapCredentials credentials)
     {
         this.session = session;
@@ -59,6 +61,7 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
         {
             session.Dispose();
             cancellationToken.ThrowIfCancellationRequested();
+            if (AirPlayRefusal.IsOtherDevice(ex)) throw AppleTvUnreachableException.OtherDevice(host, ex);
             if (AirPlayRefusal.Is(ex)) throw new AppleTvPairingRefusedException("AirPlay", ex);
             if (IsTransport(ex))
                 throw new AppleTvUnreachableException($"The Apple TV at {host} did not open an AirPlay remote-control session on port {port}.", ex);
@@ -72,7 +75,11 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
 
     void IMrpProtocolListener.MessageReceived(ProtocolMessage message)
     {
-        lock (gate) state.Handle(message);
+        lock (gate)
+        {
+            if (state.Handle(message)) volumeReported.TrySetResult();
+        }
+
         Changed?.Invoke();
     }
 
@@ -111,17 +118,33 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
             _ => RepeatMode.Types.Enum.Off,
         }), cancellationToken);
 
-    public Task SetVolumeAsync(double percent, CancellationToken cancellationToken) =>
-        protocol.SendAsync(
-            MrpMessages.SetVolume(state.OutputDevice ?? throw new MrpCommandException("no output device"), (float)(percent / 100)),
-            cancellationToken);
+    public async Task SetVolumeAsync(double percent, CancellationToken cancellationToken)
+    {
+        string device;
+        Task reported;
+        lock (gate)
+        {
+            device = state.OutputDevice ?? throw new MrpCommandException("no output device");
+            volumeReported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            reported = state.HasVolume(percent) ? Task.CompletedTask : volumeReported.Task;
+        }
+
+        await protocol.SendAsync(MrpMessages.SetVolume(device, (float)(percent / 100)), cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await reported.WaitAsync(protocol.ResponseTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new MrpProtocolException("It reported no new volume.", ex);
+        }
+    }
 
     private async Task RunAsync(ProtocolMessage message, CancellationToken cancellationToken)
     {
         var answer = await protocol.SendAndReceiveAsync(message, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var error = answer.GetExtension(SendCommandResultMessageExtensions.SendCommandResultMessage)?.SendError;
-        if (error is not null and not SendError.Types.Enum.NoError)
-            throw new MrpCommandException(error == SendError.Types.Enum.NoCommandHandlers ? "nothing that plays takes it now" : $"{error}");
+        if (NowPlayingState.RefusalOf(answer.GetExtension(SendCommandResultMessageExtensions.SendCommandResultMessage)) is { } reason)
+            throw new MrpCommandException(reason);
     }
 
     public ValueTask DisposeAsync()

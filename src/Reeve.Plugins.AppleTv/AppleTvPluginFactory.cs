@@ -19,7 +19,12 @@ public sealed class AppleTvPluginFactory : IPluginFactory, IConfigFlowFactory
     private const string FlowLost =
         "This Reeve process does not know the pairing any more: it expired, or another replica started it. Start again.";
 
-    private static readonly PairingFlows Flows = new();
+    private const string CompanionStays =
+        "The remote control was paired already, and Reeve stays listed on the Apple TV under Settings, Remotes and Devices. Remove it there if you do not pair again.";
+
+    private static readonly PairingFlows SharedFlows = new();
+
+    internal PairingFlows Flows { get; init; } = SharedFlows;
 
     internal IAppleTvPairer Pairer { get; init; } = new AppleTvPairer();
 
@@ -92,8 +97,9 @@ public sealed class AppleTvPluginFactory : IPluginFactory, IConfigFlowFactory
         }
         catch (AppleTvUnreachableException ex)
         {
+            var companionPaired = stepId == AirPlayPinStepId || Flows.Find(context.FlowId)?.CompanionCredentials is not null;
             await Flows.EndAsync(context.FlowId).ConfigureAwait(false);
-            return new ConfigFlowResult.NextStep(DeviceStep(ex.Message));
+            return new ConfigFlowResult.NextStep(DeviceStep(companionPaired ? $"{ex.Message} {CompanionStays}" : ex.Message));
         }
     }
 
@@ -123,7 +129,7 @@ public sealed class AppleTvPluginFactory : IPluginFactory, IConfigFlowFactory
         string stepId, IReadOnlyDictionary<string, object?> answers, ConfigFlowContext context, CancellationToken ct)
     {
         if (Flows.Find(context.FlowId) is not { } flow || !context.PriorStepAnswers.TryGetValue(DeviceStepId, out var device))
-            return new ConfigFlowResult.Error(FlowLost);
+            return new ConfigFlowResult.Error(stepId == AirPlayPinStepId ? $"{FlowLost} {CompanionStays}" : FlowLost);
         var text = Answer(answers, PinField);
         if (text is not { Length: 4 } || !text.All(char.IsAsciiDigit)) return new ConfigFlowResult.Retry("The PIN has four digits.");
         if (text[0] == '0')

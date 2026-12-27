@@ -71,6 +71,7 @@ internal sealed class CompanionLink : ICompanionLink, ICompanionProtocolListener
             cancellationToken.ThrowIfCancellationRequested();
             throw ex switch
             {
+                AppleTvIdentityException => AppleTvUnreachableException.OtherDevice(host, ex),
                 AuthenticationException => new AppleTvPairingRefusedException("Companion", ex),
                 ProtocolException => new AppleTvUnreachableException($"The Apple TV at {host} did not open a Companion session.", ex),
                 _ => ex,
@@ -83,18 +84,19 @@ internal sealed class CompanionLink : ICompanionLink, ICompanionProtocolListener
         await api.ConnectAsync().ConfigureAwait(false);
         await capabilitiesKnown.Task.WaitAsync(FirstVolumeWait, cancellationToken)
             .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        Apps = await ReadAppsAsync().ConfigureAwait(false);
+        await ReadAppsAsync(cancellationToken).ConfigureAwait(false);
+        if (channel.Connection.IsFaulted) throw new ProtocolException("The connection closed while the session was opening.");
     }
 
-    private async Task<IReadOnlyDictionary<string, string>> ReadAppsAsync()
+    public async Task ReadAppsAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await api.AppListAsync().ConfigureAwait(false);
+            Apps = await api.AppListAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (ProtocolException) when (!channel.Connection.IsFaulted)
+        catch (ProtocolException)
         {
-            return new Dictionary<string, string>();
+            return;
         }
     }
 
@@ -135,8 +137,17 @@ internal sealed class CompanionLink : ICompanionLink, ICompanionProtocolListener
 
     public async Task PressAsync(HidCommand key, TimeSpan hold, CancellationToken cancellationToken)
     {
-        await api.SendHidCommandAsync(down: true, key).WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (hold > TimeSpan.Zero) await Task.Delay(hold, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            await api.SendHidCommandAsync(down: true, key).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (hold > TimeSpan.Zero) await Task.Delay(hold, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        catch
+        {
+            await api.SendHidCommandAsync(down: false, key).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+
         await api.SendHidCommandAsync(down: false, key).ConfigureAwait(false);
     }
 

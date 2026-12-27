@@ -14,6 +14,10 @@ internal sealed class FakeCompanion : ICompanionLink
 
     public Exception? Failure { get; set; }
 
+    public TaskCompletionSource? Stuck { get; set; }
+
+    public int AppReads { get; private set; }
+
     public Task Closed => closed.Task;
 
     public bool Disposed { get; private set; }
@@ -30,6 +34,18 @@ internal sealed class FakeCompanion : ICompanionLink
 
     public void Close() => closed.TrySetResult();
 
+    public Task ReadAppsAsync(CancellationToken cancellationToken)
+    {
+        AppReads++;
+        return Task.CompletedTask;
+    }
+
+    private async Task StuckAsync(TaskCompletionSource reached, CancellationToken cancellationToken)
+    {
+        reached.TrySetResult();
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+
     private Task Record(string what)
     {
         if (Failure is not null) return Task.FromException(Failure);
@@ -38,7 +54,7 @@ internal sealed class FakeCompanion : ICompanionLink
     }
 
     public Task PressAsync(HidCommand key, TimeSpan hold, CancellationToken cancellationToken) =>
-        Record(hold > TimeSpan.Zero ? $"hold {key}" : $"press {key}");
+        Stuck is { } reached ? StuckAsync(reached, cancellationToken) : Record(hold > TimeSpan.Zero ? $"hold {key}" : $"press {key}");
 
     public Task ReleaseAsync(HidCommand key, CancellationToken cancellationToken) => Record($"release {key}");
 

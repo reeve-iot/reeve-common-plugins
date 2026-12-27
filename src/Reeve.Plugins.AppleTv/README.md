@@ -29,7 +29,7 @@ Wake the Apple TV and enter its address. It shows a PIN on its screen, which pai
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `host` | Text | yes | | The IPv4 address or name of the Apple TV. Give it a fixed one in the router |
+| `host` | Text | yes | | The IPv4 address or name of the Apple TV. Give it a fixed one in the router. Loopback, multicast, broadcast and unspecified addresses are refused |
 | `nowPlaying` | Boolean | no | `true` | Pairs AirPlay as well. Without it Reeve does not see what is playing |
 | `companionPort` | Integer | no | | Empty: the plugin asks the Apple TV over mDNS on every connection, because the port can change. Set it only when UDP port 5353 of the Apple TV cannot be reached |
 | `airPlayPort` | Integer | no | `7000` | |
@@ -37,6 +37,12 @@ Wake the Apple TV and enter its address. It shows a PIN on its screen, which pai
 Pairing fills in the rest: `deviceId`, `name`, and the secrets `companionCredentials` and `airPlayCredentials`.
 
 A PIN that starts with 0 does not work with the library. The setup says so, and the Apple TV shows a new one.
+
+Enter the PIN within ten minutes; after that the plugin closes the pairing and the setup starts again.
+
+The first PIN finishes the pairing of the remote control on the Apple TV at once. When you close the setup after it, or
+AirPlay then fails, an entry named Reeve stays on the Apple TV although Reeve did not keep the pairing, and every
+further pairing adds another. Remove it on the Apple TV under Settings, Remotes and Devices.
 
 Editing the instance pairs the Apple TV again. Do that when it does not accept Reeve any more, or to add or drop Now
 playing.
@@ -52,7 +58,7 @@ None. The plugin opens its own TCP and UDP sockets, which need no permission.
 | `mediaplayer.isOn` | Off sends Sleep, on sends Wake. An Apple TV that sleeps reads as off |
 | `mediaplayer.state` | `off`, `idle`, `playing`, `paused`, `buffering`; without Now playing only `on` and `off` |
 | `mediaplayer.command` | `play`, `pause`, `stop`, `next`, `previous`; without Now playing no `stop` |
-| `mediaplayer.source` | The installed apps by name. Selecting one opens it; it reads as the app that plays, not the one on the screen |
+| `mediaplayer.source` | The installed apps by name, read when the plugin connects and on a resync. Selecting one opens it; it reads as the app that plays, not the one on the screen |
 | `mediaplayer.volume` | 0 to 100. Offered once the Apple TV can set a volume itself, which it cannot over HDMI-CEC or infrared |
 | `mediaplayer.mediaTitle`, `mediaplayer.mediaArtist` | With Now playing |
 | `mediaplayer.position`, `mediaplayer.duration` | With Now playing, in seconds. Writing the position seeks |
@@ -86,12 +92,17 @@ Settings, Remotes and Devices, and under AirPlay and HomeKit.
 | What you see | What to do |
 |---|---|
 | "answers mDNS queries on UDP port 5353" | Check the address and wake the Apple TV. When it is in another network, let UDP port 5353 through or set `companionPort` |
-| Setup: "does not start the pairing" | After several wrong PINs the Apple TV refuses for a while. Wait a few minutes |
+| Setup: "refuses to start the pairing" | After several wrong PINs the Apple TV refuses for a while. Wait a few minutes |
+| Setup: "accepts connections … but does not answer the pairing" | Check the address and `companionPort`, and wake or restart the Apple TV |
 | Setup: "does not start the AirPlay pairing" | Switch AirPlay on in the settings of the Apple TV, or finish without Now playing |
-| The problem `PAIRING_REFUSED` | The Apple TV was reset or Reeve was removed on it. Edit the instance to pair again. The plugin keeps trying, at most every few minutes |
+| "is not the Apple TV this instance is paired with" | Another device has the address now, or the Apple TV was reset. Give the Apple TV its address back in the router, or edit the instance, enter the new address and pair again |
+| The problem `PAIRING_REFUSED` | Reeve was removed on the Apple TV. Edit the instance to pair again. The plugin keeps trying, at most every few minutes |
 | The device is offline | The health message says why. The plugin tries again after 15 seconds and then less often, up to every five minutes; a resync tries at once |
 | No volume | The Apple TV leaves the volume to the TV or receiver. The keys `volumeUp` and `volumeDown` may still work |
 | "nothing that plays takes it now" | The app that plays does not take this command |
+| "refused the command" with a name such as `SkipAdProhibited` | The reason the Apple TV gave |
+| "It may have been carried out" | The Apple TV did not confirm the command, or a stop or a cancelled call cut it off. Look at the Apple TV before you repeat it |
+| A new app is missing in the sources | Resync the device |
 
 ## More
 

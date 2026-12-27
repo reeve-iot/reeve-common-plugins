@@ -34,6 +34,8 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     private volatile string? problem;
     private volatile string? refusal;
     private volatile bool following;
+    private IPluginConnectionLease? lease;
+    private int resyncs;
     private volatile TaskCompletionSource wake = NewSignal();
     private bool volumeSeen;
     private int disposed;
@@ -52,6 +54,7 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         this.host = host;
         logger = host.Logger;
         ownership = host.TryGet<IPluginConnectionOwnership>();
+        following = ownership is not null;
         _ = AppleTvSettings.TryParse(config, out settings, out configurationError);
     }
 
@@ -74,11 +77,11 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     private async Task RunAsync(AppleTvSettings device, CancellationToken ct)
     {
         var delay = FirstReconnectDelay;
-        while (!ct.IsCancellationRequested)
+        try
         {
-            try
+            while (!ct.IsCancellationRequested)
             {
-                var outcome = await HoldAsync(device, ct).ConfigureAwait(false);
+                var outcome = await AttemptAsync(device, ct).ConfigureAwait(false);
                 var wait = outcome switch
                 {
                     HoldOutcome.NoLease => LeaseRetryInterval,
@@ -86,17 +89,15 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
                     _ => ReconnectDelay,
                 };
                 delay = outcome is HoldOutcome.Failed ? Min(delay * 2, LongestReconnectDelay) : FirstReconnectDelay;
-                await PauseAsync(Jittered(wait), ct).ConfigureAwait(false);
+                await WaitForNextAttemptAsync(Jittered(wait), ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                LogUnexpected(logger, ex, instanceId);
-                await PauseAsync(Jittered(LongestReconnectDelay), ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            await ReleaseLeaseAsync().ConfigureAwait(false);
         }
     }
 
@@ -106,36 +107,101 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
 
     private static TimeSpan Jittered(TimeSpan delay) => delay + (delay * (Random.Shared.NextDouble() / 2));
 
-    private async Task PauseAsync(TimeSpan delay, CancellationToken ct)
+    private async Task<bool> PauseAsync(TimeSpan delay, CancellationToken ct)
     {
         var signal = wake;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         await Task.WhenAny(Task.Delay(delay, Clock, limit.Token), signal.Task).ConfigureAwait(false);
         await limit.CancelAsync().ConfigureAwait(false);
-        ct.ThrowIfCancellationRequested();
-        if (signal.Task.IsCompleted) Interlocked.CompareExchange(ref wake, NewSignal(), signal);
+        if (!signal.Task.IsCompleted) return false;
+        Interlocked.CompareExchange(ref wake, NewSignal(), signal);
+        return true;
+    }
+
+    private async Task WaitForNextAttemptAsync(TimeSpan delay, CancellationToken ct)
+    {
+        var end = Clock.GetUtcNow() + delay;
+        while (end - Clock.GetUtcNow() is { Ticks: > 0 } left)
+        {
+            bool woken;
+            using (var held = Held(ct))
+                woken = await PauseAsync(lease is null ? left : Min(left, ProbeInterval), held.Token).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (woken) return;
+            if (await StillOwnedAsync(ct).ConfigureAwait(false)) continue;
+
+            LogLeaseLost(logger, instanceId);
+            await ReleaseLeaseAsync().ConfigureAwait(false);
+            end = Clock.GetUtcNow() + Jittered(LeaseRetryInterval);
+        }
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private void Signal() => wake.TrySetResult();
 
-    private async Task<HoldOutcome> HoldAsync(AppleTvSettings device, CancellationToken ct)
+    private CancellationTokenSource Held(CancellationToken ct) =>
+        CancellationTokenSource.CreateLinkedTokenSource(ct, lease?.Lost ?? CancellationToken.None);
+
+    private async Task<bool> AcquireLeaseAsync(AppleTvSettings device, CancellationToken ct)
     {
-        var lease = ownership is null ? null : await ownership.TryAcquireAsync(device.DeviceId, ct).ConfigureAwait(false);
-        following = ownership is not null && lease is null;
-        if (following) return HoldOutcome.NoLease;
+        if (ownership is null || lease is not null) return true;
         try
         {
-            return await ConnectAndServeAsync(device, lease, ct).ConfigureAwait(false);
+            lease = await ownership.TryAcquireAsync(device.DeviceId, ct).ConfigureAwait(false);
         }
-        finally
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            if (lease is not null) await lease.DisposeAsync().ConfigureAwait(false);
+            LogLeaseNotAcquired(logger, ex, instanceId);
+        }
+
+        if (lease is null) return false;
+        problem = null;
+        refusal = null;
+        following = false;
+        return true;
+    }
+
+    private async Task ReleaseLeaseAsync()
+    {
+        if (lease is not { } held) return;
+        following = true;
+        lease = null;
+        try
+        {
+            await held.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogLeaseNotReleased(logger, ex, instanceId);
         }
     }
 
-    private async Task<HoldOutcome> ConnectAndServeAsync(AppleTvSettings device, IPluginConnectionLease? lease, CancellationToken ct)
+    private async Task<HoldOutcome> AttemptAsync(AppleTvSettings device, CancellationToken ct)
+    {
+        if (!await AcquireLeaseAsync(device, ct).ConfigureAwait(false)) return HoldOutcome.NoLease;
+        using var held = Held(ct);
+        try
+        {
+            return await ConnectAndServeAsync(device, held.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is LeaseLostException || (ex is OperationCanceledException && held.IsCancellationRequested))
+        {
+            ct.ThrowIfCancellationRequested();
+            LogLeaseLost(logger, instanceId);
+            await ReleaseLeaseAsync().ConfigureAwait(false);
+            return HoldOutcome.NoLease;
+        }
+        catch (Exception ex)
+        {
+            LogUnexpected(logger, ex, instanceId);
+            await ReportLostAsync(device, $"Reporting the Apple TV to Reeve failed ({ex.GetType().Name}). The log has the reason.", ct)
+                .ConfigureAwait(false);
+            return HoldOutcome.Failed;
+        }
+    }
+
+    private async Task<HoldOutcome> ConnectAndServeAsync(AppleTvSettings device, CancellationToken ct)
     {
         AppleTvSession opened;
         try
@@ -144,23 +210,25 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         }
         catch (AppleTvPairingRefusedException ex)
         {
+            await EnsureStillOwnedAsync(ct).ConfigureAwait(false);
             await ReportRefusedAsync(device, ex.Message, ct).ConfigureAwait(false);
             return HoldOutcome.Failed;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            LogNotConnected(logger, ex, instanceId, device.Host);
+            await EnsureStillOwnedAsync(ct).ConfigureAwait(false);
             await ReportLostAsync(device, ex is AppleTvUnreachableException ? ex.Message : $"Connecting to the Apple TV failed ({ex.GetType().Name}).", ct)
                 .ConfigureAwait(false);
-            LogNotConnected(logger, ex, instanceId, device.Host);
             return HoldOutcome.Failed;
         }
 
-        var lostLease = false;
         await using (opened.ConfigureAwait(false))
         {
             try
             {
-                lostLease = await ServeAsync(device, opened, lease, ct).ConfigureAwait(false);
+                await EnsureStillOwnedAsync(ct).ConfigureAwait(false);
+                await ServeAsync(device, opened, ct).ConfigureAwait(false);
             }
             finally
             {
@@ -169,19 +237,13 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
             }
         }
 
-        if (lostLease)
-        {
-            following = true;
-            LogLeaseLost(logger, instanceId);
-            return HoldOutcome.NoLease;
-        }
-
-        await ReportLostAsync(device, $"The Apple TV at {device.Host} closed the connection.", ct).ConfigureAwait(false);
+        await EnsureStillOwnedAsync(ct).ConfigureAwait(false);
         LogConnectionLost(logger, instanceId, device.Host);
+        await ReportLostAsync(device, $"The Apple TV at {device.Host} closed the connection.", ct).ConfigureAwait(false);
         return HoldOutcome.Ended;
     }
 
-    private async Task<bool> ServeAsync(AppleTvSettings device, AppleTvSession opened, IPluginConnectionLease? lease, CancellationToken ct)
+    private async Task ServeAsync(AppleTvSettings device, AppleTvSession opened, CancellationToken ct)
     {
         opened.Companion.Changed += Signal;
         if (opened.NowPlaying is { } nowPlaying) nowPlaying.Changed += Signal;
@@ -196,14 +258,13 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         var nextProbe = Clock.GetUtcNow() + ProbeInterval;
         while (!opened.Closed.IsCompleted)
         {
+            if (Interlocked.Exchange(ref resyncs, 0) > 0) await opened.Companion.ReadAppsAsync(ct).ConfigureAwait(false);
             declared = await PublishAsync(device, opened, declared, ct).ConfigureAwait(false);
             await WaitForNewsAsync(opened, nextProbe - Clock.GetUtcNow(), ct).ConfigureAwait(false);
             if (Clock.GetUtcNow() < nextProbe) continue;
-            if (lease is not null && !await StillOwnedAsync(lease, ct).ConfigureAwait(false)) return true;
+            await EnsureStillOwnedAsync(ct).ConfigureAwait(false);
             nextProbe = Clock.GetUtcNow() + ProbeInterval;
         }
-
-        return false;
     }
 
     private void Unsubscribe(AppleTvSession opened)
@@ -219,12 +280,21 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         var pause = PauseAsync(limit > TimeSpan.Zero ? limit : TimeSpan.Zero, ended.Token);
         await Task.WhenAny(pause, opened.Closed).ConfigureAwait(false);
         await ended.CancelAsync().ConfigureAwait(false);
-        await pause.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await pause.ConfigureAwait(false);
         ct.ThrowIfCancellationRequested();
     }
 
-    private async Task<bool> StillOwnedAsync(IPluginConnectionLease lease, CancellationToken ct)
+    private sealed class LeaseLostException : Exception;
+
+    private async Task EnsureStillOwnedAsync(CancellationToken ct)
     {
+        if (!await StillOwnedAsync(ct).ConfigureAwait(false)) throw new LeaseLostException();
+    }
+
+    private async Task<bool> StillOwnedAsync(CancellationToken ct)
+    {
+        if (lease is null) return true;
+        if (lease.Lost.IsCancellationRequested) return false;
         try
         {
             return await lease.IsStillOwnedAsync(ct).ConfigureAwait(false);
@@ -255,24 +325,32 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     private async Task ReportLostAsync(AppleTvSettings device, string reason, CancellationToken ct)
     {
         problem = reason;
-        await host.DeviceEvents.DeviceAvailabilityChangedAsync(device.DeviceId, false, ct).ConfigureAwait(false);
+        try
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(device.DeviceId, false, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogNotReportedOffline(logger, ex, instanceId);
+        }
     }
 
     private async Task ReportRefusedAsync(AppleTvSettings device, string reason, CancellationToken ct)
     {
         await ReportLostAsync(device, reason, ct).ConfigureAwait(false);
         if (refusal is not null) return;
-        refusal = reason;
-        LogRefused(logger, instanceId, reason);
         await host.IssueRegistry.RaiseIssueAsync(
             PairingRefusedIssue, IssueSeverity.Error, reason,
             fixHint: "Edit the instance to pair the Apple TV again. You need to see its screen.", cancellationToken: ct).ConfigureAwait(false);
+        refusal = reason;
+        LogRefused(logger, instanceId, reason);
     }
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {
         if (!following)
         {
+            Interlocked.Increment(ref resyncs);
             Signal();
             return;
         }
@@ -327,28 +405,33 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         try
         {
             await commandGate.WaitAsync(linked.Token).ConfigureAwait(false);
-            try
-            {
-                var open = session ?? throw new InvalidOperationException(
-                    $"The Apple TV at {settings!.Host} is not connected, so the command was not sent. {problem}".TrimEnd());
-                await run(open, linked.Token).ConfigureAwait(false);
-            }
-            finally
-            {
-                commandGate.Release();
-            }
         }
-        catch (OperationCanceledException) when (stopping.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException("The Apple TV plugin was stopped, so the command may not have been finished.");
+            throw new InvalidOperationException("The Apple TV plugin was stopped, so the command was not sent.");
+        }
+
+        try
+        {
+            var open = session ?? throw new InvalidOperationException(
+                $"The Apple TV at {settings!.Host} is not connected, so the command was not sent. {problem}".TrimEnd());
+            await run(open, linked.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsRejection(ex))
         {
             throw new InvalidOperationException($"The Apple TV refused the command: {ex.Message}", ex);
         }
+        catch (OperationCanceledException ex)
+        {
+            throw new TimeoutException("The command was cut off before the Apple TV confirmed it. It may have been carried out.", ex);
+        }
         catch (Exception ex) when (ex is CompanionProtocolException or MrpProtocolException or IOException or ObjectDisposedException)
         {
             throw new TimeoutException($"The Apple TV did not confirm the command. It may have been carried out. {ex.Message}", ex);
+        }
+        finally
+        {
+            commandGate.Release();
         }
     }
 
@@ -371,7 +454,7 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         if (session is not null) return new PluginHealthReport(PluginHealthStatus.Healthy, "The Apple TV is connected.", now);
         if (following)
             return new PluginHealthReport(PluginHealthStatus.Healthy, "Another replica holds the connection to the Apple TV, or none does yet.", now);
-        if (refusal is not null) return new PluginHealthReport(PluginHealthStatus.Unhealthy, refusal, now);
+        if (refusal is not null) return new PluginHealthReport(PluginHealthStatus.Unhealthy, problem ?? refusal, now);
         return problem is null
             ? new PluginHealthReport(PluginHealthStatus.Unknown, "Connecting to the Apple TV.", now)
             : new PluginHealthReport(PluginHealthStatus.Degraded, problem, now);
@@ -423,8 +506,17 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] {Reason}")]
     private static partial void LogRefused(ILogger logger, Guid id, string reason);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "[apple-tv:{Id}] the connection loop failed; trying again later.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "[apple-tv:{Id}] reporting the Apple TV to Reeve failed; connecting again later.")]
     private static partial void LogUnexpected(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] reporting the Apple TV offline failed; the next attempt reports it again.")]
+    private static partial void LogNotReportedOffline(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] asking for the connection lease failed; asking again as a follower.")]
+    private static partial void LogLeaseNotAcquired(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] releasing the connection lease failed; it expires by itself.")]
+    private static partial void LogLeaseNotReleased(ILogger logger, Exception exception, Guid id);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] the lease probe failed; treating the lease as lost.")]
     private static partial void LogLeaseProbeFailed(ILogger logger, Exception exception, Guid id);

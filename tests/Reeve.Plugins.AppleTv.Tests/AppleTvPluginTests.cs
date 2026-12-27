@@ -47,6 +47,11 @@ public sealed class AppleTvPluginTests
     [InlineData("host", "two words", "address")]
     [InlineData("host", "192.0.2.020", "ambiguous")]
     [InlineData("host", "2001:db8::1", "IPv4")]
+    [InlineData("host", "224.0.0.251", "multicast")]
+    [InlineData("host", "255.255.255.255", "broadcast")]
+    [InlineData("host", "0.0.0.0", "unspecified")]
+    [InlineData("host", "127.0.0.1", "loopback")]
+    [InlineData("host", "localhost", "loopback")]
     [InlineData("companionPort", "70000", "Companion port")]
     [InlineData("airPlayPort", "x", "AirPlay port")]
     [InlineData("deviceId", "", "identifier")]
@@ -387,6 +392,196 @@ public sealed class AppleTvPluginTests
         shared.IsHeld(DeviceId).Should().BeFalse();
         companion.Disposed.Should().BeTrue();
         host.Online.Should().BeTrue();
+    }
+
+    private static AppleTvPlugin Patient(ObservedHost host, IAppleTvConnector connector) => new(Guid.NewGuid(), Config(), host)
+    {
+        Connector = connector,
+        ProbeInterval = TimeSpan.FromHours(1),
+        LeaseRetryInterval = TimeSpan.FromHours(1),
+        ReconnectDelay = TimeSpan.FromHours(1),
+        FirstReconnectDelay = TimeSpan.FromHours(1),
+    };
+
+    [Fact]
+    public async Task The_holder_keeps_the_lease_between_attempts_and_the_other_replica_stays_a_healthy_follower()
+    {
+        var shared = new SharedOwnership();
+        using var firstHost = new ObservedHost();
+        using var secondHost = new ObservedHost();
+        var firstOwnership = shared.ForReplica();
+        var secondOwnership = shared.ForReplica();
+        var secondConnector = new FakeConnector(() => new AppleTvSession(new FakeCompanion(), null));
+        await using var first = Patient(firstHost.With<IPluginConnectionOwnership>(firstOwnership),
+            new FakeConnector(() => throw new AppleTvUnreachableException("It does not answer.")));
+        await using var second = Patient(secondHost.With<IPluginConnectionOwnership>(secondOwnership), secondConnector);
+        (firstOwnership.Plugin, secondOwnership.Plugin) = (first, second);
+        await first.StartAsync(CancellationToken.None);
+        await firstHost.OnlineAsync(false);
+        await second.StartAsync(CancellationToken.None);
+
+        var act = () => second.SendDeviceCommandAsync(DeviceId, Commands.Power(true), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*answered*failure*");
+        shared.HolderCalls.Should().Be(1);
+        shared.IsHeld(DeviceId).Should().BeTrue();
+        first.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        second.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        secondConnector.Attempts.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_lease_lost_with_or_without_a_connection_makes_a_healthy_follower_at_once(bool connected)
+    {
+        var shared = new SharedOwnership();
+        using var host = new ObservedHost();
+        await using var plugin = Patient(host.With<IPluginConnectionOwnership>(shared.ForReplica()), new FakeConnector(() => connected
+            ? new AppleTvSession(new FakeCompanion(), null)
+            : throw new AppleTvUnreachableException("It does not answer.")));
+        await plugin.StartAsync(CancellationToken.None);
+        await host.OnlineAsync(connected);
+
+        shared.Fence(DeviceId);
+        await FollowingAsync(plugin);
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        host.Recorded.AvailabilityChanges.Should().ContainSingle();
+    }
+
+    private sealed class HangingConnector : IAppleTvConnector
+    {
+        public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<AppleTvSession> ConnectAsync(AppleTvSettings settings, CancellationToken cancellationToken)
+        {
+            Reached.TrySetResult();
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            finally
+            {
+                Cancelled.TrySetResult();
+            }
+
+            throw new InvalidOperationException();
+        }
+    }
+
+    [Fact]
+    public async Task A_lease_lost_while_connecting_ends_the_attempt_without_reporting_the_device_offline()
+    {
+        var shared = new SharedOwnership();
+        using var host = new ObservedHost();
+        var connector = new HangingConnector();
+        await using var plugin = Patient(host.With<IPluginConnectionOwnership>(shared.ForReplica()), connector);
+        await plugin.StartAsync(CancellationToken.None);
+        await connector.Reached.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        shared.Fence(DeviceId);
+        await connector.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await FollowingAsync(plugin);
+
+        host.Recorded.AvailabilityChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_failed_request_for_the_lease_is_repeated_like_a_refused_one()
+    {
+        var shared = new SharedOwnership { AcquireFailure = new InvalidOperationException("no database") };
+        using var host = new ObservedHost();
+        await using var plugin = new AppleTvPlugin(Guid.NewGuid(), Config(), host.With<IPluginConnectionOwnership>(shared.ForReplica()))
+        {
+            Connector = new FakeConnector(() => new AppleTvSession(new FakeCompanion(), null)),
+            LeaseRetryInterval = TimeSpan.FromMilliseconds(1),
+            FirstReconnectDelay = TimeSpan.FromHours(1),
+            LongestReconnectDelay = TimeSpan.FromHours(1),
+        };
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        await host.OnlineAsync(true);
+    }
+
+    [Fact]
+    public async Task A_state_Reeve_does_not_take_marks_the_device_offline_and_connects_again()
+    {
+        using var host = new ObservedHost { NextStateFailure = new InvalidOperationException("no database") };
+        await using var plugin = new AppleTvPlugin(Guid.NewGuid(), Config(), host)
+        {
+            Connector = new FakeConnector(() => new AppleTvSession(new FakeCompanion(), null)),
+            FirstReconnectDelay = TimeSpan.FromMilliseconds(1),
+            LongestReconnectDelay = TimeSpan.FromHours(1),
+        };
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        await host.StateAsync(_ => true, "a state");
+        host.Recorded.AvailabilityChanges.Select(a => a.Online).Should().Equal(true, false, true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_cut_off_by_a_stop_may_have_run_and_one_still_waiting_did_not(bool forwarded)
+    {
+        var shared = new SharedOwnership();
+        using var firstHost = new ObservedHost();
+        using var secondHost = new ObservedHost();
+        var ownership = shared.ForReplica();
+        var companion = new FakeCompanion { Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var holder = Patient(firstHost.With<IPluginConnectionOwnership>(ownership),
+            new FakeConnector(() => new AppleTvSession(companion, null)));
+        await using var follower = Patient(secondHost.With<IPluginConnectionOwnership>(shared.ForReplica()),
+            new FakeConnector(() => throw new InvalidOperationException()));
+        ownership.Plugin = holder;
+        await holder.StartAsync(CancellationToken.None);
+        await firstHost.OnlineAsync(true);
+        await follower.StartAsync(CancellationToken.None);
+        var target = forwarded ? follower : holder;
+        var running = target.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"up"}""", CancellationToken.None);
+        await companion.Stuck.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        var waiting = holder.SendDeviceCommandAsync(DeviceId, Commands.Power(true), CancellationToken.None);
+
+        await holder.StopAsync(CancellationToken.None);
+
+        await running.Awaiting(r => r).Should().ThrowAsync<TimeoutException>().WithMessage("*may have been*");
+        await waiting.Awaiting(w => w).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
+    }
+
+    [Fact]
+    public async Task A_command_its_caller_gives_up_on_may_have_run()
+    {
+        using var host = new ObservedHost();
+        var companion = new FakeCompanion { Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        await using var plugin = await StartedAsync(host, companion, null);
+        using var caller = new CancellationTokenSource();
+        var running = plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"up"}""", caller.Token);
+        await companion.Stuck.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        await caller.CancelAsync();
+
+        await running.Awaiting(r => r).Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
+    }
+
+    [Fact]
+    public async Task A_resync_reads_the_apps_again()
+    {
+        using var host = new ObservedHost();
+        var companion = new FakeCompanion();
+        await using var plugin = Patient(host, new FakeConnector(() => new AppleTvSession(companion, null)));
+        await plugin.StartAsync(CancellationToken.None);
+        await host.StateAsync(_ => true, "a first state");
+        companion.Apps = new Dictionary<string, string> { ["com.apple.TVMusic"] = "Music" };
+
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await host.Signal.UntilAsync(() => host.Recorded.CapabilityChanges.Count == 2, "the new apps");
+        companion.AppReads.Should().Be(1);
     }
 
     private static async Task FollowingAsync(AppleTvPlugin plugin)

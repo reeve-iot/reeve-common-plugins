@@ -31,12 +31,29 @@ internal sealed record AppleTvSettings(
         if (IPAddress.TryParse(value, out var address))
         {
             if (address.AddressFamily is not System.Net.Sockets.AddressFamily.InterNetwork) return wrong;
-            return address.ToString() == value ? null : ambiguous;
+            return address.ToString() == value ? UnusableAddress(address) : ambiguous;
         }
 
         if (value.Split('.').All(part => part.Length > 0 && char.IsAsciiDigit(part[0]))) return ambiguous;
+        if (string.Equals(value, "localhost", StringComparison.OrdinalIgnoreCase)) return Unusable(value, "a loopback address");
         return Uri.CheckHostName(value) is UriHostNameType.Dns ? null : wrong;
     }
+
+    private static string? UnusableAddress(IPAddress address)
+    {
+        var kind = address.GetAddressBytes()[0] switch
+        {
+            0 => "an unspecified address",
+            127 => "a loopback address",
+            >= 224 and < 240 => "a multicast address",
+            >= 240 => "a broadcast or reserved address",
+            _ => null,
+        };
+        return kind is null ? null : Unusable(address.ToString(), kind);
+    }
+
+    private static string Unusable(string address, string kind) =>
+        $"The address {address} is {kind}, which no Apple TV has. Enter the address of the Apple TV itself.";
 
     public static bool TryParsePort(string? value, out int? port)
     {

@@ -11,6 +11,7 @@ using Org.BouncyCastle.Crypto.Agreement;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Crypto.Signers;
 using Org.BouncyCastle.Security;
+using Reeve.Plugins.AppleTv.Support;
 
 namespace Reeve.Plugins.AppleTv.Tests;
 
@@ -45,6 +46,10 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
 
     public string? RefusedCommand { get; init; }
 
+    public string? UnansweredCommand { get; init; }
+
+    public bool AnswersPairing { get; init; } = true;
+
     public bool ListsApps { get; init; } = true;
 
     public long Capabilities { get; init; } = (long)MediaControlCapabilities.Volume;
@@ -55,6 +60,10 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
     {
         get { lock (received) return [.. received]; }
     }
+
+    private readonly Signal arrived = new();
+
+    public Task UntilReceivedAsync(int count) => arrived.UntilAsync(() => Received.Count >= count, $"{count} received commands");
 
     private async Task ServeAsync()
     {
@@ -74,7 +83,8 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
 
     private void Answer(FrameType type, Dictionary<object, object?> message)
     {
-        if (type is FrameType.PS_Start or FrameType.PS_Next) Pair(Tlv8.ReadTlv((byte[])message["_pd"]!));
+        if (type is FrameType.PS_Start && !AnswersPairing) Drop();
+        else if (type is FrameType.PS_Start or FrameType.PS_Next) Pair(Tlv8.ReadTlv((byte[])message["_pd"]!));
         else if (type is FrameType.PV_Start or FrameType.PV_Next) Verify(Tlv8.ReadTlv((byte[])message["_pd"]!));
         else Serve((string)message["_i"]!, message);
     }
@@ -106,12 +116,17 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
             return;
         }
 
-        var peer = request[(int)TlvValue.PublicKey];
+        (var publicKey, var encrypted, shared) = ProveIdentity(request[(int)TlvValue.PublicKey], identity);
+        SendTlv(FrameType.PV_Next, (TlvValue.SeqNo, [2]), (TlvValue.PublicKey, publicKey), (TlvValue.EncryptedData, encrypted));
+    }
+
+    public static (byte[] PublicKey, byte[] Encrypted, byte[] Shared) ProveIdentity(byte[] peer, Ed25519PrivateKeyParameters identity)
+    {
         var ephemeral = new X25519PrivateKeyParameters(Entropy);
         var publicKey = ephemeral.GeneratePublicKey().GetEncoded();
         var agreement = new X25519Agreement();
         agreement.Init(ephemeral);
-        shared = new byte[agreement.AgreementSize];
+        var shared = new byte[agreement.AgreementSize];
         agreement.CalculateAgreement(new X25519PublicKeyParameters(peer, 0), shared, 0);
 
         var signer = new Ed25519Signer();
@@ -119,8 +134,7 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
         signer.BlockUpdate([.. publicKey, .. Identifier, .. peer], 0, publicKey.Length + Identifier.Length + peer.Length);
         var proof = Tlv8.WriteTlv([new((int)TlvValue.Identifier, Identifier), new((int)TlvValue.Signature, signer.GenerateSignature())]);
         var key = SrpAuthHandler.HkdfExpand("Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info", shared);
-        SendTlv(FrameType.PV_Next, (TlvValue.SeqNo, [2]), (TlvValue.PublicKey, publicKey),
-            (TlvValue.EncryptedData, new Chacha20Cipher8ByteNonce(key, key).Encrypt(proof, Encoding.UTF8.GetBytes("PV-Msg02"))));
+        return (publicKey, new Chacha20Cipher8ByteNonce(key, key).Encrypt(proof, Encoding.UTF8.GetBytes("PV-Msg02")), shared);
     }
 
     private void Serve(string name, Dictionary<object, object?> message)
@@ -135,8 +149,10 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
         if (name is "_hidC" or "_launchApp" or "_mcc")
         {
             lock (received) received.Add($"{name} {string.Join(' ', content.Select(c => $"{c.Key}={Plain(c.Value)}"))}");
+            arrived.Raise();
         }
 
+        if (name == UnansweredCommand) return;
         var answer = new Dictionary<string, object?> { ["_i"] = name, ["_x"] = message["_x"], ["_t"] = 3 };
         if (name == RefusedCommand || (name == "FetchLaunchableApplicationsEvent" && !ListsApps)) answer["_em"] = "No request handler";
         else answer["_c"] = ContentOf(name);

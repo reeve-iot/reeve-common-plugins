@@ -4,6 +4,8 @@ using System.Text;
 using AppleTvControlLibrary.Auth;
 using AppleTvControlLibrary.Tlv8;
 using AwesomeAssertions;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Security;
 using Reeve.Plugins.AppleTv.Links;
 using Reeve.Plugins.AppleTv.Pairing;
 using Xunit;
@@ -18,15 +20,20 @@ public sealed class AirPlayTests
         private readonly Task serving;
 
         public LoopbackHttp(params (int Code, byte[] Body)[] answers)
+            : this([.. answers.Select(a => (Func<byte[], (int, byte[])>)(_ => a))])
+        {
+        }
+
+        public LoopbackHttp(params Func<byte[], (int Code, byte[] Body)>[] answers)
         {
             listener.Start();
             serving = Task.Run(async () =>
             {
                 using var client = await listener.AcceptTcpClientAsync();
                 var stream = client.GetStream();
-                foreach (var (code, body) in answers)
+                foreach (var answer in answers)
                 {
-                    await ReadRequestAsync(stream);
+                    var (code, body) = answer(await ReadRequestAsync(stream));
                     await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes($"HTTP/1.1 {code} Answer\r\nContent-Length: {body.Length}\r\n\r\n"), .. body]);
                 }
 
@@ -36,7 +43,7 @@ public sealed class AirPlayTests
 
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
-        private static async Task ReadRequestAsync(NetworkStream stream)
+        private static async Task<byte[]> ReadRequestAsync(NetworkStream stream)
         {
             var text = new StringBuilder();
             var one = new byte[1];
@@ -47,7 +54,9 @@ public sealed class AirPlayTests
             }
 
             var length = text.ToString().Split("\r\n").FirstOrDefault(l => l.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
-            await stream.ReadExactlyAsync(new byte[length is null ? 0 : int.Parse(length.Split(':')[1])]);
+            var body = new byte[length is null ? 0 : int.Parse(length.Split(':')[1])];
+            await stream.ReadExactlyAsync(body);
+            return body;
         }
 
         public async ValueTask DisposeAsync()
@@ -88,6 +97,37 @@ public sealed class AirPlayTests
 
         await start.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*does not start the AirPlay pairing*");
         await finish.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*did not finish the AirPlay pairing*");
+    }
+
+    [Theory]
+    [InlineData("tv-1")]
+    [InlineData("tv-2")]
+    public async Task Another_device_at_the_address_is_not_a_refused_AirPlay_pairing(string pairedWith)
+    {
+        var random = new SecureRandom();
+        await using var tv = new LoopbackHttp(request =>
+        {
+            var (publicKey, encrypted, _) = LoopbackCompanion.ProveIdentity(
+                Tlv8.ReadTlv(request)[(int)TlvValue.PublicKey], new Ed25519PrivateKeyParameters(random));
+            return (200, Tlv((TlvValue.SeqNo, [2]), (TlvValue.PublicKey, publicKey), (TlvValue.EncryptedData, encrypted)));
+        });
+        var paired = new Ed25519PrivateKeyParameters(random);
+        var credentials = new HapCredentials(
+            paired.GeneratePublicKey().GetEncoded(), paired.GetEncoded(), Encoding.UTF8.GetBytes(pairedWith), [4]);
+
+        var act = () => NowPlayingLink.OpenAsync("127.0.0.1", tv.Port, credentials, TimeSpan.FromSeconds(10), CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*not the Apple TV this instance is paired with*");
+    }
+
+    [Fact]
+    public async Task An_AirPlay_pairing_refused_after_wrong_PINs_says_to_wait()
+    {
+        await using var tv = new LoopbackHttp((200, []), (200, Tlv((TlvValue.SeqNo, [2]), (TlvValue.Error, [3]))));
+
+        var act = () => new AppleTvPairer().StartAirPlayAsync("127.0.0.1", tv.Port, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*After several wrong PINs*");
     }
 
     [Theory]
