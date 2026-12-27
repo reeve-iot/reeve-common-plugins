@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "denonavr",
+  "displayName": "Denon and Marantz AV receivers",
+  "description": "Control a Denon or Marantz network AV receiver from Reeve: power, volume, source and sound mode, per zone.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.DenonAvr.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true }
+  ],
+  "hosts": [ "config:Host:host" ]
+}
