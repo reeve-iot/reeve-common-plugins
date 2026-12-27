@@ -265,7 +265,7 @@ public sealed class PairedAccessoryTests(PairedAccessoryFixture fixture) : IClas
         await host.WaitForAsync<ValveDevice>("Sprinkler", valve => valve.IsOpen && valve.State == ValveStateTokens.Stopped);
 
         await host.SendAsync("Alarm", DeviceCommand.Single(DeviceType.AlarmControlPanel,
-            DeviceCommandValue.Enum("alarmControlPanel.state", AlarmControlPanelStateTokens.ArmedAway)));
+            DeviceCommandValue.Enum("alarmcontrolpanel.state", AlarmControlPanelStateTokens.ArmedAway)));
         (await Simulator.ValueAsync("Alarm", "alarm", "SecuritySystemTargetState")).GetInt32().Should().Be(1);
         await host.WaitForAsync<AlarmControlPanelDevice>("Alarm", alarm => alarm.State == AlarmControlPanelStateTokens.ArmedAway);
     }
