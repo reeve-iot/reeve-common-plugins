@@ -8,7 +8,7 @@ namespace Reeve.Plugins.HomeKitController.Canonical;
 
 internal sealed class HomeKitSecuritySystem : HomeKitDevice
 {
-    private const string StateKey = "alarmControlPanel.state";
+    private const string StateKey = "alarmcontrolpanel.state";
 
     private static readonly (int Wire, string Token)[] Targets =
     [
