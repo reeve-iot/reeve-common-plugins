@@ -379,7 +379,7 @@ internal sealed partial class DeviceWorker(
         var attempts = due.Select(device => TryKlapAsync(device, withMeters, others.Token)).ToList();
         try
         {
-            await foreach (var finished in Task.WhenEach(attempts).ConfigureAwait(false))
+            await foreach (var finished in Task.WhenEach(attempts).WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 if (await finished.ConfigureAwait(false) is not { Reading: { } reading } success)
                 {

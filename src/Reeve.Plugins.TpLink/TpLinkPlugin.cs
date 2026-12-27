@@ -123,12 +123,12 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
     private async Task EndAsync()
     {
         started = false;
-        if (lifetime is not { } running)
+        if (lifetime is null)
         {
             return;
         }
 
-        await running.CancelAsync().ConfigureAwait(false);
+        await lifetime.CancelAsync().ConfigureAwait(false);
         if (scanLoop is not null)
         {
             await scanLoop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
@@ -136,8 +136,8 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
         await Task.WhenAll(workers.Values.Select(worker => worker.DisposeAsync().AsTask())).ConfigureAwait(false);
         workers.Clear();
+        lifetime.Dispose();
         lifetime = null;
-        running.Dispose();
         http?.Dispose();
         http = null;
     }
