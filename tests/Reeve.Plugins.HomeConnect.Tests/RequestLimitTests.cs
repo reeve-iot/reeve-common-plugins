@@ -88,6 +88,25 @@ public sealed class RequestLimitTests
     }
 
     [Fact]
+    public async Task An_option_is_refused_while_it_is_not_known_which_program_runs()
+    {
+        await using var rig = await ReconnectedWhileReadsAreRefusedAsync();
+        var id = rig.Id("Washer");
+        await rig.Until(() => rig.Latest<ApplianceDevice>(id)!.OperationalState is null, "the old state to go");
+        var option = () => rig.Plugin.SendDeviceCommandAsync(
+            id, "setOption", """{"key":"BSH.Common.Option.Duration","value":600}""", CancellationToken.None);
+        var mode = () => rig.SendAsync(id, DeviceType.Appliance, DeviceCommandValue.OpenEnum("appliance.mode", "wool"));
+
+        await option.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not known which programme is running*Nothing was sent*");
+        await mode.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not known which programme is running*");
+        await rig.ApplianceAfterAsync("Washer", "NOTIFY", ("BSH.Common.Root.ActiveProgram", "LaundryCare.Washer.Program.Cotton"));
+        rig.Simulator.Writes.Should().BeEmpty();
+
+        rig.Plugin.GetHealth().Message.Should().Contain("used up until");
+        await option.Should().ThrowAsync<InvalidOperationException>().WithMessage("*rate limit*", "only the limit stops it now");
+    }
+
+    [Fact]
     public async Task An_event_that_arrives_during_a_read_wins_over_the_older_answer()
     {
         await using var rig = await Rig.StartAsync(["Washer"]);

@@ -16,7 +16,7 @@ internal abstract record ReadJob
     public void Drop() => _obsolete = true;
 }
 
-internal sealed record ListJob(IReadOnlyList<string> Known) : ReadJob;
+internal sealed record ListJob(bool ReadsEverything) : ReadJob;
 
 internal sealed record ApplianceJob(string ApplianceId, ApplianceSnapshot? Known) : ReadJob;
 
@@ -24,7 +24,9 @@ internal sealed record OptionsJob(ApplianceSnapshot Known, string Program) : Rea
 
 internal abstract record ReadResult;
 
-internal sealed record Listed(IReadOnlyList<ApplianceInfo> Appliances, IReadOnlyList<string> Unpaired) : ReadResult;
+internal sealed record Listed(ListJob Job, IReadOnlyList<ApplianceInfo> Appliances, bool IsWhole, DateTimeOffset AskedAt) : ReadResult;
+
+internal sealed record ListUnread : ReadResult;
 
 internal sealed record ApplianceRead(ApplianceJob Job, ApplianceSnapshot Snapshot, DateTimeOffset StartedAt, DateTimeOffset ProgramsAt) : ReadResult;
 
@@ -69,30 +71,31 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         }
     }
 
-    private async Task<Listed> ListAsync(ListJob job, CancellationToken live)
+    private async Task<ReadResult> ListAsync(ListJob job, CancellationToken live)
     {
-        var listed = HomeConnectJson.List(
-                await api.ReadAsync(HomeConnectRoute.Appliances, live).ConfigureAwait(false), "homeappliances")
-            .Select(ApplianceInfo.Read).OfType<ApplianceInfo>().ToList();
-        var unpaired = new List<string>();
-        foreach (var missing in job.Known.Except(listed.Select(info => info.Id), StringComparer.Ordinal))
+        try
         {
-            try
+            var answer = await api.ReadAsync(HomeConnectRoute.Appliances, live).ConfigureAwait(false);
+            if (HomeConnectJson.Member(answer, "homeappliances") is not { ValueKind: JsonValueKind.Array } list)
             {
-                await api.ReadAsync(HomeConnectRoute.Of(missing), live).ConfigureAwait(false);
+                throw new HomeConnectException(
+                    HomeConnectFailure.Unclear, "Home Connect answered without the list of appliances.");
             }
-            catch (HomeConnectException ex) when (ex.ForbiddenOrNotFound && !ex.ApplianceIsOffline)
-            {
-                unpaired.Add(missing);
-            }
-            catch (HomeConnectException ex) when (ex is { Failure: HomeConnectFailure.Refused, FromSignIn: false })
-            {
-                LogUnread(logger, "an appliance missing from the list", ex.Message);
-            }
-        }
 
-        return new Listed(listed, unpaired);
+            var listed = list.EnumerateArray().Select(ApplianceInfo.Read).ToList();
+            return new Listed(
+                job, listed.OfType<ApplianceInfo>().ToList(), listed.Count > 0 && !listed.Contains(null), api.LastReadSentAt);
+        }
+        catch (HomeConnectException ex) when (!job.ReadsEverything && ConcernsOnlyTheRead(ex))
+        {
+            LogUnread(logger, "the list of appliances", ex.Message);
+            return new ListUnread();
+        }
     }
+
+    private static bool ConcernsOnlyTheRead(HomeConnectException failure)
+        => !failure.FromSignIn
+           && failure.Failure is HomeConnectFailure.Unclear or HomeConnectFailure.Unreachable or HomeConnectFailure.Refused;
 
     private async Task<ReadResult> ReadApplianceAsync(ApplianceJob job, CancellationToken live)
     {
@@ -108,8 +111,7 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         {
             return new ApplianceOffline(job);
         }
-        catch (HomeConnectException ex) when (!ex.FromSignIn
-            && ex.Failure is HomeConnectFailure.Unclear or HomeConnectFailure.Unreachable or HomeConnectFailure.Refused)
+        catch (HomeConnectException ex) when (ConcernsOnlyTheRead(ex))
         {
             LogUnread(logger, job.Known?.Info.Name ?? "an appliance", ex.Message);
             return new ApplianceUnread(job);
@@ -150,7 +152,7 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
             };
         }
 
-        return new ApplianceRead(job, snapshot with { IsRead = true, Online = true }, startedAt, programsAt);
+        return new ApplianceRead(job, snapshot with { IsRead = true, Online = true, ProgramIsKnown = true }, startedAt, programsAt);
     }
 
     private async Task<ApplianceSnapshot> CompleteSettingsAsync(ApplianceSnapshot snapshot, CancellationToken live)
@@ -210,8 +212,7 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         {
             return new OptionsRead(job, await OptionsAsync(job.Known, job.Program, live).ConfigureAwait(false));
         }
-        catch (HomeConnectException ex) when (!ex.FromSignIn
-            && ex.Failure is HomeConnectFailure.Unclear or HomeConnectFailure.Unreachable or HomeConnectFailure.Refused)
+        catch (HomeConnectException ex) when (ConcernsOnlyTheRead(ex))
         {
             LogUnread(logger, job.Known.Info.Name, ex.Message);
             return null;

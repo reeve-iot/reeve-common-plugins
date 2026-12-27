@@ -89,6 +89,8 @@ internal sealed record ApplianceSnapshot(ApplianceInfo Info)
 
     public bool IsRead { get; init; }
 
+    public bool ProgramIsKnown { get; init; }
+
     public ImmutableDictionary<string, ApplianceItem> Status { get; init; } = NoItems;
 
     public ImmutableDictionary<string, ApplianceItem> Settings { get; init; } = NoItems;
@@ -140,17 +142,29 @@ internal sealed record ApplianceSnapshot(ApplianceInfo Info)
             merged = merged with { RemainingAt = now };
         }
 
+        if (items.Any(item => item.Key == ApplianceKeys.ActiveProgram))
+        {
+            merged = merged with { ProgramIsKnown = true };
+        }
+
         return Learn(merged, items);
     }
 
     public ApplianceSnapshot WithoutProgramState()
         => this with
         {
-            Events = Events.RemoveRange(Events.Keys.Where(key => !key.Contains(".Event.", StringComparison.Ordinal))),
+            Events = Events.RemoveRange(Events.Keys.Where(key => !ApplianceKeys.IsEvent(key))),
         };
 
     public ApplianceSnapshot WithoutValues()
-        => this with { Status = Emptied(Status), Settings = Emptied(Settings), Events = Emptied(Events) };
+        => this with
+        {
+            Status = Emptied(Status),
+            Settings = Emptied(Settings),
+            Events = Emptied(Events.RemoveRange(Events.Keys.Where(ApplianceKeys.IsEvent)))
+                .AddRange(Events.Where(item => ApplianceKeys.IsEvent(item.Key))),
+            ProgramIsKnown = false,
+        };
 
     private static ImmutableDictionary<string, ApplianceItem> Emptied(ImmutableDictionary<string, ApplianceItem> items)
         => items.ToImmutableDictionary(item => item.Key, item => item.Value with { Value = null }, StringComparer.Ordinal);

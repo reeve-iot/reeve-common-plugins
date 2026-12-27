@@ -17,6 +17,8 @@ internal static partial class ApplianceKeys
     public const string PowerOff = "BSH.Common.EnumType.PowerState.Off";
     public const string PowerStandby = "BSH.Common.EnumType.PowerState.Standby";
 
+    public static bool IsEvent(string key) => key.Contains(".Event.", StringComparison.Ordinal);
+
     public const string ActiveProgram = "BSH.Common.Root.ActiveProgram";
     public const string SelectedProgram = "BSH.Common.Root.SelectedProgram";
     public const string BaseProgram = "BSH.Common.Option.BaseProgram";

@@ -68,9 +68,25 @@ What is shown until the read is done:
 A light without a known power state is unavailable. The health message says how many appliances are being read, and is
 degraded once one has waited five minutes or the limit holds up reads for more than two.
 
-An appliance that is missing from the list of the account is asked for by itself. When Home Connect answers 403 or 404 it
-has left the account and is removed, like after a `DEPAIRED` message; otherwise it is unavailable. The plugin knows only
-the appliances it has seen since the instance started, so one that left while Reeve was stopped stays in Reeve.
+Events (keys with `.Event.`) are not part of this. The API cannot be asked for them, so a read leaves them alone: they
+change only by an event, also `Off` and `Confirmed`, and are kept while the appliance is offline or the stream is down.
+The price is that an event which ended meanwhile stays until the appliance reports it again.
+
+A replica that loses the lease forgets all appliances with their values and events, because the next holder sees the
+changes. When it takes the lease again it publishes an appliance only after reading it. A new holder and a restarted
+instance therefore know no event until the appliance reports one.
+
+While the programmes of an appliance are unknown, the plugin refuses `appliance.mode`, `selectProgram`, `setOption`, the
+temperature and fan mode of an air conditioner, and a `start` without a programme.
+
+For the replay the last report of each key is kept, so the memory it takes does not grow with the waiting time.
+
+A `DEPAIRED` message removes an appliance at once. One that is only missing from the list of the account is marked
+unavailable, and the list is asked for again after 10 s, then with pauses that double up to an hour. It is removed when a
+list still lacks it six hours after the first that did. An empty list, or one with an entry the plugin cannot read, never
+counts for a removal. An answer without a list is a failed read. An appliance that reports something meanwhile is there
+again. The plugin knows only the appliances it has seen since the instance started or took the lease, so one that left
+before that stays in Reeve.
 
 Home Connect sends a keep-alive every 55 s. The stream is given up after 120 s of silence. A lost stream is opened again
 after 10 to 15 s and the appliances stay available. When that fails too, they are marked unavailable and the pauses

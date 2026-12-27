@@ -23,8 +23,6 @@ internal sealed class HomeConnectException(
 
     public bool FromSignIn { get; init; }
 
-    public bool ForbiddenOrNotFound { get; init; }
-
     public bool ApplianceIsOffline
         => failure == HomeConnectFailure.Refused
            && errorKey?.Contains("HomeAppliance.Connection", StringComparison.Ordinal) is true;

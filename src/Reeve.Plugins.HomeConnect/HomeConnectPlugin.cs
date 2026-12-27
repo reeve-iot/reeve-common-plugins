@@ -149,7 +149,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         }
         finally
         {
-            ForgetPublished();
+            ForgetAppliances();
             await _requests!.SaveAsync().ConfigureAwait(false);
             await ReleaseAsync(lease).ConfigureAwait(false);
         }

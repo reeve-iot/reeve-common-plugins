@@ -40,6 +40,8 @@ internal sealed class HomeConnectSimulator : IAsyncDisposable
 
     public HashSet<string> Unlisted { get; } = [];
 
+    public bool ListIsMalformed { get; set; }
+
     public Dictionary<string, JsonObject> Settings { get; } = [];
 
     public Dictionary<string, JsonObject> SettingDetails { get; } = [];
@@ -387,7 +389,7 @@ internal sealed class HomeConnectSimulator : IAsyncDisposable
     {
         if (path == "/api/homeappliances")
         {
-            return DataAsync(context, new JsonObject { ["homeappliances"] = new JsonArray([.. Appliances.Where(appliance => !Unlisted.Contains((string)appliance["type"]!)).Select(appliance => appliance.DeepClone())]) });
+            return DataAsync(context, ListIsMalformed ? new JsonObject() : new JsonObject { ["homeappliances"] = new JsonArray([.. Appliances.Where(appliance => !Unlisted.Contains((string)appliance["type"]!)).Select(appliance => appliance.DeepClone())]) });
         }
 
         var parts = path.Split('/', 5);

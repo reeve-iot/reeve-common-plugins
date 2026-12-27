@@ -201,28 +201,128 @@ public sealed class ConnectionTests
     }
 
     [Fact]
-    public async Task An_appliance_taken_out_of_the_account_while_the_stream_was_down_is_removed()
+    public async Task An_appliance_taken_out_of_the_account_while_the_stream_was_down_is_removed_after_some_hours()
     {
         await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
         var id = rig.Id("Dryer");
         rig.Simulator.Appliances.RemoveAt(1);
-
         rig.Simulator.CutStreams();
+        await rig.Until(() => rig.ReportedOnline(id) == false, "the dryer to be unavailable");
+        await PassQuietlyAsync(rig, minutes: 5 * 60);
+        rig.Events.Removed.Should().BeEmpty();
+
+        await PassQuietlyAsync(rig, minutes: 2 * 60 + 30);
 
         await rig.Until(() => rig.Events.Removed.Contains(id), "the removal");
         rig.Events.Removed.Should().NotContain(rig.Id("Washer"));
+        rig.Simulator.Count("GET", "/api/homeappliances").Should().BeLessThan(25);
     }
 
     [Fact]
-    public async Task An_appliance_that_is_only_missing_from_the_list_is_unavailable_and_stays()
+    public async Task An_appliance_that_comes_back_to_the_list_is_read_again_and_the_others_are_not()
     {
         await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        var id = rig.Id("Dryer");
         rig.Simulator.Unlisted.Add("Dryer");
+        rig.Simulator.CutStreams();
+        await rig.Until(() => rig.ReportedOnline(id) == false, "the dryer to be unavailable");
+        await rig.ConnectedAsync();
+        rig.Plugin.GetHealth().Message.Should().Contain("1 missing from the list");
+        var washer = rig.Simulator.Count("GET", $"/api/homeappliances/{rig.Id("Washer")}/settings");
+
+        rig.Simulator.Unlisted.Clear();
+
+        await rig.Until(() => rig.ReportedOnline(id) == true, "the dryer to be back");
+        rig.Simulator.Count("GET", $"/api/homeappliances/{rig.Id("Washer")}/settings").Should().Be(washer);
+        rig.Events.Removed.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_empty_or_malformed_list_removes_nothing_and_the_appliances_come_back(bool malformed)
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        var ids = new[] { rig.Id("Washer"), rig.Id("Dryer") };
+        rig.Simulator.ListIsMalformed = malformed;
+        rig.Simulator.Unlisted.UnionWith(["Washer", "Dryer"]);
+        rig.Simulator.Fail = request => ids.Any(request.Path.Contains) ? new SimulatedError(404, "404", "Not found") : null;
+        rig.Simulator.CutStreams();
+        await rig.Until(() => ids.All(id => rig.ReportedOnline(id) == false), "the appliances to be unavailable");
+
+        rig.Simulator.ListIsMalformed = false;
+        rig.Simulator.Unlisted.Clear();
+        rig.Simulator.Fail = _ => null;
+
+        await rig.Until(() => ids.All(id => rig.ReportedOnline(id) == true), "the appliances to be back");
+        rig.Events.Removed.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_fault_about_an_appliance_that_left_does_not_stop_the_reading_of_the_others()
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        var id = rig.Id("Dryer");
+        rig.Simulator.Unlisted.Add("Dryer");
+        rig.Simulator.Fail = request => request.Path.Contains(id)
+            ? new SimulatedError(500, "500", "Could not validate permissions to access HomeAppliance") : null;
+        rig.Simulator.SetStatus("Washer", "BSH.Common.Status.OperationState", "BSH.Common.EnumType.OperationState.Run");
 
         rig.Simulator.CutStreams();
 
-        await rig.Until(() => rig.ReportedOnline(rig.Id("Dryer")) == false, "the dryer to be unavailable");
-        rig.Events.Removed.Should().BeEmpty();
+        await rig.Until(() => rig.Latest<ApplianceDevice>(rig.Id("Washer"))!.OperationalState == "running", "the washer to be read");
+        rig.Simulator.StreamsOpened.Should().Be(2);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task An_appliance_that_leaves_while_the_list_is_under_way_does_not_come_back()
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        var id = rig.Id("Dryer");
+        rig.Simulator.Fail = request =>
+        {
+            if (request.Path == "/api/homeappliances")
+            {
+                rig.Simulator.SendAsync("Dryer", "DEPAIRED").GetAwaiter().GetResult();
+                Awaiting.Eventually(() => rig.Events.Removed.Contains(id), "the removal").GetAwaiter().GetResult();
+            }
+
+            return null;
+        };
+        var declared = rig.Events.Discovered.Count(device => device.SourceId == id);
+
+        rig.Simulator.CutStreams();
+        await rig.StreamOpenAsync(count: 2);
+        await rig.Until(() => rig.Events.Removed.Contains(id), "the removal");
+        await rig.ConnectedAsync();
+
+        rig.Plugin.GetHealth().Message.Should().Contain("1 appliance(s)");
+        rig.Events.Discovered.Count(device => device.SourceId == id).Should().Be(declared);
+    }
+
+    [Fact]
+    public async Task A_replica_that_takes_the_lease_back_shows_nothing_from_before()
+    {
+        const string operation = "BSH.Common.Status.OperationState";
+        var ownership = new SwitchableOwnership(grants: true);
+        await using var rig = await Rig.StartAsync(
+            ["Washer"], rig => rig.Simulator.SetStatus("Washer", operation, "BSH.Common.EnumType.OperationState.Run"), ownership);
+        ownership.Revoke();
+        await Awaiting.Eventually(() => rig.Plugin.GetHealth().Message!.Contains("Another replica"), "the standby");
+        int StatesOfWasher() => rig.Events.CanonicalStateChanges.Count(change => change.DeviceSourceId == rig.Id("Washer"));
+        var before = StatesOfWasher();
+        rig.Simulator.SetStatus("Washer", operation, "BSH.Common.EnumType.OperationState.Ready");
+        rig.Simulator.Fail = request => request.Path == "/api/homeappliances" ? new SimulatedError(429, "429", "limit", RetryAfter: 90) : null;
+
+        ownership.Grant();
+        await rig.Until(() => rig.Plugin.GetHealth().Message!.Contains("read") && rig.Simulator.StreamsOpen == 1, "the lease");
+        await rig.Simulator.SendAsync("Washer", "NOTIFY", ("BSH.Common.Setting.ChildLock", true));
+        rig.Simulator.Fail = _ => null;
+        await rig.Until(() => StatesOfWasher() > before, "a state");
+
+        rig.Events.CanonicalStateChanges.Where(change => change.DeviceSourceId == rig.Id("Washer")).Skip(before).Select(change => change.State.Property(operation))
+            .Should().AllBe("ready");
     }
 
     [Fact]

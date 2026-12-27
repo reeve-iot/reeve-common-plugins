@@ -143,10 +143,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
             case HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError:
                 return new HomeConnectException(HomeConnectFailure.Unclear, $"Home Connect failed to answer: {reason}", key);
             default:
-                return new HomeConnectException(HomeConnectFailure.Refused, $"Home Connect refused: {reason}", key)
-                {
-                    ForbiddenOrNotFound = response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
-                };
+                return new HomeConnectException(HomeConnectFailure.Refused, $"Home Connect refused: {reason}", key);
         }
     }
 

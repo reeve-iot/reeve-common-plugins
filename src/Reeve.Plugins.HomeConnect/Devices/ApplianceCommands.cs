@@ -88,7 +88,7 @@ internal static class ApplianceCommands
         return verb switch
         {
             ApplianceCommandTokens.Start => StartProgram(snapshot,
-                program ?? snapshot.SelectedProgram ?? throw Refuse(
+                program ?? RequireKnownProgram(snapshot).SelectedProgram ?? throw Refuse(
                     $"No programme is selected on {snapshot.Info.Name}. Choose one first, or send the programme together with the start."),
                 null),
             ApplianceCommandTokens.Pause => RunCommand(snapshot, ApplianceKeys.PauseCommand),
@@ -281,7 +281,7 @@ internal static class ApplianceCommands
     private static ApplianceRequest SelectProgram(ApplianceSnapshot snapshot, string program, JsonArray? options)
         => snapshot.Programs.FirstOrDefault(entry => entry.Key == program) is { CanSelect: false }
             ? throw Refuse($"{snapshot.Info.Name} does not let this programme be selected in advance. Send it together with the start.")
-            : PutProgram(snapshot, "selected", program, options);
+            : PutProgram(RequireKnownProgram(snapshot), "selected", program, options);
 
     private static ApplianceRequest PutProgram(ApplianceSnapshot snapshot, string which, string program, JsonArray? options)
     {
@@ -295,7 +295,7 @@ internal static class ApplianceCommands
     }
 
     private static ApplianceRequest SetOption(ApplianceSnapshot snapshot, string key, JsonNode value)
-        => Put(snapshot, $"/programs/{(snapshot.ActiveProgram is null ? "selected" : "active")}/options/", key, value);
+        => Put(snapshot, $"/programs/{(RequireKnownProgram(snapshot).ActiveProgram is null ? "selected" : "active")}/options/", key, value);
 
     private static ApplianceRequest SetSetting(ApplianceSnapshot snapshot, string key, JsonNode value)
         => Put(snapshot, "/settings/", key, value);
@@ -307,6 +307,12 @@ internal static class ApplianceCommands
 
     private static ApplianceRequest Put(ApplianceSnapshot snapshot, string path, string key, JsonNode value)
         => new(HttpMethod.Put, HomeConnectRoute.Of(snapshot.Info.Id, path + key), new JsonObject { ["key"] = key, ["value"] = value });
+
+    private static ApplianceSnapshot RequireKnownProgram(ApplianceSnapshot snapshot)
+        => snapshot.ProgramIsKnown
+            ? snapshot
+            : throw Refuse(
+                $"{snapshot.Info.Name} still has to be read after a lost connection, so it is not known which programme is running. Try again later.");
 
     private static void RequireOnline(ApplianceSnapshot snapshot)
     {

@@ -114,7 +114,14 @@ When a limit is reached:
 | Refused | Commands, but only after Home Connect itself refused a request. The message says how long that lasts |
 
 Values the plugin cannot confirm are not shown as current. An appliance whose reading takes more than 30 seconds after a
-lost connection keeps only what it has reported since; the other values are empty until it is read.
+lost connection keeps only what it has reported since; the other values are empty until it is read. Until then Reeve
+also refuses to select a programme or to set an option, because it does not know which programme is running.
+
+Alarms and other events, such as "The freezer is too warm", are different: Home Connect reports them once and cannot be
+asked for them. Reeve keeps the last one it was told, through a lost connection and every new reading, until the
+appliance reports a change. If the alarm ends while the connection is down, Reeve may go on showing it. After a restart
+of the instance, or when another replica takes over, no alarm is known until the appliance reports it again, so an empty
+`appliance.error` does not prove that all is well.
 
 The plugin saves its count of requests in Reeve, so a restart continues it instead of starting at zero.
 
@@ -136,7 +143,9 @@ instance, and one for each other program.
 | "appliance(s) still have to be read" | Reading has waited for more than five minutes. The log names the reason when Home Connect refused a request |
 | Values of an appliance are empty after a lost connection | It has not been read again yet; the health message says how many are waiting |
 | A programme is missing from the list | The appliance reports that it is not available now. The list is read again when the appliance connects |
-| An appliance you removed from the account while Reeve was stopped is still there | Delete it in Reeve. Reeve removes it by itself only when the instance was running before |
+| "missing from the list of the account" | Home Connect no longer lists an appliance. It is unavailable, and is removed when it is still missing after six hours |
+| An appliance you removed from the account while Reeve was stopped is still there | Delete it in Reeve. Reeve removes it by itself only when the instance has seen it since its start |
+| "it is not known which programme is running" | The appliance still has to be read after a lost connection. Try again when the health message no longer says that it is being read |
 | An appliance is missing | It has not been connected since the instance started. Switch it on and check the connection in the Home Connect app |
 | An appliance is unavailable while it is off | Some appliances leave the network when they are switched off |
 | "The renewed Home Connect sign-in could not be saved" | Look at the backend log. The plugin keeps trying; if Reeve restarts before it succeeds, you may have to sign in again |

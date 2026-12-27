@@ -105,6 +105,38 @@ public sealed class ProtocolTests
     }
 
     [Fact]
+    public void A_restart_does_not_shorten_the_pause_Home_Connect_asked_for()
+    {
+        var clock = new ManualClock();
+        clock.Advance(TimeSpan.FromTicks((TimeSpan.TicksPerSecond * 9 / 10) - (clock.GetUtcNow().Ticks % TimeSpan.TicksPerSecond) + TimeSpan.TicksPerSecond));
+        var before = new RequestBudget(clock);
+        before.Block(TimeSpan.FromSeconds(25));
+        var after = new RequestBudget(clock);
+        after.Import(before.Export());
+
+        clock.Advance(TimeSpan.FromSeconds(24.9));
+
+        after.TakeCommand().Should().NotBeNull();
+    }
+
+    [Fact]
+    public void A_replica_with_old_requests_takes_over_the_newer_count_of_another()
+    {
+        var clock = new ManualClock();
+        var (earlier, other) = (new RequestBudget(clock), new RequestBudget(clock));
+        Send(earlier, 900);
+        clock.Advance(TimeSpan.FromHours(25));
+        Send(other, 800);
+
+        earlier.Import(other.Export());
+
+        earlier.WaitForReadAsync(CancellationToken.None).IsCompleted.Should().BeFalse();
+
+        static void Send(RequestBudget budget, int count)
+            => Enumerable.Range(0, count).ToList().ForEach(_ => budget.TakeCommand());
+    }
+
+    [Fact]
     public async Task After_a_restart_the_requests_of_the_last_day_still_count_for_reads_and_not_for_commands()
     {
         var clock = new ManualClock();
@@ -121,7 +153,7 @@ public sealed class ProtocolTests
         var read = after.WaitForReadAsync(CancellationToken.None);
         clock.Advance(TimeSpan.FromHours(23));
         read.IsCompleted.Should().BeFalse();
-        clock.Advance(TimeSpan.FromHours(1));
+        clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
         await read;
     }
 

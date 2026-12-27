@@ -102,17 +102,20 @@ internal sealed class RequestBudget(TimeProvider clock)
             _unsaved = 0;
             var minutes = _sent.CountBy(sent => sent.ToUnixTimeSeconds() / SecondsPerMinute).OrderBy(minute => minute.Key).ToList();
             return new RequestLog(
-                clock.GetUtcNow().ToUnixTimeSeconds(), _blockedUntil.ToUnixTimeSeconds(),
+                RoundedUp(clock.GetUtcNow()), RoundedUp(_blockedUntil),
                 [.. minutes.Select(minute => minute.Key)], [.. minutes.Select(minute => minute.Value)]);
         }
     }
+
+    private static long RoundedUp(DateTimeOffset time) => (time.UtcTicks - DateTimeOffset.UnixEpoch.Ticks + TimeSpan.TicksPerSecond - 1) / TimeSpan.TicksPerSecond;
 
     public void Import(RequestLog log)
     {
         lock (_gate)
         {
+            Forget(clock.GetUtcNow());
             var saved = log.Minutes.Zip(log.Counts, (minute, count) => (
-                At: DateTimeOffset.FromUnixTimeSeconds(Math.Min(((minute + 1) * SecondsPerMinute) - 1, log.SavedAt)), Count: count));
+                At: DateTimeOffset.FromUnixTimeSeconds(Math.Min((minute + 1) * SecondsPerMinute, log.SavedAt)), Count: count));
             var restored = saved.SelectMany(entry => Enumerable.Repeat(entry.At, Math.Clamp(entry.Count, 0, 1000))).ToList();
             if (restored.Count >= _sent.Count)
             {
