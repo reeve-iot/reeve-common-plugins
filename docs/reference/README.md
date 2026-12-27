@@ -6,6 +6,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 
 | Internals | Plugin README | `pluginTypeId` |
 |---|---|---|
+| [Bambu Lab](bambu-lab.md) | [README](../../src/Reeve.Plugins.BambuLab/README.md) | `bambu-lab` |
 | [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |
 | [DLNA / UPnP AV](dlna.md) | [README](../../src/Reeve.Plugins.DLNA/README.md) | `dlna` |
 | [Sonos](sonos.md) | [README](../../src/Reeve.Plugins.Sonos/README.md) | `sonos` |
