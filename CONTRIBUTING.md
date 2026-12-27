@@ -117,7 +117,7 @@ Write the path relative to the project, and keep shared build files in the root 
 
 A pull request is compared with its base. A push to `main` is compared with the last green run on `main`, so a plugin whose
 tests failed stays selected until a run is green; with no usable green run every test runs. The nightly run and a run
-started by hand run every test. The tag of a single plugin runs the tests that reference that plugin, and a `vX.Y.Z` tag
+started by hand run every test; the nightly run is empty when `main` has not changed since the last green one. The tag of a single plugin runs the tests that reference that plugin, and a `vX.Y.Z` tag
 runs every test. A job with nothing selected is skipped, which counts as a success; when the selection itself fails, both
 jobs fail.
 

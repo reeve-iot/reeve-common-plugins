@@ -38,7 +38,7 @@ static IEnumerable<string> Report(Selection selection)
 
     if (selection.Projects.Count == 0)
     {
-        return ["### No test runs", string.Empty, "Only documentation changed."];
+        return ["### No test runs", string.Empty, "Nothing changed that a test covers."];
     }
 
     return
