@@ -30,6 +30,9 @@ A pairing that the Apple TV refuses raises the problem `PAIRING_REFUSED` and mak
 connection succeeds. AirPlay reports the refusal as status 470, which the library passes on only in the text of an
 exception; the plugin matches that text.
 
+A command the Apple TV answers with an error fails as refused. One it does not answer fails as a timeout that says it may
+have been carried out.
+
 Commands run one after another. A typed command resolves every value before it sends the first. A replica without the
 lease forwards commands and resyncs to the holder and does not retry them.
 

@@ -116,7 +116,7 @@ public sealed class AppleTvPluginTests
     }
 
     [Fact]
-    public async Task An_unanswered_command_says_it_was_not_confirmed()
+    public async Task An_unanswered_command_is_a_timeout_that_says_it_may_have_run()
     {
         using var host = new ObservedHost();
         var companion = new FakeCompanion { Failure = new ProtocolException("No response received") };
@@ -124,7 +124,7 @@ public sealed class AppleTvPluginTests
 
         var act = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"menu"}""", CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*did not confirm*No response received*");
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*No response received*");
     }
 
     [Theory]

@@ -18,6 +18,8 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     internal const string NeedsAirPlay =
         "This needs the AirPlay pairing, which this instance does not have. Edit the instance and pair it with Now playing switched on.";
 
+    private const string CompanionErrorAnswer = "Command failed:";
+
     private readonly Guid instanceId;
     private readonly IPluginHostServices host;
     private readonly ILogger logger;
@@ -340,11 +342,19 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         {
             throw new InvalidOperationException("The Apple TV plugin was stopped, so the command may not have been finished.");
         }
-        catch (Exception ex) when (ex is CompanionProtocolException or MrpProtocolException or MrpCommandException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (IsRejection(ex))
         {
-            throw new InvalidOperationException($"The Apple TV did not confirm the command: {ex.Message}", ex);
+            throw new InvalidOperationException($"The Apple TV refused the command: {ex.Message}", ex);
+        }
+        catch (Exception ex) when (ex is CompanionProtocolException or MrpProtocolException or IOException or ObjectDisposedException)
+        {
+            throw new TimeoutException($"The Apple TV did not confirm the command. It may have been carried out. {ex.Message}", ex);
         }
     }
+
+    private static bool IsRejection(Exception ex) =>
+        ex is MrpCommandException
+        || (ex is CompanionProtocolException && ex.Message.Contains(CompanionErrorAnswer, StringComparison.Ordinal));
 
     private void EnsureDevice(string deviceSourceId)
     {

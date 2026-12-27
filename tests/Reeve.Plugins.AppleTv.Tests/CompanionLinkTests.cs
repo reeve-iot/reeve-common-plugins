@@ -75,6 +75,27 @@ public sealed class CompanionLinkTests
     }
 
     [Fact]
+    public async Task A_command_the_Apple_TV_answers_with_an_error_is_refused_and_no_timeout()
+    {
+        await using var tv = new LoopbackCompanion { RefusedCommand = "_launchApp" };
+        using var host = new ObservedHost();
+        var config = new Dictionary<string, string>
+        {
+            ["host"] = LoopbackCompanion.Host,
+            ["companionPort"] = $"{tv.Port}",
+            ["deviceId"] = "tv-1",
+            ["companionCredentials"] = tv.Credentials.ToString(),
+        };
+        await using var plugin = new AppleTvPlugin(Guid.NewGuid(), config, host);
+        await plugin.StartAsync(CancellationToken.None);
+        await host.OnlineAsync(true);
+
+        var act = () => plugin.SendDeviceCommandAsync("tv-1", Commands.Source("Netflix"), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*refused the command*No request handler*");
+    }
+
+    [Fact]
     public async Task A_dropped_connection_closes_the_session()
     {
         await using var tv = new LoopbackCompanion();

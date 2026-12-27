@@ -43,6 +43,8 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
 
     public bool Refuses { get; init; }
 
+    public string? RefusedCommand { get; init; }
+
     public bool ListsApps { get; init; } = true;
 
     public long Capabilities { get; init; } = (long)MediaControlCapabilities.Volume;
@@ -136,7 +138,7 @@ internal sealed class LoopbackCompanion : IAsyncDisposable
         }
 
         var answer = new Dictionary<string, object?> { ["_i"] = name, ["_x"] = message["_x"], ["_t"] = 3 };
-        if (name == "FetchLaunchableApplicationsEvent" && !ListsApps) answer["_em"] = "No request handler";
+        if (name == RefusedCommand || (name == "FetchLaunchableApplicationsEvent" && !ListsApps)) answer["_em"] = "No request handler";
         else answer["_c"] = ContentOf(name);
         Send(FrameType.E_OPACK, answer);
     }
