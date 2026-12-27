@@ -31,13 +31,15 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
-The `*.IntegrationTests.Docker` suites (DLNA, ntfy and Sonos) start real servers in containers with Testcontainers; the
-Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker runs in a container. They
-need a Docker daemon and skip when none is reachable:
+The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy and Sonos) start real servers in containers with
+Testcontainers; the Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker
+runs in a container, and the Denon suite starts a receiver simulator for the same reason. They need a Docker daemon and
+skip when none is reachable:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 ```
 
@@ -181,6 +183,11 @@ The Broadlink protocol layer and product table are ported from broadlink-async (
 reading rules from Home Assistant's Broadlink integration (Apache-2.0). The Broadlink simulator under `tests/` is
 written from the protocol description and shares no code with the plugin, so the two check each other; keep it that
 way.
+
+The Denon and Marantz plugin implements the receiver's HTTP and telnet protocol itself. Its source, sound mode and
+telnet event tables are ported from denonavr (MIT) and its state and volume mapping from Home Assistant's `denonavr`
+integration (Apache-2.0); the recorded responses under `tests/Reeve.Plugins.DenonAvr.Tests/Recorded` are denonavr's
+test data.
 
 ## Proposing a change
 

@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.DenonAvr.Tests" />
+    <InternalsVisibleTo Include="Reeve.Plugins.DenonAvr.IntegrationTests.Docker" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/ConnectionLeaseRetry.cs" Link="Shared/ConnectionLeaseRetry.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="denonavr"
+                         License="MIT"
+                         Copyright="Copyright (c) 2016 Oliver Götz"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/denonavr.txt"
+                         ShippedAs="the receiver source, sound mode and telnet event tables ported into Reeve.Plugins.DenonAvr.dll"
+                         Source="https://github.com/ol-iver/denonavr" />
+    <ReeveThirdPartyWork Include="Home Assistant denonavr integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the media player state and volume mapping ported into Reeve.Plugins.DenonAvr.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/denonavr" />
+  </ItemGroup>
+
+</Project>
