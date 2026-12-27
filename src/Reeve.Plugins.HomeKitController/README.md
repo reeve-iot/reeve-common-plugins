@@ -17,7 +17,7 @@ are not.
 - An accessory or bridge that every Reeve backend replica can reach over TCP, since any replica may become the one
   that connects.
 - The accessory's eight-digit setup code, printed on it or shown by it.
-- A Reeve host with Reeve SDK 1.15.0 support.
+- A Reeve host with Reeve SDK 1.16.0 support.
 
 ## Installation
 
