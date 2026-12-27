@@ -1,0 +1,88 @@
+using System.Text;
+using Reeve.Plugins.HomeConnect.Protocol;
+
+namespace Reeve.Plugins.HomeConnect.Tests;
+
+public sealed class ProtocolTests
+{
+    private static async Task<List<StreamEvent>> ReadAsync(string text, int chunk)
+    {
+        var received = new List<StreamEvent>();
+        await using var stream = new Trickle(Encoding.UTF8.GetBytes(text), chunk);
+        var read = async () =>
+        {
+            await foreach (var message in HomeConnectEventStream.ReadAsync(stream, TimeProvider.System, CancellationToken.None))
+            {
+                received.Add(message);
+            }
+        };
+        await read.Should().ThrowAsync<HomeConnectException>().WithMessage("*ended the event stream*");
+        return received;
+    }
+
+    [Theory]
+    [InlineData("\n", 1)]
+    [InlineData("\r\n", 3)]
+    [InlineData("\r\n", 4096)]
+    public async Task Events_are_read_whatever_their_line_ends_and_however_they_are_cut(string end, int chunk)
+    {
+        var text = string.Join(end,
+            "event: KEEP-ALIVE", "data: ", "",
+            "event:NOTIFY", """data: {"items":[{"key":"A.Option.B","value":"°C"},""", """data: {"key":"A.Option.C","value":2}]}""", "id: X-1", "",
+            ": a comment", "event: CONNECTED", "data:", "id: X-2", "",
+            "event: STATUS", """data: {"key":"A.Status.D","value":true}""", "id: X-1", "",
+            "event: SOMETHING-NEW", "data: {}", "id: X-1", "", "");
+
+        var events = await ReadAsync(text, chunk);
+
+        events.Select(message => (message.Kind, message.ApplianceId, message.Items.Count)).Should().Equal(
+            (StreamEventKind.Notify, "X-1", 2), (StreamEventKind.Connected, "X-2", 0), (StreamEventKind.Status, "X-1", 1));
+        events[0].Items[0].GetProperty("value").GetString().Should().Be("°C");
+    }
+
+    [Fact]
+    public async Task An_endless_event_is_refused()
+    {
+        await using var stream = new Trickle(Encoding.UTF8.GetBytes("data: " + new string('x', 1_100_000)), 65536);
+
+        var read = async () =>
+        {
+            await foreach (var _ in HomeConnectEventStream.ReadAsync(stream, TimeProvider.System, CancellationToken.None))
+            {
+            }
+        };
+
+        await read.Should().ThrowAsync<HomeConnectException>().WithMessage("*too long*");
+    }
+
+    [Fact]
+    public async Task Reads_stay_below_the_limits_of_a_minute_and_a_day()
+    {
+        var clock = new ManualClock();
+        var budget = new RequestBudget(clock);
+        var sent = new List<DateTimeOffset>();
+
+        for (var read = 0; read < 900; read++)
+        {
+            var wait = budget.WaitForReadAsync(CancellationToken.None);
+            while (!wait.IsCompleted)
+            {
+                clock.Advance(budget.PausedUntil - clock.GetUtcNow() is { Ticks: > 0 } pause ? pause : TimeSpan.FromSeconds(1));
+            }
+
+            await wait;
+            sent.Add(clock.GetUtcNow());
+        }
+
+        MostWithin(TimeSpan.FromMinutes(1)).Should().BeLessThanOrEqualTo(40);
+        MostWithin(TimeSpan.FromDays(1)).Should().BeLessThanOrEqualTo(800);
+
+        int MostWithin(TimeSpan window) => sent.Max(start => sent.Count(at => at >= start && at < start + window));
+    }
+
+    private sealed class Trickle(byte[] content, int chunk) : MemoryStream(content)
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(Read(buffer.Span[..Math.Min(chunk, buffer.Length)]));
+    }
+}
