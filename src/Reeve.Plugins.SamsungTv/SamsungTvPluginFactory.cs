@@ -55,8 +55,6 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
         UpnpLocationField,
         new(SamsungTvSettings.PortKey, "Port", PluginConfigFieldType.Integer, true, false, null,
             "The port of the remote control, which pairing finds: 8002 or 8001."),
-        new(SamsungTvSettings.CertificateKey, "Certificate", PluginConfigFieldType.Text, false, false, null,
-            "The SHA-256 fingerprint of the certificate the TV showed when it was paired."),
         new(SamsungTvSettings.TokenKey, "Token", PluginConfigFieldType.Password, false, true, null,
             "The TV gives it when Reeve is accepted on its screen."),
         new(SamsungTvSettings.DeviceIdKey, "Identifier", PluginConfigFieldType.Text, true, false, null,
@@ -105,8 +103,9 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
     {
         Pairings.Stop(context.FlowId);
         var entered = Entered(answers);
-        if (!entered.TryGetValue(SamsungTvSettings.HostKey, out var host) || !SamsungTvSettings.IsHost(host))
-            return new ConfigFlowResult.Retry("Enter the IP address or name of the TV.");
+        entered.TryGetValue(SamsungTvSettings.HostKey, out var host);
+        if (SamsungTvSettings.HostProblem(host) is { } hostProblem)
+            return new ConfigFlowResult.Retry(hostProblem);
 
         var probe = new Dictionary<string, string>(entered, StringComparer.Ordinal)
         {
@@ -116,13 +115,13 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
         if (!SamsungTvSettings.TryParse(probe, out _, out var error))
             return new ConfigFlowResult.Retry(error!);
 
-        var (info, failure) = await ReadDeviceInfoAsync(context, host, ct).ConfigureAwait(false);
+        var (info, failure) = await ReadDeviceInfoAsync(context, host!, ct).ConfigureAwait(false);
         if (info is null) return new ConfigFlowResult.Retry(failure!);
         if (info.NeedsEncryptedPairing)
             return new ConfigFlowResult.Error(
                 $"The TV {info.ModelName} is from 2014 or 2015 and pairs with a PIN over an encrypted protocol, which this plugin does not speak.");
 
-        Pairings.Start(context.FlowId, host, Ports);
+        Pairings.Start(context.FlowId, host!, Ports);
         return new ConfigFlowResult.NextStep(ScreenStep());
     }
 
@@ -160,7 +159,6 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
             [SamsungTvSettings.WakeAddressKey] = entered.GetValueOrDefault(SamsungTvSettings.WakeAddressKey) ?? "",
             [SamsungTvSettings.UpnpLocationKey] = entered.GetValueOrDefault(SamsungTvSettings.UpnpLocationKey) ?? "",
             [SamsungTvSettings.PortKey] = (outcome.Tls ? SamsungTvSettings.TlsPort : SamsungTvSettings.PlainPort).ToString(System.Globalization.CultureInfo.InvariantCulture),
-            [SamsungTvSettings.CertificateKey] = outcome.Certificate ?? "",
             [SamsungTvSettings.TokenKey] = outcome.Token ?? "",
             [SamsungTvSettings.DeviceIdKey] = deviceId,
             [SamsungTvSettings.NameKey] = info.Name ?? "",

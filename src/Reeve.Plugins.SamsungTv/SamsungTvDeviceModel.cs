@@ -36,7 +36,7 @@ internal static class SamsungTvDeviceModel
         [.. KeySources.Keys, .. (apps ?? []).Select(a => a.Name).Where(n => !KeySources.ContainsKey(n)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     public static DiscoveredMediaPlayerDevice Discovered(
-        string sourceId, string name, IReadOnlyList<string> sources, bool hasVolume, bool canSwitchOn) => new(
+        string sourceId, string name, IReadOnlyList<string> sources, bool hasVolume) => new(
         sourceId, name, SourceTopic: null,
         State: new DiscoveredEnumFeature("state", "State", IsControllable: false, ReportedStates),
         Volume: hasVolume
@@ -46,7 +46,7 @@ internal static class SamsungTvDeviceModel
         Source: new DiscoveredEnumFeature("source", "Source", IsControllable: true, sources),
         Command: new DiscoveredEnumFeature("command", "Command", IsControllable: true, MediaPlayerCommandTokens.All))
     {
-        IsOn = new DiscoveredToggleFeature("isOn", "Power", IsControllable: canSwitchOn),
+        IsOn = new DiscoveredToggleFeature("isOn", "Power", IsControllable: true),
     };
 
     public static CapabilityAvailabilityDescriptor Descriptor(IReadOnlyList<string> sources, bool hasVolume)

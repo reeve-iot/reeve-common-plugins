@@ -20,7 +20,7 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime, ISimulatedTv
     private const string ImageName = "reeve-samsungtv-simulator:test";
     private const int TestPort = 8099;
 
-    private readonly HttpClient test = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly HttpClient test = new() { Timeout = TimeSpan.FromSeconds(30) };
     private IFutureDockerImage? image;
     private IContainer? container;
     private bool dockerAvailable;
@@ -81,6 +81,9 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime, ISimulatedTv
 
     public async Task<JsonObject> StateAsync() =>
         (await test.GetFromJsonAsync<JsonObject>("state").ConfigureAwait(false))!;
+
+    public async Task<JsonObject> StateWhenAsync(string reached, int count) =>
+        (await test.GetFromJsonAsync<JsonObject>($"state?wait={reached}&count={count}").ConfigureAwait(false))!;
 
     private async Task<JsonObject> PostAsync(string path, JsonObject body)
     {

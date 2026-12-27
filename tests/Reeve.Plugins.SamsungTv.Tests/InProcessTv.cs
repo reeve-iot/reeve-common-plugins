@@ -33,7 +33,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     private JsonArray wakePackets = [];
     private WebApplication? app;
     private Task wakeLoop = Task.CompletedTask;
-    private string certificate = "";
+    private TaskCompletionSource changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool artMode;
     private int heldPresses;
     private int tokenCounter;
@@ -51,6 +51,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         ["device_id"] = "uuid:6a1c2f0e-5b1d-4c3a-9d2e-0123456789ab",
         ["wifi_mac"] = "aa:bb:cc:dd:ee:01",
         ["token_auth"] = true,
+        ["tls_remote"] = true,
         ["reports_power_state"] = true,
         ["frame"] = false,
         ["power"] = "on",
@@ -74,7 +75,6 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         var request = new CertificateRequest("CN=SmartViewSDK", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
         var served = X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pfx), null);
-        certificate = served.GetCertHashString(HashAlgorithmName.SHA256);
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -157,9 +157,44 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 ["clients"] = clients.DeepClone(),
                 ["wakePackets"] = wakePackets.DeepClone(),
                 ["artMode"] = artMode,
-                ["certificate"] = certificate,
             });
         }
+    }
+
+    public async Task<JsonObject> StateWhenAsync(string reached, int count)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            Task next;
+            lock (gate)
+            {
+                var done = reached == "idle" ? clients.Count == 0 : Counted(reached).Count >= count;
+                if (done || deadline.IsCancellationRequested) break;
+                next = changed.Task;
+            }
+            await next.WaitAsync(deadline.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        return await StateAsync();
+    }
+
+    private JsonArray Counted(string name) => name switch
+    {
+        "keys" => keys,
+        "launched" => launched,
+        "wakePackets" => wakePackets,
+        _ => throw new ArgumentException($"The TV counts no '{name}'."),
+    };
+
+    private void Changed()
+    {
+        TaskCompletionSource previous;
+        lock (gate)
+        {
+            previous = changed;
+            changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        previous.TrySetResult();
     }
 
     private bool IsOn => Text("power") == "on";
@@ -197,7 +232,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     private async Task RemoteControlAsync(HttpContext context)
     {
         bool on;
-        lock (gate) on = IsOn;
+        lock (gate) on = IsOn && (!context.Request.IsHttps || Flag("tls_remote"));
         if (!on || !context.WebSockets.IsWebSocketRequest)
         {
             context.Abort();
@@ -237,6 +272,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 clients.Remove(client);
                 sockets.Remove(socket);
             }
+            Changed();
         }
     }
 
@@ -297,6 +333,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                     await SendAsync(socket, new JsonObject { ["event"] = "ms.error", ["data"] = new JsonObject { ["message"] = "unrecognized method value" } });
                     break;
             }
+            Changed();
         }
     }
 
@@ -424,6 +461,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 var packet = (await wake.ReceiveAsync(stop.Token)).Buffer;
                 if (packet.Length != 102 || packet.Take(6).Any(b => b != 0xFF)) continue;
                 lock (gate) wakePackets.Add(string.Join(':', packet.Skip(6).Take(6).Select(b => b.ToString("x2"))));
+                Changed();
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)

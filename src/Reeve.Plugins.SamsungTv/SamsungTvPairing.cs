@@ -4,7 +4,7 @@ namespace Reeve.Plugins.SamsungTv;
 
 internal enum PairingStatus { Paired, Refused, NotAccepted, Unreachable }
 
-internal sealed record PairingOutcome(PairingStatus Status, bool Tls = false, string? Token = null, string? Certificate = null);
+internal sealed record PairingOutcome(PairingStatus Status, bool Tls = false, string? Token = null);
 
 internal sealed class SamsungTvPairings
 {
@@ -34,6 +34,9 @@ internal sealed class SamsungTvPairings
         return session.Outcome.IsCompletedSuccessfully ? session.Outcome.Result : new PairingOutcome(PairingStatus.Unreachable);
     }
 
+    public Task WhenDecidedAsync(string flowId) =>
+        sessions.TryGetValue(flowId, out var session) ? session.Outcome : Task.CompletedTask;
+
     public void Stop(string flowId)
     {
         if (sessions.TryRemove(flowId, out var session)) session.Stop.Cancel();
@@ -43,13 +46,13 @@ internal sealed class SamsungTvPairings
     {
         foreach (var tls in new[] { true, false })
         {
-            var endpoint = new ChannelEndpoint(host, ports.For(tls), tls, Certificate: null);
+            var endpoint = new ChannelEndpoint(host, ports.For(tls), tls);
             var opened = await SamsungTvChannel.OpenAsync(endpoint, token: null, ConnectTimeout, AcceptTimeout, ct).ConfigureAwait(false);
             if (opened.Channel is { } channel) await channel.DisposeAsync().ConfigureAwait(false);
             switch (opened.Status)
             {
                 case ChannelOpenStatus.Connected:
-                    return new PairingOutcome(PairingStatus.Paired, tls, opened.Token, opened.Certificate);
+                    return new PairingOutcome(PairingStatus.Paired, tls, opened.Token);
                 case ChannelOpenStatus.Unauthorized when tls:
                     return new PairingOutcome(PairingStatus.Refused);
                 case ChannelOpenStatus.TimedOut:

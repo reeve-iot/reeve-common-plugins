@@ -1,7 +1,6 @@
 import asyncio
 import base64
 import binascii
-import hashlib
 import json
 import os
 import ssl
@@ -28,6 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "device_id": "uuid:6a1c2f0e-5b1d-4c3a-9d2e-0123456789ab",
     "wifi_mac": "aa:bb:cc:dd:ee:01",
     "token_auth": True,
+    "tls_remote": True,
     "reports_power_state": True,
     "frame": False,
     "power": "on",
@@ -64,7 +64,7 @@ class Television:
         self.art_mode = False
         self.held_presses = 0
         self.token_counter = 0
-        self.certificate = ""
+        self.changed = asyncio.Condition()
         self.reset()
 
     def reset(self) -> None:
@@ -82,6 +82,23 @@ class Television:
     def is_on(self) -> bool:
         return self.settings["power"] == "on"
 
+    async def notify(self) -> None:
+        async with self.changed:
+            self.changed.notify_all()
+
+    async def state_when(self, name: str, count: int, seconds: float) -> dict[str, Any]:
+        async with self.changed:
+            try:
+                await asyncio.wait_for(self.changed.wait_for(lambda: self.reached(name, count)), seconds)
+            except TimeoutError:
+                pass
+        return self.state()
+
+    def reached(self, name: str, count: int) -> bool:
+        if name == "idle":
+            return not self.clients
+        return len(self.state()[name]) >= count
+
     def state(self) -> dict[str, Any]:
         return {
             "settings": self.settings,
@@ -93,7 +110,6 @@ class Television:
             "soapActions": self.soap_actions,
             "wakePackets": self.wake_packets,
             "artMode": self.art_mode,
-            "certificate": self.certificate,
         }
 
     def device_info(self, request: web.Request) -> dict[str, Any]:
@@ -239,7 +255,7 @@ async def _admit(request: web.Request, socket: web.WebSocketResponse) -> str | N
 
 
 async def remote_channel(request: web.Request) -> web.StreamResponse:
-    if not TV.is_on:
+    if not TV.is_on or (request.scheme == "https" and not TV.settings["tls_remote"]):
         if request.transport is not None:
             request.transport.close()
         return web.Response(status=503)
@@ -270,9 +286,11 @@ async def remote_channel(request: web.Request) -> web.StreamResponse:
             if message.type != WSMsgType.TEXT:
                 continue
             await _handle(socket, message.data)
+            await TV.notify()
     finally:
         TV.clients.pop(client_id, None)
         TV.sockets.pop(client_id, None)
+        await TV.notify()
     return socket
 
 
@@ -489,8 +507,13 @@ async def events(request: web.Request) -> web.StreamResponse:
     return web.Response(headers={"SID": sid, "TIMEOUT": "Second-300"})
 
 
-async def test_state(_: web.Request) -> web.StreamResponse:
-    return web.json_response(TV.state())
+async def test_state(request: web.Request) -> web.StreamResponse:
+    name = request.query.get("wait")
+    if name is None:
+        return web.json_response(TV.state())
+    if name not in ("keys", "launched", "wakePackets", "idle"):
+        return web.json_response({"unknown": name}, status=400)
+    return web.json_response(await TV.state_when(name, int(request.query.get("count", "1")), 10))
 
 
 async def test_settings(request: web.Request) -> web.StreamResponse:
@@ -520,6 +543,7 @@ class WakeListener(asyncio.DatagramProtocol):
     def datagram_received(self, data: bytes, addr: tuple[str, int]) -> None:
         if len(data) == 102 and data[:6] == b"\xff" * 6 and data[6:] == data[6:12] * 16:
             TV.wake_packets.append(":".join(f"{byte:02x}" for byte in data[6:12]))
+            asyncio.ensure_future(TV.notify())
 
 
 def _certificate() -> ssl.SSLContext:
@@ -531,8 +555,6 @@ def _certificate() -> ssl.SSLContext:
         check=True,
         capture_output=True,
     )
-    with open(certificate, encoding="ascii") as file:
-        TV.certificate = hashlib.sha256(ssl.PEM_cert_to_DER_cert(file.read())).hexdigest().upper()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, key)
     return context

@@ -3,16 +3,18 @@ using System.Text;
 
 namespace Reeve.Plugins.SamsungTv;
 
-internal enum ChannelOpenStatus { Connected, Unauthorized, TimedOut, Unreachable, CertificateChanged }
+internal enum ChannelOpenStatus { Connected, Unauthorized, TimedOut, Unreachable }
 
 internal sealed record ChannelOpenResult(
-    ChannelOpenStatus Status, SamsungTvChannel? Channel = null, string? Token = null, string? Reason = null, string? Certificate = null);
+    ChannelOpenStatus Status, SamsungTvChannel? Channel = null, string? Token = null, string? Reason = null);
 
-internal sealed record ChannelEndpoint(string Host, int Port, bool Tls, string? Certificate);
+internal sealed record ChannelEndpoint(string Host, int Port, bool Tls);
 
 internal sealed class SamsungTvChannel : IAsyncDisposable
 {
     private const int MaxMessageBytes = 1024 * 1024;
+
+    internal static TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(20);
 
     private readonly ClientWebSocket socket;
     private readonly CancellationTokenSource stop = new();
@@ -33,20 +35,16 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
 
     public bool AppsRequested { get; private set; }
 
+    public Task Closed => receiveLoop;
+
     public static async Task<ChannelOpenResult> OpenAsync(
         ChannelEndpoint endpoint, string? token, TimeSpan connectTimeout, TimeSpan answerTimeout, CancellationToken ct)
     {
         var socket = new ClientWebSocket();
-        string? presented = null;
+        socket.Options.KeepAliveInterval = KeepAlive;
+        socket.Options.KeepAliveTimeout = KeepAlive;
         if (endpoint.Tls)
-        {
-            socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
-            {
-                presented = certificate?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
-                return presented is not null
-                    && (endpoint.Certificate is null || string.Equals(presented, endpoint.Certificate, StringComparison.OrdinalIgnoreCase));
-            };
-        }
+            socket.Options.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
 
         var channel = new SamsungTvChannel(socket);
         var upgraded = false;
@@ -71,7 +69,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
                 {
                     case SamsungTvEventKind.Connected:
                         channel.receiveLoop = Task.Run(channel.ReceiveLoopAsync, CancellationToken.None);
-                        return new ChannelOpenResult(ChannelOpenStatus.Connected, channel, first.Token, Certificate: presented);
+                        return new ChannelOpenResult(ChannelOpenStatus.Connected, channel, first.Token);
                     case SamsungTvEventKind.Unauthorized:
                         return await channel.FailAsync(ChannelOpenStatus.Unauthorized, "the TV refused the connection").ConfigureAwait(false);
                     case SamsungTvEventKind.TimedOut:
@@ -86,9 +84,6 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
-            if (presented is not null && endpoint.Certificate is not null
-                && !string.Equals(presented, endpoint.Certificate, StringComparison.OrdinalIgnoreCase))
-                return await channel.FailAsync(ChannelOpenStatus.CertificateChanged, "the TV presents another certificate").ConfigureAwait(false);
             return await channel.FailAsync(ChannelOpenStatus.Unreachable, ex.Message).ConfigureAwait(false);
         }
         catch
