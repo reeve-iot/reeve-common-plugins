@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Added
+
+- LG ThinQ (`lg-thinq`): a new plugin that watches and controls the LG appliances of a ThinQ account through LG's official
+  ThinQ Connect cloud API and a personal access token: air conditioners, air purifiers, dehumidifiers, hoods, kimchi
+  refrigerators, washers and dryers. Changes arrive over LG's push connection, notifications such as the end of a wash
+  as device events, and the energy usage LG keeps once a day.
+
 ## 1.7.0 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 support, so update Reeve first.

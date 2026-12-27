@@ -31,6 +31,10 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
+The LG ThinQ tests run against `tests/Reeve.Plugins.LgThinQ.Simulator`, a simulated ThinQ Connect cloud in the test
+process: its HTTP API and an MQTT server on a loopback port that asks for the client certificate it issued. It is loaded
+with Home Assistant's fixtures and shares no code with the plugin.
+
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
@@ -141,6 +145,7 @@ src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
+tests/Reeve.Plugins.LgThinQ.Simulator/ a simulated ThinQ Connect cloud, HTTP API and MQTT push, used by the LG ThinQ tests
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
 tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
@@ -244,6 +249,12 @@ The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Pro
 kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
 from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
+
+The LG ThinQ plugin ports the requests, error codes, country table and profile rules of LG's `thinqconnect` SDK
+(Apache-2.0) and the device mapping of Home Assistant's `lg_thinq` integration (Apache-2.0), both rewritten in C#. Its
+test fixtures are that integration's, and the expected values and command payloads were recorded from the unchanged SDK.
+Projects that emulate LG's cloud on the local network, and the GPL-licensed .NET library, are not sources: do not read
+them for the plugin or copy from them. The simulator under `tests/` shares no code with the plugin.
 
 ## Proposing a change
 
