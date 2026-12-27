@@ -17,16 +17,21 @@ that nobody reaches from outside.
 
 The code is kept in the memory of the pool process. When the process that asked for it is gone, the step shows a new
 code. A setup with a new client secret renews the sign-in once before it saves the instance, because a wrong secret would
-otherwise show only a day later. When the saved secret is kept, the plugin cannot see it in the setup, so it saves no
+otherwise show only a day later. A sign-in server that is busy or cannot be reached does not end the setup while the code
+is valid: the step asks again after the time in `Retry-After`, or after the interval, and a sign-in that was granted is
+kept until the check of the secret succeeds. When the saved secret is kept, the plugin cannot see it in the setup, so it saves no
 access token and the instance renews the sign-in when it starts.
 
 An access token is renewed ten minutes before it expires, or after Home Connect refused it. The new tokens are saved in
 the instance's configuration, and only when that still holds the refresh token they came from: when somebody signed in
 again meanwhile, the newer sign-in stays. A save that failed is tried again every 15 s.
 
-A refusal of the renewal (`invalid_grant`, or a refused client) raises the issue `SIGN_IN_REQUIRED`, marks the devices
-unavailable and ends all requests until the instance is edited or restarted. An unreachable or busy sign-in server is a
-connection failure like any other.
+Only `invalid_grant` and `invalid_client` end the sign-in: they raise the issue `SIGN_IN_REQUIRED`, mark the devices
+unavailable and stop all requests until the instance is edited or restarted. After `invalid_grant` the plugin reads the
+saved refresh token again, because another replica may have renewed it, and goes on with a different one. When it is the
+same, the plugin asks once more at the next attempt before it gives up. Every other refusal, and a sign-in server that is
+busy or cannot be reached, is a connection failure like any other. The next renewal waits at least the time in
+`Retry-After`, or 60 s after an HTTP 429 without one.
 
 ## Connection model
 
@@ -35,7 +40,9 @@ Connect and renews the sign-in. The others try to take the lease every 30 to 45 
 the holder. Losing the lease does not mark the devices offline.
 
 The holder opens the stream of all appliances, `GET /api/homeappliances/events`, before it reads them, so no change is
-missed; events that arrive meanwhile are applied afterwards. For each connected appliance it reads:
+missed. Reading runs beside the stream and never holds it up: events are applied at once, whether a read is under way or
+waits for the limit. Those that arrived after a read began are applied again on top of its answer, so an older answer
+never replaces a newer event. For each connected appliance the holder reads:
 
 | Resource | When |
 |---|---|
@@ -45,18 +52,57 @@ missed; events that arrive meanwhile are applied afterwards. For each connected 
 | `/programs` | for the types that have programmes |
 | `/programs/available/{key}` | for each programme of an air conditioner, once |
 
-A part Home Connect refuses is left out, or keeps its last known content. An appliance that turns out to be offline is
-marked unavailable. An appliance is read again when it connects or is paired, at most eight times an hour.
+A part Home Connect refuses is left out. An appliance that turns out to be offline is marked unavailable. A read that
+fails in another way is tried again after 20 s, then with pauses that double up to an hour, while the stream and the
+other appliances go on. An appliance is read again when it connects or is paired, or reports something while Reeve shows
+it as offline, at most eight times an hour.
+
+What is shown until the read is done:
+
+| Appliance | Shown |
+|---|---|
+| Never read | Nothing; it appears after the read |
+| Was available when the stream was lost | Its last values for up to 30 s. After that only what it reported since; the rest has no value |
+| Was offline | Unavailable for up to 30 s. After that only what it reported since |
+
+A light without a known power state is unavailable. The health message says how many appliances are being read, and is
+degraded once one has waited five minutes or the limit holds up reads for more than two.
+
+An appliance that is missing from the list of the account is asked for by itself. When Home Connect answers 403 or 404 it
+has left the account and is removed, like after a `DEPAIRED` message; otherwise it is unavailable. The plugin knows only
+the appliances it has seen since the instance started, so one that left while Reeve was stopped stays in Reeve.
 
 Home Connect sends a keep-alive every 55 s. The stream is given up after 120 s of silence. A lost stream is opened again
 after 10 to 15 s and the appliances stay available. When that fails too, they are marked unavailable and the pauses
 double up to an hour, plus up to half of jitter. The pauses start over after a stream that lasted ten minutes.
 
-Reads are spaced to at most 8 a second, 40 a minute and 800 a day; commands count but do not wait. The count starts at
-zero with the instance. After an HTTP 429 nothing is sent for the time in `Retry-After`, or 60 s without one: reads wait,
-and commands fail with the remaining time.
+A resync publishes the known state again. When the last full read is 15 minutes old or more, it also reads everything
+again, without waiting for the end of that.
 
-A resync within 15 minutes of the last full read publishes the known state again without a request.
+## Request limits
+
+Home Connect documents these limits, each per client ID and account:
+
+| What | Limit |
+|---|---|
+| Requests | 1,000 a day, 50 a minute, 10 a second with bursts of 20 |
+| Starting and stopping programmes | 5 starts and 5 stops a minute |
+| Renewing the sign-in | 10 a minute, 100 a day |
+| Event streams | 10 at the same time; opening one counts as one request |
+| Failed requests | 10 in a row block the client for 10 minutes |
+
+An HTTP 429 for a limit over time names the wait in `Retry-After`.
+
+The plugin spaces its reads to at most 8 a second, 40 a minute and 800 a day. Commands and opening the stream count but
+do not wait for these. After an HTTP 429 the plugin sends nothing for the time in `Retry-After`, or for 60 s without one,
+doubling up to an hour while the refusals go on. Reads and a new stream then wait, and commands fail with the remaining
+time.
+
+The count is saved under the setting `home-connect-requests` of the instance: per minute for the last day, with the end of
+a pause Home Connect asked for. It is saved after every tenth read, every 15 s when it changed, and when the instance
+stops or loses the lease. The replica that takes the lease loads it, so neither a restart nor a takeover starts at zero.
+A process that is killed loses the requests of the last seconds. Two instances with one client ID do not see each other's
+count.
 
 ## State
 
@@ -79,14 +125,14 @@ The source time of a state is its time of receipt. Only the lease holder receive
 
 It differs from Home Assistant in these points: programmes Home Assistant has no translation for are offered too; a
 compartment door that reports the older `BSH.Common.EnumType.DoorState` values is read, as the API documentation asks,
-where Home Assistant shows no state; and an event has no value until it is first reported, where Home Assistant assumes
-`off`.
+where Home Assistant shows no state; an event has no value until it is first reported, where Home Assistant assumes
+`off`; and a programme that the appliance reports as not available (`constraints.available`) is not offered, and a command
+for it is refused.
 
 ## Commands
 
 A command is checked against the last known state and translated completely before its first request, so a refused command
-sends nothing and costs no request. This matters because Home Connect blocks an application for ten minutes after ten
-failed requests. The new state arrives as an event; nothing is assumed.
+sends nothing and costs no request. The new state arrives as an event; nothing is assumed.
 
 A refusal by Home Connect is reported as not carried out, with its reason. No answer, HTTP 408 and a server error are
 reported as a timeout that says the command may have been carried out. So is a failure after the first request of a

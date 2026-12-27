@@ -29,9 +29,9 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
 
     public async Task<DeviceAuthorization> RequestDeviceCodeAsync(string clientId, CancellationToken cancellationToken)
     {
-        var (status, answer) = await PostAsync(
+        var (status, answer, retryAfter) = await PostAsync(
             DevicePath, [new("client_id", clientId), new("scope", Scope)], cancellationToken).ConfigureAwait(false);
-        ThrowIfBusy(status);
+        ThrowIfBusy(status, retryAfter);
         if (status is < 200 or > 299)
         {
             throw Refused(answer, "Home Connect refused the application");
@@ -52,7 +52,7 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
     public async Task<(SignInAnswer Answer, HomeConnectSignIn? SignIn)> AskForTokensAsync(
         string clientId, string deviceCode, CancellationToken cancellationToken)
     {
-        var (status, answer) = await PostAsync(
+        var (status, answer, retryAfter) = await PostAsync(
             TokenPath,
             [new("grant_type", "device_code"), new("device_code", deviceCode), new("client_id", clientId)],
             cancellationToken).ConfigureAwait(false);
@@ -72,7 +72,7 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
             case "expired_token":
                 return (SignInAnswer.Expired, null);
             default:
-                ThrowIfBusy(status);
+                ThrowIfBusy(status, retryAfter);
                 throw Refused(answer, "Home Connect refused the sign-in");
         }
     }
@@ -89,17 +89,21 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
             form.Add(new("client_secret", clientSecret));
         }
 
-        var (status, answer) = await PostAsync(TokenPath, form, cancellationToken).ConfigureAwait(false);
-        ThrowIfBusy(status);
+        var (status, answer, retryAfter) = await PostAsync(TokenPath, form, cancellationToken).ConfigureAwait(false);
+        ThrowIfBusy(status, retryAfter);
         if (status is >= 200 and <= 299)
         {
             return ReadSignIn(answer, refreshToken);
         }
 
-        throw Text(answer, "error") == "invalid_grant"
-            ? new HomeConnectException(HomeConnectFailure.SignInRequired,
-                "Home Connect no longer accepts the saved sign-in. Edit the instance to sign in again.", "invalid_grant")
-            : Refused(answer, "Home Connect refused to renew the sign-in; check the client ID and the client secret");
+        throw Text(answer, "error") switch
+        {
+            "invalid_grant" => new HomeConnectException(HomeConnectFailure.SignInRequired,
+                "Home Connect no longer accepts the saved sign-in. Edit the instance to sign in again.", "invalid_grant"),
+            "invalid_client" => new HomeConnectException(HomeConnectFailure.SignInRequired,
+                "Home Connect does not accept the client ID or the client secret. Edit the instance to correct them.", "invalid_client"),
+            _ => Refused(answer, $"Home Connect did not renew the sign-in (HTTP {status})"),
+        };
     }
 
     private HomeConnectSignIn ReadSignIn(JsonElement answer, string? previousRefreshToken)
@@ -114,7 +118,7 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
             refreshToken, accessToken, clock.GetUtcNow() + (Seconds(answer, "expires_in") ?? TimeSpan.FromHours(1)));
     }
 
-    private async Task<(int Status, JsonElement Answer)> PostAsync(
+    private async Task<(int Status, JsonElement Answer, TimeSpan? RetryAfter)> PostAsync(
         string path, IEnumerable<KeyValuePair<string, string>> form, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(api, path))
@@ -127,7 +131,7 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
         {
             using var response = await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return ((int)response.StatusCode, HomeConnectJson.TryParse(body));
+            return ((int)response.StatusCode, HomeConnectJson.TryParse(body), response.Headers.RetryAfter?.Delta);
         }
         catch (Exception ex) when (HomeConnectJson.IsTransportFailure(ex, cancellationToken))
         {
@@ -136,18 +140,20 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
         }
     }
 
-    private static void ThrowIfBusy(int status)
+    private static void ThrowIfBusy(int status, TimeSpan? retryAfter)
     {
         if (status == 429)
         {
             throw new HomeConnectException(HomeConnectFailure.RateLimited,
-                "Home Connect has had too many sign-in requests from this application. Wait a few minutes.");
+                "Home Connect has had too many sign-in requests from this application. Wait a few minutes.",
+                retryAfter: retryAfter ?? RequestBudget.DefaultBlock) { FromSignIn = true };
         }
 
         if (status >= 500)
         {
             throw new HomeConnectException(
-                HomeConnectFailure.Unreachable, $"The sign-in server of Home Connect answered with HTTP {status}.");
+                HomeConnectFailure.Unreachable, $"The sign-in server of Home Connect answered with HTTP {status}.",
+                retryAfter: retryAfter) { FromSignIn = true };
         }
     }
 
@@ -155,8 +161,8 @@ internal sealed class HomeConnectAuthorization(HttpClient http, Uri api, TimePro
     {
         var key = Text(answer, "error");
         var reason = Text(answer, "error_description") ?? key;
-        return new HomeConnectException(HomeConnectFailure.SignInRequired,
-            reason is null ? $"{what}." : $"{what}: {HomeConnectJson.Short(reason)}", key);
+        return new HomeConnectException(HomeConnectFailure.Refused,
+            reason is null ? $"{what}." : $"{what}: {HomeConnectJson.Sentence(reason)}", key) { FromSignIn = true };
     }
 
     private static HomeConnectException Unreadable()

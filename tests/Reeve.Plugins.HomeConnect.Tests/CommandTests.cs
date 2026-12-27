@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.HomeConnect.Tests;
 
@@ -54,6 +55,23 @@ public sealed class CommandTests
         var start = () => rig.SendAsync(rig.Id("Dishwasher"), DeviceType.Appliance, DeviceCommandValue.Enum(Command, "start"));
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Remote start is not allowed*Nothing was sent*");
+        rig.Simulator.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_program_that_is_not_available_now_is_neither_offered_nor_started()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"], rig =>
+            rig.Simulator.Programs[rig.Id("Washer")]["programs"]!.AsArray().OfType<JsonObject>()
+                .Single(program => ((string)program["key"]!).EndsWith(".Wool", StringComparison.Ordinal))["constraints"]
+                = new JsonObject { ["available"] = false, ["execution"] = "selectandstart" });
+        var id = rig.Id("Washer");
+        rig.Declared<DiscoveredApplianceDevice>(id).Mode!.AllowedValues.Should().NotContain("wool").And.NotBeEmpty();
+
+        var start = () => rig.Plugin.SendDeviceCommandAsync(
+            id, "startProgram", """{"program":"LaundryCare.Washer.Program.Wool"}""", CancellationToken.None);
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*started now*");
         rig.Simulator.Writes.Should().BeEmpty();
     }
 
@@ -145,7 +163,7 @@ public sealed class CommandTests
 
         rig.Simulator.Fail = request => request.Method == "DELETE"
             ? new SimulatedError(409, "SDK.Error.WrongOperationState", "BSH.Common.Status.OperationState currently set to Ready") : null;
-        await stop.Should().ThrowAsync<InvalidOperationException>().WithMessage("*currently set to Ready*was not carried out*");
+        await stop.Should().ThrowAsync<InvalidOperationException>().WithMessage("*currently set to Ready. The command was not carried out*");
 
         rig.Simulator.Fail = request => request.Method == "DELETE" ? new SimulatedError(500, "500", "Internal Server Error") : null;
         await stop.Should().ThrowAsync<TimeoutException>().WithMessage("*may have carried out*");

@@ -136,44 +136,14 @@ public sealed class HomeConnectPluginFactory : IPluginFactory, IConfigFlowFactor
         var application = Application.Read(answers, context);
         try
         {
-            if (!_pending.TryGetValue(context.FlowId, out var pending))
-            {
-                return new ConfigFlowResult.NextStep(
-                    await BeginSignInAsync(application, context.FlowId, http, ct).ConfigureAwait(false));
-            }
-
-            var now = Clock.GetUtcNow();
-            if (now >= pending.Authorization.Expires)
-            {
-                return StartOver(context.FlowId, "Nobody signed in before the code expired. Continue to get a new one.");
-            }
-
-            if (now < pending.AskAt)
-            {
-                return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
-            }
-
-            _pending[context.FlowId] = pending with { AskAt = now + pending.Interval };
-            var (answer, signIn) = await Authorization(application, http)
-                .AskForTokensAsync(application.ClientId, pending.Authorization.DeviceCode, ct).ConfigureAwait(false);
-            switch (answer)
-            {
-                case SignInAnswer.Granted:
-                    return await FinishAsync(application, signIn!, context.FlowId, http, ct).ConfigureAwait(false);
-                case SignInAnswer.SlowDown:
-                    var slower = pending.Interval + SlowDown;
-                    _pending[context.FlowId] = pending with { Interval = slower, AskAt = now + slower };
-                    return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
-                case SignInAnswer.Denied:
-                    return StartOver(context.FlowId, "Home Connect says that the access was denied. Continue to try again.");
-                case SignInAnswer.Expired:
-                    return StartOver(context.FlowId, "Nobody signed in before the code expired. Continue to get a new one.");
-                default:
-                    return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
-            }
+            return _pending.TryGetValue(context.FlowId, out var pending)
+                ? await ContinueSignInAsync(application, pending, context.FlowId, http, ct).ConfigureAwait(false)
+                : new ConfigFlowResult.NextStep(await BeginSignInAsync(application, context.FlowId, http, ct).ConfigureAwait(false));
         }
-        catch (HomeConnectException ex) when (ex.Failure is HomeConnectFailure.Unreachable && _pending.ContainsKey(context.FlowId))
+        catch (HomeConnectException ex) when (ex.Failure is HomeConnectFailure.Unreachable or HomeConnectFailure.RateLimited
+            && _pending.TryGetValue(context.FlowId, out var waiting) && Clock.GetUtcNow() < waiting.Authorization.Expires)
         {
+            _pending[context.FlowId] = waiting with { AskAt = Clock.GetUtcNow() + (ex.RetryAfter ?? waiting.Interval) };
             return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
         }
         catch (HomeConnectException ex)
@@ -182,10 +152,49 @@ public sealed class HomeConnectPluginFactory : IPluginFactory, IConfigFlowFactor
         }
     }
 
+    private async Task<ConfigFlowResult> ContinueSignInAsync(
+        Application application, PendingSignIn pending, string flowId, HttpClient http, CancellationToken ct)
+    {
+        var now = Clock.GetUtcNow();
+        if (pending.Granted is null && now >= pending.Authorization.Expires)
+        {
+            return StartOver(flowId, "Nobody signed in before the code expired. Continue to get a new one.");
+        }
+
+        if (now < pending.AskAt && now < pending.Authorization.Expires)
+        {
+            return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
+        }
+
+        _pending[flowId] = pending = pending with { AskAt = now + pending.Interval };
+        if (pending.Granted is { } granted)
+        {
+            return await FinishAsync(application, granted, flowId, http, ct).ConfigureAwait(false);
+        }
+
+        var (answer, signIn) = await Authorization(application, http)
+            .AskForTokensAsync(application.ClientId, pending.Authorization.DeviceCode, ct).ConfigureAwait(false);
+        switch (answer)
+        {
+            case SignInAnswer.Granted:
+                _pending[flowId] = pending with { Granted = signIn };
+                return await FinishAsync(application, signIn!, flowId, http, ct).ConfigureAwait(false);
+            case SignInAnswer.SlowDown:
+                var slower = pending.Interval + SlowDown;
+                _pending[flowId] = pending with { Interval = slower, AskAt = now + slower };
+                return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
+            case SignInAnswer.Denied:
+                return StartOver(flowId, "Home Connect says that the access was denied. Continue to try again.");
+            case SignInAnswer.Expired:
+                return StartOver(flowId, "Nobody signed in before the code expired. Continue to get a new one.");
+            default:
+                return new ConfigFlowResult.Poll(SignInStepId, PollMilliseconds);
+        }
+    }
+
     private async Task<ConfigFlowResult> FinishAsync(
         Application application, HomeConnectSignIn signIn, string flowId, HttpClient http, CancellationToken ct)
     {
-        _pending.TryRemove(flowId, out _);
         if (application.SecretIsKept)
         {
             signIn = signIn with { AccessToken = "" };
@@ -196,6 +205,7 @@ public sealed class HomeConnectPluginFactory : IPluginFactory, IConfigFlowFactor
                 .RefreshAsync(application.ClientId, application.ClientSecret, signIn.RefreshToken, ct).ConfigureAwait(false);
         }
 
+        _pending.TryRemove(flowId, out _);
         return new ConfigFlowResult.Finish(new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             [HomeConnectSettings.RegionKey] = application.Region!.Id,
@@ -216,7 +226,12 @@ public sealed class HomeConnectPluginFactory : IPluginFactory, IConfigFlowFactor
     private HomeConnectAuthorization Authorization(Application application, HttpClient http)
         => new(http, application.Region!.Api, Clock);
 
-    private sealed record PendingSignIn(DeviceAuthorization Authorization, DateTimeOffset AskAt, TimeSpan Interval);
+    private sealed record PendingSignIn(DeviceAuthorization Authorization, DateTimeOffset AskAt, TimeSpan Interval)
+    {
+        public HomeConnectSignIn? Granted { get; init; }
+
+        public override string ToString() => $"pending sign-in, {Authorization}";
+    }
 
     private sealed record Application(HomeConnectRegion? Region, string ClientId, string ClientSecret, bool SecretIsKept)
     {

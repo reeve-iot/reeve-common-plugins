@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Collections.Immutable;
-using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions.Cluster;
@@ -15,6 +13,8 @@ public sealed partial class HomeConnectPlugin
     internal const int RereadsPerHour = 8;
 
     internal static readonly TimeSpan ResyncRereadAfter = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan OldValuesLast = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan OverdueAfter = TimeSpan.FromMinutes(5);
 
     private const int InboxCapacity = 4096;
 
@@ -22,19 +22,25 @@ public sealed partial class HomeConnectPlugin
     private static readonly TimeSpan RereadWindow = TimeSpan.FromHours(1);
 
     private readonly ConcurrentDictionary<string, ApplianceSnapshot> _appliances = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PendingRead> _pending = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _heardFrom = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _declared = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _reportedOnline = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _countedDown = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<DateTimeOffset>> _rereads = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _rereadLater = new(StringComparer.Ordinal);
-    private readonly Dictionary<(string Appliance, string Program), ImmutableDictionary<string, ApplianceItem>> _programOptions = [];
+    private ApplianceReader? _reader;
     private DateTimeOffset? _connectedSince;
     private DateTimeOffset _lastFullRead;
+    private volatile bool _listed;
+    private volatile int _waiting;
+    private volatile int _overdue;
     private volatile ChannelWriter<Inbound>? _inbox;
 
     private abstract record Inbound;
 
-    private sealed record Received(StreamEvent Message) : Inbound;
+    private sealed record Received(StreamEvent Message, DateTimeOffset At) : Inbound;
+
+    private sealed record Read(ReadResult Result) : Inbound;
 
     private sealed record Tick : Inbound;
 
@@ -49,7 +55,16 @@ public sealed partial class HomeConnectPlugin
         await _host.IssueRegistry.ClearIssueAsync(SignInIssue, live).ConfigureAwait(false);
         await using var stream = await events.Content.ReadAsStreamAsync(live).ConfigureAwait(false);
         var inbox = Channel.CreateBounded<Inbound>(new BoundedChannelOptions(InboxCapacity) { SingleReader = true });
-        List<Task> workers = [ReceiveAsync(stream, inbox.Writer, live), TickAsync(lease, inbox.Writer, live), WorkAsync(inbox, live)];
+        _reader = new ApplianceReader(_api, _requests!, _clock, _logger);
+        BeginSession();
+        List<Task> workers =
+        [
+            ReceiveAsync(stream, inbox.Writer, live),
+            _reader.RunAsync(result => inbox.Writer.WriteAsync(new Read(result), live), live),
+            TickAsync(lease, inbox.Writer, live),
+            WorkAsync(inbox.Reader, live),
+        ];
+        _inbox = inbox.Writer;
         try
         {
             await (await Task.WhenAny(workers).ConfigureAwait(false)).ConfigureAwait(false);
@@ -67,11 +82,32 @@ public sealed partial class HomeConnectPlugin
         }
     }
 
+    private void BeginSession()
+    {
+        _pending.Clear();
+        _heardFrom.Clear();
+        ReadEverythingAgain(valuesAreCurrent: false);
+        _connectedSince = _clock.GetUtcNow();
+        _link = new Link(LinkStatus.Connected, null);
+    }
+
+    private void ReadEverythingAgain(bool valuesAreCurrent)
+    {
+        _listed = false;
+        foreach (var appliance in _appliances.Values.Where(appliance => appliance.Online))
+        {
+            Expect(appliance.Info.Id).ValuesAreCurrent |= valuesAreCurrent;
+        }
+
+        CountWaiting();
+        _reader!.Queue(new ListJob([.. _appliances.Keys]));
+    }
+
     private async Task ReceiveAsync(Stream stream, ChannelWriter<Inbound> inbox, CancellationToken live)
     {
         await foreach (var message in HomeConnectEventStream.ReadAsync(stream, _clock, live).ConfigureAwait(false))
         {
-            await inbox.WriteAsync(new Received(message), live).ConfigureAwait(false);
+            await inbox.WriteAsync(new Received(message, _clock.GetUtcNow()), live).ConfigureAwait(false);
         }
     }
 
@@ -86,21 +122,22 @@ public sealed partial class HomeConnectPlugin
             }
 
             inbox.TryWrite(new Tick());
+            await _tokens!.SavePendingAsync(live).ConfigureAwait(false);
+            await _requests!.SaveAsync().ConfigureAwait(false);
         }
     }
 
-    private async Task WorkAsync(Channel<Inbound> inbox, CancellationToken live)
+    private async Task WorkAsync(ChannelReader<Inbound> inbox, CancellationToken live)
     {
-        await ReadEverythingAsync(live).ConfigureAwait(false);
-        _connectedSince = _clock.GetUtcNow();
-        _link = new Link(LinkStatus.Connected, null);
-        _inbox = inbox.Writer;
-        await foreach (var inbound in inbox.Reader.ReadAllAsync(live).ConfigureAwait(false))
+        await foreach (var inbound in inbox.ReadAllAsync(live).ConfigureAwait(false))
         {
             switch (inbound)
             {
                 case Received received:
-                    await ApplyAsync(received.Message, live).ConfigureAwait(false);
+                    await OnEventAsync(received.Message, received.At, live).ConfigureAwait(false);
+                    break;
+                case Read read:
+                    await OnReadAsync(read.Result, live).ConfigureAwait(false);
                     break;
                 case Tick:
                     await OnTickAsync(live).ConfigureAwait(false);
@@ -109,206 +146,193 @@ public sealed partial class HomeConnectPlugin
                     await ResyncAsync(resync, live).ConfigureAwait(false);
                     break;
             }
+
+            CountWaiting();
         }
     }
 
-    private async Task ReadEverythingAsync(CancellationToken live)
+    private void CountWaiting()
     {
-        var listed = HomeConnectJson.List(
-                await _api!.ReadAsync(HomeConnectRoute.Appliances, live).ConfigureAwait(false), "homeappliances")
-            .Select(ApplianceInfo.Read).OfType<ApplianceInfo>().ToList();
-        foreach (var gone in _appliances.Keys.Except(listed.Select(info => info.Id), StringComparer.Ordinal).ToList())
+        var now = _clock.GetUtcNow();
+        _waiting = _pending.Count;
+        _overdue = _pending.Values.Count(pending => now - pending.Since >= OverdueAfter);
+    }
+
+    private PendingRead Expect(string applianceId)
+    {
+        if (!_pending.TryGetValue(applianceId, out var pending))
         {
-            if (_appliances.TryRemove(gone, out var snapshot))
-            {
-                await PublishAsync(snapshot with { Online = false }, live).ConfigureAwait(false);
-            }
+            _pending[applianceId] = pending = new PendingRead(_clock.GetUtcNow());
         }
 
-        foreach (var info in listed)
+        return pending;
+    }
+
+    private void Forget(string applianceId)
+    {
+        if (_pending.Remove(applianceId, out var pending))
         {
-            await ReadApplianceAsync(info, live).ConfigureAwait(false);
+            pending.Job?.Drop();
+        }
+    }
+
+    private void QueueRead(string applianceId, PendingRead pending)
+    {
+        pending.RetryAt = null;
+        pending.Job = new ApplianceJob(applianceId, _appliances.GetValueOrDefault(applianceId));
+        _reader!.Queue(pending.Job);
+    }
+
+    private async Task OnReadAsync(ReadResult result, CancellationToken live)
+    {
+        switch (result)
+        {
+            case Listed listed:
+                await OnListedAsync(listed, live).ConfigureAwait(false);
+                break;
+            case OptionsRead options when _appliances.TryGetValue(options.Job.Known.Info.Id, out var known)
+                                          && known.CurrentProgram == options.Job.Program:
+                await StoreAsync(known with { Options = options.Options }, live).ConfigureAwait(false);
+                break;
+            case ApplianceRead read when Awaited(read.Job) is { } pending:
+                _pending.Remove(read.Job.ApplianceId);
+                await StoreReadAsync(pending.Complete(read), read, live).ConfigureAwait(false);
+                break;
+            case ApplianceOffline offline when Awaited(offline.Job) is not null:
+                await GoOfflineAsync(offline.Job.ApplianceId, live).ConfigureAwait(false);
+                break;
+            case ApplianceUnread unread when Awaited(unread.Job) is { } pending:
+                pending.Job = null;
+                pending.RetryAt = _clock.GetUtcNow() + ReconnectDelay(++pending.Failures);
+                break;
+        }
+    }
+
+    private PendingRead? Awaited(ApplianceJob job)
+        => _pending.TryGetValue(job.ApplianceId, out var pending) && ReferenceEquals(pending.Job, job) ? pending : null;
+
+    private async Task StoreReadAsync(ApplianceSnapshot snapshot, ApplianceRead read, CancellationToken live)
+    {
+        if (_appliances.TryGetValue(snapshot.Info.Id, out var known))
+        {
+            snapshot = snapshot with { Info = known.Info, Properties = known.Properties.SetItems(snapshot.Properties) };
         }
 
+        AskForOptions(read.Snapshot, snapshot);
+        await StoreAsync(snapshot, live).ConfigureAwait(false);
+    }
+
+    private void AskForOptions(ApplianceSnapshot before, ApplianceSnapshot after)
+    {
+        if (ApplianceClimate.Is(after) && after.CurrentProgram is { } program && program != before.CurrentProgram
+            && ApplianceKeys.IsKey(program))
+        {
+            _reader!.Queue(new OptionsJob(after, program));
+        }
+    }
+
+    private async Task OnListedAsync(Listed listed, CancellationToken live)
+    {
         _lastFullRead = _clock.GetUtcNow();
-    }
-
-    private async Task ReadApplianceAsync(ApplianceInfo info, CancellationToken live)
-    {
-        var known = _appliances.GetValueOrDefault(info.Id) ?? new ApplianceSnapshot(info);
-        known = known with { Info = info, Online = info.Connected };
-        if (info.Connected)
+        foreach (var gone in listed.Unpaired)
         {
-            try
-            {
-                known = await ReadPartsAsync(known.WithoutProgramState(), live).ConfigureAwait(false);
-            }
-            catch (HomeConnectException ex) when (ex.ApplianceIsOffline)
-            {
-                known = known with { Online = false };
-            }
+            await RemoveAsync(gone, live).ConfigureAwait(false);
         }
 
-        await StoreAsync(known, live).ConfigureAwait(false);
-    }
-
-    private async Task<ApplianceSnapshot> ReadPartsAsync(ApplianceSnapshot snapshot, CancellationToken live)
-    {
-        snapshot = snapshot.WithSettings(await ReadItemsAsync(snapshot, "/settings", "settings", live).ConfigureAwait(false));
-        snapshot = await CompleteSettingsAsync(snapshot, live).ConfigureAwait(false);
-        snapshot = snapshot.WithStatus(await ReadItemsAsync(snapshot, "/status", "status", live).ConfigureAwait(false));
-        if (snapshot.Status.GetValueOrDefault(ApplianceKeys.CavityTemperature) is { Unit: null }
-            && await ReadItemAsync(snapshot, $"/status/{ApplianceKeys.CavityTemperature}", live).ConfigureAwait(false) is { } cavity)
+        foreach (var missing in _appliances.Keys.Except(listed.Appliances.Select(info => info.Id), StringComparer.Ordinal).ToList())
         {
-            snapshot = snapshot.WithStatus([cavity]);
+            await GoOfflineAsync(missing, live).ConfigureAwait(false);
         }
 
-        if (ApplianceKeys.TypesWithPrograms.Contains(snapshot.Info.Type)
-            && await TryReadAsync(snapshot, "/programs", live).ConfigureAwait(false) is { } programs)
+        foreach (var info in listed.Appliances)
         {
-            snapshot = WithPrograms(snapshot, programs);
-            snapshot = await WithProgramOptionsAsync(snapshot, live).ConfigureAwait(false);
-        }
-
-        if (await TryReadAsync(snapshot, "/commands", live).ConfigureAwait(false) is { } commands)
-        {
-            snapshot = snapshot with
+            var known = _appliances.GetValueOrDefault(info.Id) ?? new ApplianceSnapshot(info);
+            _appliances[info.Id] = known with { Info = info };
+            if (!info.Connected && !_heardFrom.Contains(info.Id))
             {
-                Commands = HomeConnectJson.List(commands, "commands")
-                    .Select(command => HomeConnectJson.Member(command, "key").Text()).OfType<string>()
-                    .ToImmutableHashSet(StringComparer.Ordinal),
-            };
-        }
-
-        return snapshot with { IsRead = true };
-    }
-
-    private async Task<ApplianceSnapshot> CompleteSettingsAsync(ApplianceSnapshot snapshot, CancellationToken live)
-    {
-        var limited = ApplianceTemperatures.Zones.Select(zone => zone.SettingKey).Prepend(ApplianceKeys.PowerState);
-        foreach (var key in limited)
-        {
-            if (snapshot.Settings.GetValueOrDefault(key) is not { Limits: null } setting)
-            {
+                await GoOfflineAsync(info.Id, live).ConfigureAwait(false);
                 continue;
             }
 
-            var complete = await ReadItemAsync(snapshot, $"/settings/{key}", live).ConfigureAwait(false) ?? setting;
-            snapshot = snapshot.WithSettings([complete with { Limits = complete.Limits ?? ItemLimits.Unknown }]);
+            ExpectFrom(info.Id);
         }
 
-        return snapshot;
+        foreach (var (applianceId, pending) in _pending.Where(expected => expected.Value is { Job: null, RetryAt: null }).ToList())
+        {
+            QueueRead(applianceId, pending);
+        }
+
+        CountWaiting();
+        _listed = true;
     }
 
-    private ApplianceSnapshot WithPrograms(ApplianceSnapshot snapshot, JsonElement programs)
+    private async Task GoOfflineAsync(string applianceId, CancellationToken live)
     {
-        var items = new List<ApplianceItem>();
-        JsonElement? current = null;
-        foreach (var (name, key) in new[] { ("selected", ApplianceKeys.SelectedProgram), ("active", ApplianceKeys.ActiveProgram) })
+        Forget(applianceId);
+        if (_appliances.TryGetValue(applianceId, out var known))
         {
-            if (HomeConnectJson.Member(programs, name) is { } program
-                && HomeConnectJson.Member(program, "key") is { ValueKind: JsonValueKind.String } value)
-            {
-                items.Add(new ApplianceItem(key, value, null, null, null));
-                current = program;
-            }
-        }
-
-        if (current is { } running)
-        {
-            items.AddRange(HomeConnectJson.List(running, "options").Select(ApplianceItem.Read).OfType<ApplianceItem>());
-        }
-
-        return snapshot.WithEvents(items, _clock.GetUtcNow()) with
-        {
-            Programs =
-            [
-                .. HomeConnectJson.List(programs, "programs")
-                    .Select(program => (Key: HomeConnectJson.Member(program, "key").Text(), Limits: HomeConnectJson.Member(program, "constraints")))
-                    .Where(program => program.Key is not null)
-                    .Select(program => new ProgramEntry(
-                        program.Key!, program.Limits is { } limits ? HomeConnectJson.Member(limits, "execution").Text() : null)),
-            ],
-        };
-    }
-
-    private async Task<ApplianceSnapshot> WithProgramOptionsAsync(ApplianceSnapshot snapshot, CancellationToken live)
-    {
-        if (!ApplianceClimate.Is(snapshot) || snapshot.CurrentProgram is not { } program || !ApplianceKeys.IsKey(program))
-        {
-            return snapshot;
-        }
-
-        if (!_programOptions.TryGetValue((snapshot.Info.Id, program), out var options))
-        {
-            var definition = await TryReadAsync(snapshot, $"/programs/available/{program}", live).ConfigureAwait(false);
-            options = (definition is { } found ? HomeConnectJson.List(found, "options") : [])
-                .Select(ApplianceItem.Read).OfType<ApplianceItem>().DistinctBy(option => option.Key)
-                .ToImmutableDictionary(option => option.Key, StringComparer.Ordinal);
-            _programOptions[(snapshot.Info.Id, program)] = options;
-        }
-
-        return snapshot with { Options = options };
-    }
-
-    private async Task<IReadOnlyList<ApplianceItem>> ReadItemsAsync(
-        ApplianceSnapshot snapshot, string resource, string list, CancellationToken live)
-        => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer
-            ? HomeConnectJson.List(answer, list).Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList()
-            : [];
-
-    private async Task<ApplianceItem?> ReadItemAsync(ApplianceSnapshot snapshot, string resource, CancellationToken live)
-        => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer ? ApplianceItem.Read(answer) : null;
-
-    private async Task<JsonElement?> TryReadAsync(ApplianceSnapshot snapshot, string resource, CancellationToken live)
-    {
-        try
-        {
-            return await _api!.ReadAsync(HomeConnectRoute.Of(snapshot.Info.Id, resource), live).ConfigureAwait(false);
-        }
-        catch (HomeConnectException ex) when (ex is { Failure: HomeConnectFailure.Refused, ApplianceIsOffline: false })
-        {
-            LogPartRefused(_logger, snapshot.Info.Name, resource, ex.Message);
-            return null;
+            await StoreAsync(known with { Online = false }, live).ConfigureAwait(false);
         }
     }
 
-    private async Task ApplyAsync(StreamEvent message, CancellationToken live)
+    private async Task OnEventAsync(StreamEvent message, DateTimeOffset at, CancellationToken live)
     {
-        var known = _appliances.GetValueOrDefault(message.ApplianceId);
+        var applianceId = message.ApplianceId;
         switch (message.Kind)
         {
             case StreamEventKind.Depaired:
-                await RemoveAsync(message.ApplianceId, known, live).ConfigureAwait(false);
-                return;
-            case StreamEventKind.Disconnected when known is not null:
-                await StoreAsync(known with { Online = false }, live).ConfigureAwait(false);
+                await RemoveAsync(applianceId, live).ConfigureAwait(false);
                 return;
             case StreamEventKind.Disconnected:
+                _heardFrom.Remove(applianceId);
+                await GoOfflineAsync(applianceId, live).ConfigureAwait(false);
                 return;
             case StreamEventKind.Connected or StreamEventKind.Paired:
-                await RereadAsync(message.ApplianceId, live).ConfigureAwait(false);
+                _heardFrom.Add(applianceId);
+                ReadAgain(applianceId);
                 return;
         }
 
-        if (known is not { IsRead: true })
+        _heardFrom.Add(applianceId);
+        if (_appliances.GetValueOrDefault(applianceId) is not { IsRead: true, Online: true })
         {
-            await RereadAsync(message.ApplianceId, live).ConfigureAwait(false);
+            ReadAgain(applianceId);
+        }
+
+        _pending.GetValueOrDefault(applianceId)?.Hear(message, at);
+        if (_appliances.GetValueOrDefault(applianceId) is { IsRead: true } known)
+        {
+            var changed = ApplianceEvents.Apply(known, message, at);
+            AskForOptions(known, changed);
+            await StoreAsync(changed, live).ConfigureAwait(false);
+        }
+    }
+
+    private PendingRead ExpectFrom(string applianceId)
+    {
+        var pending = Expect(applianceId);
+        if (_appliances.TryGetValue(applianceId, out var known) && !known.Online && !pending.ValuesAreCurrent)
+        {
+            pending.ValuesAreCurrent = true;
+            _appliances[applianceId] = known.WithoutValues();
+        }
+
+        return pending;
+    }
+
+    private void ReadAgain(string applianceId)
+    {
+        if (_pending.ContainsKey(applianceId))
+        {
             return;
         }
 
-        var programBefore = known.CurrentProgram;
-        var changed = ApplianceEvents.Apply(known with { Online = true }, message, _clock.GetUtcNow());
-        if (changed.CurrentProgram != programBefore)
+        var pending = ExpectFrom(applianceId);
+        if (!_listed)
         {
-            changed = await WithProgramOptionsAsync(changed, live).ConfigureAwait(false);
+            return;
         }
 
-        await StoreAsync(changed, live).ConfigureAwait(false);
-    }
-
-    private async Task RereadAsync(string applianceId, CancellationToken live)
-    {
         var now = _clock.GetUtcNow();
         if (!_rereads.TryGetValue(applianceId, out var recent))
         {
@@ -318,38 +342,20 @@ public sealed partial class HomeConnectPlugin
         recent.RemoveAll(read => now - read >= RereadWindow);
         if (recent.Count >= RereadsPerHour)
         {
-            if (_rereadLater.Add(applianceId))
-            {
-                LogUnstable(_logger, _appliances.GetValueOrDefault(applianceId)?.Info.Name ?? "An appliance", RereadsPerHour);
-            }
-
-            if (_appliances.GetValueOrDefault(applianceId) is { IsRead: true } known)
-            {
-                await StoreAsync(known with { Online = true }, live).ConfigureAwait(false);
-            }
-
+            pending.RetryAt = recent[0] + RereadWindow;
+            LogUnstable(_logger, _appliances.GetValueOrDefault(applianceId)?.Info.Name ?? "An appliance", RereadsPerHour);
             return;
         }
 
         recent.Add(now);
-        _rereadLater.Remove(applianceId);
-        try
-        {
-            if (ApplianceInfo.Read(await _api!.ReadAsync(HomeConnectRoute.Of(applianceId), live).ConfigureAwait(false)) is { } info)
-            {
-                await ReadApplianceAsync(info, live).ConfigureAwait(false);
-            }
-        }
-        catch (HomeConnectException ex) when (ex.Failure == HomeConnectFailure.Refused)
-        {
-            LogPartRefused(_logger, applianceId, "", ex.Message);
-        }
+        QueueRead(applianceId, pending);
     }
 
-    private async Task RemoveAsync(string applianceId, ApplianceSnapshot? known, CancellationToken live)
+    private async Task RemoveAsync(string applianceId, CancellationToken live)
     {
-        _rereadLater.Remove(applianceId);
-        if (known is null || !_appliances.TryRemove(applianceId, out _))
+        Forget(applianceId);
+        _heardFrom.Remove(applianceId);
+        if (!_appliances.TryRemove(applianceId, out var known))
         {
             return;
         }
@@ -367,16 +373,20 @@ public sealed partial class HomeConnectPlugin
 
     private async Task OnTickAsync(CancellationToken live)
     {
-        await _tokens!.SavePendingAsync(live).ConfigureAwait(false);
-        foreach (var applianceId in _rereadLater.ToList())
+        var now = _clock.GetUtcNow();
+        foreach (var (applianceId, pending) in _pending.ToList())
         {
-            if (_clock.GetUtcNow() - _rereads[applianceId][0] >= RereadWindow)
+            if (pending.RetryAt <= now)
             {
-                await RereadAsync(applianceId, live).ConfigureAwait(false);
+                QueueRead(applianceId, pending);
+            }
+
+            if (now - pending.Since >= OldValuesLast)
+            {
+                await ShowOnlyNewValuesAsync(applianceId, pending, live).ConfigureAwait(false);
             }
         }
 
-        var now = _clock.GetUtcNow();
         foreach (var snapshot in _appliances.Values)
         {
             if (snapshot is { Online: true, IsRead: true } && snapshot.CountingRate != 0 && snapshot.RemainingSeconds(now) is not null
@@ -385,6 +395,18 @@ public sealed partial class HomeConnectPlugin
                 await PublishAsync(snapshot, live).ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task ShowOnlyNewValuesAsync(string applianceId, PendingRead pending, CancellationToken live)
+    {
+        if (_appliances.GetValueOrDefault(applianceId) is not { IsRead: true } known || (known.Online && pending.ValuesAreCurrent))
+        {
+            return;
+        }
+
+        var current = pending.ValuesAreCurrent ? known : pending.WithoutOldValues(known);
+        pending.ValuesAreCurrent = true;
+        await StoreAsync(current with { Online = true }, live).ConfigureAwait(false);
     }
 
     private async Task StoreAsync(ApplianceSnapshot snapshot, CancellationToken live)
@@ -398,7 +420,7 @@ public sealed partial class HomeConnectPlugin
         var now = _clock.GetUtcNow();
         if (!snapshot.IsRead)
         {
-            await ReportOnlineAsync(snapshot.Info.Id, snapshot.Online, live).ConfigureAwait(false);
+            await ReportOnlineAsync(snapshot.Info.Id, false, live).ConfigureAwait(false);
             return;
         }
 
@@ -412,12 +434,13 @@ public sealed partial class HomeConnectPlugin
                 _declared[device.SourceId] = fingerprint;
             }
 
-            if (snapshot.Online)
+            var shown = snapshot.Online && device.IsKnown;
+            if (shown)
             {
                 await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, device.State, null, live).ConfigureAwait(false);
             }
 
-            await ReportOnlineAsync(device.SourceId, snapshot.Online, live).ConfigureAwait(false);
+            await ReportOnlineAsync(device.SourceId, shown, live).ConfigureAwait(false);
         }
     }
 
@@ -434,6 +457,11 @@ public sealed partial class HomeConnectPlugin
 
     private async Task MarkUnavailableAsync(CancellationToken held)
     {
+        foreach (var appliance in _appliances.Values)
+        {
+            _appliances[appliance.Info.Id] = appliance with { Online = false };
+        }
+
         foreach (var source in _reportedOnline.Where(reported => reported.Value).Select(reported => reported.Key).ToList())
         {
             await ReportOnlineAsync(source, false, held).ConfigureAwait(false);
@@ -448,9 +476,19 @@ public sealed partial class HomeConnectPlugin
 
     private string ConnectedMessage()
     {
+        if (!_listed)
+        {
+            return "Connected to Home Connect; the list of appliances is being read.";
+        }
+
         var appliances = _appliances.Values;
-        var unread = appliances.Count(appliance => !appliance.IsRead);
         var message = $"Connected to Home Connect: {appliances.Count} appliance(s), {appliances.Count(appliance => !appliance.Online)} offline.";
+        if (_waiting > 0)
+        {
+            return $"{message} {_waiting} being read.";
+        }
+
+        var unread = appliances.Count(appliance => !appliance.IsRead);
         return unread == 0 ? message : $"{message} {unread} appear in Reeve when they first connect.";
     }
 
@@ -459,16 +497,14 @@ public sealed partial class HomeConnectPlugin
         try
         {
             ForgetPublished();
-            if (_clock.GetUtcNow() - _lastFullRead >= ResyncRereadAfter)
+            foreach (var snapshot in _appliances.Values)
             {
-                await ReadEverythingAsync(live).ConfigureAwait(false);
+                await PublishAsync(snapshot, live).ConfigureAwait(false);
             }
-            else
+
+            if (_listed && _clock.GetUtcNow() - _lastFullRead >= ResyncRereadAfter)
             {
-                foreach (var snapshot in _appliances.Values)
-                {
-                    await PublishAsync(snapshot, live).ConfigureAwait(false);
-                }
+                ReadEverythingAgain(valuesAreCurrent: true);
             }
 
             resync.Done.TrySetResult();
@@ -509,9 +545,6 @@ public sealed partial class HomeConnectPlugin
 
     private static InvalidOperationException ResyncInterrupted()
         => new("The connection to Home Connect ended during the resync. The appliances are read again when it is back.");
-
-    [LoggerMessage(Level = LogLevel.Information, Message = "Home Connect does not give {Resource} of {Appliance}, so it is left out: {Reason}")]
-    private static partial void LogPartRefused(ILogger logger, string appliance, string resource, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Appliance} connected to Home Connect more than {Count} times within an hour. To keep within the request limit it is not read again until the hour is over; changes it reports still arrive.")]
     private static partial void LogUnstable(ILogger logger, string appliance, int count);

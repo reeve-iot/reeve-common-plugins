@@ -61,6 +61,12 @@ internal static class HomeConnectJson
         return line.Length > LongestReason ? line[..LongestReason] : line;
     }
 
+    public static string Sentence(string reason)
+    {
+        var text = Short(reason);
+        return text.Length == 0 || text[^1] is '.' or '!' or '?' ? text : text + ".";
+    }
+
     public static bool IsTransportFailure(Exception exception, CancellationToken cancellationToken)
         => exception is HttpRequestException or IOException
            || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);

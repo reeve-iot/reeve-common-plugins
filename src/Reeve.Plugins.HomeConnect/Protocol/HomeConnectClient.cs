@@ -26,14 +26,31 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
     private const string Language = "en-GB";
     private const int LongestErrorBody = 64 * 1024;
 
+    public DateTimeOffset LastReadSentAt { get; private set; }
+
     public async Task<JsonElement> ReadAsync(HomeConnectRoute route, CancellationToken cancellationToken)
     {
-        await budget.WaitForReadAsync(cancellationToken).ConfigureAwait(false);
-        using var response = await SendAsync(
-            HttpMethod.Get, route, null, MediaType, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
+        using var response = await SendReadAsync(route, cancellationToken).ConfigureAwait(false);
         return HomeConnectJson.Member(HomeConnectJson.TryParse(await BodyAsync(response, cancellationToken).ConfigureAwait(false)), "data")
             ?? throw new HomeConnectException(
                 HomeConnectFailure.Unclear, "Home Connect gave an answer the plugin cannot read.");
+    }
+
+    private async Task<HttpResponseMessage> SendReadAsync(HomeConnectRoute route, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            LastReadSentAt = await budget.WaitForReadAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await SendAsync(
+                    HttpMethod.Get, route, null, MediaType, HttpCompletionOption.ResponseContentRead, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HomeConnectException ex) when (ex is { Failure: HomeConnectFailure.RateLimited, FromSignIn: false })
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
     }
 
     public async Task WriteAsync(
@@ -51,7 +68,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
 
     public async Task<HttpResponseMessage> OpenEventsAsync(CancellationToken cancellationToken)
     {
-        await budget.WaitForReadAsync(cancellationToken).ConfigureAwait(false);
+        await budget.WaitForStreamAsync(cancellationToken).ConfigureAwait(false);
         var response = await SendAsync(
             HttpMethod.Get, HomeConnectRoute.Events, null, EventStreamType, HttpCompletionOption.ResponseHeadersRead,
             cancellationToken).ConfigureAwait(false);
@@ -97,6 +114,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
 
         if (response.IsSuccessStatusCode)
         {
+            budget.Accepted();
             return response;
         }
 
@@ -113,7 +131,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
             HomeConnectJson.TryParse(await BodyAsync(response, cancellationToken).ConfigureAwait(false)), "error") ?? default;
         var key = HomeConnectJson.Member(error, "key").Text();
         var reason = HomeConnectJson.Member(error, "description").Text() ?? key ?? $"HTTP {(int)response.StatusCode}";
-        reason = HomeConnectJson.Short(reason);
+        reason = HomeConnectJson.Sentence(reason);
         switch (response.StatusCode)
         {
             case HttpStatusCode.TooManyRequests:
@@ -125,7 +143,10 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
             case HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError:
                 return new HomeConnectException(HomeConnectFailure.Unclear, $"Home Connect failed to answer: {reason}", key);
             default:
-                return new HomeConnectException(HomeConnectFailure.Refused, $"Home Connect refused: {reason}", key);
+                return new HomeConnectException(HomeConnectFailure.Refused, $"Home Connect refused: {reason}", key)
+                {
+                    ForbiddenOrNotFound = response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound,
+                };
         }
     }
 

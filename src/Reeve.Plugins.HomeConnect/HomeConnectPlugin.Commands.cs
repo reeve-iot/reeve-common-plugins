@@ -57,7 +57,7 @@ public sealed partial class HomeConnectPlugin
             }
             catch (HomeConnectException ex)
             {
-                throw new InvalidOperationException($"{ex.Message} The command was not carried out.", ex);
+                throw new InvalidOperationException($"{HomeConnectJson.Sentence(ex.Message)} The command was not carried out.", ex);
             }
         }
     }

@@ -272,7 +272,7 @@ internal static class ApplianceCommands
 
         if (snapshot.Programs.FirstOrDefault(entry => entry.Key == program) is { CanStart: false })
         {
-            throw Refuse($"{snapshot.Info.Name} does not let this programme be started remotely.");
+            throw Refuse($"{snapshot.Info.Name} does not let this programme be started now.");
         }
 
         return PutProgram(snapshot, "active", program, options);

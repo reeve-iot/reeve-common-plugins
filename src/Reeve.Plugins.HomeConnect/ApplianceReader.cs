@@ -1,0 +1,263 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Reeve.Plugins.HomeConnect.Devices;
+using Reeve.Plugins.HomeConnect.Protocol;
+
+namespace Reeve.Plugins.HomeConnect;
+
+internal abstract record ReadJob
+{
+    private volatile bool _obsolete;
+
+    public bool IsObsolete => _obsolete;
+
+    public void Drop() => _obsolete = true;
+}
+
+internal sealed record ListJob(IReadOnlyList<string> Known) : ReadJob;
+
+internal sealed record ApplianceJob(string ApplianceId, ApplianceSnapshot? Known) : ReadJob;
+
+internal sealed record OptionsJob(ApplianceSnapshot Known, string Program) : ReadJob;
+
+internal abstract record ReadResult;
+
+internal sealed record Listed(IReadOnlyList<ApplianceInfo> Appliances, IReadOnlyList<string> Unpaired) : ReadResult;
+
+internal sealed record ApplianceRead(ApplianceJob Job, ApplianceSnapshot Snapshot, DateTimeOffset StartedAt, DateTimeOffset ProgramsAt) : ReadResult;
+
+internal sealed record ApplianceOffline(ApplianceJob Job) : ReadResult;
+
+internal sealed record ApplianceUnread(ApplianceJob Job) : ReadResult;
+
+internal sealed record OptionsRead(OptionsJob Job, ImmutableDictionary<string, ApplianceItem> Options) : ReadResult;
+
+internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogStore requests, TimeProvider clock, ILogger logger)
+{
+    private readonly Channel<ReadJob> _jobs = Channel.CreateUnbounded<ReadJob>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly Dictionary<(string Appliance, string Program), ImmutableDictionary<string, ApplianceItem>> _programOptions = [];
+
+    public void Queue(ReadJob job) => _jobs.Writer.TryWrite(job);
+
+    public async Task RunAsync(Func<ReadResult, ValueTask> deliver, CancellationToken live)
+    {
+        await foreach (var job in _jobs.Reader.ReadAllAsync(live).ConfigureAwait(false))
+        {
+            if (!job.IsObsolete && await DoAsync(job, live).ConfigureAwait(false) is { } result)
+            {
+                await deliver(result).ConfigureAwait(false);
+            }
+
+            await requests.SaveOftenAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<ReadResult?> DoAsync(ReadJob job, CancellationToken live)
+    {
+        switch (job)
+        {
+            case ListJob list:
+                return await ListAsync(list, live).ConfigureAwait(false);
+            case ApplianceJob appliance:
+                return await ReadApplianceAsync(appliance, live).ConfigureAwait(false);
+            case OptionsJob options:
+                return await ReadOptionsAsync(options, live).ConfigureAwait(false);
+            default:
+                return null;
+        }
+    }
+
+    private async Task<Listed> ListAsync(ListJob job, CancellationToken live)
+    {
+        var listed = HomeConnectJson.List(
+                await api.ReadAsync(HomeConnectRoute.Appliances, live).ConfigureAwait(false), "homeappliances")
+            .Select(ApplianceInfo.Read).OfType<ApplianceInfo>().ToList();
+        var unpaired = new List<string>();
+        foreach (var missing in job.Known.Except(listed.Select(info => info.Id), StringComparer.Ordinal))
+        {
+            try
+            {
+                await api.ReadAsync(HomeConnectRoute.Of(missing), live).ConfigureAwait(false);
+            }
+            catch (HomeConnectException ex) when (ex.ForbiddenOrNotFound && !ex.ApplianceIsOffline)
+            {
+                unpaired.Add(missing);
+            }
+            catch (HomeConnectException ex) when (ex is { Failure: HomeConnectFailure.Refused, FromSignIn: false })
+            {
+                LogUnread(logger, "an appliance missing from the list", ex.Message);
+            }
+        }
+
+        return new Listed(listed, unpaired);
+    }
+
+    private async Task<ReadResult> ReadApplianceAsync(ApplianceJob job, CancellationToken live)
+    {
+        try
+        {
+            var known = job.Known
+                ?? (ApplianceInfo.Read(await api.ReadAsync(HomeConnectRoute.Of(job.ApplianceId), live).ConfigureAwait(false)) is { } info
+                    ? new ApplianceSnapshot(info)
+                    : throw new HomeConnectException(HomeConnectFailure.Unclear, "Home Connect gave an answer the plugin cannot read."));
+            return await ReadPartsAsync(job, known.WithoutValues(), live).ConfigureAwait(false);
+        }
+        catch (HomeConnectException ex) when (ex.ApplianceIsOffline)
+        {
+            return new ApplianceOffline(job);
+        }
+        catch (HomeConnectException ex) when (!ex.FromSignIn
+            && ex.Failure is HomeConnectFailure.Unclear or HomeConnectFailure.Unreachable or HomeConnectFailure.Refused)
+        {
+            LogUnread(logger, job.Known?.Info.Name ?? "an appliance", ex.Message);
+            return new ApplianceUnread(job);
+        }
+    }
+
+    private async Task<ApplianceRead> ReadPartsAsync(ApplianceJob job, ApplianceSnapshot snapshot, CancellationToken live)
+    {
+        var settings = await ReadItemsAsync(snapshot, "/settings", "settings", live).ConfigureAwait(false);
+        var startedAt = api.LastReadSentAt;
+        snapshot = await CompleteSettingsAsync(snapshot.WithSettings(settings), live).ConfigureAwait(false);
+        snapshot = snapshot.WithStatus(await ReadItemsAsync(snapshot, "/status", "status", live).ConfigureAwait(false));
+        if (snapshot.Status.GetValueOrDefault(ApplianceKeys.CavityTemperature) is { Unit: null }
+            && await ReadItemAsync(snapshot, $"/status/{ApplianceKeys.CavityTemperature}", live).ConfigureAwait(false) is { } cavity)
+        {
+            snapshot = snapshot.WithStatus([cavity]);
+        }
+
+        var programsAt = startedAt;
+        if (ApplianceKeys.TypesWithPrograms.Contains(snapshot.Info.Type)
+            && await TryReadAsync(snapshot, "/programs", live).ConfigureAwait(false) is { } programs)
+        {
+            programsAt = api.LastReadSentAt;
+            snapshot = WithPrograms(snapshot, programs);
+            if (ApplianceClimate.Is(snapshot) && snapshot.CurrentProgram is { } program && ApplianceKeys.IsKey(program))
+            {
+                snapshot = snapshot with { Options = await OptionsAsync(snapshot, program, live).ConfigureAwait(false) };
+            }
+        }
+
+        if (await TryReadAsync(snapshot, "/commands", live).ConfigureAwait(false) is { } commands)
+        {
+            snapshot = snapshot with
+            {
+                Commands = HomeConnectJson.List(commands, "commands")
+                    .Select(command => HomeConnectJson.Member(command, "key").Text()).OfType<string>()
+                    .ToImmutableHashSet(StringComparer.Ordinal),
+            };
+        }
+
+        return new ApplianceRead(job, snapshot with { IsRead = true, Online = true }, startedAt, programsAt);
+    }
+
+    private async Task<ApplianceSnapshot> CompleteSettingsAsync(ApplianceSnapshot snapshot, CancellationToken live)
+    {
+        var limited = ApplianceTemperatures.Zones.Select(zone => zone.SettingKey).Prepend(ApplianceKeys.PowerState);
+        foreach (var key in limited)
+        {
+            if (snapshot.Settings.GetValueOrDefault(key) is not { Limits: null } setting)
+            {
+                continue;
+            }
+
+            var complete = await ReadItemAsync(snapshot, $"/settings/{key}", live).ConfigureAwait(false) ?? setting;
+            snapshot = snapshot.WithSettings([complete with { Limits = complete.Limits ?? ItemLimits.Unknown }]);
+        }
+
+        return snapshot;
+    }
+
+    private ApplianceSnapshot WithPrograms(ApplianceSnapshot snapshot, JsonElement programs)
+    {
+        var items = new List<ApplianceItem>();
+        JsonElement? current = null;
+        foreach (var (name, key) in new[] { ("selected", ApplianceKeys.SelectedProgram), ("active", ApplianceKeys.ActiveProgram) })
+        {
+            if (HomeConnectJson.Member(programs, name) is { } program
+                && HomeConnectJson.Member(program, "key") is { ValueKind: JsonValueKind.String } value)
+            {
+                items.Add(new ApplianceItem(key, value, null, null, null));
+                current = program;
+            }
+        }
+
+        if (current is { } running)
+        {
+            items.AddRange(HomeConnectJson.List(running, "options").Select(ApplianceItem.Read).OfType<ApplianceItem>());
+        }
+
+        return snapshot.WithEvents(items, clock.GetUtcNow()) with
+        {
+            Programs = [.. HomeConnectJson.List(programs, "programs").Select(ReadProgram).OfType<ProgramEntry>()],
+        };
+    }
+
+    private static ProgramEntry? ReadProgram(JsonElement program)
+    {
+        var limits = HomeConnectJson.Member(program, "constraints") ?? default;
+        return HomeConnectJson.Member(program, "key").Text() is { } key
+            ? new ProgramEntry(
+                key, HomeConnectJson.Member(limits, "execution").Text(), HomeConnectJson.Member(limits, "available").Flag() is not false)
+            : null;
+    }
+
+    private async Task<OptionsRead?> ReadOptionsAsync(OptionsJob job, CancellationToken live)
+    {
+        try
+        {
+            return new OptionsRead(job, await OptionsAsync(job.Known, job.Program, live).ConfigureAwait(false));
+        }
+        catch (HomeConnectException ex) when (!ex.FromSignIn
+            && ex.Failure is HomeConnectFailure.Unclear or HomeConnectFailure.Unreachable or HomeConnectFailure.Refused)
+        {
+            LogUnread(logger, job.Known.Info.Name, ex.Message);
+            return null;
+        }
+    }
+
+    private async Task<ImmutableDictionary<string, ApplianceItem>> OptionsAsync(
+        ApplianceSnapshot snapshot, string program, CancellationToken live)
+    {
+        if (!_programOptions.TryGetValue((snapshot.Info.Id, program), out var options))
+        {
+            var definition = await TryReadAsync(snapshot, $"/programs/available/{program}", live).ConfigureAwait(false);
+            options = (definition is { } found ? HomeConnectJson.List(found, "options") : [])
+                .Select(ApplianceItem.Read).OfType<ApplianceItem>().DistinctBy(option => option.Key)
+                .ToImmutableDictionary(option => option.Key, StringComparer.Ordinal);
+            _programOptions[(snapshot.Info.Id, program)] = options;
+        }
+
+        return options;
+    }
+
+    private async Task<IReadOnlyList<ApplianceItem>> ReadItemsAsync(
+        ApplianceSnapshot snapshot, string resource, string list, CancellationToken live)
+        => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer
+            ? HomeConnectJson.List(answer, list).Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList()
+            : [];
+
+    private async Task<ApplianceItem?> ReadItemAsync(ApplianceSnapshot snapshot, string resource, CancellationToken live)
+        => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer ? ApplianceItem.Read(answer) : null;
+
+    private async Task<JsonElement?> TryReadAsync(ApplianceSnapshot snapshot, string resource, CancellationToken live)
+    {
+        try
+        {
+            return await api.ReadAsync(HomeConnectRoute.Of(snapshot.Info.Id, resource), live).ConfigureAwait(false);
+        }
+        catch (HomeConnectException ex) when (ex is { Failure: HomeConnectFailure.Refused, ApplianceIsOffline: false, FromSignIn: false })
+        {
+            LogPartRefused(logger, snapshot.Info.Name, resource, ex.Message);
+            return null;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Home Connect does not give {Resource} of {Appliance}, so it is left out: {Reason}")]
+    private static partial void LogPartRefused(ILogger logger, string appliance, string resource, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reading {Appliance} failed: {Reason}")]
+    private static partial void LogUnread(ILogger logger, string appliance, string reason);
+}

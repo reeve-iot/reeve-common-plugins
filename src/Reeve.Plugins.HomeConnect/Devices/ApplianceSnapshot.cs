@@ -63,11 +63,11 @@ internal sealed record ApplianceItem(string Key, JsonElement? Value, string? Nam
             : this with { Name = Name ?? earlier.Name, Unit = Unit ?? earlier.Unit, Limits = Limits ?? earlier.Limits };
 }
 
-internal sealed record ProgramEntry(string Key, string? Execution)
+internal sealed record ProgramEntry(string Key, string? Execution, bool Available = true)
 {
-    public bool CanSelect => Execution is null or "selectonly" or "selectandstart";
+    public bool CanSelect => Available && (Execution is null or "selectonly" or "selectandstart");
 
-    public bool CanStart => Execution is null or "startonly" or "selectandstart";
+    public bool CanStart => Available && (Execution is null or "startonly" or "selectandstart");
 }
 
 internal enum PropertyKind
@@ -148,6 +148,12 @@ internal sealed record ApplianceSnapshot(ApplianceInfo Info)
         {
             Events = Events.RemoveRange(Events.Keys.Where(key => !key.Contains(".Event.", StringComparison.Ordinal))),
         };
+
+    public ApplianceSnapshot WithoutValues()
+        => this with { Status = Emptied(Status), Settings = Emptied(Settings), Events = Emptied(Events) };
+
+    private static ImmutableDictionary<string, ApplianceItem> Emptied(ImmutableDictionary<string, ApplianceItem> items)
+        => items.ToImmutableDictionary(item => item.Key, item => item.Value with { Value = null }, StringComparer.Ordinal);
 
     public ApplianceSnapshot WithoutProgress()
         => this with

@@ -29,6 +29,20 @@ internal static class ApplianceEvents
         }
     }
 
+    public static ApplianceSnapshot ApplyOlderThanPrograms(ApplianceSnapshot snapshot, StreamEvent message, DateTimeOffset now)
+    {
+        var items = message.Items.Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList();
+        return message.Kind switch
+        {
+            StreamEventKind.Status => snapshot.WithStatus(items),
+            StreamEventKind.Notify => snapshot.WithSettings(
+                items.Where(item => item.Key.Contains(".Setting.", StringComparison.Ordinal)).ToList()),
+            StreamEventKind.Event => snapshot.WithEvents(
+                items.Where(item => item.Key.Contains(".Event.", StringComparison.Ordinal)).ToList(), now),
+            _ => snapshot,
+        };
+    }
+
     private static bool EndsProgramRun(ApplianceSnapshot before, StreamEventKind kind, List<ApplianceItem> items)
     {
         if (before.ActiveProgram is null || (kind == StreamEventKind.Notify && items.Exists(item => item.Key == ApplianceKeys.ActiveProgram)))

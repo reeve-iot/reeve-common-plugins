@@ -15,6 +15,8 @@ internal sealed partial class HomeConnectTokens(
     private HomeConnectSignIn _current = settings.SignIn;
     private string _savedRefreshToken = settings.SignIn.RefreshToken;
     private string? _refusedAccessToken;
+    private string? _doubtedRefreshToken;
+    private DateTimeOffset _notBefore;
     private bool _unsaved;
 
     public bool SaveFailed { get; private set; }
@@ -24,17 +26,7 @@ internal sealed partial class HomeConnectTokens(
         await _turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_unsaved)
-            {
-                return;
-            }
-
-            var saved = await store.WithSettingsStoreAsync(
-                (configs, token) => configs.GetInstanceConfigAsync(instanceId, token), cancellationToken).ConfigureAwait(false);
-            if (IsThisApplication(saved) && HomeConnectSignIn.Read(saved) is { RefreshToken.Length: > 0 } signIn)
-            {
-                (_current, _savedRefreshToken) = (signIn, signIn.RefreshToken);
-            }
+            await ReadSavedAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -52,8 +44,7 @@ internal sealed partial class HomeConnectTokens(
                 return _current.AccessToken;
             }
 
-            _current = await authorization.RefreshAsync(
-                settings.ClientId, settings.ClientSecret, _current.RefreshToken, CancellationToken.None).ConfigureAwait(false);
+            _current = await RenewAsync(cancellationToken).ConfigureAwait(false);
             _unsaved = true;
             await SaveAsync().ConfigureAwait(false);
             return _current.AccessToken;
@@ -61,6 +52,65 @@ internal sealed partial class HomeConnectTokens(
         finally
         {
             _turn.Release();
+        }
+    }
+
+    private async Task<HomeConnectSignIn> RenewAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var now = clock.GetUtcNow();
+            if (_notBefore > now)
+            {
+                throw new HomeConnectException(HomeConnectFailure.RateLimited,
+                    "The sign-in server of Home Connect asked to wait before the next renewal.", retryAfter: _notBefore - now) { FromSignIn = true };
+            }
+
+            var used = _current.RefreshToken;
+            try
+            {
+                return await authorization.RefreshAsync(
+                    settings.ClientId, settings.ClientSecret, used, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (HomeConnectException ex) when (ex.RetryAfter is { } wait)
+            {
+                _notBefore = clock.GetUtcNow() + wait;
+                throw;
+            }
+            catch (HomeConnectException ex) when (ex.ErrorKey == "invalid_grant")
+            {
+                await ReadSavedAsync(cancellationToken).ConfigureAwait(false);
+                if (_current.RefreshToken == used)
+                {
+                    throw FirstDoubtAbout(used) ? NotYetLost(ex) : ex;
+                }
+            }
+        }
+    }
+
+    private bool FirstDoubtAbout(string refreshToken)
+    {
+        var first = _doubtedRefreshToken != refreshToken;
+        _doubtedRefreshToken = refreshToken;
+        return first;
+    }
+
+    private static HomeConnectException NotYetLost(Exception refusal)
+        => new(HomeConnectFailure.Unreachable,
+            "Home Connect did not accept the saved sign-in. The plugin checks once more whether a newer one was saved.", inner: refusal);
+
+    private async Task ReadSavedAsync(CancellationToken cancellationToken)
+    {
+        if (_unsaved)
+        {
+            return;
+        }
+
+        var saved = await store.WithSettingsStoreAsync(
+            (configs, token) => configs.GetInstanceConfigAsync(instanceId, token), cancellationToken).ConfigureAwait(false);
+        if (IsThisApplication(saved) && HomeConnectSignIn.Read(saved) is { RefreshToken.Length: > 0 } signIn)
+        {
+            (_current, _savedRefreshToken) = (signIn, signIn.RefreshToken);
         }
     }
 

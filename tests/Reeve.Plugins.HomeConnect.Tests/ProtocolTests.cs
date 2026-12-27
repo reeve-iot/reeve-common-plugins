@@ -80,6 +80,51 @@ public sealed class ProtocolTests
         int MostWithin(TimeSpan window) => sent.Max(start => sent.Count(at => at >= start && at < start + window));
     }
 
+    [Fact]
+    public async Task A_restart_continues_the_count_of_the_day_and_the_pause_Home_Connect_asked_for()
+    {
+        var clock = new ManualClock();
+        var before = new RequestBudget(clock);
+        for (var command = 0; command < 800; command++)
+        {
+            before.TakeCommand();
+        }
+
+        before.Block(TimeSpan.FromHours(25));
+        var after = new RequestBudget(clock);
+
+        after.Import(before.Export());
+
+        after.TakeCommand().Should().BeCloseTo(TimeSpan.FromHours(25), TimeSpan.FromSeconds(1));
+        clock.Advance(TimeSpan.FromHours(23));
+        var read = after.WaitForReadAsync(CancellationToken.None);
+        clock.Advance(TimeSpan.FromHours(1.9));
+        read.IsCompleted.Should().BeFalse();
+        clock.Advance(TimeSpan.FromHours(0.2));
+        await read;
+    }
+
+    [Fact]
+    public async Task After_a_restart_the_requests_of_the_last_day_still_count_for_reads_and_not_for_commands()
+    {
+        var clock = new ManualClock();
+        var before = new RequestBudget(clock);
+        for (var command = 0; command < 800; command++)
+        {
+            before.TakeCommand();
+        }
+
+        var after = new RequestBudget(clock);
+        after.Import(before.Export());
+
+        after.TakeCommand().Should().BeNull();
+        var read = after.WaitForReadAsync(CancellationToken.None);
+        clock.Advance(TimeSpan.FromHours(23));
+        read.IsCompleted.Should().BeFalse();
+        clock.Advance(TimeSpan.FromHours(1));
+        await read;
+    }
+
     private sealed class Trickle(byte[] content, int chunk) : MemoryStream(content)
     {
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)

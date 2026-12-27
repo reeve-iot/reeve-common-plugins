@@ -28,6 +28,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
     private HomeConnectTokens? _tokens;
     private HomeConnectClient? _api;
     private RequestBudget? _budget;
+    private RequestLogStore? _requests;
     private IPluginConnectionOwnership? _ownership;
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
@@ -82,6 +83,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         _budget = new RequestBudget(_clock);
         _tokens = new HomeConnectTokens(
             _instanceId, settings, new HomeConnectAuthorization(_http, settings.Region.Api, _clock), store, _clock, _logger);
+        _requests = new RequestLogStore(_instanceId, store, _budget, _clock, _logger);
         _api = new HomeConnectClient(_http, settings.Region.Api, _tokens, _budget);
         _ownership = _host.TryGet<IPluginConnectionOwnership>();
         _link = new Link(LinkStatus.Connecting, null);
@@ -136,6 +138,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         {
             using var held = CancellationTokenSource.CreateLinkedTokenSource(stopping, lease?.Lost ?? CancellationToken.None);
             _link = new Link(LinkStatus.Connecting, null);
+            await _requests!.LoadAsync(held.Token).ConfigureAwait(false);
             await KeepConnectedAsync(lease, held.Token).ConfigureAwait(false);
         }
         catch (LeaseLostException)
@@ -147,6 +150,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         finally
         {
             ForgetPublished();
+            await _requests!.SaveAsync().ConfigureAwait(false);
             await ReleaseAsync(lease).ConfigureAwait(false);
         }
 
@@ -158,6 +162,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         var failures = 0;
         while (!held.IsCancellationRequested)
         {
+            var delay = FirstReconnectDelay;
             try
             {
                 await ServeAsync(lease, held).ConfigureAwait(false);
@@ -170,10 +175,12 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
             {
                 held.ThrowIfCancellationRequested();
                 failures = await ReportFailureAsync(ex, failures, lease, held).ConfigureAwait(false);
+                delay = ReconnectDelay(failures);
+                delay = ex is HomeConnectException { RetryAfter: { } wait } && wait > delay ? wait : delay;
             }
 
             _connectedSince = null;
-            await PauseAsync(ReconnectDelay(failures), held).ConfigureAwait(false);
+            await PauseAsync(delay, held).ConfigureAwait(false);
             failures++;
         }
     }
@@ -283,13 +290,29 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
             LinkStatus.Standby => new PluginHealthReport(
                 PluginHealthStatus.Healthy, "Another replica holds the connection to Home Connect.", now),
             LinkStatus.Stopped => new PluginHealthReport(PluginHealthStatus.Unknown, "The plugin is stopped.", now),
-            _ when _budget?.PausedUntil is { } until && until - now > TimeSpan.FromMinutes(2) => new PluginHealthReport(
-                PluginHealthStatus.Degraded, $"The request limit of Home Connect is used up; reading goes on at {until:u}.", now),
+            _ when Overdue() is { } overdue => new PluginHealthReport(PluginHealthStatus.Degraded, overdue, now),
             _ when _tokens?.SaveFailed is true => new PluginHealthReport(PluginHealthStatus.Degraded,
                 "The renewed Home Connect sign-in could not be saved. The plugin keeps trying.", now),
             LinkStatus.Connected => new PluginHealthReport(PluginHealthStatus.Healthy, ConnectedMessage(), now),
             _ => new PluginHealthReport(PluginHealthStatus.Healthy, "Connecting to Home Connect.", now),
         };
+    }
+
+    private string? Overdue()
+    {
+        var pausedUntil = _budget?.PausedUntil ?? default;
+        var paused = pausedUntil - _clock.GetUtcNow() > TimeSpan.FromMinutes(2);
+        if (_overdue == 0 && !paused)
+        {
+            return null;
+        }
+
+        var waiting = _overdue > 0
+            ? $"{_overdue} appliance(s) still have to be read; the changes they report still arrive."
+            : "Reading appliances has to wait; changes still arrive.";
+        return paused
+            ? $"The request limit of Home Connect is used up until {pausedUntil:u}. {waiting}"
+            : waiting;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)

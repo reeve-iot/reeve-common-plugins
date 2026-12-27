@@ -131,6 +131,54 @@ public sealed class ConfigFlowTests
     }
 
     [Fact]
+    public async Task A_busy_sign_in_server_does_not_end_the_setup_while_the_code_is_valid()
+    {
+        await using var flow = await Flow.StartAsync();
+        await flow.SubmitAsync(HomeConnectPluginFactory.ApplicationStepId, Application());
+        flow.Simulator.SignInAnswer = null;
+        flow.Simulator.Fail = _ => new SimulatedError(429, "429", "Too many requests", RetryAfter: 20);
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.Poll>();
+        flow.Simulator.Fail = _ => null;
+
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.Poll>("the server asked to wait 20 seconds");
+        flow.Simulator.Count("POST", "/security/oauth/token").Should().Be(1);
+        await flow.PollAsync();
+        await flow.PollAsync();
+
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.Finish>();
+    }
+
+    [Fact]
+    public async Task A_failed_check_of_the_secret_is_repeated_without_a_new_sign_in()
+    {
+        await using var flow = await Flow.StartAsync();
+        await flow.SubmitAsync(HomeConnectPluginFactory.ApplicationStepId, Application());
+        flow.Simulator.SignInAnswer = null;
+        flow.Simulator.RefreshIsUnavailable = true;
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.Poll>();
+        flow.Simulator.RefreshIsUnavailable = false;
+
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.Finish>();
+
+        flow.Simulator.Received.Count(request => request.Body.Contains("grant_type=device_code")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_check_of_the_secret_that_never_succeeds_ends_with_the_reason()
+    {
+        await using var flow = await Flow.StartAsync();
+        await flow.SubmitAsync(HomeConnectPluginFactory.ApplicationStepId, Application());
+        flow.Simulator.SignInAnswer = null;
+        flow.Simulator.RefreshIsUnavailable = true;
+        await flow.PollAsync();
+
+        flow.Clock.Advance(TimeSpan.FromMinutes(6));
+
+        (await flow.PollAsync()).Should().BeOfType<ConfigFlowResult.NextStep>()
+            .Which.Step.Description.Should().Contain("HTTP 503");
+    }
+
+    [Fact]
     public async Task An_unknown_client_id_is_refused_on_the_form()
     {
         await using var flow = await Flow.StartAsync();

@@ -71,22 +71,88 @@ public sealed class SignInTests
     }
 
     [Theory]
-    [InlineData("invalid_grant")]
-    [InlineData("unauthorized_client")]
-    public async Task A_refused_refresh_asks_for_a_new_sign_in_and_stops_asking(string refusal)
+    [InlineData("invalid_grant", 2)]
+    [InlineData("invalid_client", 1)]
+    public async Task A_refused_refresh_asks_for_a_new_sign_in_and_stops_asking(string refusal, int asked)
     {
         await using var rig = await Rig.StartAsync(["Washer"], rig =>
         {
             Expire(rig);
             rig.Simulator.RefreshAnswer = refusal;
         }, connect: false);
-        await Awaiting.Eventually(() => rig.Host.InMemoryIssueRegistry.OpenIssues.Count > 0, "the issue");
+        await rig.Until(() => rig.Host.InMemoryIssueRegistry.OpenIssues.Count > 0, "the issue");
 
         rig.Host.InMemoryIssueRegistry.AssertIssueRaised(HomeConnectPlugin.SignInIssue);
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unhealthy);
         rig.Clock.Advance(TimeSpan.FromHours(5));
         rig.Clock.Advance(TimeSpan.FromHours(5));
-        rig.Simulator.Count("POST", "/security/oauth/token").Should().Be(1);
+        rig.Simulator.Count("POST", "/security/oauth/token").Should().Be(asked);
+    }
+
+    [Theory]
+    [InlineData("unauthorized_client")]
+    [InlineData("invalid_request")]
+    [InlineData("temporarily_unavailable")]
+    public async Task Any_other_refusal_of_a_refresh_is_tried_again(string refusal)
+    {
+        await using var rig = await Rig.StartAsync(["Washer"], rig =>
+        {
+            Expire(rig);
+            rig.Simulator.RefreshAnswer = refusal;
+        }, connect: false);
+        await Awaiting.Eventually(() => rig.Plugin.GetHealth().Status > PluginHealthStatus.Healthy, "the refusal");
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+
+        rig.Simulator.RefreshAnswer = null;
+
+        await rig.ConnectedAsync();
+        rig.Host.InMemoryIssueRegistry.OpenIssues.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_sign_in_another_replica_renewed_meanwhile_is_taken_over()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"], rig =>
+        {
+            Expire(rig);
+            rig.SavedConfig[HomeConnectSettings.RefreshTokenKey] = "used-by-another-replica";
+            rig.Simulator.Fail = request =>
+            {
+                if (request.Path == "/security/oauth/token")
+                {
+                    rig.SavedConfig[HomeConnectSettings.RefreshTokenKey] = HomeConnectSimulator.FirstRefreshToken;
+                    rig.Simulator.Fail = _ => null;
+                }
+
+                return null;
+            };
+        });
+
+        rig.Host.InMemoryIssueRegistry.OpenIssues.Should().BeEmpty();
+        rig.Simulator.Count("POST", "/security/oauth/token").Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_busy_sign_in_server_is_left_alone_for_the_time_it_names()
+    {
+        var asked = new List<DateTimeOffset>();
+        await using var rig = await Rig.StartAsync(["Washer"], rig =>
+        {
+            Expire(rig);
+            rig.Simulator.Fail = request =>
+            {
+                if (request.Path != "/security/oauth/token")
+                {
+                    return null;
+                }
+
+                asked.Add(rig.Clock.GetUtcNow());
+                return asked.Count == 1 ? new SimulatedError(429, "429", "10 token refreshes in 1 minute", RetryAfter: 300) : null;
+            };
+        });
+
+        asked.Should().HaveCount(2);
+        (asked[1] - asked[0]).Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(300));
     }
 
     [Fact]

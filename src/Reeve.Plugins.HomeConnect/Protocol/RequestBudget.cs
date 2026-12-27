@@ -1,8 +1,14 @@
 namespace Reeve.Plugins.HomeConnect.Protocol;
 
+internal sealed record RequestLog(long SavedAt, long BlockedUntil, long[] Minutes, int[] Counts);
+
 internal sealed class RequestBudget(TimeProvider clock)
 {
     internal static readonly TimeSpan DefaultBlock = TimeSpan.FromSeconds(60);
+
+    private const long SecondsPerMinute = 60;
+
+    private static readonly TimeSpan LongestDefaultBlock = TimeSpan.FromHours(1);
 
     private static readonly (TimeSpan Window, int Reads)[] Limits =
     [
@@ -15,6 +21,8 @@ internal sealed class RequestBudget(TimeProvider clock)
     private readonly List<DateTimeOffset> _sent = [];
     private DateTimeOffset _blockedUntil;
     private DateTimeOffset _pausedUntil;
+    private int _refusals;
+    private int _unsaved;
 
     public DateTimeOffset PausedUntil
     {
@@ -27,26 +35,42 @@ internal sealed class RequestBudget(TimeProvider clock)
         }
     }
 
-    public async Task WaitForReadAsync(CancellationToken cancellationToken)
+    public int Unsaved
     {
-        while (TakeRead() is { } wait)
+        get
+        {
+            lock (_gate)
+            {
+                return _unsaved;
+            }
+        }
+    }
+
+    public async Task<DateTimeOffset> WaitForReadAsync(CancellationToken cancellationToken)
+    {
+        while (Take(FreeForRead) is { } wait)
+        {
+            await Task.Delay(wait, clock, cancellationToken).ConfigureAwait(false);
+        }
+
+        return clock.GetUtcNow();
+    }
+
+    public async Task WaitForStreamAsync(CancellationToken cancellationToken)
+    {
+        while (Take(now => now) is { } wait)
         {
             await Task.Delay(wait, clock, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    public TimeSpan? TakeCommand()
+    public TimeSpan? TakeCommand() => Take(now => now);
+
+    public void Accepted()
     {
         lock (_gate)
         {
-            var now = clock.GetUtcNow();
-            if (_blockedUntil > now)
-            {
-                return _blockedUntil - now;
-            }
-
-            _sent.Add(now);
-            return null;
+            _refusals = 0;
         }
     }
 
@@ -54,26 +78,62 @@ internal sealed class RequestBudget(TimeProvider clock)
     {
         lock (_gate)
         {
-            var until = clock.GetUtcNow() + (retryAfter is { } wait && wait > TimeSpan.Zero ? wait : DefaultBlock);
+            var fallback = TimeSpan.FromTicks(Math.Min(DefaultBlock.Ticks << Math.Min(_refusals, 6), LongestDefaultBlock.Ticks));
+            _refusals++;
+            _unsaved++;
+            var until = clock.GetUtcNow() + (retryAfter is { } wait && wait > TimeSpan.Zero ? wait : fallback);
             _blockedUntil = until > _blockedUntil ? until : _blockedUntil;
         }
     }
 
-    private TimeSpan? TakeRead()
+    public void SaveFailed()
+    {
+        lock (_gate)
+        {
+            _unsaved++;
+        }
+    }
+
+    public RequestLog Export()
+    {
+        lock (_gate)
+        {
+            Forget(clock.GetUtcNow());
+            _unsaved = 0;
+            var minutes = _sent.CountBy(sent => sent.ToUnixTimeSeconds() / SecondsPerMinute).OrderBy(minute => minute.Key).ToList();
+            return new RequestLog(
+                clock.GetUtcNow().ToUnixTimeSeconds(), _blockedUntil.ToUnixTimeSeconds(),
+                [.. minutes.Select(minute => minute.Key)], [.. minutes.Select(minute => minute.Value)]);
+        }
+    }
+
+    public void Import(RequestLog log)
+    {
+        lock (_gate)
+        {
+            var saved = log.Minutes.Zip(log.Counts, (minute, count) => (
+                At: DateTimeOffset.FromUnixTimeSeconds(Math.Min(((minute + 1) * SecondsPerMinute) - 1, log.SavedAt)), Count: count));
+            var restored = saved.SelectMany(entry => Enumerable.Repeat(entry.At, Math.Clamp(entry.Count, 0, 1000))).ToList();
+            if (restored.Count >= _sent.Count)
+            {
+                _sent.Clear();
+                _sent.AddRange(restored);
+                _sent.Sort();
+            }
+
+            var blocked = DateTimeOffset.FromUnixTimeSeconds(log.BlockedUntil);
+            _blockedUntil = blocked > _blockedUntil ? blocked : _blockedUntil;
+        }
+    }
+
+    private TimeSpan? Take(Func<DateTimeOffset, DateTimeOffset> freeFrom)
     {
         lock (_gate)
         {
             var now = clock.GetUtcNow();
-            _sent.RemoveAll(sent => now - sent >= Limits[^1].Window);
-            var free = _blockedUntil > now ? _blockedUntil : now;
-            foreach (var (window, reads) in Limits)
-            {
-                if (_sent.Count >= reads && _sent[^reads] + window is var next && next > free)
-                {
-                    free = next;
-                }
-            }
-
+            Forget(now);
+            var free = freeFrom(now);
+            free = _blockedUntil > free ? _blockedUntil : free;
             if (free > now)
             {
                 _pausedUntil = free;
@@ -82,7 +142,24 @@ internal sealed class RequestBudget(TimeProvider clock)
 
             _pausedUntil = default;
             _sent.Add(now);
+            _unsaved++;
             return null;
         }
     }
+
+    private DateTimeOffset FreeForRead(DateTimeOffset now)
+    {
+        var free = now;
+        foreach (var (window, reads) in Limits)
+        {
+            if (_sent.Count >= reads && _sent[^reads] + window is var next && next > free)
+            {
+                free = next;
+            }
+        }
+
+        return free;
+    }
+
+    private void Forget(DateTimeOffset now) => _sent.RemoveAll(sent => now - sent >= Limits[^1].Window);
 }

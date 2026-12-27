@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -60,6 +61,8 @@ internal sealed class InMemorySettings : ISettingsStoreAccess, IIntegrationSetti
 {
     public Dictionary<Guid, Dictionary<string, string>> Configs { get; } = [];
 
+    public ConcurrentDictionary<(string Integration, string Setting), JsonElement> Values { get; } = new();
+
     public List<string> SensitiveNames { get; } = [];
 
     public bool RefuseWrites { get; set; }
@@ -102,10 +105,13 @@ internal sealed class InMemorySettings : ISettingsStoreAccess, IIntegrationSetti
 
     public Task SaveValueAsync<TValue>(
         string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken)
-        => throw new NotSupportedException();
+    {
+        Values[(integrationKey, settingKey)] = JsonSerializer.SerializeToElement(value);
+        return Task.CompletedTask;
+    }
 
     public Task<TValue?> GetValueAsync<TValue>(string integrationKey, string settingKey, CancellationToken cancellationToken)
-        => throw new NotSupportedException();
+        => Task.FromResult(Values.TryGetValue((integrationKey, settingKey), out var value) ? value.Deserialize<TValue>() : default);
 }
 
 internal sealed class RecordingLogger : ILogger
@@ -212,8 +218,7 @@ internal sealed class Rig : IAsyncDisposable
             rig.Host.With(ownership);
         }
 
-        rig.Plugin = new HomeConnectPlugin(rig.InstanceId, rig.SavedConfig, rig.Host, rig.Clock);
-        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.StartPluginAsync();
         if (connect)
         {
             await rig.ConnectedAsync();
@@ -223,7 +228,23 @@ internal sealed class Rig : IAsyncDisposable
     }
 
     public Task ConnectedAsync() => Until(
-        () => Plugin.GetHealth().Message?.StartsWith("Connected", StringComparison.Ordinal) is true, "the connection");
+        () => Plugin.GetHealth().Message is { } message && message.StartsWith("Connected", StringComparison.Ordinal)
+            && !message.Contains("being read", StringComparison.Ordinal), "the connection and the first read");
+
+    public Task StreamOpenAsync(int count)
+        => Until(() => Simulator.StreamsOpened == count && Simulator.StreamsOpen == 1, "the stream");
+
+    public async Task RestartAsync()
+    {
+        await Plugin.DisposeAsync();
+        await StartPluginAsync();
+    }
+
+    private Task StartPluginAsync()
+    {
+        Plugin = new HomeConnectPlugin(InstanceId, SavedConfig, Host, Clock);
+        return Plugin.StartAsync(CancellationToken.None);
+    }
 
     public Task Until(Func<bool> condition, string what) => Awaiting.Eventually(
         () =>
@@ -259,6 +280,12 @@ internal sealed class Rig : IAsyncDisposable
         return await Awaiting.Eventually(
             () => Latest<ApplianceDevice>(id) is { } state && state.Property("Test.Event.Marker") == marker ? state : null,
             $"{kind} to be applied");
+    }
+
+    public async Task GoesOfflineAsync(string type)
+    {
+        await Simulator.SendAsync(type, "DISCONNECTED");
+        await Awaiting.Eventually(() => ReportedOnline(Id(type)) == false, $"the {type} to go offline");
     }
 
     public Task SendAsync(string sourceId, DeviceType type, params DeviceCommandValue[] values)

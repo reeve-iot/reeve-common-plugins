@@ -93,11 +93,11 @@ public sealed class ConnectionTests
         await using var rig = await Rig.StartAsync(["Washer"]);
         var id = rig.Id("Washer");
 
-        await rig.Simulator.SendAsync("Washer", "DISCONNECTED");
-        await Awaiting.Eventually(() => rig.ReportedOnline(id) == false, "the washer to go offline");
-        await rig.ApplianceAfterAsync("Washer", "STATUS", ("BSH.Common.Status.LocalControlActive", true));
+        await rig.GoesOfflineAsync("Washer");
+        await rig.Simulator.SendAsync("Washer", "STATUS", ("BSH.Common.Status.LocalControlActive", true));
 
-        await Awaiting.Eventually(() => rig.ReportedOnline(id) == true, "the washer to be back");
+        await rig.Until(() => rig.ReportedOnline(id) == true, "the washer to be back");
+        rig.Latest<ApplianceDevice>(id)!.Property("BSH.Common.Status.LocalControlActive").Should().Be("true");
     }
 
     [Fact]
@@ -116,16 +116,21 @@ public sealed class ConnectionTests
     public async Task An_appliance_that_keeps_reconnecting_is_read_eight_times_an_hour()
     {
         await using var rig = await Rig.StartAsync(["Washer"]);
-        var details = $"/api/homeappliances/{rig.Id("Washer")}";
+        var id = rig.Id("Washer");
 
-        for (var turn = 0; turn < 12; turn++)
+        for (var turn = 0; turn < 8; turn++)
         {
+            await rig.GoesOfflineAsync("Washer");
             await rig.Simulator.SendAsync("Washer", "CONNECTED");
+            await rig.Until(() => rig.ReportedOnline(id) == true, "the washer to be back");
         }
 
-        await rig.Until(() => rig.Logger.Lines.Any(line => line.Contains("connected to Home Connect more than")), "the limit");
-        await rig.ApplianceAfterAsync("Washer", "NOTIFY");
-        rig.Simulator.Count("GET", details).Should().Be(HomeConnectPlugin.RereadsPerHour);
+        await rig.GoesOfflineAsync("Washer");
+        await rig.Simulator.SendAsync("Washer", "CONNECTED");
+        await Awaiting.Eventually(
+            () => rig.Logger.Lines.Any(line => line.Contains("connected to Home Connect more than")), "the limit");
+
+        rig.Simulator.Count("GET", $"/api/homeappliances/{id}/settings").Should().Be(1 + 8);
     }
 
     [Fact]
@@ -180,6 +185,44 @@ public sealed class ConnectionTests
 
         rig.Simulator.Received.Should().HaveCount(requests);
         rig.Events.Discovered.Count.Should().BeGreaterThan(declared);
+    }
+
+    [Fact]
+    public async Task A_resync_long_after_a_read_reads_every_appliance_again()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"]);
+        await PassQuietlyAsync(rig, minutes: 16);
+        rig.Simulator.SetStatus("Washer", "BSH.Common.Status.OperationState", "BSH.Common.EnumType.OperationState.Run");
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await rig.Until(() => rig.Latest<ApplianceDevice>(rig.Id("Washer"))!.OperationalState == "running", "the new state");
+        rig.Simulator.StreamsOpened.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_appliance_taken_out_of_the_account_while_the_stream_was_down_is_removed()
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        var id = rig.Id("Dryer");
+        rig.Simulator.Appliances.RemoveAt(1);
+
+        rig.Simulator.CutStreams();
+
+        await rig.Until(() => rig.Events.Removed.Contains(id), "the removal");
+        rig.Events.Removed.Should().NotContain(rig.Id("Washer"));
+    }
+
+    [Fact]
+    public async Task An_appliance_that_is_only_missing_from_the_list_is_unavailable_and_stays()
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        rig.Simulator.Unlisted.Add("Dryer");
+
+        rig.Simulator.CutStreams();
+
+        await rig.Until(() => rig.ReportedOnline(rig.Id("Dryer")) == false, "the dryer to be unavailable");
+        rig.Events.Removed.Should().BeEmpty();
     }
 
     [Fact]

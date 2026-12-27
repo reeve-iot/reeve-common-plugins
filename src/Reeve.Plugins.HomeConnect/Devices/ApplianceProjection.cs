@@ -8,6 +8,8 @@ namespace Reeve.Plugins.HomeConnect.Devices;
 internal sealed record ProjectedDevice(TypedDiscoveredDevice Declared, CanonicalDevice State)
 {
     public string SourceId => Declared.SourceId;
+
+    public bool IsKnown { get; init; } = true;
 }
 
 internal static class ApplianceProjection
@@ -56,7 +58,7 @@ internal static class ApplianceProjection
     public static IReadOnlyDictionary<string, string> ModeTokens(ApplianceSnapshot snapshot)
     {
         var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var program in snapshot.Programs)
+        foreach (var program in snapshot.Programs.Where(program => program.Available))
         {
             if (ApplianceKeys.ProgramToken(program.Key) is { } token && !tokens.TryAdd(token, program.Key))
             {
@@ -274,7 +276,10 @@ internal static class ApplianceProjection
             new LightDevice(Guid.Empty, id, name, snapshot.Online, now,
                 IsOn: snapshot.Settings[light.PowerKey].Flag is true,
                 Brightness: ApplianceLights.Brightness(snapshot, light),
-                Color: ApplianceLights.Color(snapshot, light)));
+                Color: ApplianceLights.Color(snapshot, light)))
+        {
+            IsKnown = snapshot.Settings[light.PowerKey].Flag is not null,
+        };
     }
 
     public static string Fingerprint(TypedDiscoveredDevice device)

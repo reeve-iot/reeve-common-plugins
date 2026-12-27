@@ -46,7 +46,7 @@ region stay the same.
 | Permission | Why |
 |---|---|
 | `http.outbound` (required) | to reach Home Connect. The hosts are `api.home-connect.com`, `api.home-connect.cn` and `simulator.home-connect.com` |
-| `settings` (required) | to save the renewed sign-in: an access token lasts a day, and Home Connect sends a new refresh token with each one |
+| `settings` (required) | to save the renewed sign-in: an access token lasts a day, and Home Connect sends a new refresh token with each one. The count of requests is saved there too |
 
 ## Devices
 
@@ -99,21 +99,44 @@ The keys and values are in the [API documentation](https://api-docs.home-connect
 
 ## Request limits
 
-Home Connect allows an application 1,000 requests per account and day and 50 a minute. The plugin polls nothing: it reads
-every appliance once, with about five requests each, and then listens to one event stream, which does not count. It
-reads at most 40 times a minute and 800 times a day, so commands still get through. An appliance that connects more than
-eight times within an hour is not read again until the hour is over. Other programs that use the same application share
-its limits.
+Home Connect allows a client ID 1,000 requests per account and day and 50 a minute. The plugin polls nothing: it reads
+every appliance once, with about five requests each, and then listens to one event stream. Opening the stream counts as
+one request; the events themselves cost nothing. The plugin reads at most 40 times a minute and 800 times a day, so
+commands still get through. An appliance that connects more than eight times within an hour is not read again until the
+hour is over.
+
+When a limit is reached:
+
+| | |
+|---|---|
+| Waits | Reading appliances, at the start and after a lost connection. An appliance that was not read yet appears later |
+| Does not wait | Changes that appliances report. They reach Reeve at once |
+| Refused | Commands, but only after Home Connect itself refused a request. The message says how long that lasts |
+
+Values the plugin cannot confirm are not shown as current. An appliance whose reading takes more than 30 seconds after a
+lost connection keeps only what it has reported since; the other values are empty until it is read.
+
+The plugin saves its count of requests in Reeve, so a restart continues it instead of starting at zero.
+
+**Use one client ID per instance.** Every instance counts only its own requests. Several instances that share a client ID
+for the same account, or another program that uses it, can together exceed the limits although each stays below them.
+Home Connect then refuses requests of all of them, commands included, for up to a day. Register one application for each
+instance, and one for each other program.
 
 ## Troubleshooting
 
 | What you see | What to do |
 |---|---|
 | Setup: "Home Connect refused the application" | Check the client ID and the region, and that the application uses the Device Flow. A new application may need some time before Home Connect knows it |
-| Setup: "refused to renew the sign-in" | The client secret is wrong |
+| Setup: "does not accept the client ID or the client secret" | The client secret is wrong |
+| Setup: the page keeps waiting after you signed in | Home Connect is busy or cannot be reached. The page goes on by itself and does not need another sign-in |
 | The problem `SIGN_IN_REQUIRED`, the instance is unhealthy | Home Connect no longer accepts the sign-in, or the client secret was changed. Edit the instance and sign in again |
-| "The request limit of Home Connect is used up" | Wait until the time in the message. If it comes back, look for an appliance that keeps losing its connection, or another program with the same client ID |
+| "The request limit of Home Connect is used up" | Wait until the time in the message; changes still arrive. If it comes back, look for an appliance that keeps losing its connection, or another program with the same client ID |
 | "Remote start is not allowed" | Allow remote start at the appliance |
+| "appliance(s) still have to be read" | Reading has waited for more than five minutes. The log names the reason when Home Connect refused a request |
+| Values of an appliance are empty after a lost connection | It has not been read again yet; the health message says how many are waiting |
+| A programme is missing from the list | The appliance reports that it is not available now. The list is read again when the appliance connects |
+| An appliance you removed from the account while Reeve was stopped is still there | Delete it in Reeve. Reeve removes it by itself only when the instance was running before |
 | An appliance is missing | It has not been connected since the instance started. Switch it on and check the connection in the Home Connect app |
 | An appliance is unavailable while it is off | Some appliances leave the network when they are switched off |
 | "The renewed Home Connect sign-in could not be saved" | Look at the backend log. The plugin keeps trying; if Reeve restarts before it succeeds, you may have to sign in again |
