@@ -1,9 +1,3 @@
-"""A HomeKit bridge built on HAP-python, with an HTTP side door for tests.
-
-The side door reads the accessory-side value of every characteristic and changes
-one from the accessory side, the way a person pressing a button on the device would.
-"""
-
 import json
 import os
 import signal
@@ -180,7 +174,7 @@ def make_handler(driver, accessories):
 
         def do_GET(self):
             if self.path == "/health":
-                self._reply(200, {"paired": driver.state.paired})
+                self._reply(200, {"paired": driver.state.paired, "address": driver.state.address})
             elif self.path == "/state":
                 self._reply(200, snapshot(accessories))
             else:

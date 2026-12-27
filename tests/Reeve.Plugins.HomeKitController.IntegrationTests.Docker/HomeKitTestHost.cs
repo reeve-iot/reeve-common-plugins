@@ -13,7 +13,8 @@ namespace Reeve.Plugins.HomeKitController.IntegrationTests;
 
 internal sealed class HomeKitTestHost : IPluginHostServices, IDeviceEventSink, IAsyncDisposable
 {
-    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(30);
+    private static readonly Guid Instance = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
     private readonly FakePluginHostServices inner;
     private readonly bool ownsInner;
@@ -55,17 +56,21 @@ internal sealed class HomeKitTestHost : IPluginHostServices, IDeviceEventSink, I
 
     public T? TryGet<T>() where T : class => storage as T ?? inner.TryGet<T>();
 
-    public async Task StartAsync(HapSimulatorFixture simulator)
+    public Task StartAsync(HapSimulatorFixture simulator) =>
+        StartAsync(simulator.Host, simulator.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    public async Task StartAsync(string address, string port)
     {
         var plugin = await harness.StartAsync(
             PluginDll(),
             new Dictionary<string, string>
             {
-                ["Host"] = simulator.Host,
-                ["Port"] = simulator.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["Host"] = address,
+                ["Port"] = port,
                 ["PollIntervalSeconds"] = "10",
             },
-            this).ConfigureAwait(false);
+            this,
+            Instance).ConfigureAwait(false);
         Plugin = (IInputPlugin)plugin;
     }
 

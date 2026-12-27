@@ -8,7 +8,7 @@ using DotNet.Testcontainers.Images;
 
 namespace Reeve.Plugins.HomeKitController.IntegrationTests;
 
-public sealed class HapSimulatorFixture : IAsyncLifetime
+public class HapSimulatorFixture : IAsyncLifetime
 {
     public const string SetupCode = "031-45-154";
     private const string PythonVariable = "HOMEKIT_SIM_PYTHON";
@@ -26,6 +26,12 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
     public string Host { get; private set; } = string.Empty;
 
     public int Port { get; private set; }
+
+    public string AdvertisedAddress { get; private set; } = string.Empty;
+
+    protected virtual bool Advertise => false;
+
+    private string AdvertiseValue => Advertise ? "1" : "0";
 
     private Uri Control { get; set; } = new("http://localhost");
 
@@ -50,6 +56,7 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
             }
 
             await WaitUntilReadyAsync().ConfigureAwait(false);
+            AdvertisedAddress = (await HealthAsync().ConfigureAwait(false)).GetProperty("address").GetString()!;
         }
         catch (Exception ex)
         {
@@ -59,6 +66,7 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        GC.SuppressFinalize(this);
         http.Dispose();
         if (process is not null)
         {
@@ -110,10 +118,12 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task<bool> IsPairedAsync()
+    public async Task<bool> IsPairedAsync() => (await HealthAsync().ConfigureAwait(false)).GetProperty("paired").GetBoolean();
+
+    private async Task<JsonElement> HealthAsync()
     {
         using var document = JsonDocument.Parse(await http.GetStringAsync(new Uri(Control, "/health")).ConfigureAwait(false));
-        return document.RootElement.GetProperty("paired").GetBoolean();
+        return document.RootElement.Clone();
     }
 
     private void StartProcess(string python)
@@ -133,6 +143,7 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
         start.Environment["HAP_PORT"] = Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["CONTROL_PORT"] = controlPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["HAP_PINCODE"] = SetupCode;
+        start.Environment["HAP_ADVERTISE"] = AdvertiseValue;
         start.Environment["HAP_STATE_FILE"] = Path.Combine(Path.GetTempPath(), $"hap-simulator-{Guid.NewGuid():N}.state");
         process = Process.Start(start) ?? throw new InvalidOperationException("The simulator process did not start.");
         process.OutputDataReceived += (_, _) => { };
@@ -161,6 +172,7 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
 
         container = builder
             .WithEnvironment("HAP_PINCODE", SetupCode)
+            .WithEnvironment("HAP_ADVERTISE", AdvertiseValue)
             .WithPortBinding(HapPort, assignRandomHostPort: true)
             .WithPortBinding(ControlPort, assignRandomHostPort: true)
             .Build();
@@ -229,4 +241,9 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
             return false;
         }
     }
+}
+
+public sealed class AdvertisingSimulatorFixture : HapSimulatorFixture
+{
+    protected override bool Advertise => true;
 }
