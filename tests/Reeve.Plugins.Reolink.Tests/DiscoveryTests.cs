@@ -357,7 +357,7 @@ public class DiscoveryTests
     public async Task A_device_that_serves_rtsp_on_another_port_is_reported_degraded()
     {
         await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), configure: c => c[ReolinkConfig.RtspPortKey] = "8554");
-        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
 
         var health = rig.Plugin.GetHealth();
         health.Status.Should().Be(PluginHealthStatus.Degraded);
@@ -370,7 +370,7 @@ public class DiscoveryTests
         var device = SimulatedDevice.Camera();
         device.RtspEnabled = false;
         await using var rig = await Rig.StartAsync(device);
-        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
 
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
         rig.Plugin.GetHealth().Message.Should().Contain("RTSP is turned off");

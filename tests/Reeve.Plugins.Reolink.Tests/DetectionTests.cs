@@ -209,6 +209,33 @@ public class DetectionTests
     }
 
     [Fact]
+    public async Task A_declared_doorbell_reports_a_press_while_a_setting_it_never_had_starts_to_fail()
+    {
+        var device = new SimulatedDevice
+        {
+            Name = "Front door", Model = "Doorbell", Type = "IPC",
+            Channels = [new SimulatedChannel { Index = 0, Name = "Front door", Model = "Doorbell", IsDoorbell = true }],
+        };
+        await using var rig = await Rig.StartAsync(device, describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        var readings = 0;
+        rig.Simulator.FailingCommands["GetAiState"] = -12;
+        rig.Simulator.CommandReceived += received =>
+        {
+            if (received.Command == "GetAiState")
+            {
+                readings++;
+                device.Channels[0].VisitorPressed = readings == 1;
+            }
+        };
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await rig.UntilAsync(() => Volatile.Read(ref readings) >= 4, "four readings with a press during the first two");
+        rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraDoorbellPressed).Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Older_firmware_that_reports_detections_as_plain_numbers_is_understood()
     {
         var device = new SimulatedDevice

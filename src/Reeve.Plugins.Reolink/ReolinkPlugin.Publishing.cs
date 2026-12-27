@@ -81,7 +81,7 @@ public sealed partial class ReolinkPlugin
 
     private bool IsFirstReadingIncomplete(ReolinkChannel channel)
     {
-        if (!channel.Online || channel.Missing.Count == 0)
+        if (!channel.Online || channel.Missing.Count == 0 || _announced.ContainsKey(CameraId(channel.Index)))
         {
             _incompleteReadings.Remove(channel.Index);
             return false;
