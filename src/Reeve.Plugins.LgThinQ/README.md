@@ -24,6 +24,8 @@ additional services not sanctioned by LG Electronics, the developer must discuss
 services with LG Electronics, and then acquire a written consent from LG Electronics."
 ([LG ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect)) LG's
 [overview](https://smartsolution.developer.lge.com/en/apiManage/landing) adds "Call Limit Applies", without a figure.
+You use the plugin with your own token, and keeping to LG's terms is your responsibility. LG has not
+sanctioned this plugin.
 
 ## Installation
 
