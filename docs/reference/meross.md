@@ -12,9 +12,14 @@ The holder probes the lease before every poll; a probe that throws counts as los
 polling without marking the devices offline, since the new holder publishes them. A command or a resync on a replica
 without the lease is forwarded to the holder and is never retried.
 
-HTTP to the device is connectionless: every message is its own `POST`. A failed poll marks every device of the
-instance offline, releases the lease and retries after 5 s, doubling up to 320 s. A rejected key, a device that
-requires encryption and a device with no supported function are retried every 5 minutes.
+HTTP to the device is connectionless: every message is its own `POST`. After one failed poll the
+holder keeps the lease and asks again after 5 s, because these devices miss an answer now and then. A second failure in
+a row marks every device of the instance offline and releases the lease; the retries double up to 320 s. A rejected key,
+a device that requires encryption, a device with no supported function and a device with another uuid than the one
+announced since the start mark the devices offline at once and are retried every 5 minutes.
+
+A stop cancels the request in flight, including a command's, and releases the lease. A command that was cancelled or not
+answered in time fails with a message that says it may have been carried out.
 
 ## Protocol
 
@@ -42,6 +47,11 @@ requires encryption still answers in the clear, and refuses the device when the 
 | `Appliance.Hub.Sensor.All` | every poll, four sensors per message | each sensor's readings |
 | `Appliance.Hub.Battery` | at most once a minute, on a hub with subdevices | each subdevice's battery level |
 
+A hub's subdevice whose `status` is not 1 is reported unavailable and no state is published for it. The hub may leave
+the kind out of the entry of a subdevice it has lost contact with; the plugin then uses the kind it saw before. A
+subdevice that the hub lists twice is one device, taken from the entry that is online. A subdevice of a kind the plugin
+does not support is only counted.
+
 A device that answers one of the optional messages with an error code keeps working, and the values that message
 carries are reported as absent. Firmware from before the digest reports its state under `control` instead of
 `digest`, and switches with `Appliance.Control.Toggle` instead of `Appliance.Control.ToggleX`; both are handled.
@@ -57,10 +67,10 @@ accept sends nothing. After the last message the plugin polls once and publishes
 | Canonical key | Message |
 |---|---|
 | `outlet.channels[n].isOn`, `switch.channels[n].isOn` | `Appliance.Control.ToggleX` with the device's channel, or `Appliance.Control.Toggle` on old firmware |
-| `light.isOn` | `Appliance.Control.ToggleX`, or `onoff` in `Appliance.Control.Light` on a light without it |
+| `light.isOn` | `Appliance.Control.ToggleX`, or `onoff` in `Appliance.Control.Light` on a light whose channel is not in the digest's `togglex` |
 | `light.brightness`, `light.colorTemperature`, `light.color` | one `Appliance.Control.Light` that restates the light's current colour or temperature and brightness and sets `capacity` to the mode asked for (1 colour, 2 temperature, 4 brightness) |
 | `cover.state`, `cover.position` on a garage door | `Appliance.GarageDoor.State` with `open` 1 or 0; only open, close, 100 and 0 are accepted |
-| `cover.state`, `cover.position` on a roller shutter | `Appliance.RollerShutter.Position` with 100, 0, the position, or -1 for stop |
+| `cover.state`, `cover.position` on a roller shutter | `Appliance.RollerShutter.Position` with 100, 0, the position, or -1 for stop; on firmware below 6.6.6 only 100, 0 and -1 |
 | `climate.mode`, `climate.targetTemperature`, `climate.preset` on a thermostat | one `Appliance.Control.Thermostat.Mode` entry: `onoff`, and `mode` 4 with `manualTemp` for a temperature, or the preset's `mode` with `onoff` 1 |
 | the same on a radiator valve | `Appliance.Hub.Mts100.Mode` (`state` 0 for a temperature, or the preset), `Appliance.Hub.Mts100.Temperature` (`custom`) and `Appliance.Hub.ToggleX`, in that order |
 
@@ -70,15 +80,14 @@ accept sends nothing. After the last message the plugin polls once and publishes
 |---|---|
 | Colour temperature | the light's `temperature` 1–100, spread evenly over 2700–6500 K |
 | Colour and colour temperature | reported only for the mode the light is in: colour when its `capacity` has 1, otherwise temperature when it has 2 |
-| Energy | `value` of the `ConsumptionX` entry with the latest `time` |
+| Energy | `value` of the `ConsumptionX` entry with the latest `time`; 0 when its `date` is before the device's current date, which comes from `timestamp` and `timeRule` in `Appliance.System.All` |
 | Cover state of a roller shutter | `opening` and `closing` while it moves; at rest `close` at position 0 and `open` above it; no value while the position is unknown (-1) |
 | Temperatures | tenths of a degree Celsius |
 | Climate mode | `heat` when `onoff` is 1, otherwise `system_off` |
-| Running state | `heat` when the device is on and reports that it heats (`state` 1 on a thermostat, `heating` 1 on a valve), otherwise `idle` |
+| Running state | `idle` when the device is off; otherwise `heat` or `idle` from `state` on a thermostat and `heating` on a valve, and no value when it is missing. An `mts150` always reports `heating` 0, so its motor decides: `heat` when `motorCurLocation` in the subdevice list is above 0, no value while `motorTotalPath` is 0 |
 | Thermostat preset | `mode` 0 `comfort`, 1 `sleep`, 2 `eco`, 4 `manual`; 3 (schedule) has no value |
 | Valve preset | `state` 0 `manual`, 1 `comfort`, 2 `eco`, 4 `away`; 3 (schedule) has no value |
 | Smoke alarm | `status` 170 normal; 23 test; 24–27 alarm (`critical`), with smoke for 25 and 27; 17–22 fault (`warning`); 20–22, 26 and 27 muted; any other status leaves the fields without a value |
-| Online, for a subdevice | `status` 1 in the hub's subdevice list |
 | Battery | the hub's value when it is 0–100 |
 
 The source time of a state is the time the answer was received. Only the lease holder polls, so one replica passes
@@ -86,14 +95,17 @@ it. A polled state reports no keys in `ReportedKeys`.
 
 ## Verification
 
-No real device was used. The tests run the plugin against a simulator in the test project that answers with the
-recorded answers of real devices, taken from the traces that
-[meross_lan](https://github.com/krahabb/meross_lan) ships for its own emulator: `mss210`, `mss310`, `mss310r`,
-`msl320cpr`, `msl450`, `msg100`, `msg200`, `mrs100`, `mts200`, `mts200b`, `msh300` with `ms100` and `mts100v3`,
-`msh300hk` with `ms200`, `mts150` and `gs559`, and for the refusals `mss110` (encrypted), `em06` and `mts960`. The
-simulator checks the signature of every message with code of its own and applies each `SET` to its state. The tests
-also compare the questions and commands the plugin sends with those the traces recorded as answered by the real
-device.
+No real device was used. The tests run the plugin against a simulator in the test project that answers with the recorded
+answers of real devices, taken from the traces that [meross_lan](https://github.com/krahabb/meross_lan) ships for its
+own emulator: `mss210`, `mss310`, `mss310r`, `msl320cpr`, `msl450`, `msg100`, `msg200`, `mrs100` with old and new
+firmware, `mts200`, `mts200b`, `msh300` with `ms100` and `mts100v3`, `msh300hk` with `ms200`, `mts150` and `gs559`, and
+for the refusals `mss110` (encrypted), `em06` and `mts960`. The simulator checks the signature of every message with
+code of its own and applies each `SET` to its state; a garage door and a shutter report the old position until their
+movement ends, as in the traces. The tests also compare the questions and commands the plugin sends with those the
+traces recorded as answered by the real device.
+
+No subdevice was offline in the traces of a supported kind, so what a hub answers for one is taken from `meross_lan`'s
+source.
 
 What this cannot show: timing and buffer limits of real firmware, a power strip (its channels are built from a
 changed recording), the remaining statuses of the smoke alarm, and firmware the traces do not cover.
