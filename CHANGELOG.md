@@ -7,6 +7,22 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Fixed
+
+- DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
+- DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
+  Degraded.
+- DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
+  no longer reports it offline over its new holder.
+- DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
+  from reconnecting.
+
+### Security
+
+- DLNA: XML nested deeper than 64 levels is refused, so a device on the network cannot keep the CPU busy with it.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
