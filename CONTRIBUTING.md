@@ -34,7 +34,7 @@ need nothing else.
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
-The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy, Samsung TV and Sonos) start real servers in containers with
+The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers in containers with
 Testcontainers; the Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker
 runs in a container, and the Denon suite starts a receiver simulator for the same reason. They need a Docker daemon and
 skip when none is reachable. The Samsung TV suite builds its simulated TV from
@@ -47,7 +47,13 @@ dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
 ```
+
+The HomeKit suite builds its accessory simulator, a bridge on [HAP-python](https://github.com/ikalchev/HAP-python)
+under `Simulator/`, into an image, which installs HAP-python from PyPI. Two variables replace that build:
+`HOMEKIT_SIM_IMAGE` names an image built ahead of time from the same `Simulator/` directory, and `HOMEKIT_SIM_PYTHON`
+names a Python interpreter that has HAP-python installed, which runs the simulator as a process without Docker.
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
 
@@ -197,6 +203,14 @@ The Samsung TV plugin ports the behaviour of Home Assistant's `samsungtv` integr
 the TV's protocol from its description. `samsungtvws` (LGPL-3.0, with an encrypted-pairing module derived from
 SmartCrypto, AGPL-3.0) is a reference only: no code may be copied or translated from it. The plugin is checked
 against a simulated TV that the unchanged library also drives.
+
+The HomeKit plugin's SRP client is rewritten from aiohomekit's `crypto/srp.py` (Apache-2.0) and checked against it.
+The rest of its protocol layer (pairing messages, session encryption, HTTP framing) copies no project's code; its
+behaviour is compared with aiohomekit and HAP-python. Ed25519 and X25519 come from BouncyCastle.Cryptography (MIT).
+Apple's HomeKit Accessory Protocol specification comes under a licence of its own and is not a source for this
+repository. The plugin's mapping of services onto devices is ported from Home Assistant's `homekit_controller`
+integration (Apache-2.0). HAP-python (Apache-2.0) is its test-time simulator and ships in no artifact. HomeKitDotNet
+(AGPL-3.0) must not be read for or copied into the plugin.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

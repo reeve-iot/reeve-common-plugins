@@ -40,12 +40,12 @@ The plugins never write a secret into a log line, an error message or a health r
 
 ## Replicas
 
-Every plugin instance loads on every backend replica. Bambu Lab, Cast, DLNA, Sonos, ESPHome, Midea AC, NUT, Broadlink,
+Every plugin instance loads on every backend replica. Bambu Lab, Cast, DLNA, Sonos, ESPHome, HomeKit, Midea AC, NUT, Broadlink,
 Reolink, Denon and Marantz, Samsung TV, UniFi Protect, Zigbee2MQTT and Home Assistant discovery connect to a device, or
 to the broker, only from the replica that holds its lease. The other replicas wait, and one takes over at its next
 attempt once the holder stops, or once a failed holder's lease expires.
 
-A replica that holds nothing reports Healthy. Bambu Lab, NUT, Midea, Broadlink, Reolink, Denon and Marantz, Samsung TV
+A replica that holds nothing reports Healthy. Bambu Lab, HomeKit, NUT, Midea, Broadlink, Reolink, Denon and Marantz, Samsung TV
 and UniFi Protect add a note that another replica holds the connection, Zigbee2MQTT and Home Assistant discovery a
 `Standby:` note, and Cast, DLNA, Sonos and ESPHome report the count of devices that replica is connected to, which can
 be zero. The health Reeve shows for an instance combines the reports of all replicas; see Reeve's [plugin instance

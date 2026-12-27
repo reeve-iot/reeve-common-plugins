@@ -20,6 +20,11 @@ in `tools/third-party-notices/licenses/`, or states only a licence that needs a 
 The licence or copyright of such a package is declared by hand as a `ReeveThirdPartyPackageLicence` item in
 `Directory.Build.targets`.
 
+A package can carry work of others that its own licence file does not name, as `BouncyCastle.Cryptography` does. Each
+such work is declared as a `ReeveThirdPartyWork` item with `InPackage` and `InPackageVersion` in
+`Directory.Build.targets` and appears in every plugin that ships the package. A build that ships another version of the
+package fails until the new version has been reviewed.
+
 The package list cannot see work copied into this repository. Each such work is declared as a `ReeveThirdPartyWork`
 item in the csproj of the plugin it is compiled into, with its licence text in `tools/third-party-notices/licenses/`:
 
@@ -39,6 +44,8 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | [Home Assistant](https://github.com/home-assistant/core) `denonavr` integration | the media player state and volume mapping in `src/Reeve.Plugins.DenonAvr` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Home Assistant](https://github.com/home-assistant/core) `reolink` integration | the device and capability mapping in `src/Reeve.Plugins.Reolink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [reolink-aio](https://github.com/starkillerOG/reolink_aio), its HTTP API client only | the HTTP commands and replies in `src/Reeve.Plugins.Reolink/Api` | MIT | [reolink-aio.txt](tools/third-party-notices/licenses/reolink-aio.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `homekit_controller` integration | the mapping of HomeKit services and values onto devices in `src/Reeve.Plugins.HomeKitController/Canonical`, ported to C# and changed | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [aiohomekit](https://github.com/Jc2k/aiohomekit) | the SRP client in `src/Reeve.Plugins.HomeKitController/Protocol/HapSrpClient.cs`, rewritten in C# from its `crypto/srp.py` and changed; Copyright 2019 aiohomekit team | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
 | [Home Assistant Core](https://github.com/home-assistant/core) `samsungtv` integration | the behaviour ported into `src/Reeve.Plugins.SamsungTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 

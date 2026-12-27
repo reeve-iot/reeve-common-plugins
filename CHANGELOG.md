@@ -41,10 +41,19 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
   Protect console into Reeve through the console's integration API and an API key, with motion, smart
   detections and doorbell rings. Live video and snapshots need a console certificate that Reeve trusts; the default
   self-signed one gives no picture.
+- HomeKit Device (`homekit-controller`): a new plugin that pairs with a HomeKit accessory or bridge over the local
+  network and controls it directly, without an Apple home hub. Lights, outlets, switches, thermostats, sensors, smoke
+  and carbon monoxide detectors, locks, window coverings, garage doors, fans, valves and security systems become
+  Reeve devices. Bluetooth LE and Thread accessories are not supported.
 
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
+
+### Fixed
+
+- ESPHome: the notices file names the work of others inside `BouncyCastle.Cryptography`, such as JZlib and the bzip2
+  code of Apache Ant, with its licence texts.
 
 ## 1.6.0 - 2026-12-23
 

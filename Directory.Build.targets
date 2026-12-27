@@ -1,4 +1,40 @@
 <Project>
   <Import Project="$(MSBuildThisFileDirectory)tools/third-party-notices/ThirdPartyNotices.targets"
           Condition="'$(ReeveThirdPartyNotices)' != ''" />
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="JZlib"
+                         License="BSD-3-Clause"
+                         Copyright="Copyright (c) 2000,2001,2002,2003 ymnk, JCraft, Inc.; Copyright (c) 2001 Lapo Luchini"
+                         LicenseFile="$(MSBuildThisFileDirectory)tools/third-party-notices/licenses/JZlib.txt"
+                         InPackage="BouncyCastle.Cryptography"
+                         InPackageVersion="2.7.0"
+                         Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/util/zlib" />
+    <ReeveThirdPartyWork Include="Apache Ant bzip2"
+                         License="Apache-2.0"
+                         Copyright="Copyright The Apache Software Foundation; based on work by Keiron Liddle, Aftex Software"
+                         LicenseFile="$(MSBuildThisFileDirectory)tools/third-party-notices/licenses/Apache-2.0.txt"
+                         InPackage="BouncyCastle.Cryptography"
+                         InPackageVersion="2.7.0"
+                         Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/util/bzip2" />
+    <ReeveThirdPartyWork Include="Falcon reference implementation"
+                         License="MIT"
+                         Copyright="Copyright (c) 2017-2019 Falcon Project"
+                         InPackage="BouncyCastle.Cryptography"
+                         InPackageVersion="2.7.0"
+                         Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/pqc/crypto/falcon" />
+    <ReeveThirdPartyWork Include="Blake2Fast"
+                         License="MIT"
+                         Copyright="Copyright (c) 2018-2021 Clinton Ingram"
+                         InPackage="BouncyCastle.Cryptography"
+                         InPackageVersion="2.7.0"
+                         Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/crypto/digests" />
+    <ReeveThirdPartyWork Include="Serpent S-box functions"
+                         License="Free use with acknowledgement"
+                         Copyright="Copyright Dr B. R Gladman and Sam Simpson, 1998"
+                         LicenseFile="$(MSBuildThisFileDirectory)tools/third-party-notices/licenses/Serpent-sboxes.txt"
+                         InPackage="BouncyCastle.Cryptography"
+                         InPackageVersion="2.7.0"
+                         Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/crypto/engines/SerpentEngineBase.cs" />
+  </ItemGroup>
 </Project>

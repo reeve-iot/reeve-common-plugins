@@ -23,6 +23,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
 | [Reolink](reolink.md) | [README](../../src/Reeve.Plugins.Reolink/README.md) | `reolink` |
 | [Samsung Smart TV](samsungtv.md) | [README](../../src/Reeve.Plugins.SamsungTv/README.md) | `samsungtv` |
+| [HomeKit Device](homekit-controller.md) | [README](../../src/Reeve.Plugins.HomeKitController/README.md) | `homekit-controller` |
 | [Frigate detections](frigate-events.md) | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) | `frigate-events` |
 | [Notifications](notifications.md) | [README](../../src/Reeve.Plugins.Notifications/README.md) | `notifications` |
 | [Discord Webhook](discord-webhook.md) | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) | `discord-webhook` |
