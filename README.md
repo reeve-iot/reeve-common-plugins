@@ -18,6 +18,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | input | devices that announce themselves with Home Assistant MQTT discovery | [README](src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | input | a Midea air conditioner over its LAN protocol (TCP) | [README](src/Reeve.Plugins.MideaAc/README.md) |
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
+| Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |
 | HomeKit Device | `homekit-controller` | input | a HomeKit accessory or bridge over the HomeKit Accessory Protocol (IP, found by mDNS) | [README](src/Reeve.Plugins.HomeKitController/README.md) |
 | Frigate detections | `frigate-events` | input | a Frigate NVR over MQTT, reporting onto a camera already in Reeve | [README](src/Reeve.Plugins.FrigateEvents/README.md) |
