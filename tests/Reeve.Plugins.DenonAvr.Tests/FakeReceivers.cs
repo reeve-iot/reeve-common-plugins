@@ -109,6 +109,10 @@ internal sealed class ScriptedReceiver : FakeReceiver
 
     public HashSet<string> IgnoredSoundModes { get; } = [];
 
+    private string? soundModeAfterNextRead;
+
+    public void ReportOnNextRead(string soundMode) => soundModeAfterNextRead = soundMode;
+
     public bool HasZone2 { get; set; } = true;
 
     public string BluRayName { get; set; } = "Projector";
@@ -132,7 +136,10 @@ internal sealed class ScriptedReceiver : FakeReceiver
             return "";
         }
         if (path != "/goform/AppCommand.xml") return null;
-        return new XElement("rx", CommandsOf(request.Body!).Select(Command)).ToString();
+        var commands = CommandsOf(request.Body!);
+        var answer = new XElement("rx", commands.Select(Command)).ToString();
+        if (commands is ["GetSurroundModeStatus"]) SoundMode = Interlocked.Exchange(ref soundModeAfterNextRead, null) ?? SoundMode;
+        return answer;
     }
 
     private void Select(string pathAndQuery)

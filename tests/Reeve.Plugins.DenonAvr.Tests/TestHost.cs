@@ -37,6 +37,7 @@ internal static class TestHost
             ConfirmationLifetime = TimeSpan.Zero,
             SoundModeRecheck = TimeSpan.Zero,
             SoundModeWindow = window,
+            PowerOnSoundModeWindow = window,
         };
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);

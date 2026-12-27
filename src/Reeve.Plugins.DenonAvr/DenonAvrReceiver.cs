@@ -145,7 +145,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         try
         {
             if (!RecentlyConfirmed()) await ConfirmForCommandAsync(current, ct);
-            string? soundModeBefore = null;
+            SoundModeReport? soundModeBefore = null;
             for (var sent = 0; sent < plan.Requests.Count; sent++)
             {
                 if (plan.SoundMode?.RequestIndex == sent)
@@ -156,7 +156,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
             if (plan.SoundMode is { } check)
-                await ConfirmSoundModeAsync(current, check, soundModeBefore, ct);
+                await ConfirmSoundModeAsync(current, check, soundModeBefore, command.Values.Count > 1, ct);
         }
         catch
         {
@@ -223,12 +223,14 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private InvalidOperationException GivenUp(string progress) =>
         new($"This replica gave up the receiver at {options.Host}, so the command was stopped. {progress}");
 
-    private async Task<string?> ReadSoundModeBeforeAsync(DenonAvrProfile current, int sent, int total, CancellationToken ct)
+    private sealed record SoundModeReport(string? Mode);
+
+    private async Task<SoundModeReport?> ReadSoundModeBeforeAsync(DenonAvrProfile current, int sent, int total, CancellationToken ct)
     {
         var progress = sent == 0 ? "Nothing was executed." : $"{sent} of its {total} steps were sent before that.";
         try
         {
-            return await ReadSoundModeAsync(current, ct);
+            return new SoundModeReport(await ReadSoundModeAsync(current, ct));
         }
         catch (Exception) when (stopping.IsCancellationRequested)
         {
@@ -236,15 +238,19 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         }
         catch (Exception ex) when (IsReadFailure(ex, ct))
         {
-            throw new InvalidOperationException($"{Describe(ex)} The sound mode was not sent. {progress}", ex);
+            LogSoundModeUnknown(logger, ex, options.Host);
+            return null;
         }
     }
 
     private async Task ConfirmSoundModeAsync(
-        DenonAvrProfile current, DenonAvrSoundModeCheck check, string? before, CancellationToken ct)
+        DenonAvrProfile current, DenonAvrSoundModeCheck check, SoundModeReport? before, bool withOthers, CancellationToken ct)
     {
         var mode = check.Mode;
         var window = check.PowersOn ? PowerOnSoundModeWindow : SoundModeWindow;
+        var changeProvesIt = check.OnlyChange && before is not null;
+        var unconfirmed = $"The sound mode '{mode}' was sent but not confirmed, so it may have been set."
+            + (withOthers ? " The other values of the command were sent." : "");
         var started = clock.GetTimestamp();
         while (true)
         {
@@ -258,22 +264,28 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
                 var cause = stopping.IsCancellationRequested
                     ? $"This replica gave up the receiver at {options.Host}."
                     : Describe(ex);
-                throw new TimeoutException(
-                    $"{cause} The sound mode '{mode}' was sent but not confirmed, so it may have been set.", ex);
+                throw new TimeoutException($"{cause} {unconfirmed}", ex);
             }
 
-            if (DenonAvrSoundModes.Confirms(mode, before, after)) return;
-            if (clock.GetElapsedTime(started) >= window)
-            {
-                var cause = check.InStandby
-                    ? "its main zone is in standby. Switch it on and send the sound mode again."
-                    : $"it still reports '{DenonAvrSoundModes.Normalize(after) ?? "nothing"}'. "
-                      + "It may not support this mode, or not with the current input.";
-                throw new InvalidOperationException(
-                    $"The receiver at {options.Host} did not switch to the sound mode '{mode}': {cause}");
-            }
+            var changed = before is null || DenonAvrSoundModes.Changed(before.Mode, after);
+            if (DenonAvrSoundModes.Names(mode, after) || (changeProvesIt && changed)) return;
+            if (clock.GetElapsedTime(started) >= window) throw NotSwitched(check, after, changed, window, unconfirmed);
             await Task.Delay(SoundModeRecheck, clock, ct);
         }
+    }
+
+    private Exception NotSwitched(
+        DenonAvrSoundModeCheck check, string? after, bool changed, TimeSpan window, string unconfirmed)
+    {
+        var refused = $"The receiver at {options.Host} did not switch to the sound mode '{check.Mode}' within {window.TotalSeconds:0} seconds:";
+        if (check.InStandby)
+            return new InvalidOperationException($"{refused} its main zone is in standby. Switch it on and send the sound mode again.");
+
+        var reported = DenonAvrSoundModes.Normalize(after) ?? "nothing";
+        return changed
+            ? new TimeoutException($"The receiver at {options.Host} reports '{reported}'. {unconfirmed}")
+            : new InvalidOperationException(
+                $"{refused} it still reports '{reported}'. It may still switch, or not support this mode with the current input.");
     }
 
     private async Task<string?> ReadSoundModeAsync(DenonAvrProfile current, CancellationToken ct)
@@ -662,6 +674,9 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[denonavr] reading {Host} failed ({Reason}); its zones are marked offline until it answers.")]
     private static partial void LogPollFailed(ILogger logger, string host, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[denonavr] the sound mode of {Host} could not be read before a new one is sent.")]
+    private static partial void LogSoundModeUnknown(ILogger logger, Exception exception, string host);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "[denonavr] the poll of {Host} failed unexpectedly; it is repeated.")]
     private static partial void LogPollLoopFailed(ILogger logger, Exception exception, string host);

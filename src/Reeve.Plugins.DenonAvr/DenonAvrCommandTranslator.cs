@@ -6,7 +6,7 @@ namespace Reeve.Plugins.DenonAvr;
 
 internal enum DenonAvrPlaybackEffect { None, Resumed, Paused }
 
-internal sealed record DenonAvrSoundModeCheck(int RequestIndex, string Mode, bool PowersOn, bool InStandby);
+internal sealed record DenonAvrSoundModeCheck(int RequestIndex, string Mode, bool PowersOn, bool InStandby, bool OnlyChange);
 
 internal sealed record DenonAvrCommandPlan(
     IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, DenonAvrSoundModeCheck? SoundMode);
@@ -44,10 +44,13 @@ internal static class DenonAvrCommandTranslator
 
         if (reader.GetOpenEnumText("mediaplayer.soundMode") is { } soundMode)
         {
-            requests.AddRange(SoundMode(soundMode, state));
+            var changedBefore = requests.Count > 0;
+            var steps = SoundMode(soundMode, state);
+            requests.AddRange(steps);
             var mode = soundMode.Trim().ToUpperInvariant();
             if (DenonAvrSoundModes.CanBeVerified(mode)) check = new DenonAvrSoundModeCheck(requests.Count - 1, mode,
-                    PowersOn: power is true, InStandby: (power ?? state.Reading.On) is false);
+                    PowersOn: power is true, InStandby: (power ?? state.Reading.On) is false,
+                    OnlyChange: !changedBefore && steps.Count == 1);
         }
 
         if (reader.GetNumber("mediaplayer.volume") is { } percent)
@@ -76,7 +79,7 @@ internal static class DenonAvrCommandTranslator
         return new DenonAvrRequest(DirectPath + prefix + source.SelectCode);
     }
 
-    private static IEnumerable<DenonAvrRequest> SoundMode(string requested, DenonAvrZoneState state)
+    private static IReadOnlyList<DenonAvrRequest> SoundMode(string requested, DenonAvrZoneState state)
     {
         if (!state.HasSoundMode)
             throw new InvalidOperationException("Only the main zone of a receiver that reports its sound mode takes a sound mode.");
