@@ -83,7 +83,7 @@ public sealed class RemoteTests
 
         var act = () => rig.WriteAsync(BroadlinkKeys.SendCommand, "tv.power");
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*tv.power*");
+        (await act.Should().ThrowAsync<ArgumentException>()).WithMessage("*tv.power*");
     }
 
     [Theory]
@@ -101,6 +101,7 @@ public sealed class RemoteTests
         CodeNames(rig).Should().Equal("tv.power");
         rig.LastDescriptor.UnmappedProperties!.Single(p => p.Key == BroadlinkKeys.SendCommand).AllowedValues.Should().Equal("tv.power");
         rig.Host.AuditWriter.AssertEntry("BroadlinkCodeLearned");
+        rig.Host.InMemoryObjectStorage.GetSensitiveFlag($"codes/{Rig.InstanceId:N}").Should().BeTrue();
 
         await rig.WriteAsync(BroadlinkKeys.SendCommand, "tv.power");
 
@@ -268,5 +269,57 @@ public sealed class RemoteTests
         var act = () => plugin.RunInternalAsync(BroadlinkRawCommand.LearnStart("tv.power", false, null), CancellationToken.None);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*'storage' permission*");
+    }
+
+    [Fact]
+    public async Task Learning_a_radio_code_listens_again_after_the_remote_gave_up()
+    {
+        await using var rig = await (await Rig.StartAsync("rm4pro")).ConnectedAsync();
+        var remote = rig.Behaviour<RemoteBehaviour>();
+        var form = Form("gate.open", "rf");
+        remote.HeldRadioMegahertz = 315;
+        await LearnAsync(rig, form, BroadlinkLearnActionFlow.StepHold);
+        remote.StopListening();
+        Task<ConfigFlowResult> PressAsync() => rig.Flow("learn-code").SubmitAsync(
+            BroadlinkLearnActionFlow.StepPress, new Dictionary<string, object?>(),
+            rig.Context("learn-code", form, BroadlinkLearnActionFlow.StepForm), CancellationToken.None);
+
+        (await PressAsync()).Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Contain("Press the button");
+        (remote.ListeningFor, remote.ListeningMegahertz).Should().Be(("radio", 315));
+
+        remote.Hear(Convert.FromHexString("78c00c0078ce04000d1a0d1a00012c00"));
+        (await PressAsync()).Should().BeOfType<ConfigFlowResult.Finish>();
+    }
+
+    [Theory]
+    [InlineData("rmmini", "b2000400")]
+    [InlineData("rmmini", "b0000400")]
+    [InlineData("rmmini", "d3000400")]
+    [InlineData("rm4mini", "d7000400")]
+    [InlineData("rm4mini", "b1c00c009e9a06000d1a0d1a00012c00")]
+    [InlineData("rm4mini", "78c00c0078ce04000d1a0d1a00012c00")]
+    public async Task A_radio_code_is_refused_by_a_remote_without_a_radio(string kind, string code)
+    {
+        await using var rig = await (await Rig.StartAsync(kind)).ConnectedAsync();
+
+        var act = () => rig.WriteAsync(BroadlinkKeys.SendCode, Convert.ToBase64String(Convert.FromHexString(code)));
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*no radio*");
+        rig.Behaviour<RemoteBehaviour>().Transmitted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_code_cannot_be_deleted_by_a_command_that_bypasses_the_audited_action()
+    {
+        await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
+        rig.Behaviour<RemoteBehaviour>().HearsOnNextLearn = Convert.FromBase64String(Code);
+        await LearnAsync(rig, Form("tv.power"), BroadlinkLearnActionFlow.StepPress);
+        var delete = BroadlinkRawCommand.DeleteCode("tv.power");
+
+        var act = () => rig.Plugin.SendDeviceCommandAsync(
+            rig.SourceId, delete.CommandName, delete.PayloadJson, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*only through the actions*");
+        CodeNames(rig).Should().Equal("tv.power");
     }
 }

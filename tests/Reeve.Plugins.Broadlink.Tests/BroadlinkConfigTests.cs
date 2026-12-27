@@ -63,4 +63,25 @@ public sealed class BroadlinkConfigTests
 
         act.Should().Throw<ArgumentException>().WithMessage("*PollIntervalSeconds*");
     }
+
+    [Theory]
+    [InlineData("0.0.0.0")]
+    [InlineData("239.1.1.1")]
+    [InlineData("255.255.255.255")]
+    public void An_address_that_names_no_single_device_is_refused(string host)
+    {
+        var act = () => Parse(("Host", host));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*not the address of one device*");
+    }
+
+    [Theory]
+    [InlineData("121")]
+    [InlineData("2147483647")]
+    public void A_poll_interval_that_would_outlast_the_devices_watchdog_is_refused(string seconds)
+    {
+        var act = () => Parse(("Host", "192.0.2.33"), ("PollIntervalSeconds", seconds));
+
+        act.Should().Throw<ArgumentException>().WithMessage("*at most 120*");
+    }
 }

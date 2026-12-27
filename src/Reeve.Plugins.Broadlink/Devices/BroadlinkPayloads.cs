@@ -198,6 +198,11 @@ internal static class BroadlinkPayloads
     public static BroadlinkReading Rm4Sensors(ReadOnlySpan<byte> data)
     {
         Require(data, 4);
+        if (!data[..4].ContainsAnyExcept((byte)0))
+        {
+            return new BroadlinkReading();
+        }
+
         return new BroadlinkReading
         {
             TemperatureCelsius = (sbyte)data[0] + (sbyte)data[1] / 100.0,
