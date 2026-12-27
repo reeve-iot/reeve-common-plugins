@@ -132,6 +132,18 @@ public sealed class IdentityTests
     }
 
     [Fact]
+    public async Task A_swap_noticed_by_a_resync_is_published_without_waiting_for_the_next_poll()
+    {
+        await using var rig = await (await Rig.StartAsync("sp2", configure: PollRarely)).ConnectedAsync();
+        await rig.ReplaceDeviceAsync(0xee, new PlugBehaviour(PlugGeneration.Plain));
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await Wait.Until(() => rig.Events.CanonicalStateChanges.Last().DeviceSourceId == OtherPlug, "the other plug is published");
+        rig.Events.AvailabilityChanges.Should().Contain(new DeviceAvailabilityChange(FirstPlug, false));
+    }
+
+    [Fact]
     public async Task A_device_that_accepts_the_session_of_the_first_one_is_found_out_with_the_watchdog_packet()
     {
         await using var rig = await (await Rig.StartAsync(

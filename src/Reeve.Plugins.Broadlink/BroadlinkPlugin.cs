@@ -199,17 +199,15 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         }
 
         descriptorStale = true;
-        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (device is { } current)
-            {
-                await ReadAndPublishAsync(current, cancellationToken).ConfigureAwait(false);
-            }
+            await WithDeviceAsync(
+                () => device is { } current ? ReadAndPublishAsync(current, cancellationToken) : Task.CompletedTask,
+                cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (BroadlinkReplacedException ex)
         {
-            work.Release();
+            logger.LogWarning("{Reason} The plugin connects to it now.", ex.Message);
         }
     }
 
@@ -339,24 +337,38 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     private async Task CommandAsync(
         Func<BroadlinkDevice, Task> command, Func<string> alreadyDone, CancellationToken cancellationToken)
     {
-        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await command(RequireConnected()).ConfigureAwait(false);
+            await WithDeviceAsync(() => command(RequireConnected()), cancellationToken).ConfigureAwait(false);
         }
         catch (BroadlinkReplacedException ex)
         {
-            await DropReplacedAsync().ConfigureAwait(false);
             throw new InvalidOperationException($"{ex.Message} Nothing was sent to it.{alreadyDone()}", ex);
         }
         catch (Exception ex) when (ex is BroadlinkTimeoutException or ObjectDisposedException
             or SocketException { SocketErrorCode: SocketError.OperationAborted })
         {
+            wake.TrySetResult();
             throw new TimeoutException("The Broadlink device did not confirm the command. It may have been executed." + alreadyDone(), ex);
         }
         catch (BroadlinkException ex) when (alreadyDone().Length > 0)
         {
+            wake.TrySetResult();
             throw new InvalidOperationException(ex.Message + alreadyDone(), ex);
+        }
+    }
+
+    private async Task WithDeviceAsync(Func<Task> use, CancellationToken cancellationToken)
+    {
+        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await use().ConfigureAwait(false);
+        }
+        catch (BroadlinkReplacedException)
+        {
+            await DropReplacedAsync().ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -415,9 +427,19 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         }
     }
 
-    private Task AuditAsync(string action, BroadlinkRawCommand request, CancellationToken ct) =>
-        host.AuditSink.WriteAsync(
-            action, "PluginInstance", actorUserId: request.ActorUserId, metadata: new CodeAudit(request.Name!), cancellationToken: ct);
+    private async Task AuditAsync(string action, BroadlinkRawCommand request, CancellationToken ct)
+    {
+        try
+        {
+            await host.AuditSink.WriteAsync(
+                action, "PluginInstance", actorUserId: request.ActorUserId, metadata: new CodeAudit(request.Name!),
+                cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The audit entry {Action} for the code '{Name}' could not be written; the change itself is done.", action, request.Name);
+        }
+    }
 
     private byte[] ResolveCode(BroadlinkSend send)
     {

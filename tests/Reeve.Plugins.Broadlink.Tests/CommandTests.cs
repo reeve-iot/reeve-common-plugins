@@ -178,7 +178,8 @@ public sealed class CommandTests
     public async Task A_command_that_fails_halfway_says_how_many_sockets_had_switched()
     {
         await using var rig = await (await Rig.StartAsync(
-            "mp1", simulated => ((StripBehaviour)simulated.Behaviour).SwitchesBeforeRefusal = 1)).ConnectedAsync();
+            "mp1", simulated => ((StripBehaviour)simulated.Behaviour).SwitchesBeforeRefusal = 1,
+            plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1))).ConnectedAsync();
 
         var act = () => rig.Plugin.SendDeviceCommandAsync(
             rig.SourceId,
@@ -190,5 +191,6 @@ public sealed class CommandTests
             CancellationToken.None);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*1 of 2 sockets had already switched*");
+        await Wait.Until(() => rig.LastState is OutletDevice { Channels: [{ IsOn: false }, ..] }, "the switched socket is published");
     }
 }

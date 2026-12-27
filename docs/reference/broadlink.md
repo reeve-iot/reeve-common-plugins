@@ -18,8 +18,8 @@ A command that reaches a follower is forwarded to the holder and is not retried.
 actions run on whichever replica serves the request and reach the device the same way, so the holder alone listens,
 stores the code and announces the changed device. The backend passes only a reason code from the holder back, and the
 follower turns it into the instruction for the step. The commands behind these actions are refused when they arrive as
-a device command. The holder writes the audit entry where it changes the codes, so the entry exists even when its
-confirmation to the follower is lost. A resync takes the same path: the holder reads the device and
+a device command. The holder writes the audit entry where it changes the codes, so a confirmation lost on the way to the
+follower costs no entry. When the audit store itself refuses the entry, the change stands and the holder logs an error. A resync takes the same path: the holder reads the device and
 announces it again without waiting for the next poll.
 
 ## Protocol
@@ -98,7 +98,7 @@ only, so after a change of holder the flow must be started again.
 | Session no longer valid | Say hello and authenticate again and repeat the request once; the device stays online |
 | Another device answers at the address | The first device goes offline, a command under way is refused, and the other device is announced as itself at once. A device that accepts the session of the first one is noticed only with the next watchdog packet, within two minutes; until then commands reach it and its readings appear under the first device |
 | Two instances whose addresses were swapped while Reeve was stopped | Each marks the device it served last offline; the instance that serves it now reports it online again within two minutes |
-| Command for several sockets that fails halfway | The message says how many sockets had already switched |
+| Command for several sockets that fails halfway | The message says how many sockets had already switched, and the device is read again at once |
 | Lease lost | Socket closed, no offline event, the replica follows |
 | Command while disconnected | Refused: nothing was sent |
 | Command the device does not confirm, or one cut off by a stop or a lost lease | `TimeoutException`: it may have been executed |
