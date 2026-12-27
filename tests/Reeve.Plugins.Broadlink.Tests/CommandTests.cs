@@ -135,4 +135,42 @@ public sealed class CommandTests
 
         await act.Should().ThrowAsync<NotSupportedException>();
     }
+
+    [Fact]
+    public async Task A_command_for_a_device_that_no_longer_answers_at_the_address_is_refused()
+    {
+        await using var rig = await (await Rig.StartAsync("sp2")).ConnectedAsync();
+
+        var act = () => rig.Plugin.SendDeviceCommandAsync(
+            "broadlink-34ea340000ff",
+            DeviceCommand.Single(DeviceType.Outlet, DeviceCommandValue.Toggle("outlet.channels[1].isOn", false)),
+            CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*nothing was sent*");
+        rig.Behaviour<PlugBehaviour>().Switched.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_code_for_a_remote_that_no_longer_answers_at_the_address_is_not_transmitted()
+    {
+        await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
+
+        var act = () => rig.Plugin.SendDeviceCommandAsync(
+            "broadlink-34ea340000ff", "broadlink.send_code", """{"broadlink.send_code":"JgAMAAABKJMTEhM3EwANBQ=="}""",
+            CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*nothing was sent*");
+        rig.Behaviour<RemoteBehaviour>().Transmitted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_without_a_value_is_refused_instead_of_reported_as_sent()
+    {
+        await using var rig = await (await Rig.StartAsync("sp2")).ConnectedAsync();
+
+        var act = () => rig.Plugin.SendDeviceCommandAsync(
+            rig.SourceId, new DeviceCommand(DeviceType.Outlet, []), CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
 }

@@ -7,6 +7,9 @@ internal sealed class BroadlinkTimeoutException(TimeSpan timeout)
 
 internal sealed class BroadlinkProtocolException(string message) : BroadlinkException(message);
 
+internal sealed class BroadlinkReplacedException(string known, string found)
+    : BroadlinkException($"A different Broadlink device answers at this address now: {found} instead of {known}.");
+
 internal sealed class BroadlinkDeviceException(short code)
     : BroadlinkException($"The device answered with error {code}: {Describe(code)}.")
 {
