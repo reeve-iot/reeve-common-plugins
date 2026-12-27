@@ -156,53 +156,74 @@ internal static class BambuReportReader
 
     private static List<TemperatureZone> ReadZones(JsonObject print, string? model)
     {
-        var zones = new List<TemperatureZone>();
-        var device = print["device"];
+        var zones = ReadNozzles(print);
+        if (ReadBed(print) is { } bed)
+        {
+            zones.Add(bed);
+        }
 
-        var extruders = BambuJson.Objects(BambuJson.Child(device, "extruder", "info"))
+        if (ReadChamber(print, model) is { } chamber)
+        {
+            zones.Add(chamber);
+        }
+
+        return zones;
+    }
+
+    private static List<TemperatureZone> ReadNozzles(JsonObject print)
+    {
+        var zones = new List<TemperatureZone>();
+        var extruders = BambuJson.Objects(BambuJson.Child(print["device"], "extruder", "info"))
             .Select(e => (Id: BambuJson.Integer(e["id"]), Packed: BambuJson.Integer(e["temp"])))
             .Where(e => e.Id is 0 or 1 && e.Packed is not null)
             .ToList();
-        if (extruders.Count > 0)
+        var dual = extruders.Count > 1;
+        foreach (var (id, packed) in extruders)
         {
-            var dual = extruders.Count > 1;
-            foreach (var (id, packed) in extruders)
-            {
-                var (current, target) = Unpack(packed!.Value);
-                zones.Add(id == 0
-                    ? new TemperatureZone(NozzleChannel, dual ? "Right nozzle" : "Nozzle", current, target, dual ? null : "M104", 300)
-                    : new TemperatureZone(LeftNozzleChannel, "Left nozzle", current, target, null, 300));
-            }
+            var (current, target) = Unpack(packed!.Value);
+            zones.Add(id == 0
+                ? new TemperatureZone(NozzleChannel, dual ? "Right nozzle" : "Nozzle", current, target, dual ? null : "M104", 300)
+                : new TemperatureZone(LeftNozzleChannel, "Left nozzle", current, target, null, 300));
         }
-        else if (BambuJson.Number(print["nozzle_temper"]) is { } nozzle)
+
+        if (extruders.Count == 0 && BambuJson.Number(print["nozzle_temper"]) is { } nozzle)
         {
             zones.Add(new TemperatureZone(NozzleChannel, "Nozzle", Math.Round(nozzle),
                 Rounded(BambuJson.Number(print["nozzle_target_temper"])), "M104", 300));
         }
 
-        if (BambuJson.Integer(BambuJson.Child(device, "bed", "info", "temp")) is { } packedBed)
-        {
-            var (current, target) = Unpack(packedBed);
-            zones.Add(new TemperatureZone(BedChannel, "Bed", current, target, "M140", 120));
-        }
-        else if (BambuJson.Number(print["bed_temper"]) is { } bed)
-        {
-            var target = BambuJson.Number(print["bed_target_temper"]);
-            zones.Add(new TemperatureZone(BedChannel, "Bed", Math.Round(bed),
-                target is null ? null : Math.Floor(target.Value), "M140", 120));
-        }
-
-        if (BambuJson.Integer(BambuJson.Child(device, "ctc", "info", "temp")) is { } packedChamber)
-        {
-            var (current, target) = Unpack(packedChamber);
-            zones.Add(new TemperatureZone(ChamberChannel, "Chamber", current, target, null, 0));
-        }
-        else if (BambuModels.HasLegacyChamberSensor(model) && BambuJson.Number(print["chamber_temper"]) is { } chamber)
-        {
-            zones.Add(new TemperatureZone(ChamberChannel, "Chamber", Math.Round(chamber), null, null, 0));
-        }
-
         return zones;
+    }
+
+    private static TemperatureZone? ReadBed(JsonObject print)
+    {
+        if (BambuJson.Integer(BambuJson.Child(print["device"], "bed", "info", "temp")) is { } packed)
+        {
+            var (current, target) = Unpack(packed);
+            return new TemperatureZone(BedChannel, "Bed", current, target, "M140", 120);
+        }
+
+        if (BambuJson.Number(print["bed_temper"]) is not { } bed)
+        {
+            return null;
+        }
+
+        var legacyTarget = BambuJson.Number(print["bed_target_temper"]);
+        return new TemperatureZone(BedChannel, "Bed", Math.Round(bed),
+            legacyTarget is null ? null : Math.Floor(legacyTarget.Value), "M140", 120);
+    }
+
+    private static TemperatureZone? ReadChamber(JsonObject print, string? model)
+    {
+        if (BambuJson.Integer(BambuJson.Child(print["device"], "ctc", "info", "temp")) is { } packed)
+        {
+            var (current, target) = Unpack(packed);
+            return new TemperatureZone(ChamberChannel, "Chamber", current, target, null, 0);
+        }
+
+        return BambuModels.HasLegacyChamberSensor(model) && BambuJson.Number(print["chamber_temper"]) is { } chamber
+            ? new TemperatureZone(ChamberChannel, "Chamber", Math.Round(chamber), null, null, 0)
+            : null;
     }
 
     private static (double Current, double Target) Unpack(int packed) => (packed & 0xFFFF, (packed >> 16) & 0xFFFF);

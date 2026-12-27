@@ -279,6 +279,39 @@ public sealed class BambuLabPluginTests
     }
 
     [Fact]
+    public async Task A_state_reeve_does_not_take_is_published_again_without_dropping_the_printer()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        using var inner = new FakePluginHostServices();
+        var host = new ObservableHost(inner) { FailStatePublishing = true };
+        await using var plugin = NewPlugin(printer, host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => host.FailedPublishes >= 2, "the publish is tried again");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        host.FailStatePublishing = false;
+
+        await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the state is published");
+        inner.DeviceEventSink.Latest<ApplianceDevice>(PrinterId).Should().NotBeNull();
+        printer.Logins.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_laser_engraver_is_refused()
+    {
+        var modules = JsonNode.Parse("""[{ "name": "ota", "product_name": "Bambu Lab R1", "sw_ver": "01.00.00.00" }]""")!.AsArray();
+        await using var printer = new FakeBambuPrinter(Fixture.Serial, Fixture.AccessCode, Fixture.Print("x1c"), modules);
+        using var host = new FakePluginHostServices();
+        await using var plugin = NewPlugin(printer, host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.NotConfigured, "the engraver is refused");
+
+        plugin.GetHealth().Message.Should().Contain("laser engraver");
+        host.DeviceEventSink.Discovered.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_resync_announces_every_device_again()
     {
         await using var printer = Fixture.Printer("x1c");

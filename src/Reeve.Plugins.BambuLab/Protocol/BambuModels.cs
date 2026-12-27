@@ -4,7 +4,14 @@ namespace Reeve.Plugins.BambuLab.Protocol;
 
 internal static class BambuModels
 {
+    public const string LaserEngraver = "R1";
+
     private const string ProductPrefix = "Bambu Lab ";
+
+    private static readonly HashSet<string> Products = new(StringComparer.Ordinal)
+    {
+        "A1", "A1 mini", "A2L", "P1P", "P1S", "P2S", "P3C", "H2C", "H3C", "H2D", "H2D Pro", "H2S", "X2D", LaserEngraver,
+    };
 
     private static readonly HashSet<string> WithoutAuxiliaryFans = new(StringComparer.Ordinal) { "A1", "A1 mini", "A2L" };
 
@@ -16,7 +23,8 @@ internal static class BambuModels
 
         var product = entries
             .Select(m => BambuJson.Text(m["product_name"]))
-            .FirstOrDefault(p => p is not null && p.StartsWith(ProductPrefix, StringComparison.Ordinal) && p.Length > ProductPrefix.Length);
+            .FirstOrDefault(p => p is not null && p.StartsWith(ProductPrefix, StringComparison.Ordinal)
+                                 && Products.Contains(p[ProductPrefix.Length..]));
         if (product is not null)
         {
             return product[ProductPrefix.Length..];

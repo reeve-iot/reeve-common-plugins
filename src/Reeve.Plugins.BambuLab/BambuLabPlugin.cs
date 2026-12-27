@@ -381,76 +381,106 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
     private async Task<bool> PumpAsync(ChannelReader<WorkItem> reader, Action onStable, CancellationToken ct)
     {
-        var connectedAt = DateTimeOffset.UtcNow;
-        var lastReportAt = connectedAt;
-        var leaseCheckAt = connectedAt + LeaseProbeInterval;
-        var publishAllowedAt = connectedAt;
-        var dirty = false;
-        var force = false;
+        var pump = new PumpState(DateTimeOffset.UtcNow, LeaseProbeInterval);
 
         while (true)
         {
-            var now = DateTimeOffset.UtcNow;
-            var wait = leaseCheckAt - now;
-            if (dirty)
-            {
-                var publishAt = modules is null && publishAllowedAt < connectedAt + VersionWait
-                    ? connectedAt + VersionWait
-                    : publishAllowedAt;
-                wait = Min(wait, publishAt - now);
-            }
-
-            var item = await ReadAsync(reader, wait, ct).ConfigureAwait(false);
+            var item = await ReadAsync(reader, NextWait(pump), ct).ConfigureAwait(false);
             while (item is { } next)
             {
-                switch (next.Kind)
-                {
-                    case WorkKind.Report:
-                        lastReportAt = DateTimeOffset.UtcNow;
-                        dirty |= Apply(next.Report!);
-                        break;
-                    case WorkKind.Resync:
-                        dirty = true;
-                        force = true;
-                        break;
-                    default:
-                        throw new IOException($"The printer connection closed: {next.Reason}");
-                }
-
+                Handle(pump, next);
                 item = reader.TryRead(out var more) ? more : null;
             }
 
-            now = DateTimeOffset.UtcNow;
-            if (dirty && now >= publishAllowedAt && (modules is not null || now >= connectedAt + VersionWait))
+            await PublishIfDueAsync(pump, onStable, ct).ConfigureAwait(false);
+
+            if (DateTimeOffset.UtcNow >= pump.LeaseCheckAt && !await KeepsConnectionAsync(pump, ct).ConfigureAwait(false))
             {
-                if (await PublishAsync(force, ct).ConfigureAwait(false))
-                {
-                    onStable();
-                    force = false;
-                }
-
-                dirty = false;
-                publishAllowedAt = now + MinPublishInterval;
-            }
-
-            if (now >= leaseCheckAt)
-            {
-                if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
-                {
-                    logger.LogWarning("Lost the printer connection lease; closing the connection so a peer can take over.");
-                    await StepDownAsync().ConfigureAwait(false);
-                    return true;
-                }
-
-                if (now - lastReportAt > SilenceLimit)
-                {
-                    throw new TimeoutException(
-                        $"The printer sent no report for {(now - lastReportAt).TotalSeconds:0} s.");
-                }
-
-                leaseCheckAt = now + LeaseProbeInterval;
+                return true;
             }
         }
+    }
+
+    private TimeSpan NextWait(PumpState pump)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var wait = pump.LeaseCheckAt - now;
+        if (!pump.Dirty)
+        {
+            return wait;
+        }
+
+        var versionDeadline = pump.ConnectedAt + VersionWait;
+        var publishAt = modules is null && pump.PublishAllowedAt < versionDeadline ? versionDeadline : pump.PublishAllowedAt;
+        return Min(wait, publishAt - now);
+    }
+
+    private void Handle(PumpState pump, WorkItem item)
+    {
+        switch (item.Kind)
+        {
+            case WorkKind.Report:
+                pump.LastReportAt = DateTimeOffset.UtcNow;
+                pump.Dirty |= Apply(item.Report!);
+                break;
+            case WorkKind.Resync:
+                pump.Dirty = true;
+                pump.Force = true;
+                break;
+            default:
+                throw new IOException($"The printer connection closed: {item.Reason}");
+        }
+    }
+
+    private async Task PublishIfDueAsync(PumpState pump, Action onStable, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var versionKnown = modules is not null || now >= pump.ConnectedAt + VersionWait;
+        if (!pump.Dirty || now < pump.PublishAllowedAt || !versionKnown)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await PublishAsync(pump.Force, ct).ConfigureAwait(false))
+            {
+                onStable();
+                pump.Force = false;
+            }
+
+            pump.Dirty = false;
+            pump.PublishAllowedAt = now + MinPublishInterval;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not BambuUnsupportedDeviceException)
+        {
+            LogPublishFailed(logger, ex.Message);
+            lock (healthGate)
+            {
+                condition = $"Reeve did not take the printer's state: {ex.Message}";
+            }
+
+            pump.PublishAllowedAt = now + ReconnectBackoffMin;
+        }
+    }
+
+    private async Task<bool> KeepsConnectionAsync(PumpState pump, CancellationToken ct)
+    {
+        if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
+        {
+            logger.LogWarning("Lost the printer connection lease; closing the connection so a peer can take over.");
+            await StepDownAsync().ConfigureAwait(false);
+            return false;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - pump.LastReportAt > SilenceLimit)
+        {
+            throw new TimeoutException($"The printer sent no report for {(now - pump.LastReportAt).TotalSeconds:0} s.");
+        }
+
+        pump.LeaseCheckAt = now + LeaseProbeInterval;
+        return true;
     }
 
     private static async Task<WorkItem?> ReadAsync(ChannelReader<WorkItem> reader, TimeSpan wait, CancellationToken ct)
@@ -509,6 +539,11 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         if (!snapshot.Ready)
         {
             return false;
+        }
+
+        if (snapshot.Model == BambuModels.LaserEngraver)
+        {
+            throw new BambuUnsupportedDeviceException(snapshot.Model);
         }
 
         current = snapshot;
@@ -572,6 +607,9 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             BambuAccessDeniedException =>
                 $"The printer at {config!.Endpoint} refused the access code. Enter the code its screen shows now; the " +
                 "printer makes a new one when LAN access is reset.",
+            BambuUnsupportedDeviceException unsupported =>
+                $"The device at {config!.Endpoint} is a Bambu Lab {unsupported.Model} laser engraver. This plugin supports " +
+                "the 3D printers only.",
             _ => null,
         };
 
@@ -768,5 +806,23 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     [LoggerMessage(Level = LogLevel.Warning, Message = "The printer rejected the '{Command}' command: {Reason}")]
     private static partial void LogCommandRejected(ILogger logger, string command, string reason);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Publishing the printer's state failed; trying again: {Reason}")]
+    private static partial void LogPublishFailed(ILogger logger, string reason);
+
     private readonly record struct WorkItem(WorkKind Kind, JsonObject? Report, string? Reason);
+
+    private sealed class PumpState(DateTimeOffset connectedAt, TimeSpan leaseProbeInterval)
+    {
+        public DateTimeOffset ConnectedAt { get; } = connectedAt;
+
+        public DateTimeOffset LastReportAt { get; set; } = connectedAt;
+
+        public DateTimeOffset LeaseCheckAt { get; set; } = connectedAt + leaseProbeInterval;
+
+        public DateTimeOffset PublishAllowedAt { get; set; } = connectedAt;
+
+        public bool Dirty { get; set; }
+
+        public bool Force { get; set; }
+    }
 }

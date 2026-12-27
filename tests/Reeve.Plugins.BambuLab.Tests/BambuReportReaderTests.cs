@@ -126,6 +126,41 @@ public sealed class BambuReportReaderTests
     }
 
     [Fact]
+    public void The_model_is_the_printers_product_and_not_an_accessorys()
+    {
+        var modules = JsonNode.Parse(
+            """
+            [
+              { "name": "ext_fan", "product_name": "Bambu Lab External Exhaust Fan", "hw_ver": "FAN01" },
+              { "name": "n3f/0", "product_name": "AMS 2 Pro (1)", "hw_ver": "N3F05" },
+              { "name": "ota", "product_name": "Bambu Lab X2D", "sw_ver": "01.01.00.00", "hw_ver": "OTA" }
+            ]
+            """)!.AsArray();
+
+        BambuModels.Detect(modules).Should().Be("X2D");
+    }
+
+    [Theory]
+    [InlineData("Bambu Lab X1-Carbon", "AP05", null, "X1C")]
+    [InlineData("", "AP02", "", "X1E")]
+    [InlineData("", "AP04", "C11", "P1P")]
+    [InlineData("", "AP04", "C12", "P1S")]
+    [InlineData("", "AP05", "N2S", "A1")]
+    [InlineData("", "AP07", "N1", "A1 mini")]
+    [InlineData("", "AP09", "Z9", null)]
+    public void A_printer_without_a_known_product_name_is_told_by_its_board(
+        string product, string hardware, string? project, string? expected)
+    {
+        var board = new JsonObject { ["name"] = "esp32", ["product_name"] = product, ["hw_ver"] = hardware };
+        if (project is not null)
+        {
+            board["project_name"] = project;
+        }
+
+        BambuModels.Detect(new JsonArray(board)).Should().Be(expected);
+    }
+
+    [Fact]
     public void A_report_without_a_print_state_is_not_ready()
     {
         var snapshot = BambuReportReader.Read(new JsonObject { ["wifi_signal"] = "-50dBm" }, null);
