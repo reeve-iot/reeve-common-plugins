@@ -43,6 +43,12 @@ else meanwhile, and closes the connection on any failure; a command for the devi
 passes. With it, the plugin goes on at once, checks the answer when the receive loop reads it, and warns if none
 arrives within the connect timeout.
 
+The device certificate and its key are the device's own, so the SHA-256 of that public key identifies the device. The
+plugin keeps it in memory per device id from the first verified connection until the instance restarts. On every later
+connection, with `AllowUnverifiedDevices` too, it waits for the answer before it sends anything else, and refuses a
+device that proves another key or none. When mDNS reports the refused device's id at that address again, the next
+connection learns its key anew. A device that never passed authentication has no identity and is not compared.
+
 On connect the plugin sends `CONNECT` and `GET_STATUS` to `receiver-0`. When a receiver status names a running
 app with a new transport id, it sends `CONNECT` and a media `GET_STATUS` to that transport. The running app is the
 first entry in `applications` not marked `isIdleScreen`, so an idle device reads as `standby` and the media

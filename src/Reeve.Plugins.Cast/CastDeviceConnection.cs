@@ -50,7 +50,9 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         ILogger logger,
         Func<Task> onLeaseLost,
         CastDeviceAuthenticator authenticator,
-        bool allowUnverifiedDevices)
+        bool allowUnverifiedDevices,
+        CastDeviceIdentity identity,
+        TimeProvider clock)
     {
         this.sourceId = sourceId;
         this.friendlyName = friendlyName;
@@ -64,6 +66,8 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         {
             Authenticator = authenticator,
             AllowUnverifiedDevices = allowUnverifiedDevices,
+            Identity = identity,
+            Clock = clock,
         };
 
         client.OnReceiverStatus += async (json, ct) =>

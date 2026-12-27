@@ -23,12 +23,15 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
 
     private readonly CastDiscoveryService discovery;
     private readonly ConcurrentDictionary<string, CastDeviceConnection> connections = new();
+    private readonly ConcurrentDictionary<string, CastDeviceIdentity> identities = new();
     private readonly ConnectionLeaseRetry<CastEndpoint> leaseRetry;
 
     private CancellationTokenSource? cts;
     private Task? discoveryLoop;
 
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     internal CastDeviceAuthenticator DeviceAuthenticator { get; init; } = CastDeviceAuthenticator.Google;
 
@@ -128,7 +131,12 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
     {
         if (connections.TryGetValue(sourceId, out var existing))
         {
-            if (existing.Address == (deviceHost, port)) return;
+            if (existing.Address == (deviceHost, port))
+            {
+                IdentityOf(sourceId).ReportedByDiscovery();
+                return;
+            }
+
             if (!connections.TryRemove(KeyValuePair.Create(sourceId, existing))) return;
             LogDeviceMoved(logger, instanceId, sourceId, existing.Address.Host, existing.Address.Port, deviceHost, port);
             await existing.DisposeAsync();
@@ -152,6 +160,8 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             leaseRetry.Schedule(sourceId, endpoint, token);
     }
 
+    private CastDeviceIdentity IdentityOf(string sourceId) => identities.GetOrAdd(sourceId, _ => new CastDeviceIdentity());
+
     private async Task<bool> TryConnectAsync(string sourceId, CastEndpoint endpoint, CancellationToken ct)
     {
         if (connections.ContainsKey(sourceId)) return true;
@@ -172,7 +182,9 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             host, lease, logger,
             onLeaseLost: () => EvictAsync(sourceId, endpoint),
             DeviceAuthenticator,
-            allowUnverifiedDevices);
+            allowUnverifiedDevices,
+            IdentityOf(sourceId),
+            Clock);
 
         conn.FenceInterval = OwnershipFenceInterval;
 

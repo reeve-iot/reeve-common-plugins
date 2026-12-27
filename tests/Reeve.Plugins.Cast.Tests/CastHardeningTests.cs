@@ -14,7 +14,7 @@ public sealed class CastHardeningTests
     private static CastDeviceConnection NewConnection() => new(
         "cast-1", "TV", "127.0.0.1", 8009, 5,
         Substitute.For<IPluginHostServices>(), null, NullLogger.Instance, () => Task.CompletedTask,
-        CastTestPki.Default.Authenticator(), allowUnverifiedDevices: false);
+        CastTestPki.Default.Authenticator(), allowUnverifiedDevices: false, new CastDeviceIdentity(), TimeProvider.System);
 
     private static string Status(params (object AppId, object Name)[] apps)
     {

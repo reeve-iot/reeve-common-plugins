@@ -8,7 +8,7 @@ namespace Reeve.Plugins.Cast;
 
 internal abstract record CastDeviceAuthResult
 {
-    public sealed record Verified(string DeviceSubject) : CastDeviceAuthResult;
+    public sealed record Verified(string DeviceSubject, string DeviceKey) : CastDeviceAuthResult;
 
     public sealed record Rejected(string Reason) : CastDeviceAuthResult;
 }
@@ -103,7 +103,8 @@ internal sealed class CastDeviceAuthenticator
         if (!key.VerifyData(signed, response.Signature.Span, hash, padding))
             return new CastDeviceAuthResult.Rejected("its signature does not cover this TLS session");
 
-        return new CastDeviceAuthResult.Verified(deviceCertificate.Subject);
+        return new CastDeviceAuthResult.Verified(
+            deviceCertificate.Subject, Convert.ToHexString(SHA256.HashData(deviceCertificate.PublicKey.ExportSubjectPublicKeyInfo())));
     }
 
     private string? ChainFailure(X509Certificate2 deviceCertificate, AuthResponse response)

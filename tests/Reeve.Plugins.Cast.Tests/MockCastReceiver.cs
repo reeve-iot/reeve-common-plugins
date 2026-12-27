@@ -22,7 +22,8 @@ public sealed class MockCastReceiver : IAsyncDisposable
 {
     private static readonly Lazy<CastTestPki> UncertifiedPki = new(() => new CastTestPki(HashAlgorithmName.SHA256));
 
-    private readonly MockDeviceAuth deviceAuth;
+    private volatile MockDeviceAuth deviceAuth;
+    private volatile CastTestPki certified = CastTestPki.Default;
 
     private static readonly string ReceiverStatusJson = JsonSerializer.Serialize(new
     {
@@ -108,6 +109,17 @@ public sealed class MockCastReceiver : IAsyncDisposable
     }
 
     public void StopResponding() => stopResponding = true;
+
+    internal void BecomeAnotherDevice(MockDeviceAuth auth, CastTestPki? identity = null)
+    {
+        deviceAuth = auth;
+        certified = identity ?? certified;
+        lock (clientsLock)
+        {
+            foreach (var client in clients) client.Dispose();
+            clients.Clear();
+        }
+    }
 
     public async Task SwitchAppToAsync(string displayName, string appId, string transportId)
     {
@@ -311,7 +323,7 @@ public sealed class MockCastReceiver : IAsyncDisposable
     {
         var pki = deviceAuth switch
         {
-            MockDeviceAuth.Certified => CastTestPki.Default,
+            MockDeviceAuth.Certified => certified,
             MockDeviceAuth.Uncertified => UncertifiedPki.Value,
             _ => null,
         };
