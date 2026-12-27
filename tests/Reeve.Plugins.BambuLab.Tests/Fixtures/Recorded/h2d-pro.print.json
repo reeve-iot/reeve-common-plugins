@@ -1,0 +1,151 @@
+{
+ "command": "push_status",
+ "sequence_id": "2021",
+ "gcode_state": "IDLE",
+ "print_type": "",
+ "stg_cur": -1,
+ "mc_percent": 0,
+ "mc_remaining_time": 0,
+ "layer_num": 0,
+ "total_layer_num": 0,
+ "spd_lvl": 2,
+ "print_error": 0,
+ "hms": [],
+ "wifi_signal": "-90dBm",
+ "nozzle_diameter": "0.4",
+ "nozzle_type": "HS05",
+ "nozzle_temper": 23.0,
+ "nozzle_target_temper": 0.0,
+ "bed_temper": 24.0,
+ "bed_target_temper": 0.0,
+ "cooling_fan_speed": "0",
+ "big_fan1_speed": "0",
+ "big_fan2_speed": "0",
+ "heatbreak_fan_speed": "0",
+ "fun": "4023FF18FFF9CB3",
+ "lights_report": [
+  {
+   "mode": "on",
+   "node": "chamber_light"
+  },
+  {
+   "mode": "flashing",
+   "node": "work_light"
+  },
+  {
+   "mode": "on",
+   "node": "chamber_light2"
+  }
+ ],
+ "device": {
+  "airduct": {
+   "modeCur": 0,
+   "parts": [
+    {
+     "id": 16,
+     "state": 0
+    },
+    {
+     "id": 32,
+     "state": 0
+    },
+    {
+     "id": 48,
+     "state": 0
+    },
+    {
+     "id": 96,
+     "state": 0
+    }
+   ]
+  },
+  "bed": {
+   "info": {
+    "temp": 24
+   },
+   "state": 0
+  },
+  "ctc": {
+   "info": {
+    "temp": 23
+   },
+   "state": 0
+  },
+  "extruder": {
+   "info": [
+    {
+     "id": 0,
+     "temp": 23
+    },
+    {
+     "id": 1,
+     "temp": 23
+    }
+   ],
+   "state": 274
+  },
+  "nozzle": {
+   "info": [
+    {
+     "id": 0,
+     "type": "HS05",
+     "diameter": 0.4
+    },
+    {
+     "id": 1,
+     "type": "HS05",
+     "diameter": 0.4
+    }
+   ]
+  }
+ },
+ "ipcam": {
+  "rtsp_url": "rtsps://192.0.2.10:322/streaming/live/1"
+ },
+ "ams": {
+  "ams": [
+   {
+    "humidity": "5",
+    "humidity_raw": "18",
+    "id": "0",
+    "info": "2103",
+    "temp": "27.6",
+    "tray": [
+     {
+      "id": "0",
+      "state": 0
+     },
+     {
+      "id": "1",
+      "state": 0
+     },
+     {
+      "id": "2",
+      "state": 0
+     },
+     {
+      "id": "3",
+      "state": 0
+     }
+    ]
+   },
+   {
+    "humidity": "0",
+    "humidity_raw": "21",
+    "id": "128",
+    "info": "2004",
+    "temp": "24.9",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "C12E1FFF",
+      "remain": 87
+     }
+    ]
+   }
+  ],
+  "tray_exist_bits": "10000"
+ }
+}
