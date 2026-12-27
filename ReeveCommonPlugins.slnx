@@ -24,6 +24,7 @@
     <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
     <Project Path="src/Reeve.Plugins.SamsungTv/Reeve.Plugins.SamsungTv.csproj" />
     <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
+    <Project Path="src/Reeve.Plugins.TpLink/Reeve.Plugins.TpLink.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
@@ -61,5 +62,7 @@
     <Project Path="tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/Reeve.Plugins.SamsungTv.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
+    <Project Path="tests/Reeve.Plugins.TpLink.Tests/Reeve.Plugins.TpLink.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.TpLink.Simulator/Reeve.Plugins.TpLink.Simulator.csproj" />
   </Folder>
 </Solution>

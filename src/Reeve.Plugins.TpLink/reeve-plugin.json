@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "tplink",
+  "displayName": "TP-Link Kasa and Tapo",
+  "description": "Control TP-Link Kasa and Tapo plugs, power strips, switches, dimmers and lights directly over your home network, without the TP-Link cloud.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.TpLink.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true },
+    { "code": "storage", "required": false }
+  ],
+  "hosts": [ "*" ]
+}

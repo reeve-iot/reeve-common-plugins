@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.TpLink.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/ColorSpace.cs" Link="Shared/ColorSpace.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="tplink-smarthome-api"
+                         License="MIT"
+                         Copyright="Copyright (c) 2016 Donald Patrick Seal"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/tplink-smarthome-api.txt"
+                         ShippedAs="the Kasa colour temperature table and command semantics ported into Reeve.Plugins.TpLink.dll"
+                         Source="https://github.com/plasticrake/tplink-smarthome-api" />
+  </ItemGroup>
+</Project>
