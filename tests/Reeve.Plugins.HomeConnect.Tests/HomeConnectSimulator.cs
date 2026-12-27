@@ -135,10 +135,29 @@ internal sealed class HomeConnectSimulator : IAsyncDisposable
                 ["key"] = key, ["timestamp"] = 1766800000, ["level"] = "hint", ["handling"] = "none",
                 ["value"] = value is null ? null : JsonSerializer.SerializeToNode(value),
             });
+            if (kind == "STATUS")
+            {
+                Report(type, key, value);
+            }
         }
 
         var data = items.Length == 0 ? "" : new JsonObject { ["items"] = list }.ToJsonString();
         return SendRawAsync($"event: {kind}\ndata: {data}\nid: {IdOf(type)}\n\n");
+    }
+
+    private void Report(string type, string key, object? value)
+    {
+        lock (_gate)
+        {
+            var status = Status[IdOf(type)];
+            var reported = status.OfType<JsonObject>().FirstOrDefault(item => (string?)item["key"] == key);
+            if (reported is null)
+            {
+                status.Add((JsonNode)(reported = new JsonObject { ["key"] = key }));
+            }
+
+            reported["value"] = value is null ? null : JsonSerializer.SerializeToNode(value);
+        }
     }
 
     public async Task SendRawAsync(string text)
@@ -170,19 +189,22 @@ internal sealed class HomeConnectSimulator : IAsyncDisposable
 
     public void SetStatus(string type, string key, object value, string? unit = null)
     {
-        var status = Status[IdOf(type)];
-        foreach (var old in status.OfType<JsonObject>().Where(item => (string?)item["key"] == key).ToList())
-        {
-            status.Remove(old);
-        }
-
         var item = new JsonObject { ["key"] = key, ["value"] = JsonSerializer.SerializeToNode(value) };
         if (unit is not null)
         {
             item["unit"] = unit;
         }
 
-        status.Add((JsonNode)item);
+        lock (_gate)
+        {
+            var status = Status[IdOf(type)];
+            foreach (var old in status.OfType<JsonObject>().Where(known => (string?)known["key"] == key).ToList())
+            {
+                status.Remove(old);
+            }
+
+            status.Add((JsonNode)item);
+        }
     }
 
     public void SetPrograms(string type, string? selected, string? active, params (string Key, object Value)[] options)
@@ -411,19 +433,27 @@ internal sealed class HomeConnectSimulator : IAsyncDisposable
         {
             "" => known,
             "settings" => Settings[id],
-            "status" => new JsonObject { ["status"] = Status[id].DeepClone() },
+            "status" => new JsonObject { ["status"] = StatusOf(id) },
             "programs" => Programs.GetValueOrDefault(id),
             "commands" => Commands.GetValueOrDefault(id),
             _ when resource.StartsWith("settings/", StringComparison.Ordinal) =>
                 SettingDetails.GetValueOrDefault(key) ?? Setting(Settings[id], key),
             _ when resource.StartsWith("status/", StringComparison.Ordinal) =>
-                Status[id].OfType<JsonObject>().FirstOrDefault(item => (string?)item["key"] == key),
+                StatusOf(id).OfType<JsonObject>().FirstOrDefault(item => (string?)item["key"] == key),
             _ when resource.StartsWith("programs/available/", StringComparison.Ordinal) => ProgramDetails.GetValueOrDefault(key),
             _ => null,
         };
         return data is null
             ? FailAsync(context, new SimulatedError(404, "SDK.Error.UnsupportedOperation", "Not supported by this appliance"))
             : DataAsync(context, data.DeepClone());
+    }
+
+    private JsonArray StatusOf(string id)
+    {
+        lock (_gate)
+        {
+            return (JsonArray)Status[id].DeepClone();
+        }
     }
 
     private async Task WriteAsync(HttpContext context, SimulatedRequest request)
