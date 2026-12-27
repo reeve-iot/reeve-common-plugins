@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 
 namespace Reeve.Plugins.Reolink;
 
@@ -46,20 +47,7 @@ internal sealed record ReolinkConfig(
         result = null;
         var problems = new List<string>();
 
-        var host = Trimmed(config, HostKey);
-        if (host is ['[', .., ']'])
-        {
-            host = host[1..^1];
-        }
-
-        if (host is null)
-        {
-            problems.Add($"{HostKey}: enter the address of the camera or recorder.");
-        }
-        else if (host.Contains('%') || Uri.CheckHostName(host) == UriHostNameType.Unknown)
-        {
-            problems.Add($"{HostKey}: enter just the address, e.g. 192.0.2.10, without http://, port or path.");
-        }
+        var host = ReadHost(config, problems);
 
         var useHttps = ReadFlag(config, UseHttpsKey, problems);
         var port = ReadPort(config, PortKey, useHttps ? DefaultHttpsPort : DefaultHttpPort, problems);
@@ -92,6 +80,41 @@ internal sealed record ReolinkConfig(
 
         result = new ReolinkConfig(host!, port, useHttps, thumbprint, username!, password!, rtspPort, stream);
         return true;
+    }
+
+    private static string? ReadHost(IReadOnlyDictionary<string, string> config, List<string> problems)
+    {
+        var raw = Trimmed(config, HostKey);
+        if (raw is null)
+        {
+            problems.Add($"{HostKey}: enter the address of the camera or recorder.");
+            return null;
+        }
+
+        var bracketed = raw is ['[', .., ']'];
+        var host = bracketed ? raw[1..^1] : raw;
+        var kind = host.Contains('%') ? UriHostNameType.Unknown : Uri.CheckHostName(host);
+        if (kind == UriHostNameType.Unknown || (bracketed && kind != UriHostNameType.IPv6))
+        {
+            problems.Add($"{HostKey}: enter just the address, e.g. 192.0.2.10, without http://, port or path.");
+            return null;
+        }
+
+        if (kind != UriHostNameType.IPv6 && EndsInNumber(host)
+            && !(IPAddress.TryParse(host, out var address) && address.ToString() == host))
+        {
+            problems.Add($"{HostKey}: write an IPv4 address as four numbers from 0 to 255 without leading zeros, e.g. 192.0.2.10; "
+                       + "any other form can name a different address.");
+            return null;
+        }
+
+        return host;
+    }
+
+    private static bool EndsInNumber(string host)
+    {
+        var last = host.TrimEnd('.').Split('.')[^1];
+        return last.All(char.IsAsciiDigit) || last.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ReadFlag(IReadOnlyDictionary<string, string> config, string key, List<string> problems)

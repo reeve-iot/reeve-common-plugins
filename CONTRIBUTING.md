@@ -173,8 +173,9 @@ Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 
 The Reolink plugin implements the device's HTTP API itself. The capability mapping follows Home Assistant's
 `reolink` integration (Apache-2.0), and the HTTP commands and replies were checked against the HTTP part of reolink-aio
-(MIT). Its `baichuan` package states that it is based on neolink (AGPL-3.0), so nothing in that package is read,
-copied or translated, and the plugin does not speak the Baichuan protocol.
+(MIT). Release 0.9.11, which predates that project's `baichuan` package, already has every one of them. The `baichuan`
+package states that it is based on neolink (AGPL-3.0), so nothing in it is read, copied or translated, and the plugin
+does not speak the Baichuan protocol.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

@@ -8,6 +8,7 @@ namespace Reeve.Plugins.Reolink;
 public sealed partial class ReolinkPlugin
 {
     private const int Accepted = 200;
+    private const string NotRunning = "The Reolink plugin is not running, so nothing was sent.";
 
     public Task SendDeviceCommandAsync(
         string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
@@ -19,7 +20,7 @@ public sealed partial class ReolinkPlugin
     {
         if (!_started || _api is not { } api)
         {
-            throw new InvalidOperationException("The Reolink plugin is not running, so nothing was sent.");
+            throw new InvalidOperationException(NotRunning);
         }
 
         if (Parse(deviceSourceId) is not var (index, siren))
@@ -32,6 +33,11 @@ public sealed partial class ReolinkPlugin
             await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                if (!_started)
+                {
+                    throw new InvalidOperationException(NotRunning);
+                }
+
                 if (_leader)
                 {
                     await ExecuteAsync(api, index, siren, command, cancellationToken).ConfigureAwait(false);
@@ -60,6 +66,11 @@ public sealed partial class ReolinkPlugin
         var channel = _hostState?.Channels.FirstOrDefault(c => c.Index == index && c.Online)
             ?? throw new InvalidOperationException(
                 $"Channel {index} of the Reolink device is not reachable right now, so nothing was sent.");
+        if (channel.DayNight is not null && command.Values.Any(value => value.Key == ReolinkCanonical.NightVisionKey))
+        {
+            channel = await WithinTimeAsync(ReolinkReader.WithCurrentIspAsync(api, channel, cancellationToken), cancellationToken).ConfigureAwait(false);
+        }
+
         var translation = siren
             ? ReolinkCommands.ForSiren(channel, command)
             : ReolinkCommands.ForCamera(channel, command);
@@ -68,9 +79,10 @@ public sealed partial class ReolinkPlugin
             return;
         }
 
-        var replies = await api.SendAsync(translation.Requests, cancellationToken).ConfigureAwait(false);
+        var replies = await WithinTimeAsync(api.SendAsync(translation.Requests, cancellationToken), cancellationToken).ConfigureAwait(false);
         if (replies.FirstOrDefault(reply => !reply.Succeeded || reply.ResponseCode != Accepted) is { } refused)
         {
+            _describeNow = true;
             throw new InvalidOperationException(Refusal(refused));
         }
 
@@ -80,6 +92,19 @@ public sealed partial class ReolinkPlugin
         }
 
         await PublishStateAsync(Replace(translation.Expected), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<T> WithinTimeAsync<T>(Task<T> exchange, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await exchange.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _describeNow = true;
+            throw new TimeoutException("The Reolink device did not confirm the command in time. It may have been executed.", ex);
+        }
     }
 
     private static string Refusal(ReolinkReply refused)

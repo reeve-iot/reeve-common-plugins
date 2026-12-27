@@ -57,8 +57,52 @@ public class DiscoveryTests
         await rig.UntilOnlineAsync(Rig.Siren());
 
         rig.Discovered<DiscoveredSirenDevice>(Rig.Siren()).FriendlyName.Should().Be("Driveway siren");
-        rig.State<SirenDevice>(Rig.Siren()).IsOn.Should().BeFalse();
+        rig.Host.Recorded.CanonicalStateChanges.Should().NotContain(change => change.DeviceSourceId == Rig.Siren(),
+            "the device does not report whether its siren sounds");
     }
+
+    [Fact]
+    public async Task A_floodlight_and_a_status_light_under_their_other_ability_names_are_declared()
+    {
+        await using var rig = await Rig.StartAsync(Single(new SimulatedChannel
+        {
+            Index = 0, Name = "Porch", Model = "RLC-1",
+            HasFloodlight = true, FloodlightAbility = "supportFLswitch",
+            HasStatusLed = true, StatusLedAbility = "indicatorLight",
+        }));
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Light.Should().NotBeNull();
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).StatusLight.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_battery_camera_is_asked_only_what_does_not_wake_it()
+    {
+        await using var rig = await Rig.StartAsync(Single(new SimulatedChannel
+        {
+            Index = 0, Name = "Gate", Model = "Argus", HasBattery = true, HasFloodlight = true, ZoomRange = (0, 33), PtzType = 2,
+        }));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.AfterPollsAsync(20);
+
+        rig.Simulator.Received.Select(r => r.Command).Distinct().Should()
+            .NotContain(["GetWhiteLed", "GetZoomFocus", "GetPtzPreset"]);
+        rig.Simulator.Received.Count(r => r.Command == "GetIsp").Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task A_zoom_answer_in_an_unknown_shape_reads_as_no_zoom()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), prepare: s => s.MalformedCommand = "GetZoomFocus");
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Zoom.Should().BeNull();
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Light.Should().NotBeNull();
+    }
+
+    private static SimulatedDevice Single(SimulatedChannel channel) =>
+        new() { Name = channel.Name, Model = channel.Model, Type = "IPC", Channels = [channel] };
 
     [Fact]
     public async Task A_doorbell_declares_only_what_it_has()
@@ -168,7 +212,7 @@ public class DiscoveryTests
     }
 
     [Fact]
-    public async Task A_device_with_rtsp_off_is_reported_degraded()
+    public async Task A_device_that_serves_rtsp_on_another_port_is_reported_degraded()
     {
         await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), configure: c => c[ReolinkConfig.RtspPortKey] = "8554");
         await rig.UntilOnlineAsync(Rig.Camera());
@@ -176,5 +220,17 @@ public class DiscoveryTests
         var health = rig.Plugin.GetHealth();
         health.Status.Should().Be(PluginHealthStatus.Degraded);
         health.Message.Should().Contain("554").And.Contain("8554");
+    }
+
+    [Fact]
+    public async Task A_device_with_rtsp_off_is_reported_degraded()
+    {
+        var device = SimulatedDevice.Camera();
+        device.RtspEnabled = false;
+        await using var rig = await Rig.StartAsync(device);
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        rig.Plugin.GetHealth().Message.Should().Contain("RTSP is turned off");
     }
 }

@@ -20,8 +20,9 @@ zoom, presets and siren.
 - RTSP enabled on the device, on the same settings page, and reachable from the media plane.
 - An account on the device. Changing settings needs an administrator account.
 
-Battery cameras that connect only through the Reolink app or a hub's proprietary link, and devices without the HTTP
-API, are not supported.
+Battery cameras that connect only through the Reolink app, and devices without the HTTP API, are not supported. A
+battery camera behind a Home Hub or recorder is asked only for what does not wake it, so its floodlight, zoom and
+presets are not offered.
 
 ## Installation
 
@@ -32,7 +33,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | — | The address of the device: a host name or IP address only, no `http://`, port or path. An IPv6 literal may be bracketed; a zone id (`%eth0`) is refused. |
+| `Host` | Text | yes | — | The address of the device: a host name or IP address only, no `http://`, port or path. An IPv4 address is four numbers without leading zeros; short, octal and hexadecimal forms are refused. An IPv6 literal may be bracketed; a zone id (`%eth0`) is refused. |
 | `Username` | Text | yes | `admin` | An account on the device. |
 | `Password` | Password | yes | — | The password of that account, used exactly as typed. |
 | `UseHttps` | Boolean | no | `false` | Talk to the device over HTTPS instead of HTTP. |
@@ -77,7 +78,8 @@ connected gets no device until one connects.
 
 A camera that advertises a siren also gets a Siren device, `reolink-<instanceId>-ch<channel>-siren`, named
 `<channel name> siren`, with `siren.isOn`. Turning it on sounds the siren until it is turned off. The device does not
-report whether its siren sounds, so the state is the last command this plugin sent, and off after a restart.
+report whether its siren sounds, so the state is the last command this plugin sent. After a restart, or when another
+replica takes the device over, the plugin publishes no siren state until the next command.
 
 Settings are read once a minute. A setting changed in the Reolink app shows in Reeve within a minute, as does a new
 preset, a renamed channel or a camera connected to a recorder. A value the device does not report is shown as
@@ -94,7 +96,8 @@ The plugin asks the device for its detections every 2 seconds.
 | `camera.doorbellPressed` | once when the button of a doorbell is pressed |
 
 A detection that is already going on when the plugin starts, or when a replica takes the device over, is not
-reported. A detection shorter than 2 seconds can be missed.
+reported. A detection shorter than 2 seconds can be missed. A reading the device fails for one camera makes that
+camera's motion unknown until the next one, and a detection that starts in between is not reported.
 
 ## Health
 
@@ -102,25 +105,33 @@ reported. A detection shorter than 2 seconds can be missed.
 |---|---|
 | NotConfigured | the configuration is invalid, or `http.outbound` is not granted |
 | Degraded | the device does not answer, refuses the login, or does not list its channels (`The device is not reachable: …`) |
+| Degraded | an unexpected failure, such as Reeve refusing a device (`The plugin failed unexpectedly …`); the log has the reason |
 | Degraded | RTSP is off on the device, or the device serves RTSP on another port than `RtspPort` |
 | Healthy | otherwise, including a replica that does not hold the device (`follower: …`) |
 
-While the device does not answer, its cameras and sirens read offline, and the plugin tries again every 10 seconds.
+While the device does not answer, its cameras and sirens read offline, and the plugin tries again every 10 seconds. A
+login the device refuses is tried again only every 5 minutes, because Reolink devices lock an account after repeated
+wrong passwords; saving the configuration tries at once.
+
+A replica that starts, or takes the device over, while the device does not answer has not learned its channels yet. The
+instance is Degraded then, and the cameras keep the state they had until the device answers.
 
 ## Limits
 
 - No push events: detections are polled, so they arrive up to 2 seconds late.
 - No pan and tilt: the HTTP API moves a camera only while a button is held and has no position to aim at. Use presets.
 - No recordings, snapshots, two-way audio, chimes, firmware updates, privacy mode, battery or storage readings.
-- Firmware that only knows the older `h264Preview_<NN>_<stream>` RTSP paths shows no picture.
-- A setting the device refuses fails that command and changes nothing.
+- Firmware that only knows the older `h264Preview_<NN>_<stream>` RTSP paths shows no picture; use
+  the RTSP Camera plugin for its picture.
+- A setting the device refuses fails that command. When a command carries several settings, those the device already
+  accepted stay, and the next reading, within seconds, shows what it has.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | Degraded with "it did not answer" | HTTP or HTTPS is off on the device, or the address or port is wrong | enable the port under Network, Advanced, Port settings; check `Host`, `Port` and `UseHttps` |
-| Degraded with "check the user name and the password" | the device refused the login | correct `Username` and `Password` |
+| Degraded with "check the user name and the password" | the device refused the login | correct `Username` and `Password`; if the device locked the account, wait until it unlocks |
 | Degraded with "has no free session" | too many clients are logged in to the device | close other clients of the device; the plugin tries again every 10 seconds |
 | Degraded with "did not answer with JSON" | the address points at something that is not a Reolink web interface | check `Host` and `Port` |
 | Healthy, the camera is online and the tile stays dark | RTSP is off, or the media plane cannot reach the device | enable RTSP on the device; check the address from the media plane's network |

@@ -53,6 +53,14 @@ public class ConfigTests
     [InlineData(ReolinkConfig.HostKey, "192.0.2.10:80")]
     [InlineData(ReolinkConfig.HostKey, "fe80::1%eth0")]
     [InlineData(ReolinkConfig.HostKey, "")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.2.010")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.2.09")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.10")]
+    [InlineData(ReolinkConfig.HostKey, "3221225994")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.2.0x0a")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.2.300")]
+    [InlineData(ReolinkConfig.HostKey, "192.0.2.10.")]
+    [InlineData(ReolinkConfig.HostKey, "[192.0.2.10]")]
     [InlineData(ReolinkConfig.PortKey, "0")]
     [InlineData(ReolinkConfig.PortKey, "70000")]
     [InlineData(ReolinkConfig.RtspPortKey, "rtsp")]
@@ -71,6 +79,20 @@ public class ConfigTests
 
         config.Should().BeNull();
         errors.Should().ContainSingle().Which.Should().StartWith(key + ":");
+    }
+
+    [Theory]
+    [InlineData("camera-2")]
+    [InlineData("cam1.example.com")]
+    [InlineData("2001:db8::10")]
+    public void A_host_name_or_an_ipv6_address_is_accepted(string host)
+    {
+        var raw = Valid();
+        raw[ReolinkConfig.HostKey] = host;
+
+        ReolinkConfig.TryRead(raw, out var config, out _).Should().BeTrue();
+
+        config!.Host.Should().Be(host);
     }
 
     [Fact]

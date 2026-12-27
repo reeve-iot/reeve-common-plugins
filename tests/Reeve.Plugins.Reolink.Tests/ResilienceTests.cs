@@ -72,6 +72,68 @@ public class ResilienceTests
     }
 
     [Fact]
+    public async Task A_refused_password_is_not_tried_again_until_the_long_wait_is_over()
+    {
+        var clock = new ShiftedClock();
+        var ownership = new FakeOwnership();
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Camera(), new TestHost().With<IPluginConnectionOwnership>(ownership),
+            c => c[ReolinkConfig.PasswordKey] = "not-the-password", clock: clock);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+
+        var probes = ownership.Probes;
+        await rig.UntilAsync(() => ownership.Probes >= probes + 5, "five more turns of the loop");
+        rig.Simulator.Received.Count(r => r.Command == "Login").Should().Be(1);
+
+        clock.Advance(TimeSpan.FromMinutes(6));
+        await rig.UntilAsync(() => rig.Simulator.Received.Count(r => r.Command == "Login") == 2, "a second login");
+    }
+
+    [Fact]
+    public async Task A_session_is_renewed_without_an_outage_when_the_device_answers_the_logout_with_text()
+    {
+        var clock = new ShiftedClock();
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Camera(), clock: clock, prepare: s => s.AnswersLogoutWithText = true);
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        clock.Advance(TimeSpan.FromMinutes(56));
+        await rig.UntilAsync(() => rig.Simulator.LoginCount == 2, "the renewed session");
+        await rig.AfterPollsAsync(2);
+
+        rig.Host.Recorded.AvailabilityChanges.Should().NotContain(change => !change.Online);
+        rig.Simulator.LogoutCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_shows_in_the_health_until_it_is_over()
+    {
+        var host = new TestHost();
+        host.Events.RefusesDevices = true;
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), host);
+
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+        rig.Plugin.GetHealth().Message.Should().Contain(nameof(InvalidOperationException));
+
+        host.Events.RefusesDevices = false;
+        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task The_certificate_fingerprint_is_pinned_for_the_configured_host()
+    {
+        var fingerprint = string.Concat(Enumerable.Repeat("AB", 32));
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), configure: c =>
+        {
+            c[ReolinkConfig.UseHttpsKey] = "true";
+            c[ReolinkConfig.CertificateSha256Key] = fingerprint;
+        });
+
+        rig.Host.Egress.Requested!.TrustedCertificates![rig.Simulator.BaseAddress.Host].Sha256Thumbprints.Should().Equal(fingerprint);
+    }
+
+    [Fact]
     public async Task Without_outbound_http_the_plugin_says_which_grant_is_missing()
     {
         await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), new TestHost(grantHttp: false));
@@ -132,6 +194,7 @@ public class ResilienceTests
         await rig.UntilFollowingAsync();
         await rig.UntilAsync(() => ownership.Released == 1, "the lease released");
         rig.Host.Recorded.AvailabilityChanges.Should().NotContain(a => !a.Online);
+        rig.Simulator.LogoutCount.Should().Be(1, "a device allows only a few sessions, and the next holder needs one");
         var polls = rig.Simulator.Received.Count;
         var attempts = ownership.Attempts;
         await rig.UntilAsync(() => ownership.Attempts >= attempts + 3, "three more attempts to take the lease");

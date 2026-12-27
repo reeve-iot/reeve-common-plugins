@@ -128,6 +128,71 @@ public class DetectionTests
         rig.Events(Rig.Camera(0), DeviceEventTypeTokens.CameraMotionDetected).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("GetEvents", 0)]
+    [InlineData("GetAiState", 1)]
+    [InlineData("GetMdState", 1)]
+    public async Task A_poll_the_device_fails_does_not_report_a_lasting_detection_again(string command, int channel)
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Nvr(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera(channel));
+        rig.Simulator.Change(device => device.Channels[channel].ActiveAi.Add("people"));
+        await rig.UntilAsync(
+            () => rig.Events(Rig.Camera(channel), DeviceEventTypeTokens.CameraObjectDetected).Count == 1, "the detection");
+
+        rig.Simulator.FailingCommand = command;
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera(channel)).Motion is null, "motion unknown");
+        rig.Simulator.FailingCommand = null;
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera(channel)).Motion is false, "motion known again");
+        await rig.AfterPollsAsync(3, command);
+
+        rig.Events(Rig.Camera(channel), DeviceEventTypeTokens.CameraObjectDetected).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Older_firmware_that_reports_detections_as_plain_numbers_is_understood()
+    {
+        var device = new SimulatedDevice
+        {
+            Name = "Old", Model = "RLC-510A", Type = "IPC",
+            Channels =
+            [
+                new SimulatedChannel
+                {
+                    Index = 0, Name = "Old", Model = "RLC-510A", AnswersGetEvents = false, ReportsAiAsNumbers = true,
+                    AiClasses = ["people", "vehicle"],
+                },
+            ],
+        };
+        await using var rig = await Rig.StartAsync(device);
+        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.AfterPollsAsync(1, "GetAiState");
+
+        rig.Simulator.Change(d => d.Channels[0].ActiveAi.Add("people"));
+
+        await rig.UntilAsync(
+            () => rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraObjectDetected).Any(e => e.Payload.ObjectClass == "person"),
+            "the person");
+    }
+
+    [Fact]
+    public async Task A_battery_camera_reports_motion_from_its_infrared_sensor()
+    {
+        var device = new SimulatedDevice
+        {
+            Name = "Hub", Model = "Reolink Home Hub", Type = "HOMEHUB",
+            Channels = [new SimulatedChannel { Index = 0, Name = "Gate", Model = "Argus", HasBattery = true }],
+        };
+        await using var rig = await Rig.StartAsync(device);
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.State<CameraDevice>(Rig.Camera()).Motion.Should().BeFalse();
+
+        rig.Simulator.Change(d => d.Channels[0].Motion = true);
+
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Motion is true, "motion state on");
+        rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraMotionDetected).Should().NotBeEmpty();
+    }
+
     [Fact]
     public async Task Events_carry_the_time_they_were_read()
     {

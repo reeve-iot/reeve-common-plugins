@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -14,7 +15,10 @@ internal sealed record ReolinkReply(string Command, int Code, JsonObject? Value,
 
 internal class ReolinkApiException(string message, Exception? inner = null) : Exception(message, inner);
 
-internal sealed class ReolinkLoginException(string message) : ReolinkApiException(message);
+internal sealed class ReolinkLoginException(string message, bool accountRefused) : ReolinkApiException(message)
+{
+    public bool AccountRefused => accountRefused;
+}
 
 internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string username, string password, TimeProvider clock)
     : IDisposable
@@ -23,6 +27,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
     private const int NotLoggedIn = -6;
     private const int LoginRefused = -7;
+    private const int UnknownUser = -27;
     private const int MaxSessions = -5;
 
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
@@ -94,8 +99,8 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
         }
 
         _token = null;
-        await PostAsync($"?cmd=Logout&token={token}", [new ReolinkRequest("Logout", [])], cancellationToken)
-            .ConfigureAwait(false);
+        using var response = await SendRawAsync(
+            $"?cmd=Logout&token={token}", [new ReolinkRequest("Logout", [])], cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<string> TokenAsync(CancellationToken cancellationToken)
@@ -111,15 +116,20 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
         {
             ["User"] = new JsonObject { ["userName"] = username, ["password"] = password },
         });
-        var reply = (await PostAsync("?cmd=Login", [login], cancellationToken).ConfigureAwait(false)).FirstOrDefault();
+        var replies = await PostAsync("?cmd=Login", [login], cancellationToken).ConfigureAwait(false);
+        var reply = replies.Count > 0 ? replies[0] : null;
         if (reply is not { Succeeded: true })
         {
-            throw new ReolinkLoginException(reply?.ResponseCode switch
+            throw reply?.ResponseCode switch
             {
-                LoginRefused => "the device refused the login: check the user name and the password",
-                MaxSessions => "the device has no free session: it allows a limited number of logins at once",
-                var code => $"the device refused the login with response code {code?.ToString() ?? "none"}",
-            });
+                LoginRefused or UnknownUser => new ReolinkLoginException(
+                    "the device refused the login: check the user name and the password", accountRefused: true),
+                MaxSessions => new ReolinkLoginException(
+                    "the device has no free session: it allows a limited number of logins at once", accountRefused: false),
+                var code => new ReolinkLoginException(
+                    $"the device refused the login with response code {code?.ToString(CultureInfo.InvariantCulture) ?? "none"}",
+                    accountRefused: true),
+            };
         }
 
         if (reply.Value?["Token"] is not JsonObject granted
@@ -134,7 +144,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
         return token;
     }
 
-    private async Task<IReadOnlyList<ReolinkReply>> PostAsync(
+    private async Task<HttpResponseMessage> SendRawAsync(
         string query, IReadOnlyList<ReolinkRequest> requests, CancellationToken cancellationToken)
     {
         var body = new JsonArray();
@@ -150,8 +160,13 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
         using var content = new StringContent(body.ToJsonString(), Encoding.UTF8);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        using var response = await http.PostAsync(new Uri(endpoint + query), content, cancellationToken)
-            .ConfigureAwait(false);
+        return await http.PostAsync(new Uri(endpoint + query), content, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<ReolinkReply>> PostAsync(
+        string query, IReadOnlyList<ReolinkRequest> requests, CancellationToken cancellationToken)
+    {
+        using var response = await SendRawAsync(query, requests, cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new ReolinkApiException($"the device answered HTTP {(int)response.StatusCode}");

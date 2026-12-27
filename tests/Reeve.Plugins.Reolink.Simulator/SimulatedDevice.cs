@@ -11,6 +11,7 @@ public sealed class SimulatedDevice
     public string HardwareVersion { get; init; } = "IPC_SIM";
     public string FirmwareVersion { get; init; } = "v3.1.0.2347_23061923";
     public int RtspPort { get; init; } = 554;
+    public bool RtspEnabled { get; set; } = true;
     public string Username { get; init; } = "admin";
     public string Password { get; init; } = "sim-password";
     public required List<SimulatedChannel> Channels { get; init; }

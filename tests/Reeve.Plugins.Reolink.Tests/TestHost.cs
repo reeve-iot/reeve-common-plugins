@@ -42,8 +42,15 @@ internal sealed class Signal
 
 internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal signal) : IDeviceEventSink
 {
+    public bool RefusesDevices { get; set; }
+
     public async Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken ct = default)
     {
+        if (RefusesDevices)
+        {
+            throw new InvalidOperationException("The host refused the device.");
+        }
+
         await inner.DeviceDiscoveredAsync(device, ct);
         signal.Raise();
     }
@@ -79,10 +86,40 @@ internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal sign
     }
 }
 
+internal sealed class SignallingLogger(ILogger inner, Signal signal) : ILogger
+{
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
+
+    public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+
+    public void Log<TState>(
+        LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        inner.Log(logLevel, eventId, state, exception, formatter);
+        signal.Raise();
+    }
+}
+
 internal sealed class LoopbackEgress : IHttpEgress
 {
-    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
-        new() { Timeout = options?.Timeout ?? TimeSpan.FromSeconds(100) };
+    public TimeSpan? Timeout { get; set; }
+
+    public PluginHttpClientOptions? Requested { get; private set; }
+
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
+    {
+        Requested = options;
+        return new HttpClient { Timeout = Timeout ?? options?.Timeout ?? TimeSpan.FromSeconds(100) };
+    }
+}
+
+internal sealed class ShiftedClock : TimeProvider
+{
+    private long _shiftTicks;
+
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _shiftTicks, by.Ticks);
+
+    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + TimeSpan.FromTicks(Interlocked.Read(ref _shiftTicks));
 }
 
 internal sealed class FakeOwnership : IPluginConnectionOwnership
@@ -94,6 +131,8 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
     public event Action? Attempted;
 
     public int Attempts { get; private set; }
+
+    public int Probes { get; private set; }
 
     public List<(string ResourceId, string DeviceSourceId, DeviceCommand Command)> Forwarded { get; } = [];
 
@@ -112,7 +151,11 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
             return Task.FromResult<IPluginConnectionLease?>(null);
         }
 
-        var lease = new FakeLease(resourceId);
+        var lease = new FakeLease(resourceId, () =>
+        {
+            Probes++;
+            Attempted?.Invoke();
+        });
         lock (_leases) { _leases.Add(lease); }
         return Task.FromResult<IPluginConnectionLease?>(lease);
     }
@@ -146,7 +189,7 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
         get { lock (_leases) { return _leases.Count(lease => lease.Disposed); } }
     }
 
-    private sealed class FakeLease(string resourceId) : IPluginConnectionLease
+    private sealed class FakeLease(string resourceId, Action probed) : IPluginConnectionLease
     {
         public string ResourceId => resourceId;
 
@@ -154,7 +197,11 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
 
         public bool Disposed { get; private set; }
 
-        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(Owned);
+        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default)
+        {
+            probed();
+            return Task.FromResult(Owned);
+        }
 
         public ValueTask DisposeAsync()
         {
@@ -171,13 +218,16 @@ internal sealed class TestHost : IPluginHostServices
     public TestHost(bool grantHttp = true)
     {
         Events = new SignallingSink(_inner.DeviceEventSink, Signal);
+        Logger = new SignallingLogger(_inner.Logger, Signal);
         if (grantHttp)
         {
-            _inner.With<IHttpEgress>(new LoopbackEgress());
+            _inner.With<IHttpEgress>(Egress);
         }
     }
 
     public Signal Signal { get; } = new();
+
+    public LoopbackEgress Egress { get; } = new();
 
     public SignallingSink Events { get; }
 
@@ -197,7 +247,7 @@ internal sealed class TestHost : IPluginHostServices
 
     public IMemoryCache Cache => _inner.Cache;
 
-    public ILogger Logger => _inner.Logger;
+    public ILogger Logger { get; }
 
     public IPluginIssueRegistry IssueRegistry => _inner.IssueRegistry;
 

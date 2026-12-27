@@ -40,7 +40,7 @@ internal static class ReolinkCommands
     private static ReolinkChannel NightVision(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
     {
         Declared(channel.DayNight, value.Key);
-        var dayNight = NightVision(Token(value));
+        var dayNight = NightVisionMode(Token(value));
         var isp = Declared(channel.Isp, value.Key).DeepClone().AsObject();
         isp["dayNight"] = dayNight;
         requests.Add(new ReolinkRequest("SetIsp", new JsonObject { ["Isp"] = isp }));
@@ -50,7 +50,7 @@ internal static class ReolinkCommands
     private static ReolinkChannel Illumination(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
     {
         Declared(channel.InfraredLights, value.Key);
-        var infrared = Illumination(Token(value));
+        var infrared = InfraredState(Token(value));
         requests.Add(new ReolinkRequest("SetIrLights", new JsonObject
         {
             ["IrLights"] = new JsonObject { ["channel"] = channel.Index, ["state"] = infrared },
@@ -60,7 +60,7 @@ internal static class ReolinkCommands
 
     private static ReolinkChannel Light(ReolinkChannel channel, DeviceCommandValue value, JsonObject whiteLed)
     {
-        Declared(channel.Floodlight, value.Key);
+        Declared(channel.Floodlight is not null, value.Key);
         var on = Flag(value);
         whiteLed["state"] = Convert.ToInt32(on);
         return channel with { Floodlight = on };
@@ -68,7 +68,7 @@ internal static class ReolinkCommands
 
     private static ReolinkChannel LightBrightness(ReolinkChannel channel, DeviceCommandValue value, JsonObject whiteLed)
     {
-        Declared(channel.FloodlightBrightness, value.Key);
+        Declared(channel.FloodlightBrightness is not null, value.Key);
         var brightness = (int)Math.Round(Math.Clamp(Number(value), 0, 100), MidpointRounding.AwayFromZero);
         whiteLed["bright"] = brightness;
         return channel with { FloodlightBrightness = brightness };
@@ -130,7 +130,7 @@ internal static class ReolinkCommands
         ], channel, on);
     }
 
-    private static string NightVision(string token) => token switch
+    private static string NightVisionMode(string token) => token switch
     {
         TriStateAutoTokens.Auto => "Auto",
         TriStateAutoTokens.Off => "Color",
@@ -138,7 +138,7 @@ internal static class ReolinkCommands
         _ => throw new ArgumentException($"Night vision is auto, off or on, not '{token}'."),
     };
 
-    private static string Illumination(string token) => token switch
+    private static string InfraredState(string token) => token switch
     {
         TriStateAutoTokens.Auto => "Auto",
         TriStateAutoTokens.Off => "Off",
@@ -148,8 +148,13 @@ internal static class ReolinkCommands
     private static T Declared<T>(T? feature, string key) where T : class =>
         feature ?? throw new NotSupportedException($"This camera does not offer {key}.");
 
-    private static T Declared<T>(T? feature, string key) where T : struct =>
-        feature ?? throw new NotSupportedException($"This camera does not offer {key}.");
+    private static void Declared(bool offered, string key)
+    {
+        if (!offered)
+        {
+            throw new NotSupportedException($"This camera does not offer {key}.");
+        }
+    }
 
     private static string Token(DeviceCommandValue value) =>
         value.TokenValue ?? value.TextValue

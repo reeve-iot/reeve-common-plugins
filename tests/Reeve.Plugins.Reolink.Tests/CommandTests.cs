@@ -58,6 +58,77 @@ public class CommandTests
         rig.State<CameraDevice>(Rig.Camera()).NightVision.Should().Be(token);
     }
 
+    [Fact]
+    public async Task Night_vision_keeps_a_picture_setting_changed_on_the_device_since_the_last_reading()
+    {
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.Change(d => d.Channels[0].AntiFlicker = "50HZ");
+
+        await rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Enum("camera.nightVision", "on"));
+
+        rig.Simulator.Read(d => (d.Channels[0].DayNight, d.Channels[0].AntiFlicker)).Should().Be(("Black&White", "50HZ"));
+    }
+
+    [Fact]
+    public async Task A_command_refused_in_part_publishes_what_the_device_has_now()
+    {
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.Change(d => d.Channels[0].Presets.RemoveAll(p => p.Name == "Garage"));
+
+        var send = () => rig.SendAsync(Rig.Camera(), DeviceType.Camera,
+            DeviceCommandValue.Toggle("camera.statusLight", false), DeviceCommandValue.OpenEnum("camera.ptzPreset", "Garage"));
+
+        await send.Should().ThrowAsync<InvalidOperationException>();
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).StatusLight is false, "the status light the device switched off");
+    }
+
+    [Fact]
+    public async Task A_command_the_device_does_not_answer_is_reported_as_possibly_executed()
+    {
+        var host = new TestHost();
+        host.Egress.Timeout = TimeSpan.FromSeconds(1);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), host, describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.BeforeChange = () => released.Task;
+
+        try
+        {
+            var send = () => rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.light", true));
+
+            (await send.Should().ThrowAsync<TimeoutException>()).WithMessage("*may have been executed*");
+        }
+        finally
+        {
+            released.SetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_command_waiting_while_the_plugin_stops_is_refused_and_leaves_no_session_behind()
+    {
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.BeforeChange = () =>
+        {
+            reached.TrySetResult();
+            return released.Task;
+        };
+        var running = rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.light", true));
+        await reached.Task;
+        var waiting = rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.statusLight", false));
+
+        var stopping = rig.Plugin.StopAsync(CancellationToken.None);
+        released.SetResult();
+        await stopping;
+        await running;
+
+        (await FluentActions.Awaiting(() => waiting).Should().ThrowAsync<InvalidOperationException>()).WithMessage("*not running*");
+        (rig.Simulator.LoginCount, rig.Simulator.LogoutCount).Should().Be((1, 1));
+        rig.Simulator.Read(d => d.Channels[0].StatusLed).Should().Be("On");
+    }
+
     [Theory]
     [InlineData("off", "Off")]
     [InlineData("auto", "Auto")]

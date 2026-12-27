@@ -21,7 +21,6 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     private readonly IPluginConnectionOwnership? _ownership;
     private readonly ReolinkConfig? _config;
     private readonly string? _configError;
-    private readonly Lock _gate = new();
 
     private CancellationTokenSource? _lifetime;
     private Task? _worker;
@@ -58,6 +57,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
 
     public TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(10);
 
+    public TimeSpan RefusedLoginRetryInterval { get; init; } = TimeSpan.FromMinutes(5);
+
     public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromSeconds(15);
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -70,7 +71,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     {
         if (_config is null)
         {
-            _logger.LogWarning("{Problem}", _configError);
+            _logger.LogWarning("The Reolink configuration is invalid; the health of this instance names each field at fault.");
             return Task.CompletedTask;
         }
 
@@ -96,13 +97,14 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
                 }
                 : null,
         };
-        _api = new ReolinkApiClient(
+        var api = new ReolinkApiClient(
             egress.CreateHttpClient(options), _config.ApiEndpoint, _config.Username, _config.Password, Clock);
+        _api = api;
 
         var lifetime = new CancellationTokenSource();
         _lifetime = lifetime;
         _started = true;
-        _worker = Task.Run(() => RunAsync(lifetime.Token), CancellationToken.None);
+        _worker = Task.Run(() => RunAsync(api, lifetime.Token), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -124,7 +126,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
 
         if (api is not null)
         {
-            await LogoutQuietlyAsync(api).ConfigureAwait(false);
+            await LeaveDeviceAsync(api).ConfigureAwait(false);
             api.Dispose();
         }
 
@@ -161,7 +163,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
 
         if (_problem is { } problem)
         {
-            return new PluginHealthReport(PluginHealthStatus.Degraded, $"The device is not reachable: {problem}.", now);
+            return new PluginHealthReport(PluginHealthStatus.Degraded, problem, now);
         }
 
         return _notice is { } notice
@@ -213,7 +215,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
             : null;
     }
 
-    private async Task RunAsync(CancellationToken ct)
+    private async Task RunAsync(ReolinkApiClient api, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -228,6 +230,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
                 {
                     _logger.LogWarning("Lost the lease on the Reolink device; a peer takes over.");
                     _following = true;
+                    await LeaveDeviceAsync(api).ConfigureAwait(false);
                     await ReleaseLeaseAsync().ConfigureAwait(false);
                     continue;
                 }
@@ -236,7 +239,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
                     await _work.WaitAsync(ct).ConfigureAwait(false);
                     try
                     {
-                        delay = await TickAsync(ct).ConfigureAwait(false);
+                        delay = await TickAsync(api, ct).ConfigureAwait(false);
                     }
                     finally
                     {
@@ -250,6 +253,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
             }
             catch (Exception ex)
             {
+                _problem = $"The plugin failed unexpectedly ({ex.GetType().Name}) and tries again; the log has the reason.";
+                _hostState = null;
                 _logger.LogError(ex, "Unexpected failure in the Reolink loop; trying again.");
                 delay = RetryInterval;
             }
@@ -258,23 +263,28 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
     }
 
-    private async Task<TimeSpan> TickAsync(CancellationToken ct)
+    private async Task<TimeSpan> TickAsync(ReolinkApiClient api, CancellationToken ct)
     {
+        if (Clock.GetUtcNow() < _loginNotBefore)
+        {
+            return RetryInterval;
+        }
+
         try
         {
             if (_describeNow || _hostState is null || Clock.GetUtcNow() >= _describeDue)
             {
-                await DescribeAsync(ct).ConfigureAwait(false);
+                await DescribeAsync(api, ct).ConfigureAwait(false);
             }
             else
             {
-                await PollDetectionsAsync(ct).ConfigureAwait(false);
+                await PollDetectionsAsync(api, ct).ConfigureAwait(false);
             }
 
             if (_problem is not null)
             {
-                _logger.LogInformation("The Reolink device answers again.");
                 _problem = null;
+                _logger.LogInformation("The Reolink device answers again.");
             }
 
             return DetectionInterval;
@@ -282,13 +292,20 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         catch (Exception ex) when (IsDeviceFault(ex, ct))
         {
             var reason = ex is ReolinkApiException ? ex.Message : $"it did not answer ({ex.GetType().Name})";
-            if (_problem != reason)
+            var problem = $"The device is not reachable: {reason}.";
+            var known = _problem;
+            _problem = problem;
+            if (known != problem)
             {
                 _logger.LogWarning("The Reolink device at {Host} is not reachable: {Reason}.", _config!.Host, reason);
             }
 
-            _problem = reason;
             _hostState = null;
+            if (ex is ReolinkLoginException { AccountRefused: true })
+            {
+                _loginNotBefore = Clock.GetUtcNow() + RefusedLoginRetryInterval;
+            }
+
             await MarkAllOfflineAsync(ct).ConfigureAwait(false);
             return RetryInterval;
         }
@@ -367,6 +384,20 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Releasing the lease on the Reolink device threw.");
+        }
+    }
+
+    private async Task LeaveDeviceAsync(ReolinkApiClient api)
+    {
+        _leader = false;
+        await _work.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await LogoutQuietlyAsync(api).ConfigureAwait(false);
+        }
+        finally
+        {
+            _work.Release();
         }
     }
 

@@ -137,7 +137,8 @@ internal static class DeviceCommands
                 ["alarmAudio"] = Entry(channel.HasSiren ? 1 : 0),
                 ["alarmMd"] = Entry(1),
                 ["enc"] = Entry(1),
-                ["floodLight"] = Entry(channel.HasFloodlight ? 1 : 0),
+                ["battery"] = Entry(channel.HasBattery ? 1 : 0),
+                [channel.FloodlightAbility] = Entry(channel.HasFloodlight ? 1 : 0),
                 ["image"] = Entry(1),
                 ["isp"] = Entry(1),
                 ["ispDayNight"] = Entry(channel.HasDayNight ? 1 : 0),
@@ -146,7 +147,7 @@ internal static class DeviceCommands
                 ["mainEncType"] = Entry(1),
                 ["mdAlarm"] = Entry(1),
                 ["osd"] = Entry(1),
-                ["powerLed"] = Entry(channel.HasStatusLed ? 1 : 0),
+                [channel.StatusLedAbility] = Entry(channel.HasStatusLed ? 1 : 0),
                 ["ptzCtrl"] = Entry(channel.PtzType == 0 ? 0 : 1),
                 ["ptzPreset"] = Entry(channel.PtzType is 2 or 3 or 5 ? 1 : 0),
                 ["ptzType"] = Entry(channel.PtzType),
@@ -184,7 +185,7 @@ internal static class DeviceCommands
         ["onvifPort"] = 8000,
         ["rtmpEnable"] = 0,
         ["rtmpPort"] = 1935,
-        ["rtspEnable"] = 1,
+        ["rtspEnable"] = Flag(device.RtspEnabled),
         ["rtspPort"] = device.RtspPort,
     };
 
@@ -259,12 +260,20 @@ internal static class DeviceCommands
             ai[known] = Detection(channel.AiClasses.Contains(known), channel.ActiveAi.Contains(known));
         }
 
+        if (channel.HasBattery)
+        {
+            ai["other"] = Detection(supported: true, channel.Motion);
+        }
+
         return ai;
     }
 
     private static JsonObject AiState(SimulatedChannel channel)
     {
-        var state = AiClasses(channel);
+        var state = channel.ReportsAiAsNumbers
+            ? new JsonObject(channel.AiClasses.Select(known =>
+                KeyValuePair.Create<string, JsonNode?>(known, Flag(channel.ActiveAi.Contains(known)))))
+            : AiClasses(channel);
         state["channel"] = channel.Index;
         return state;
     }
@@ -273,7 +282,7 @@ internal static class DeviceCommands
     {
         ["ai"] = AiClasses(channel),
         ["channel"] = channel.Index,
-        ["md"] = new JsonObject { ["alarm_state"] = Flag(channel.Motion), ["support"] = 1 },
+        ["md"] = Detection(!channel.HasBattery, channel.Motion),
         ["visitor"] = Detection(channel.IsDoorbell, channel.VisitorPressed),
     };
 
@@ -281,7 +290,7 @@ internal static class DeviceCommands
     {
         var isp = new JsonObject
         {
-            ["antiFlicker"] = "Outdoor",
+            ["antiFlicker"] = channel.AntiFlicker,
             ["backLight"] = "DynamicRangeControl",
             ["bd_day"] = new JsonObject { ["bright"] = 128, ["dark"] = 128, ["mode"] = "Auto" },
             ["blc"] = 128,
@@ -313,6 +322,7 @@ internal static class DeviceCommands
             return ReolinkSimulator.Failure(name, -4, "parameters error");
         }
 
+        channel.AntiFlicker = isp["antiFlicker"]!.GetValue<string>();
         if (isp["dayNight"] is { } dayNight)
         {
             var value = dayNight.GetValue<string>();

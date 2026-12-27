@@ -13,6 +13,17 @@ internal static class ReolinkJson
             ? number
             : null;
 
+    public static JsonObject? Member(JsonNode? node, params ReadOnlySpan<string> path)
+    {
+        var found = node as JsonObject;
+        foreach (var name in path)
+        {
+            found = found?[name] as JsonObject;
+        }
+
+        return found;
+    }
+
     public static bool? Flag(JsonNode? node) => Number(node) switch
     {
         1 => true,

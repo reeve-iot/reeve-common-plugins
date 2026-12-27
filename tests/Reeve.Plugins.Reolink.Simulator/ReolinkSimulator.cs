@@ -26,6 +26,14 @@ public sealed class ReolinkSimulator : IAsyncDisposable
 
     public bool Unresponsive { get; set; }
 
+    public bool AnswersLogoutWithText { get; set; }
+
+    public string? FailingCommand { get; set; }
+
+    public string? MalformedCommand { get; set; }
+
+    public Func<Task>? BeforeChange { get; set; }
+
     public IReadOnlyList<ReceivedCommand> Received => [.. _received];
 
     public event Action<ReceivedCommand>? CommandReceived;
@@ -96,6 +104,11 @@ public sealed class ReolinkSimulator : IAsyncDisposable
             commands = null;
         }
 
+        if (BeforeChange is { } beforeChange && context.Request.Query["cmd"].ToString().StartsWith("Set", StringComparison.Ordinal))
+        {
+            await beforeChange().ConfigureAwait(false);
+        }
+
         var replies = new JsonArray();
         if (commands is null)
         {
@@ -114,6 +127,12 @@ public sealed class ReolinkSimulator : IAsyncDisposable
         }
 
         context.Response.ContentType = "text/html";
+        if (AnswersLogoutWithText && context.Request.Query["cmd"] == "Logout")
+        {
+            await context.Response.WriteAsync("9f3k2l").ConfigureAwait(false);
+            return;
+        }
+
         await context.Response.WriteAsync(replies.ToJsonString()).ConfigureAwait(false);
     }
 
@@ -141,6 +160,16 @@ public sealed class ReolinkSimulator : IAsyncDisposable
             _tokens.Remove(token);
             LogoutCount++;
             return Done(name);
+        }
+
+        if (name == FailingCommand)
+        {
+            return Failure(name, -8, "timeout");
+        }
+
+        if (name == MalformedCommand)
+        {
+            return new JsonObject { ["cmd"] = name, ["code"] = 0, ["value"] = new JsonObject { ["ZoomFocus"] = new JsonArray() } };
         }
 
         return DeviceCommands.Answer(Device, name, action, param) ?? Failure(name, -9, "not support");

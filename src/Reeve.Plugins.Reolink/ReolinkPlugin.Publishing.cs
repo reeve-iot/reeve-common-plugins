@@ -14,6 +14,7 @@ public sealed partial class ReolinkPlugin
 
     private ReolinkHost? _hostState;
     private DateTimeOffset _describeDue;
+    private DateTimeOffset _loginNotBefore;
 
     private void ForgetPublished()
     {
@@ -24,12 +25,12 @@ public sealed partial class ReolinkPlugin
         _hostState = null;
     }
 
-    private async Task DescribeAsync(CancellationToken ct)
+    private async Task DescribeAsync(ReolinkApiClient api, CancellationToken ct)
     {
-        var host = await ReolinkReader.DescribeAsync(_api!, _config!.Username, ct).ConfigureAwait(false);
+        _describeNow = false;
+        var host = await ReolinkReader.DescribeAsync(api, _config!.Username, ct).ConfigureAwait(false);
         _hostState = host;
         _describeDue = Clock.GetUtcNow() + DescribeInterval;
-        _describeNow = false;
         _notice = !host.RtspEnabled
             ? "RTSP is turned off on the device, so the media plane cannot pull the picture; turn it on under Network, Advanced, Port settings."
             : host.RtspPort != _config.RtspPort
@@ -47,12 +48,12 @@ public sealed partial class ReolinkPlugin
             }
 
             await AnnounceAsync(sourceId, channel, ct).ConfigureAwait(false);
-            await ReportAsync(sourceId, channel.Index, channel.Detections ?? ReolinkDetections.Nothing, ct).ConfigureAwait(false);
+            await ReportAsync(sourceId, channel.Index, channel.Detections, ct).ConfigureAwait(false);
             await PublishStateAsync(channel, ct).ConfigureAwait(false);
         }
     }
 
-    private async Task PollDetectionsAsync(CancellationToken ct)
+    private async Task PollDetectionsAsync(ReolinkApiClient api, CancellationToken ct)
     {
         var host = _hostState!;
         var watched = host.Channels.Where(c => c.Online && c.EventSource != ReolinkEventSource.None).ToList();
@@ -62,7 +63,7 @@ public sealed partial class ReolinkPlugin
             return;
         }
 
-        var replies = await _api!.SendAsync([.. requests.SelectMany(r => r)], ct).ConfigureAwait(false);
+        var replies = await api.SendAsync([.. requests.SelectMany(r => r)], ct).ConfigureAwait(false);
         var offset = 0;
         for (var i = 0; i < watched.Count; i++)
         {
@@ -72,7 +73,7 @@ public sealed partial class ReolinkPlugin
 
             var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
             await ReportAsync(sourceId, channel.Index, detections, ct).ConfigureAwait(false);
-            if (detections.Motion != channel.Detections?.Motion)
+            if (detections?.Motion != channel.Detections?.Motion)
             {
                 await PublishStateAsync(Replace(channel with { Detections = detections }), ct).ConfigureAwait(false);
             }
@@ -120,12 +121,12 @@ public sealed partial class ReolinkPlugin
         var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
         await _host.DeviceEvents.DeviceStateChangedAsync(
             sourceId, ReolinkCanonical.ToCanonical(sourceId, channel, online: true, now), null, ct).ConfigureAwait(false);
-        if (channel.HasSiren)
+        if (channel.HasSiren && _sirens.TryGetValue(channel.Index, out var sounding))
         {
             var sirenId = ReolinkCanonical.SirenSourceId(_instanceId, channel.Index);
             await _host.DeviceEvents.DeviceStateChangedAsync(
                 sirenId,
-                ReolinkCanonical.ToCanonicalSiren(sirenId, channel, online: true, _sirens.GetValueOrDefault(channel.Index), now),
+                ReolinkCanonical.ToCanonicalSiren(sirenId, channel, online: true, sounding, now),
                 null, ct).ConfigureAwait(false);
         }
 
@@ -168,8 +169,14 @@ public sealed partial class ReolinkPlugin
         }
     }
 
-    private async Task ReportAsync(string sourceId, int channel, ReolinkDetections now, CancellationToken ct)
+    private async Task ReportAsync(string sourceId, int channel, ReolinkDetections? now, CancellationToken ct)
     {
+        if (now is null)
+        {
+            _detections.Remove(channel);
+            return;
+        }
+
         _detections.TryGetValue(channel, out var before);
         _detections[channel] = now;
         var at = Clock.GetUtcNow();

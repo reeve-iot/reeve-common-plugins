@@ -34,8 +34,8 @@ internal sealed record ReolinkChannel(
     IReadOnlyList<ReolinkPreset>? Presets = null,
     ReolinkDetections? Detections = null);
 
-internal sealed record ReolinkDetections(bool? Motion, IReadOnlySet<string> SupportedAi, IReadOnlySet<string> ActiveAi, bool Doorbell, bool Visitor)
+internal sealed record ReolinkDetections(bool? Motion, IReadOnlySet<string> SupportedAi, IReadOnlySet<string> ActiveAi, bool Visitor)
 {
     public static ReolinkDetections Nothing { get; } =
-        new(null, new HashSet<string>(), new HashSet<string>(), Doorbell: false, Visitor: false);
+        new(null, new HashSet<string>(), new HashSet<string>(), Visitor: false);
 }
