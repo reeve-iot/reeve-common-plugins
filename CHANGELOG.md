@@ -11,18 +11,18 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
 
-### Changed
-
-- Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
-
 ### Added
 
-- Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
-  home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
-  playback keys; the raw command `sendKey` presses any key of the remote control.
 - Broadlink (`broadlink`): a new plugin for Broadlink devices on the local network. It switches the SP, MP and BG
   plugs and power strips and reports their meters, reads the A1 and A2 sensors, and sends and learns infrared and
   radio codes with the RM universal remotes.
+- Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
+  home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
+  playback keys; the raw command `sendKey` presses any key of the remote control.
+
+### Changed
+
+- Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
 
 ## 1.6.0 - 2026-12-23
 
