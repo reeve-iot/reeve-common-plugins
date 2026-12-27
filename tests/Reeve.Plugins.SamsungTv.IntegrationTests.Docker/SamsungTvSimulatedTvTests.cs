@@ -13,6 +13,9 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv) : Sa
 public sealed class SamsungTvPowerTests(SamsungTvSimulatorFixture tv) : SamsungTvPowerScenarios(tv);
 
 [Collection(SamsungTvSimulatorCollection.Name)]
+public sealed class SamsungTvIdentityTests(SamsungTvSimulatorFixture tv) : SamsungTvIdentityScenarios(tv);
+
+[Collection(SamsungTvSimulatorCollection.Name)]
 public sealed class SamsungTvReplicaTests(SamsungTvSimulatorFixture tv) : SamsungTvReplicaScenarios(tv);
 
 [Collection(SamsungTvSimulatorCollection.Name)]

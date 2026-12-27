@@ -31,7 +31,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
 
     public string? LastError => lastError;
 
-    public bool AppsRequested { get; private set; }
+    public Task AppsArrived => appsArrived.Task;
 
     public Task Closed => receiveLoop;
 
@@ -39,6 +39,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         ChannelEndpoint endpoint, string? token, TimeSpan connectTimeout, TimeSpan answerTimeout, CancellationToken ct)
     {
         var socket = new ClientWebSocket();
+        socket.Options.Proxy = null;
         socket.Options.KeepAliveInterval = endpoint.KeepAlive;
         socket.Options.KeepAliveTimeout = endpoint.KeepAlive;
         if (endpoint.Tls)
@@ -112,7 +113,6 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
 
     public async Task RequestAppsAsync(TimeSpan wait, TimeProvider clock, CancellationToken ct)
     {
-        AppsRequested = true;
         await SendAsync(SamsungTvProtocol.InstalledApps(), ct).ConfigureAwait(false);
         try
         {
@@ -144,7 +144,10 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
         {
         }
-        socket.Abort();
+        finally
+        {
+            socket.Abort();
+        }
     }
 
     private async Task<string?> ReceiveTextAsync(CancellationToken ct)

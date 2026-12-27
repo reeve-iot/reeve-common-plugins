@@ -127,7 +127,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         var state = await tv.StateWhenAsync("launched", 2);
         var launched = state["launched"]!.AsArray();
         launched.Select(l => $"{l!["action_type"]}:{l["appId"]}").Should().Equal(
-            "DEEP_LINK:3201907018807", "NATIVE_LAUNCH:org.tizen.browser");
+            "DEEP_LINK:3201907018807", "DEEP_LINK:org.tizen.browser");
         (await tv.KeysAsync(1)).Should().Equal("Click:KEY_HDMI");
 
         var unknown = () => SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "Teletext"));
@@ -352,9 +352,15 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
     {
         await tv.StartTestAsync();
         await tv.SetAsync(Settings(("upnp", false)));
-        var (plugin, host) = await StartPairedAsync();
-        await using var _ = plugin;
-        using var __ = host;
+        var config = await PairAsync(tv);
+        var clock = new SteppedClock();
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, clock: clock);
+        await plugin.StartAsync(CancellationToken.None);
+        await plugin.RefreshAsync(CancellationToken.None);
+        host.DeviceEventSink.Discovered.Should().BeEmpty();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await plugin.RefreshAsync(CancellationToken.None);
 
         var discovered = (DiscoveredMediaPlayerDevice)host.DeviceEventSink.Discovered.Last();
         discovered.Volume.Should().BeNull();
@@ -373,11 +379,15 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         await tv.StartTestAsync();
         await tv.SetAsync(Settings(("apps_supported", false)));
         var config = await PairAsync(tv);
+        var clock = new SteppedClock();
         using var host = Host();
-        await using var plugin = Plugin(tv, config, host, appListWait: TimeSpan.FromMilliseconds(50));
+        await using var plugin = Plugin(tv, config, host, appListWait: TimeSpan.FromMilliseconds(50), clock: clock);
 
         await plugin.StartAsync(CancellationToken.None);
-        await plugin.TriggerResyncAsync(CancellationToken.None);
+        await plugin.RefreshAsync(CancellationToken.None);
+        host.DeviceEventSink.Discovered.Should().BeEmpty();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        await plugin.RefreshAsync(CancellationToken.None);
 
         ((DiscoveredMediaPlayerDevice)host.DeviceEventSink.Discovered.Last()).Source!.AllowedValues.Should().Equal("TV", "HDMI");
     }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.WebSockets;
 using AwesomeAssertions;
 using Reeve.Plugins.SamsungTv.Scenarios;
@@ -46,6 +47,47 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
         await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_2"}""", CancellationToken.None);
 
         (await tv.KeysAsync(1)).Should().Equal("Click:KEY_2");
+    }
+
+    [Fact]
+    public async Task The_remote_control_is_not_sent_through_the_proxy_of_the_process()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        var previous = HttpClient.DefaultProxy;
+        var proxy = new WatchedProxy();
+        HttpClient.DefaultProxy = proxy;
+        try
+        {
+            using var host = Host();
+            await using var plugin = Plugin(tv, config, host);
+            await plugin.StartAsync(CancellationToken.None);
+            await plugin.RefreshAsync(CancellationToken.None);
+
+            (await plugin.CollectAsync(CancellationToken.None))["channelOpen"].Should().Be(true);
+            proxy.AskedForRemoteControl.Should().BeFalse();
+        }
+        finally
+        {
+            HttpClient.DefaultProxy = previous;
+        }
+    }
+
+    private sealed class WatchedProxy : IWebProxy
+    {
+        private int asked;
+
+        public ICredentials? Credentials { get; set; }
+
+        public bool AskedForRemoteControl => Volatile.Read(ref asked) > 0;
+
+        public Uri? GetProxy(Uri destination) => null;
+
+        public bool IsBypassed(Uri host)
+        {
+            if (host.Port != 0 && host.AbsolutePath.Contains("samsung.remote.control", StringComparison.Ordinal)) Interlocked.Increment(ref asked);
+            return true;
+        }
     }
 
     private sealed class BreakingSocket(WebSocket inner) : WebSocket

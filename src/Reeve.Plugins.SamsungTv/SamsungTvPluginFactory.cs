@@ -121,7 +121,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
             return new ConfigFlowResult.Error(
                 $"The TV {info.ModelName} is from 2014 or 2015 and pairs with a PIN over an encrypted protocol, which this plugin does not speak.");
 
-        Pairings.Start(context.FlowId, host!, Ports);
+        Pairings.Start(context.FlowId, host!, Ports, tlsOnly: info.TokenAuthSupport);
         return new ConfigFlowResult.NextStep(ScreenStep());
     }
 
@@ -149,7 +149,8 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
 
         var (info, failure) = await ReadDeviceInfoAsync(context, host, ct).ConfigureAwait(false);
         if (info is null) return new ConfigFlowResult.NextStep(DeviceStep(failure!));
-        var deviceId = info.Id ?? info.WifiMac;
+        var hasMac = SamsungTvSettings.TryParseMac(info.WifiMac, out _);
+        var deviceId = info.Id ?? (hasMac ? info.WifiMac : null);
         if (deviceId is null)
             return new ConfigFlowResult.Error("The TV tells neither an identifier nor a hardware address, so Reeve cannot tell it from another TV.");
 
@@ -163,7 +164,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
             [SamsungTvSettings.DeviceIdKey] = deviceId,
             [SamsungTvSettings.NameKey] = info.Name ?? "",
             [SamsungTvSettings.ModelKey] = info.ModelName ?? "",
-            [SamsungTvSettings.MacKey] = SamsungTvSettings.TryParseMac(info.WifiMac, out _) ? info.WifiMac : "",
+            [SamsungTvSettings.MacKey] = hasMac ? info.WifiMac : "",
         };
         return new ConfigFlowResult.Finish(config);
     }
@@ -174,7 +175,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
         var egress = context.HostServices.TryGet<IHttpEgress>();
         if (egress is null) return (null, SamsungTvPlugin.MissingEgress);
         using var http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = HttpTimeout });
-        var info = await SamsungTvPlugin.ReadDeviceInfoAsync(http, host, Ports.Plain, ct).ConfigureAwait(false);
+        var (info, _) = await SamsungTvPlugin.ReadDeviceInfoAsync(http, host, Ports.Plain, ct).ConfigureAwait(false);
         return info is null
             ? (null, $"The TV at {host} does not answer on port {SamsungTvSettings.PlainPort}. Turn it on, check the address, and try again. A TV from before 2016 is not supported.")
             : (info, null);

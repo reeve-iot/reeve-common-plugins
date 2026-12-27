@@ -16,10 +16,10 @@ internal sealed class SamsungTvPairings
 
     internal TimeSpan AcceptTimeout { get; set; } = TimeSpan.FromSeconds(120);
 
-    public void Start(string flowId, string host, SamsungTvPorts ports)
+    public void Start(string flowId, string host, SamsungTvPorts ports, bool tlsOnly)
     {
         var stop = new CancellationTokenSource();
-        var session = new Session(stop, Task.Run(() => PairAsync(host, ports, stop.Token), CancellationToken.None));
+        var session = new Session(stop, Task.Run(() => PairAsync(host, ports, tlsOnly, stop.Token), CancellationToken.None));
         sessions.AddOrUpdate(flowId, session, (_, previous) =>
         {
             previous.Stop.Cancel();
@@ -44,9 +44,9 @@ internal sealed class SamsungTvPairings
         if (sessions.TryRemove(flowId, out var session)) session.Stop.Cancel();
     }
 
-    private async Task<PairingOutcome> PairAsync(string host, SamsungTvPorts ports, CancellationToken ct)
+    private async Task<PairingOutcome> PairAsync(string host, SamsungTvPorts ports, bool tlsOnly, CancellationToken ct)
     {
-        foreach (var tls in new[] { true, false })
+        foreach (var tls in tlsOnly ? [true] : new[] { true, false })
         {
             var endpoint = new ChannelEndpoint(host, ports.For(tls), tls, KeepAlive);
             var opened = await SamsungTvChannel.OpenAsync(endpoint, token: null, ConnectTimeout, AcceptTimeout, ct).ConfigureAwait(false);

@@ -87,6 +87,19 @@ public abstract class SamsungTvPairingScenarios(ISimulatedTv tv)
     }
 
     [Fact]
+    public async Task A_TV_that_uses_tokens_is_not_asked_on_the_unencrypted_port_when_the_encrypted_one_is_closed()
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("tls_remote", false)));
+        using var host = Host();
+
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
+
+        result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step.Description.Should().Contain("does not open its remote control");
+        (await tv.StateAsync())["plainConnections"]!.GetValue<int>().Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_poll_that_reaches_a_replica_without_the_pairing_keeps_the_flow_waiting()
     {
         await tv.StartTestAsync();

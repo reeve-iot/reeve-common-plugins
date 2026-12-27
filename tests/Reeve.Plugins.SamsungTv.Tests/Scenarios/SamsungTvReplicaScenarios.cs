@@ -175,6 +175,24 @@ public abstract class SamsungTvReplicaScenarios(ISimulatedTv tv)
     }
 
     [Fact]
+    public async Task A_configuration_that_was_edited_to_another_TV_gives_neither_its_token_away_nor_loses_it()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        config["token"] = "forgotten";
+        var edited = new Dictionary<string, string>(config) { ["deviceId"] = "uuid:another", ["token"] = "token-of-another" };
+        var store = new RecordingSettingsStore(edited);
+        using var host = Host(new SharedOwnership().ForReplica(), store);
+        await using var plugin = Plugin(tv, config, host);
+
+        await StartAsync(plugin);
+
+        var client = (await tv.StateAsync())["clients"]!.AsArray().Should().ContainSingle().Subject!;
+        client["token"]!.GetValue<string>().Should().Be("forgotten");
+        store.Saved.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_resync_that_reaches_a_replica_without_the_TV_runs_on_the_holder()
     {
         await tv.StartTestAsync();

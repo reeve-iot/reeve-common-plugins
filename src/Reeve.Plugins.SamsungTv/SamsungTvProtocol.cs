@@ -4,10 +4,10 @@ using System.Text.Json.Nodes;
 
 namespace Reeve.Plugins.SamsungTv;
 
-internal sealed record SamsungTvApp(string Name, string AppId, int AppType);
+internal sealed record SamsungTvApp(string Name, string AppId);
 
 internal sealed record SamsungTvDeviceInfo(
-    string? Id, string? Name, string? ModelName, string? WifiMac, string? PowerState, bool FrameTvSupport)
+    string? Id, string? Name, string? ModelName, string? WifiMac, string? PowerState, bool FrameTvSupport, bool TokenAuthSupport = false)
 {
     public bool IsOn => string.Equals(PowerState, "on", StringComparison.OrdinalIgnoreCase);
 
@@ -29,8 +29,9 @@ internal static class SamsungTvProtocol
     private static readonly System.Buffers.SearchValues<char> KeyCharacters =
         System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
 
-    private const string DeepLinkAppType = "DEEP_LINK";
-    private const string NativeAppType = "NATIVE_LAUNCH";
+    private const string LaunchAction = "DEEP_LINK";
+
+    private static readonly JsonDocumentOptions StrictJson = new() { AllowDuplicateProperties = false };
 
     public static Uri DeviceInfoUri(string host, int port) =>
         new UriBuilder(Uri.UriSchemeHttp, host, port, "/api/v2/").Uri;
@@ -77,7 +78,7 @@ internal static class SamsungTvProtocol
                 ["to"] = "host",
                 ["data"] = new JsonObject
                 {
-                    ["action_type"] = app.AppType == 2 ? DeepLinkAppType : NativeAppType,
+                    ["action_type"] = LaunchAction,
                     ["appId"] = app.AppId,
                     ["metaTag"] = "",
                 },
@@ -93,8 +94,11 @@ internal static class SamsungTvProtocol
             Text(device["modelName"]),
             Text(device["wifiMac"]),
             Text(device["PowerState"]),
-            string.Equals(Text(device["FrameTVSupport"]), "true", StringComparison.OrdinalIgnoreCase));
+            IsTrue(device["FrameTVSupport"]),
+            IsTrue(device["TokenAuthSupport"]));
     }
+
+    private static bool IsTrue(JsonNode? node) => string.Equals(Text(node), "true", StringComparison.OrdinalIgnoreCase);
 
     public static SamsungTvEvent? ParseEvent(string json)
     {
@@ -118,8 +122,7 @@ internal static class SamsungTvProtocol
         foreach (var item in array)
         {
             if (item is not JsonObject app || Text(app["name"]) is not { } name || Text(app["appId"]) is not { } id) continue;
-            var type = app["app_type"] is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
-            apps.Add(new SamsungTvApp(name, id, type));
+            apps.Add(new SamsungTvApp(name, id));
         }
         return apps;
     }
@@ -128,7 +131,7 @@ internal static class SamsungTvProtocol
     {
         try
         {
-            return JsonNode.Parse(json) as JsonObject;
+            return JsonNode.Parse(json, documentOptions: StrictJson) as JsonObject;
         }
         catch (JsonException)
         {
@@ -138,6 +141,7 @@ internal static class SamsungTvProtocol
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() is JsonValueKind.String or JsonValueKind.Number
-            ? value.ToString()
+            && value.ToString() is { } text && !string.IsNullOrWhiteSpace(text)
+            ? text
             : null;
 }

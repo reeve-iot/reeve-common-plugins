@@ -10,3 +10,5 @@ public sealed class SamsungTvPluginTests(InProcessTv tv) : SamsungTvPluginScenar
 public sealed class SamsungTvPowerTests(InProcessTv tv) : SamsungTvPowerScenarios(tv), IClassFixture<InProcessTv>;
 
 public sealed class SamsungTvReplicaTests(InProcessTv tv) : SamsungTvReplicaScenarios(tv), IClassFixture<InProcessTv>;
+
+public sealed class SamsungTvIdentityTests(InProcessTv tv) : SamsungTvIdentityScenarios(tv), IClassFixture<InProcessTv>;

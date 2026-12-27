@@ -24,6 +24,31 @@ public sealed class SamsungTvPluginUnitTests
     }
 
     [Theory]
+    [InlineData("uuid:tv", "aa:bb:cc:dd:ee:01", true)]
+    [InlineData(null, "AA-BB-CC-DD-EE-FF", true)]
+    [InlineData("uuid:other", "aa:bb:cc:dd:ee:01", false)]
+    [InlineData(null, "aa:bb:cc:dd:ee:01", false)]
+    [InlineData(null, "00:00:00:00:00:00", false)]
+    [InlineData(null, null, false)]
+    public void A_device_is_the_paired_TV_only_when_its_identifier_or_its_hardware_address_says_so(string? id, string? mac, bool same)
+    {
+        SamsungTvSettings.TryParse(Config(), out var settings, out _);
+
+        settings!.IsSameTv(new SamsungTvDeviceInfo(id, "TV", null, mac, "on", false)).Should().Be(same);
+    }
+
+    [Theory]
+    [InlineData("192.0.2.255")]
+    [InlineData("255.255.255.255")]
+    public void A_broadcast_address_is_taken_for_switching_on(string address)
+    {
+        var config = Config();
+        config["wakeAddress"] = address;
+
+        SamsungTvSettings.TryParse(config, out _, out var error).Should().BeTrue(error);
+    }
+
+    [Theory]
     [InlineData("192.0.2.20")]
     [InlineData("tv.example")]
     [InlineData("55tv")]
@@ -53,7 +78,18 @@ public sealed class SamsungTvPluginUnitTests
     [InlineData("host", "192.0.2.256", "ambiguous")]
     [InlineData("host", "198.51.100.7.", "ambiguous")]
     [InlineData("host", "１９２.0.2.20", "address")]
+    [InlineData("host", "224.0.0.1", "multicast")]
+    [InlineData("host", "239.255.255.250", "multicast")]
+    [InlineData("host", "255.255.255.255", "broadcast")]
+    [InlineData("host", "0.0.0.0", "unspecified")]
+    [InlineData("host", "ff02::1", "multicast")]
+    [InlineData("host", "::", "unspecified")]
+    [InlineData("host", "::ffff:224.0.0.1", "multicast")]
     [InlineData("wakeAddress", "192.0.2.0255", "IPv4")]
+    [InlineData("wakeAddress", "224.0.0.1", "broadcast")]
+    [InlineData("wakeAddress", "0.0.0.0", "broadcast")]
+    [InlineData("mac", "00:00:00:00:00:00", "hardware address")]
+    [InlineData("mac", "ff:ff:ff:ff:ff:ff", "hardware address")]
     [InlineData("wakeAddress", "fe80::1", "IPv4")]
     [InlineData("upnpLocation", "http://198.51.100.9:9197/dmr", "own address")]
     public async Task A_wrong_configuration_is_reported_as_not_configured_and_names_the_field(string key, string value, string named)
@@ -112,6 +148,7 @@ public sealed class SamsungTvPluginUnitTests
     [InlineData("""{"keys":[]}""")]
     [InlineData("""{"key":"HOME"}""")]
     [InlineData("""{"keys":["KEY_1",null]}""")]
+    [InlineData("""{"key":"KEY_1","key":"KEY_2"}""")]
     public void A_sendKey_payload_without_valid_keys_is_refused(string payload)
     {
         var act = () => SamsungTvPlugin.ReadKeys(payload);
@@ -172,7 +209,7 @@ public sealed class SamsungTvPluginUnitTests
     public void Apps_follow_the_input_keys_in_alphabetical_order_without_duplicates()
     {
         var sources = SamsungTvDeviceModel.Sources(
-            [new SamsungTvApp("YouTube", "1", 2), new SamsungTvApp("Netflix", "2", 2), new SamsungTvApp("TV", "3", 2), new SamsungTvApp("Netflix", "4", 2)]);
+            [new SamsungTvApp("YouTube", "1"), new SamsungTvApp("Netflix", "2"), new SamsungTvApp("TV", "3"), new SamsungTvApp("Netflix", "4")]);
 
         sources.Should().Equal("TV", "HDMI", "Netflix", "YouTube");
     }

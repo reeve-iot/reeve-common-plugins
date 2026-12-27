@@ -186,23 +186,159 @@ public abstract class SamsungTvPowerScenarios(ISimulatedTv tv)
     }
 
     [Fact]
-    public async Task Another_TV_at_the_address_gets_neither_the_token_nor_a_key()
+    public async Task Off_with_a_failing_device_information_still_presses_power_over_the_open_connection()
     {
         await tv.StartTestAsync();
         var config = await PairAsync(tv);
-        await tv.SetAsync(Settings(("device_id", "uuid:another"), ("wifi_mac", "aa:bb:cc:dd:ee:02")));
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
+        await StartAsync(plugin);
+        await tv.SetAsync(Settings(("device_info_status", 500)));
+        await plugin.RefreshAsync(CancellationToken.None);
+        LastState(host).IsOn.Should().BeTrue();
+
+        await SendAsync(plugin, Power(false));
+
+        (await tv.KeysAsync(1)).Should().Equal("Click:KEY_POWER");
+    }
+
+    [Fact]
+    public async Task Off_is_refused_and_no_state_is_reported_while_it_is_not_known_what_answers()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        await tv.SetAsync(Settings(("device_info_status", 500)));
         var before = await tv.ConnectionsAsync();
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
+        await StartAsync(plugin);
 
+        var off = () => SendAsync(plugin, Power(false));
+
+        await off.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not tell its device information*");
+        host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        (await tv.ConnectionsAsync()).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Off_for_a_TV_that_does_not_let_Reeve_in_fails_and_asks_on_the_screen_once(bool reportsPowerState)
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("reports_power_state", reportsPowerState)));
+        var config = await PairAsync(tv);
+        config["token"] = "forgotten";
+        await tv.SetAsync(Settings(("pairing", "ignore"), ("pairing_timeout", 0.05)));
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
+        await StartAsync(plugin);
+        await plugin.RefreshAsync(CancellationToken.None);
+        var asked = await tv.ConnectionsAsync();
+
+        var off = () => SendAsync(plugin, Power(false));
+
+        await off.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not let Reeve use its remote control*");
+        (await tv.ConnectionsAsync()).Should().Be(asked + 1);
+    }
+
+    [Fact]
+    public async Task A_Frame_TV_that_goes_off_before_the_last_press_is_switched_off_and_not_connected_again()
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("frame", true), ("power_off_at_press", 20), ("reports_power_state", false), ("remote_in_standby", true)));
+        var config = await PairAsync(tv);
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, betweenKeys: TimeSpan.FromMilliseconds(20));
+        await StartAsync(plugin);
+        var opened = await tv.ConnectionsAsync();
+
+        await SendAsync(plugin, Power(false));
+
+        LastState(host).IsOn.Should().BeFalse();
+        var state = await tv.StateAsync();
+        state["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
+        state["connections"]!.GetValue<int>().Should().Be(opened);
+    }
+
+    [Fact]
+    public async Task Volume_and_mute_for_a_TV_in_standby_are_refused_even_when_its_volume_service_answers()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
+        await StartAsync(plugin);
+        await tv.SetAsync(Settings(("power", "standby"), ("upnp_in_standby", true)));
+
+        var volume = () => SendAsync(plugin, DeviceCommandValue.Number("mediaplayer.volume", 77));
+
+        await volume.Should().ThrowAsync<InvalidOperationException>().WithMessage("*is off*");
+        (await tv.StateAsync())["settings"]!["volume"]!.GetValue<int>().Should().Be(10);
+    }
+
+    [Fact]
+    public async Task A_remote_control_that_does_not_answer_degrades_the_instance_while_volume_still_works()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        await tv.SetAsync(Settings(("tls_remote", false)));
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
         await StartAsync(plugin);
 
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
-        plugin.GetHealth().Message.Should().Contain("Another TV");
-        var off = () => SendAsync(plugin, Power(false));
-        await off.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Another TV*");
-        var key = () => SendAsync(plugin, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));
-        await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Another TV*");
-        (await tv.ConnectionsAsync()).Should().Be(before);
+        plugin.GetHealth().Message.Should().Contain("remote control does not answer");
+        await SendAsync(plugin, DeviceCommandValue.Number("mediaplayer.volume", 25));
+        LastState(host).Volume.Should().Be(25);
+    }
+
+    [Theory]
+    [InlineData("upnp")]
+    [InlineData("apps_supported")]
+    public async Task A_start_before_the_TV_tells_everything_declares_nothing_until_it_does(string late)
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        await tv.SetAsync(Settings((late, false)));
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, appListWait: TimeSpan.FromMilliseconds(50));
+        await StartAsync(plugin);
+
+        LastState(host).IsOn.Should().BeTrue();
+        host.DeviceEventSink.CapabilityChanges.Should().BeEmpty();
+
+        await tv.SetAsync(Settings((late, true)));
+        var asked = plugin.WhenAppsArriveAsync();
+        await plugin.RefreshAsync(CancellationToken.None);
+        await asked;
+        await plugin.RefreshAsync(CancellationToken.None);
+
+        var declared = host.DeviceEventSink.CapabilityChanges.Should().ContainSingle().Subject.Descriptor.Capabilities;
+        declared.Select(c => c.Key).Should().Contain("mediaplayer.volume");
+        ((DiscoveredMediaPlayerDevice)host.DeviceEventSink.Discovered.Single()).Source!.AllowedValues.Should().Contain("Netflix");
+    }
+
+    [Fact]
+    public async Task A_refusal_after_nobody_answered_leaves_only_the_refusal_open()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        config["token"] = "forgotten";
+        await tv.SetAsync(Settings(("pairing", "ignore"), ("pairing_timeout", 0.05)));
+        var clock = new SteppedClock();
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, clock: clock);
+        await StartAsync(plugin);
+        host.InMemoryIssueRegistry.AssertIssueRaised(SamsungTvPlugin.NotLetInIssue);
+
+        await tv.SetAsync(Settings(("pairing", "deny")));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await plugin.RefreshAsync(CancellationToken.None);
+
+        host.InMemoryIssueRegistry.AssertIssueRaised(SamsungTvPlugin.PairingRefusedIssue);
+        host.InMemoryIssueRegistry.AssertIssueCleared(SamsungTvPlugin.NotLetInIssue);
+        host.InMemoryIssueRegistry.OpenIssues.Should().ContainSingle();
     }
 }

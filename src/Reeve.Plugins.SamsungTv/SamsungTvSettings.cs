@@ -39,17 +39,25 @@ internal sealed record SamsungTvSettings(
         new UriBuilder(Uri.UriSchemeHttp, host, RendererPort, "/dmr").Uri.AbsoluteUri;
 
     public bool IsSameTv(SamsungTvDeviceInfo info) =>
-        info.Id is null || string.Equals(info.Id, DeviceId, StringComparison.OrdinalIgnoreCase)
-        || (TryParseMac(info.WifiMac, out var told) && TryParseMac(Mac, out var paired) && told.AsSpan().SequenceEqual(paired));
+        string.Equals(info.Id, DeviceId, StringComparison.OrdinalIgnoreCase)
+        || (TryParseMac(info.WifiMac, out var told)
+            && (TryParseMac(Mac, out var paired) || TryParseMac(DeviceId, out paired)) && told.AsSpan().SequenceEqual(paired));
+
+    public bool IsConfigOfThisTv(IReadOnlyDictionary<string, string> config) =>
+        string.Equals(Text(config, DeviceIdKey), DeviceId, StringComparison.OrdinalIgnoreCase);
 
     public static string? HostProblem(string? value)
     {
         const string wrong = "The address of the TV is missing or is not a host name or IP address.";
         const string ambiguous = "The address of the TV is ambiguous or incomplete. Write an IPv4 address as four plain decimal numbers without leading zeros, such as 192.0.2.20.";
+        const string nobody = "The address of the TV is a multicast, broadcast or unspecified address, which no single TV has. Enter the address of the TV.";
         if (string.IsNullOrWhiteSpace(value) || !System.Text.Ascii.IsValid(value)) return wrong;
         if (value.Contains(':'))
-            return IPAddress.TryParse(value, out var v6) && v6.AddressFamily is AddressFamily.InterNetworkV6 && !value.StartsWith('[') ? null : wrong;
-        if (EndsInNumber(value)) return IsPlainIPv4(value) ? null : ambiguous;
+        {
+            if (value.StartsWith('[') || !IPAddress.TryParse(value, out var v6)) return wrong;
+            return IsOneDevice(v6) ? null : nobody;
+        }
+        if (EndsInNumber(value)) return !IsPlainIPv4(value, out var v4) ? ambiguous : IsOneDevice(v4) ? null : nobody;
         return Uri.CheckHostName(value) is UriHostNameType.Dns ? null : wrong;
     }
 
@@ -61,9 +69,20 @@ internal sealed record SamsungTvSettings(
                 || (last.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && last.AsSpan(2).IndexOfAnyExcept(HexDigits) < 0));
     }
 
-    private static bool IsPlainIPv4(string value) =>
-        IPAddress.TryParse(value, out var address) && address.AddressFamily is AddressFamily.InterNetwork
+    private static bool IsPlainIPv4(string value, out IPAddress address) =>
+        IPAddress.TryParse(value, out address!) && address.AddressFamily is AddressFamily.InterNetwork
         && string.Equals(address.ToString(), value, StringComparison.Ordinal);
+
+    private static bool IsOneDevice(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily is AddressFamily.InterNetworkV6)
+            return !address.IsIPv6Multicast && !address.Equals(IPAddress.IPv6Any);
+        return address.GetAddressBytes()[0] is > 0 and < 224;
+    }
+
+    private static bool IsWakeAddress(string value) =>
+        IsPlainIPv4(value, out var address) && (IsOneDevice(address) || address.Equals(IPAddress.Broadcast));
 
     public static bool TryParseMac(string? value, out byte[] mac)
     {
@@ -72,7 +91,9 @@ internal sealed record SamsungTvSettings(
         if (hex.Length != 12) return false;
         try
         {
-            mac = Convert.FromHexString(hex);
+            var bytes = Convert.FromHexString(hex);
+            if (Array.TrueForAll(bytes, b => b == 0) || Array.TrueForAll(bytes, b => b == 0xFF)) return false;
+            mac = bytes;
             return true;
         }
         catch (FormatException)
@@ -94,10 +115,10 @@ internal sealed record SamsungTvSettings(
             return Fail("The identifier of the TV is missing. Edit the instance and pair the TV.", out error);
         var mac = Text(config, MacKey);
         if (mac is not null && !TryParseMac(mac, out _))
-            return Fail("The hardware address of the TV is not six bytes in hexadecimal.", out error);
+            return Fail("The hardware address of the TV is not six bytes in hexadecimal, or it is all zeros or all ones.", out error);
         var wake = Text(config, WakeAddressKey) ?? WholeNetwork;
-        if (!IsPlainIPv4(wake))
-            return Fail("The address for switching on has to be an IPv4 address of four plain decimal numbers without leading zeros.", out error);
+        if (!IsWakeAddress(wake))
+            return Fail("The address for switching on has to be the IPv4 address of a device or a broadcast address, as four plain decimal numbers without leading zeros.", out error);
         var upnp = Text(config, UpnpLocationKey) ?? DefaultUpnpLocation(host!);
         if (!string.Equals(upnp, NoRenderer, StringComparison.OrdinalIgnoreCase)
             && !(Uri.TryCreate(upnp, UriKind.Absolute, out var location) && location.Scheme == Uri.UriSchemeHttp

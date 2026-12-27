@@ -33,18 +33,20 @@ in `modelName` marks a TV that pairs with a PIN.
 **Remote control.** A WebSocket at `/api/v2/channels/samsung.remote.control?name=<base64 of "Reeve">&token=<token>`,
 `wss` on port 8002 or `ws` on port 8001. The first event decides: `ms.channel.connect` opens the channel and may
 carry a new token in `data.token`, `ms.channel.unauthorized` is a refusal, and `ms.channel.timeOut` means nobody
-accepted on the screen. Pairing tries port 8002 and then 8001 without a token and stores the port that opened. On
+accepted on the screen. Pairing tries port 8002 without a token, and then 8001
+unless the TV tells `TokenAuthSupport`, and stores the port that opened. The proxy of the process is not used. On
 port 8002 the plugin accepts any certificate. The WebSocket is pinged every 20 s and dropped when the TV does not
 answer for 20 s, so a TV that lost its power does not count as on.
 
 | Sent | Message |
 |---|---|
 | A key | `{"method":"ms.remote.control","params":{"Cmd":"Click","DataOfCmd":"KEY_…","Option":"false","TypeOfRemote":"SendRemoteKey"}}`; `Cmd` is `Press` and `Release` for a held key |
-| The app list | `{"method":"ms.channel.emit","params":{"event":"ed.installedApp.get","to":"host"}}`, answered by the event `ed.installedApp.get` with `data.data[]` of `appId`, `name` and `app_type` |
-| Starting an app | `{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":…,"appId":…,"metaTag":""}}}` with `DEEP_LINK` for `app_type` 2 and `NATIVE_LAUNCH` otherwise |
+| The app list | `{"method":"ms.channel.emit","params":{"event":"ed.installedApp.get","to":"host"}}`, answered by the event `ed.installedApp.get` with `data.data[]` of `appId` and `name` |
+| Starting an app | `{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":"DEEP_LINK","appId":…,"metaTag":""}}}`, the message Home Assistant sends for every app |
 
-The app list is asked once per connection. The first time, the refresh waits up to 3 s for it; an answer that comes
-later is used by the next refresh. An `ms.error` event is kept for the diagnostics.
+The app list is asked once per connection, and in every refresh until the descriptor is published. The first time, the
+refresh waits up to 3 s for it; an answer that comes later is used by the next refresh. An `ms.error` event is
+kept for the diagnostics.
 
 **Volume.** The UPnP description at `upnpLocation` names the RenderingControl service; its control and SCPD URLs
 must be on the TV's own address. `GetVolume`, `GetMute`, `SetVolume` and `SetMute` are SOAP 1.1 calls with
@@ -57,8 +59,9 @@ volume changed with the remote control shows within 10 s.
 
 Each refresh publishes the whole state: `isOn`, `state` (`on` or `off`) and, while the TV is on and the volume
 service answered, `volume` and `isMuted`. A TV that is off publishes neither. The descriptor is published again when
-the list of sources or the presence of the volume service changes. A replica that has not seen the TV on yet publishes
-no descriptor, because it would replace the complete one with one that lacks the volume and the apps.
+the list of sources or the presence of the volume service changes. A replica publishes no descriptor before the TV
+has told both its volume service and its apps, because it would replace the complete one. What a TV that is on and
+connected has not told after 2 min is taken as absent. The state is published meanwhile.
 
 A typed command resolves every value before it sends the first: an unknown source, or a volume without the volume
 service, refuses the whole command, and so does a power change together with anything else. The values are then sent
@@ -68,12 +71,16 @@ in the order power, playback key, volume, mute, source, and a refresh follows.
 
 | Case | Behaviour |
 |---|---|
-| The device information does not answer | The TV is off. It stays online |
-| The WebSocket does not open while the TV is on | The state is still published; a key fails with "does not answer" |
+| Nothing answers for the device information | The TV is off. It stays online |
+| The device information fails while the WebSocket is open | The TV is on, and keys and apps use the open WebSocket. Volume and mute are refused, because they go to the address and not over that connection |
+| The device information answers with an error or something else, and no WebSocket is open | It is not known what answers. No state is published, every command fails, the health is Degraded |
+| The WebSocket does not open while the TV is on | The state is still published, a key fails with "does not answer" and the health is Degraded |
 | Nobody accepts on the screen, `ms.channel.timeOut` or no answer, while `PowerState` is `on` | The state is still published, the problem `NOT_LET_IN` is raised and the health is Degraded. The TV is asked again after 5 min, on a command, or once it was off |
-| The same on a TV without `PowerState` | The TV counts as off, as a TV that sleeps answers this way too, and the health says both |
-| The device information tells another `id` and hardware address than the paired TV | The TV counts as off, the health is Degraded, nothing is sent |
-| A key while the WebSocket is closed | `PowerState` is read first. In standby the key fails and no WebSocket is opened, because opening one switches some TVs on |
+| The same on a TV without `PowerState` | The TV counts as off, as a TV that sleeps answers this way too, and the health says both. Switching it off fails, because it may be on |
+| The device information tells neither the `id` nor the hardware address of the paired TV | The TV counts as off, the health is Degraded, nothing is sent |
+| A Frame TV closes the WebSocket before the 40th press | It has switched off; no more presses, no new WebSocket |
+| The stored configuration belongs to another TV, because the instance was just edited | Its token is not used, and a new token is not saved over it |
+| A command | The device information is read first. In standby the key fails and no WebSocket is opened, because opening one switches some TVs on |
 | `ms.channel.unauthorized` at runtime | The TV goes offline, the problem `PAIRING_REFUSED` is raised and the health is Degraded. No further attempt until the instance restarts |
 | The TV gives a new token | It is used at once and saved with the `settings` permission; without it a warning is logged |
 | The volume service fails | Volume and mute are absent from that refresh |

@@ -29,6 +29,9 @@ DEFAULTS: dict[str, Any] = {
     "token_auth": True,
     "tls_remote": True,
     "remote_in_standby": False,
+    "upnp_in_standby": False,
+    "device_info_status": 200,
+    "power_off_at_press": 0,
     "reports_power_state": True,
     "frame": False,
     "power": "on",
@@ -66,6 +69,7 @@ class Television:
         self.held_presses = 0
         self.token_counter = 0
         self.connections = 0
+        self.plain_connections = 0
         self.changed = asyncio.Condition()
         self.reset()
 
@@ -80,6 +84,7 @@ class Television:
         self.art_mode = False
         self.held_presses = 0
         self.connections = 0
+        self.plain_connections = 0
 
     @property
     def is_on(self) -> bool:
@@ -114,6 +119,7 @@ class Television:
             "wakePackets": self.wake_packets,
             "artMode": self.art_mode,
             "connections": self.connections,
+            "plainConnections": self.plain_connections,
         }
 
     def device_info(self, request: web.Request) -> dict[str, Any]:
@@ -219,6 +225,8 @@ def _refuse_while_off(request: web.Request) -> bool:
 async def device_info(request: web.Request) -> web.StreamResponse:
     if _refuse_while_off(request):
         return web.Response(status=503)
+    if TV.settings["device_info_status"] != 200:
+        return web.Response(status=TV.settings["device_info_status"])
     return web.json_response(TV.device_info(request))
 
 
@@ -260,6 +268,8 @@ async def _admit(request: web.Request, socket: web.WebSocketResponse) -> str | N
 
 async def remote_channel(request: web.Request) -> web.StreamResponse:
     TV.connections += 1
+    if request.scheme != "https":
+        TV.plain_connections += 1
     if not (TV.is_on or TV.settings["remote_in_standby"]) or (request.scheme == "https" and not TV.settings["tls_remote"]):
         if request.transport is not None:
             request.transport.close()
@@ -350,6 +360,8 @@ async def _power_key(command: str) -> None:
         TV.art_mode = not TV.art_mode
     elif command == "Press":
         TV.held_presses += 1
+        if TV.held_presses == TV.settings["power_off_at_press"]:
+            await TV.set_power("standby")
     elif command == "Release":
         held, TV.held_presses = TV.held_presses, 0
         if held >= 30:
@@ -359,7 +371,7 @@ async def _power_key(command: str) -> None:
 
 
 def _upnp_available(request: web.Request) -> bool:
-    if TV.settings["upnp"] and TV.is_on:
+    if TV.settings["upnp"] and (TV.is_on or TV.settings["upnp_in_standby"]):
         return True
     if request.transport is not None:
         request.transport.close()

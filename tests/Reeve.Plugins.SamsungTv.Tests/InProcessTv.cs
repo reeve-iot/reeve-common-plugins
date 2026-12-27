@@ -38,6 +38,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     private int heldPresses;
     private int tokenCounter;
     private int connections;
+    private int plainConnections;
 
     public string Host => "127.0.0.1";
     public int PlainPort { get; private set; }
@@ -54,6 +55,9 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         ["token_auth"] = true,
         ["tls_remote"] = true,
         ["remote_in_standby"] = false,
+        ["upnp_in_standby"] = false,
+        ["device_info_status"] = 200,
+        ["power_off_at_press"] = 0,
         ["deaf"] = false,
         ["reports_power_state"] = true,
         ["frame"] = false,
@@ -129,6 +133,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
             artMode = false;
             heldPresses = 0;
             connections = 0;
+            plainConnections = 0;
         }
         return Task.CompletedTask;
     }
@@ -162,6 +167,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 ["wakePackets"] = wakePackets.DeepClone(),
                 ["artMode"] = artMode,
                 ["connections"] = connections,
+                ["plainConnections"] = plainConnections,
             });
         }
     }
@@ -217,6 +223,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 context.Abort();
                 return Results.Empty;
             }
+            if (settings["device_info_status"]!.GetValue<int>() is not 200 and var status) return Results.StatusCode(status);
             var device = new JsonObject
             {
                 ["FrameTVSupport"] = Flag("frame") ? "true" : "false",
@@ -241,6 +248,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         lock (gate)
         {
             connections++;
+            if (!context.Request.IsHttps) plainConnections++;
             deaf = Flag("deaf");
             on = (IsOn || Flag("remote_in_standby")) && (!context.Request.IsHttps || Flag("tls_remote"));
         }
@@ -387,7 +395,11 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 if (command == "Click") settings["power"] = "standby";
                 return command == "Click";
             }
-            if (command == "Press") heldPresses++;
+            if (command == "Press" && ++heldPresses == settings["power_off_at_press"]!.GetValue<int>())
+            {
+                settings["power"] = "standby";
+                return true;
+            }
             if (command != "Release") return false;
             var held = heldPresses;
             heldPresses = 0;
@@ -462,7 +474,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     {
         lock (gate)
         {
-            if (IsOn && Flag("upnp")) return true;
+            if ((IsOn || Flag("upnp_in_standby")) && Flag("upnp")) return true;
         }
         context.Abort();
         return false;

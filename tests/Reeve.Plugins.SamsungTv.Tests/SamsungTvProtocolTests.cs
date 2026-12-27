@@ -28,17 +28,15 @@ public sealed class SamsungTvProtocolTests
         message["params"]!["TypeOfRemote"]!.GetValue<string>().Should().Be("SendRemoteKey");
     }
 
-    [Theory]
-    [InlineData(2, "DEEP_LINK")]
-    [InlineData(4, "NATIVE_LAUNCH")]
-    public void An_app_is_started_the_way_its_type_asks(int appType, string action)
+    [Fact]
+    public void An_app_is_started_by_its_identifier()
     {
-        var message = JsonNode.Parse(SamsungTvProtocol.LaunchApp(new SamsungTvApp("Netflix", "3201907018807", appType)))!;
+        var message = JsonNode.Parse(SamsungTvProtocol.LaunchApp(new SamsungTvApp("Netflix", "3201907018807")))!;
 
         message["method"]!.GetValue<string>().Should().Be("ms.channel.emit");
         message["params"]!["event"]!.GetValue<string>().Should().Be("ed.apps.launch");
         message["params"]!["to"]!.GetValue<string>().Should().Be("host");
-        message["params"]!["data"]!["action_type"]!.GetValue<string>().Should().Be(action);
+        message["params"]!["data"]!["action_type"]!.GetValue<string>().Should().Be("DEEP_LINK");
         message["params"]!["data"]!["appId"]!.GetValue<string>().Should().Be("3201907018807");
     }
 
@@ -66,13 +64,15 @@ public sealed class SamsungTvProtocolTests
         var parsed = SamsungTvProtocol.ParseEvent(
             """{"event":"ed.installedApp.get","from":"host","data":{"data":[{"appId":"111","app_type":2,"name":"YouTube"},{"appId":"org.tizen.browser","app_type":4,"name":"Internet"},{"app_type":2,"name":"Nameless id"},17]}}""")!;
 
-        parsed.Apps.Should().Equal(new SamsungTvApp("YouTube", "111", 2), new SamsungTvApp("Internet", "org.tizen.browser", 4));
+        parsed.Apps.Should().Equal(new SamsungTvApp("YouTube", "111"), new SamsungTvApp("Internet", "org.tizen.browser"));
     }
 
     [Theory]
     [InlineData("not json")]
     [InlineData("[1,2]")]
     [InlineData("""{"data":{}}""")]
+    [InlineData("""{"event":"ms.error","event":"ms.channel.connect"}""")]
+    [InlineData("""{"event":"ed.installedApp.get","data":{"data":[],"data":[]}}""")]
     public void What_is_not_an_event_is_ignored(string text)
     {
         SamsungTvProtocol.ParseEvent(text).Should().BeNull();
@@ -84,7 +84,7 @@ public sealed class SamsungTvProtocolTests
         var info = SamsungTvProtocol.ParseDeviceInfo(
             """{"device":{"FrameTVSupport":"true","PowerState":"standby","TokenAuthSupport":"true","id":"uuid:abc","modelName":"QE55LS03","name":"Frame","wifiMac":"aa:bb:cc:dd:ee:ff"},"id":"uuid:abc","name":"Frame"}""")!;
 
-        info.Should().Be(new SamsungTvDeviceInfo("uuid:abc", "Frame", "QE55LS03", "aa:bb:cc:dd:ee:ff", "standby", true));
+        info.Should().Be(new SamsungTvDeviceInfo("uuid:abc", "Frame", "QE55LS03", "aa:bb:cc:dd:ee:ff", "standby", true, TokenAuthSupport: true));
         info.IsOn.Should().BeFalse();
         SamsungTvProtocol.ParseDeviceInfo("""{"name":"no device member"}""").Should().BeNull();
     }
