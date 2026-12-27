@@ -36,6 +36,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private readonly IPluginHostServices host;
     private readonly IPluginConnectionLease? lease;
     private readonly ILogger logger;
+    private readonly DenonAvrIdentity identity;
     private readonly TimeProvider clock;
     private readonly Func<Task> onLeaseLost;
     private readonly int telnetPort;
@@ -63,11 +64,12 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public DenonAvrReceiver(
         DenonAvrOptions options, HttpClient http, IPluginHostServices host, IPluginConnectionLease? lease,
-        DenonAvrEndpoints endpoints, TimeProvider clock, Func<Task> onLeaseLost)
+        DenonAvrEndpoints endpoints, DenonAvrIdentity identity, TimeProvider clock, Func<Task> onLeaseLost)
     {
         this.options = options;
         this.host = host;
         this.lease = lease;
+        this.identity = identity;
         this.clock = clock;
         this.onLeaseLost = onLeaseLost;
         logger = host.Logger;
@@ -80,6 +82,10 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     public TimeSpan FenceInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan TelnetReconnectInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    public TimeSpan TelnetIdleInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    public TimeSpan ReadingGap { get; init; } = TimeSpan.FromSeconds(1);
 
     public bool Online => online;
 
@@ -105,6 +111,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             telnet = new DenonAvrTelnetListener(options.Host, telnetPort, RequestRefresh, logger, clock)
             {
                 ReconnectInterval = TelnetReconnectInterval,
+                IdleInterval = TelnetIdleInterval,
             };
             telnetLoop = Task.Run(() => telnet.RunAsync(token), CancellationToken.None);
         }
@@ -118,28 +125,100 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     {
         if (GetMissingZones().Contains(zone))
             throw new InvalidOperationException($"The receiver at {options.Host} reports no zone {zone}, so the command was not sent.");
-        if (profile is not { } current || !zones.TryGetValue(zone, out var state))
+        if (!online || profile is not { } current || !zones.TryGetValue(zone, out var state))
+        {
+            RequestRefresh();
             throw new InvalidOperationException(
-                $"The receiver at {options.Host} has not answered yet, so the command was not sent. {lastError}".TrimEnd());
+                $"The receiver at {options.Host} is not online, so the command was not sent. {lastError}".TrimEnd());
+        }
 
         var plan = DenonAvrCommandTranslator.Translate(command, state);
         try
         {
-            foreach (var request in plan.Requests)
-                await client.SendAsync(current.Port, request, ct);
+            await ConfirmForCommandAsync(current, ct);
+            for (var sent = 0; sent < plan.Requests.Count; sent++)
+                await SendRequestAsync(current.Port, plan.Requests, sent, ct);
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                $"The receiver at {options.Host} did not confirm the command in time. It may have been executed.", ex);
         }
         finally
         {
             RequestRefresh();
         }
     }
+
+    private async Task ConfirmForCommandAsync(DenonAvrProfile current, CancellationToken ct)
+    {
+        try
+        {
+            await ConfirmAsync(current, ct);
+        }
+        catch (Exception ex) when (IsReadFailure(ex, ct))
+        {
+            throw new InvalidOperationException($"{Describe(ex)} The command was not sent.", ex);
+        }
+    }
+
+    private async Task SendRequestAsync(int port, IReadOnlyList<DenonAvrRequest> requests, int sent, CancellationToken ct)
+    {
+        var progress = sent == 0 ? "Nothing was executed." : $"{sent} of its {requests.Count} steps were sent before that.";
+        if (stopping.IsCancellationRequested)
+            throw new InvalidOperationException(
+                $"This replica gave up the receiver at {options.Host}, so the command was stopped. {progress}");
+        try
+        {
+            await client.SendAsync(port, requests[sent], ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The receiver at {options.Host} did not confirm the command in time. It may have been executed.", ex);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is { } status)
+        {
+            throw new InvalidOperationException(
+                $"The receiver at {options.Host} refused the command with HTTP status {(int)status}. {progress}", ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidOperationException(
+                $"The receiver at {options.Host} refused the command: {ex.Message}. {progress}", ex);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError)
+        {
+            throw new InvalidOperationException($"The receiver at {options.Host} could not be reached. {progress}", ex);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            throw new TimeoutException(
+                $"The connection to the receiver at {options.Host} broke before it confirmed the command. It may have been executed.", ex);
+        }
+    }
+
+    private async Task<DenonAvrProfile> ConfirmAsync(DenonAvrProfile known, CancellationToken ct)
+    {
+        if (known.Info is null)
+            return DenonAvrXml.ParseStatus(await client.TryGetAsync(known.Port, DenonAvrClient.MainZonePath, ct)) is null
+                ? throw new InvalidDataException("The device at the address did not answer with the status of a receiver.")
+                : known;
+
+        var body = await client.TryGetAsync(known.Port, DenonAvrClient.DeviceInfoPath, ct);
+        if (body is null || DenonAvrXml.ParseDeviceInfo(body) is not { } info)
+            throw new InvalidDataException("The device at the address did not answer with the device information of a receiver.");
+        identity.Require(options.Host, info, null);
+        return known with { Info = info };
+    }
+
+    private static bool IsReadFailure(Exception ex, CancellationToken ct) =>
+        ex is HttpRequestException or IOException or InvalidDataException
+        || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+
+    private string Describe(Exception ex) => ex switch
+    {
+        DenonAvrOtherReceiverException => ex.Message,
+        OperationCanceledException => $"The receiver at {options.Host} did not answer in time.",
+        _ => $"The receiver at {options.Host} could not be read: {ex.Message.TrimEnd('.')}.",
+    };
 
     public async Task PollOnceAsync(CancellationToken ct)
     {
@@ -158,18 +237,17 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         await pollGate.WaitAsync(ct);
         try
         {
-            if (!identified || profile is null) profile = await ProbeAsync(ct);
-            var states = await ReadAsync(profile, ct);
+            var current = await IdentifyAsync(ct);
+            var states = await ReadAsync(current, ct);
+            profile = current.Info is null ? current : await ConfirmAsync(current, ct);
             identified = true;
+            identity.Adopt(profile);
             lastError = null;
             await PublishAsync(profile, states, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
-            || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        catch (Exception ex) when (IsReadFailure(ex, ct))
         {
-            lastError = ex is OperationCanceledException
-                ? $"The receiver at {options.Host} did not answer in time."
-                : $"The receiver at {options.Host} could not be read: {ex.Message}";
+            lastError = Describe(ex);
             LogPollFailed(logger, options.Host, ex.Message);
             identified = false;
             if (online) telnet?.Reconnect();
@@ -182,16 +260,27 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         }
     }
 
+    private async Task<DenonAvrProfile> IdentifyAsync(CancellationToken ct)
+    {
+        if (identified && profile is { } known) return known;
+        var found = await ProbeAsync(ct);
+        identity.Require(options.Host, found.Info, found.FriendlyName);
+        return found;
+    }
+
     private async Task PollLoopAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             var signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Volatile.Write(ref refreshRequested, signal);
+            var started = clock.GetTimestamp();
             try
             {
                 await ReadAndPublishAsync(ct);
                 await signal.Task.WaitAsync(options.PollInterval, clock, ct);
+                var rest = ReadingGap - clock.GetElapsedTime(started);
+                if (rest > TimeSpan.Zero) await Task.Delay(rest, clock, ct);
             }
             catch (TimeoutException)
             {
@@ -212,7 +301,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private async Task<DenonAvrProfile> ProbeAsync(CancellationToken ct)
     {
         Exception? unreachable = null;
-        var unreachablePorts = 0;
+        var unreachablePorts = new List<int>();
         foreach (var port in httpPorts)
         {
             try
@@ -225,12 +314,16 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
                 || (ex is OperationCanceledException && !ct.IsCancellationRequested))
             {
                 unreachable = ex;
-                unreachablePorts++;
+                unreachablePorts.Add(port);
             }
         }
 
-        if (unreachablePorts == httpPorts.Count && unreachable is not null)
+        if (unreachablePorts.Count == httpPorts.Count && unreachable is not null)
             throw new HttpRequestException($"no HTTP port of the receiver answered ({unreachable.Message})", unreachable);
+        if (unreachablePorts.Contains(httpPorts[0]))
+            throw new InvalidDataException(
+                $"port {string.Join(", ", httpPorts.Except(unreachablePorts))} answers, but not as a receiver, " +
+                $"and port {httpPorts[0]} does not answer");
         return await DescribeAsync(httpPorts[0], null, ct);
     }
 
@@ -373,8 +466,12 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             }
 
             zones[state.Zone] = state;
-            if (onlineZones.Add(state.Zone))
+            if (!onlineZones.Contains(state.Zone))
+            {
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, true, ct);
+                onlineZones.Add(state.Zone);
+            }
+
             await host.DeviceEvents.DeviceStateChangedAsync(
                 sourceId, DenonAvrStateMapper.Map(current.FriendlyName, state), null, ct);
         }
@@ -386,10 +483,10 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     {
         foreach (var zone in reported)
         {
-            onlineZones.Remove(zone);
             try
             {
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync(DenonAvrStateMapper.SourceId(zone), false, ct);
+                onlineZones.Remove(zone);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

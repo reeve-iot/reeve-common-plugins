@@ -27,7 +27,7 @@ internal static class TestHost
         FakeReceiver receiver, params (string Key, string Value)[] settings)
     {
         var host = new FakePluginHostServices().With<IHttpEgress>(receiver);
-        var plugin = new DenonAvrPlugin(Guid.NewGuid(), Config(settings), host);
+        var plugin = new DenonAvrPlugin(Guid.NewGuid(), Config(settings), host) { ReadingGap = TimeSpan.Zero };
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
         return (plugin, host);

@@ -29,6 +29,13 @@ public class DenonAvrPluginTests
     [InlineData("::ffff:010.0.0.1")]
     [InlineData("fe80::1%eth0")]
     [InlineData("[fd00::20]")]
+    [InlineData("224.0.0.1")]
+    [InlineData("239.255.255.250")]
+    [InlineData("255.255.255.255")]
+    [InlineData("0.0.0.0")]
+    [InlineData("ff02::1")]
+    [InlineData("::")]
+    [InlineData("::ffff:224.0.0.1")]
     public async Task An_address_that_is_not_a_plain_host_is_reported_and_nothing_is_contacted(string address)
     {
         var receiver = new ScriptedReceiver();
@@ -38,6 +45,19 @@ public class DenonAvrPluginTests
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
         plugin.GetHealth().Message.Should().Contain("address");
         receiver.Requests.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("010.0.0.1", "leading zero")]
+    [InlineData("127.1", "short form")]
+    [InlineData("239.255.255.250", "multicast")]
+    [InlineData("http://192.0.2.40", "scheme")]
+    public async Task A_refused_address_is_told_what_is_wrong_with_it_without_repeating_it(string address, string reason)
+    {
+        var (plugin, _) = await TestHost.StartAsync(new ScriptedReceiver(), ("Host", address));
+        await using var _1 = plugin;
+
+        plugin.GetHealth().Message.Should().Contain(reason).And.NotContain(address);
     }
 
     [Theory]
@@ -200,6 +220,51 @@ public class DenonAvrPluginTests
     }
 
     [Fact]
+    public async Task The_port_that_answers_with_something_else_is_named()
+    {
+        var receiver = new ScriptedReceiver
+        {
+            Intercept = (request, _) => request.Port == 8080
+                ? Task.FromResult<HttpResponseMessage?>(
+                    new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html><body>NAS</body></html>") })
+                : throw new HttpRequestException("Connection refused"),
+        };
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+
+        plugin.GetHealth().Message.Should().Contain("port 8080 answers, but not as a receiver");
+    }
+
+    [Fact]
+    public void A_document_type_definition_is_not_processed()
+    {
+        DenonAvrXml.ParseRoot("<!DOCTYPE rx [<!ENTITY a 'b'>]><rx>&a;</rx>").Should().BeNull();
+        DenonAvrXml.ParseRoot("<!DOCTYPE rx><rx/>").Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_zone_whose_offline_event_failed_is_reported_offline_again()
+    {
+        var receiver = new ScriptedReceiver();
+        var recorded = new FakePluginHostServices().With<IHttpEgress>(receiver);
+        var failures = 1;
+        var sink = Intercepting<IDeviceEventSink>.Wrap(recorded.DeviceEvents, (method, arguments) =>
+            method == nameof(IDeviceEventSink.DeviceAvailabilityChangedAsync) && arguments.Contains(false) && failures-- > 0
+                ? Task.FromException(new InvalidOperationException("the host is busy"))
+                : null);
+        var host = Intercepting<IPluginHostServices>.Wrap(recorded, (method, _) => method == "get_DeviceEvents" ? sink : null);
+        await using var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host) { ReadingGap = TimeSpan.Zero };
+        await plugin.StartAsync(default);
+        await plugin.TriggerResyncAsync(default);
+
+        receiver.Unreachable = true;
+        await plugin.TriggerResyncAsync(default);
+        await plugin.TriggerResyncAsync(default);
+
+        recorded.DeviceEventSink.AvailabilityChanges.Should().Contain(a => a.DeviceSourceId == "main" && !a.Online);
+    }
+
+    [Fact]
     public async Task Two_sources_renamed_alike_keep_their_own_names()
     {
         var (plugin, host) = await TestHost.StartAsync(new ScriptedReceiver { BluRayName = "CD" });
@@ -252,7 +317,7 @@ public class DenonAvrPluginTests
         var receiver = new ScriptedReceiver();
         var ownership = new RefusingOwnership();
         var host = new FakePluginHostServices().With<IHttpEgress>(receiver).With<IPluginConnectionOwnership>(ownership);
-        var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host);
+        var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host) { ReadingGap = TimeSpan.Zero };
         await using var _ = plugin;
         await plugin.StartAsync(default);
 
@@ -275,6 +340,7 @@ public class DenonAvrPluginTests
         await using var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host)
         {
             LeaseRetryInterval = TimeSpan.FromMilliseconds(10),
+            ReadingGap = TimeSpan.Zero,
         };
         var read = receiver.NextReadingAsync();
 
@@ -327,6 +393,39 @@ public class DenonAvrPluginTests
 
         plugin.Receiver.Should().BeNull();
         host.DeviceEventSink.AvailabilityChanges.Should().OnlyContain(a => a.Online);
+    }
+
+    [Fact]
+    public async Task A_command_stops_between_its_steps_when_the_lease_is_lost()
+    {
+        var clock = new ManualTimeProvider();
+        var ownership = new GrantingOwnership();
+        var receiver = new ScriptedReceiver();
+        var host = new FakePluginHostServices().With<IHttpEgress>(receiver).With<IPluginConnectionOwnership>(ownership);
+        await using var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host)
+        {
+            Clock = clock,
+            LeaseRetryInterval = TimeSpan.FromDays(1),
+            ReadingGap = TimeSpan.Zero,
+        };
+        await plugin.StartAsync(default);
+        await plugin.TriggerResyncAsync(default);
+        var lease = ownership.Granted.Should().ContainSingle().Subject;
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromSeconds(30));
+        receiver.Intercept = async (request, _) =>
+        {
+            if (!request.PathAndQuery.Contains("formiPhoneAppPower", StringComparison.Ordinal)) return null;
+            lease.Lose();
+            clock.Advance(TimeSpan.FromSeconds(30));
+            await lease.Released;
+            return null;
+        };
+
+        var act = () => plugin.SendDeviceCommandAsync("main", new DeviceCommand(DeviceType.MediaPlayer,
+            [DeviceCommandValue.Toggle("mediaplayer.isOn", true), DeviceCommandValue.Number("mediaplayer.volume", 40)]), default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*gave up*1 of its 2 steps*");
+        receiver.Requests.Should().NotContain(r => r.PathAndQuery.Contains("formiPhoneAppVolume"));
     }
 
     [Fact]
@@ -393,6 +492,34 @@ public class DenonAvrPluginTests
     }
 
     [Fact]
+    public async Task Many_pushed_lines_cause_one_reading_in_each_gap()
+    {
+        var clock = new ManualTimeProvider();
+        using var telnet = StartTelnet();
+        var receiver = new ScriptedReceiver();
+        var host = new FakePluginHostServices().With<IHttpEgress>(receiver);
+        await using var plugin = new DenonAvrPlugin(
+            Guid.NewGuid(), TestHost.Config(("Host", "127.0.0.1"), ("UseTelnet", "true")), host)
+        {
+            Clock = clock,
+            Endpoints = new DenonAvrEndpoints([80, 8080], ((IPEndPoint)telnet.LocalEndpoint).Port),
+        };
+        var first = receiver.NextReadingAsync();
+        await plugin.StartAsync(default);
+        using var connection = await telnet.AcceptTcpClientAsync();
+        await first;
+        await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes("MV10\r"));
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromSeconds(1));
+        var read = receiver.NextReadingAsync();
+        for (var volume = 11; volume < 60; volume++)
+            await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"MV{volume}\r"));
+
+        read.IsCompleted.Should().BeFalse();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await read;
+    }
+
+    [Fact]
     public async Task A_receiver_that_dropped_off_the_network_gets_a_new_telnet_connection()
     {
         using var telnet = StartTelnet();
@@ -433,6 +560,7 @@ public class DenonAvrPluginTests
         {
             Endpoints = new DenonAvrEndpoints([80, 8080], ((IPEndPoint)telnet.LocalEndpoint).Port),
             TelnetReconnectInterval = TimeSpan.FromMilliseconds(1),
+            ReadingGap = TimeSpan.Zero,
         };
 
     [Theory]

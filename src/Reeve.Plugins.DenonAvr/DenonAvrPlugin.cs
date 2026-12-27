@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -24,6 +25,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
     private readonly DenonAvrOptions? options;
     private readonly string? configurationError;
     private readonly ConnectionLeaseRetry<DenonAvrOptions> leaseRetry;
+    private readonly DenonAvrIdentity identity = new();
     private readonly SemaphoreSlim connectGate = new(1, 1);
 
     private volatile DenonAvrReceiver? receiver;
@@ -50,6 +52,10 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
 
     internal TimeSpan TelnetReconnectInterval { get; init; } = TimeSpan.FromSeconds(30);
 
+    internal TimeSpan TelnetIdleInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    internal TimeSpan ReadingGap { get; init; } = TimeSpan.FromSeconds(1);
+
     internal TimeSpan LeaseRetryInterval
     {
         get => leaseRetry.Interval;
@@ -66,8 +72,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
         var hostName = (config.GetValueOrDefault(DenonAvrPluginFactory.HostKey) ?? "").Trim();
         if (hostName.Length == 0)
             return (null, "The receiver address is empty. Enter the IP address or host name of the receiver.");
-        if (!IsPlainHost(hostName))
-            return (null, "The receiver address must be an IP address or a host name without a scheme, port or path.");
+        if (HostProblem(hostName) is { } problem) return (null, problem);
 
         var flags = new Dictionary<string, bool>
         {
@@ -104,13 +109,35 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
             TimeSpan.FromSeconds(seconds)), null);
     }
 
-    private static bool IsPlainHost(string value) => Uri.CheckHostName(value) switch
+    private static string? HostProblem(string value)
     {
-        UriHostNameType.IPv4 => IPAddress.TryParse(value, out var address) && address.ToString() == value,
-        UriHostNameType.IPv6 => !value.Contains('%', StringComparison.Ordinal) && !value.Contains('[', StringComparison.Ordinal),
-        UriHostNameType.Dns => !EndsInNumber(value),
-        _ => false,
-    };
+        const string notPlain = "The receiver address must be an IP address or a host name without a scheme, port, path or zone index.";
+        const string ambiguous =
+            "The receiver address is ambiguous: a part with a leading zero, a short form, a hexadecimal or a plain number is read " +
+            "differently by different programs. Write four decimal numbers without leading zeros, for example 192.0.2.40.";
+        switch (Uri.CheckHostName(value))
+        {
+            case UriHostNameType.Dns:
+                return EndsInNumber(value) ? ambiguous : null;
+            case UriHostNameType.IPv4 when IPAddress.TryParse(value, out var address):
+                return address.ToString() == value ? AddressProblem(address) : ambiguous;
+            case UriHostNameType.IPv6 when value.IndexOfAny(['%', '[']) < 0 && IPAddress.TryParse(value, out var address):
+                return AddressProblem(address);
+            default:
+                return notPlain;
+        }
+    }
+
+    private static string? AddressProblem(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        var oneDevice = address.AddressFamily == AddressFamily.InterNetworkV6
+            ? !address.IsIPv6Multicast && !address.Equals(IPAddress.IPv6Any)
+            : address.GetAddressBytes()[0] is > 0 and < 224;
+        return oneDevice
+            ? null
+            : "The receiver address must belong to one device; a multicast, broadcast, reserved or unspecified address does not.";
+    }
 
     private static bool EndsInNumber(string value)
     {
@@ -166,10 +193,12 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
                 }
             }
 
-            var created = new DenonAvrReceiver(target, http, host, lease, Endpoints, Clock, EvictAsync)
+            var created = new DenonAvrReceiver(target, http, host, lease, Endpoints, identity, Clock, EvictAsync)
             {
                 FenceInterval = OwnershipFenceInterval,
                 TelnetReconnectInterval = TelnetReconnectInterval,
+                TelnetIdleInterval = TelnetIdleInterval,
+                ReadingGap = ReadingGap,
             };
             receiver = created;
             created.Start();

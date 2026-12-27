@@ -1,3 +1,4 @@
+using System.Net;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
 using Xunit;
@@ -13,7 +14,7 @@ public class DenonAvrCommandTests
         await using var _1 = plugin;
         receiver.ForgetRequests();
         await plugin.SendDeviceCommandAsync(sourceId, new DeviceCommand(DeviceType.MediaPlayer, values), default);
-        return receiver.Requests.Where(r => !r.PathAndQuery.StartsWith("/goform/AppCommand", StringComparison.Ordinal))
+        return receiver.Requests.Where(r => r.PathAndQuery.Contains("formiPhoneApp", StringComparison.Ordinal))
             .Select(r => r.PathAndQuery).ToArray();
     }
 
@@ -145,6 +146,44 @@ public class DenonAvrCommandTests
             TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
 
         await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been executed*");
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.ResponseEnded)]
+    [InlineData(HttpRequestError.Unknown)]
+    public async Task A_connection_that_breaks_before_the_answer_says_that_the_command_may_have_run(HttpRequestError error)
+    {
+        var act = () => WithAnswerToCommands(() => throw new HttpRequestException(error, "broken"));
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been executed*");
+    }
+
+    [Fact]
+    public async Task A_refused_command_names_the_refusal()
+    {
+        var refused = () => WithAnswerToCommands(() => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        await refused.Should().ThrowAsync<InvalidOperationException>().WithMessage("*refused*403*Nothing was executed*");
+
+        var unreachable = () => WithAnswerToCommands(
+            () => throw new HttpRequestException(HttpRequestError.ConnectionError, "refused"));
+        await unreachable.Should().ThrowAsync<InvalidOperationException>().WithMessage("*could not be reached*Nothing was executed*");
+
+        var errorPage = () => WithAnswerToCommands(() => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html><head><title>Document Error: Data follows</title></head></html>"),
+        });
+        await errorPage.Should().ThrowAsync<InvalidOperationException>().WithMessage("*refused*error page*");
+    }
+
+    private static async Task WithAnswerToCommands(Func<HttpResponseMessage> answer)
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        receiver.Intercept = (request, _) => Task.FromResult(
+            request.PathAndQuery.Contains("formiPhoneApp", StringComparison.Ordinal) ? answer() : null);
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
     }
 
     [Fact]

@@ -41,8 +41,8 @@ media renderer type and are added by address.
 
 An address that is not a plain host name or IP address, one that different programs read differently (a shortened,
 octal, hexadecimal or plain-number form such as `010.0.0.1` or `127.1`, with or without a trailing dot), an IPv6
-address with a zone index, and a switch that is neither `true` nor `false` are refused: the instance reports
-NotConfigured with the reason and contacts nothing.
+address with a zone index, a multicast, broadcast, reserved or unspecified address, and a switch that is neither `true`
+nor `false` are refused: the instance reports NotConfigured with the reason and contacts nothing.
 
 ## Permissions
 
@@ -70,11 +70,11 @@ the receiver with `Zone2` or `Zone3` appended.
 | `mediaplayer.mediaTitle`, `mediaplayer.mediaArtist` | read-only | main zone of a receiver on port 80, while a network audio source plays |
 
 A command fails, instead of reporting success, when it names a source or sound mode the zone does not have, when a
-transport command arrives while no network audio source is selected, or when the receiver refuses the request. When the
-receiver does not answer in time, the error says that the command may have been executed. A
-command with several values is checked completely before the first value is sent. On a cluster, a command reaching
-a replica that does not hold the receiver is run by the replica that does; what each outcome means is in
-[replicas](../../docs/operations/configuration.md#replicas).
+transport command arrives while no network audio source is selected, when the receiver is offline or refuses the
+request, or when something else answers at its address. When the receiver does not answer in time or the connection
+breaks, the error says that the command may have been executed. A command with several values is checked completely
+before the first value is sent. On a cluster, a command reaching a replica that does not hold the receiver is run by
+the replica that does; what each outcome means is in [replicas](../../docs/operations/configuration.md#replicas).
 
 ## Health
 
@@ -82,7 +82,7 @@ a replica that does not hold the receiver is run by the replica that does; what 
 |---|---|
 | NotConfigured | the address or a switch is invalid, or `http.outbound` is not granted |
 | Healthy | the receiver answered the last reading, or another replica holds the receiver |
-| Degraded | the receiver did not answer the last reading, or answered with something else than its state (its zones are offline), or a configured zone does not exist on the receiver |
+| Degraded | the receiver did not answer the last reading, or answered with something else than its state (its zones are offline), another receiver answers at the address, or a configured zone does not exist on the receiver |
 
 ## Limits
 
@@ -94,6 +94,9 @@ a replica that does not hold the receiver is run by the replica that does; what 
   Dynamic EQ settings, tone control, relative volume steps, and the other receiver settings Home Assistant's
   library can change.
 - The sound mode belongs to the main zone only.
+- A receiver is told apart by the MAC address in its device information. Older models without that document (read through
+  the status documents only) cannot be told apart: another one at the same address is controlled as the same
+  receiver. A replaced receiver is also accepted after a restart of the instance.
 - The plugin is tested against responses recorded from real receivers and against a simulator, not against a
   receiver.
 
@@ -102,6 +105,7 @@ a replica that does not hold the receiver is run by the replica that does; what 
 | Symptom | Cause and fix |
 |---|---|
 | Degraded, "could not be read" or "did not answer in time" | The receiver is unreachable or in deep standby. Check the address, and set "Network Control" to "Always On" on the receiver. |
+| Degraded, "answers as …, not as …" | Another receiver has the address. Give the old one its address back, for example with a DHCP reservation, or restart the instance to control the new one. |
 | Degraded, "reports no zone 2" | The receiver has no such zone. Turn `Zone2` or `Zone3` off. |
 | Changes made with the remote show only after the poll interval | The telnet connection is not up: another controller holds it, or port 23 is blocked. The diagnostics show `telnetConnected`. |
 | Another app loses its connection to the receiver | The receiver accepts one telnet connection. Turn `UseTelnet` off. |

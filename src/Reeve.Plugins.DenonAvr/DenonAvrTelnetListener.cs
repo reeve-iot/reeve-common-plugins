@@ -9,12 +9,17 @@ internal sealed partial class DenonAvrTelnetListener(
 {
     private const int MaxLineLength = 512;
 
-    private static readonly string[] StateEvents = ["PW", "ZM", "Z2", "Z3", "MV", "MU", "SI", "MS", "MN", "NS"];
+    private static readonly string[] StateEvents = ["PW", "ZM", "Z2", "Z3", "MV", "MU", "SI", "MS", "MN", "NSE"];
 
+    private static readonly byte[] PowerQuery = "PW?\r"u8.ToArray();
+
+    private readonly Dictionary<string, string> lastLines = new(StringComparer.Ordinal);
     private volatile bool connected;
     private volatile TcpClient? connection;
 
     public TimeSpan ReconnectInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    public TimeSpan IdleInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     public bool Connected => connected;
 
@@ -65,10 +70,34 @@ internal sealed partial class DenonAvrTelnetListener(
         var line = new StringBuilder();
         while (true)
         {
-            var read = await stream.ReadAsync(buffer, ct);
+            var read = await ReadAsync(stream, buffer, ct);
             if (read == 0) throw new IOException("The receiver closed the telnet connection.");
             foreach (var value in buffer.AsSpan(0, read))
                 Accept((char)value, line);
+        }
+    }
+
+    private async Task<int> ReadAsync(NetworkStream stream, byte[] buffer, CancellationToken ct)
+    {
+        var read = stream.ReadAsync(buffer, ct).AsTask();
+        try
+        {
+            return await read.WaitAsync(IdleInterval, clock, ct);
+        }
+        catch (TimeoutException)
+        {
+        }
+
+        await stream.WriteAsync(PowerQuery, ct);
+        try
+        {
+            return await read.WaitAsync(IdleInterval, clock, ct);
+        }
+        catch (TimeoutException)
+        {
+            Reconnect();
+            await ((Task)read).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw new IOException("The receiver did not answer the power query.");
         }
     }
 
@@ -82,7 +111,21 @@ internal sealed partial class DenonAvrTelnetListener(
 
         var text = line.ToString().Trim();
         line.Clear();
-        if (IsStateEvent(text)) stateChanged();
+        if (IsStateEvent(text) && IsNews(text)) stateChanged();
+    }
+
+    private bool IsNews(string line)
+    {
+        if (line.StartsWith("PW", StringComparison.Ordinal)) return Remember("PW", line);
+        if (!line.StartsWith("NSE", StringComparison.Ordinal)) return true;
+        return line.Length > 3 && line[3] is >= '0' and <= '2' && Remember(line[..4], line);
+    }
+
+    private bool Remember(string key, string line)
+    {
+        if (lastLines.TryGetValue(key, out var last) && last == line) return false;
+        lastLines[key] = line;
+        return true;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[denonavr] telnet connected to {Host}; state changes are pushed.")]

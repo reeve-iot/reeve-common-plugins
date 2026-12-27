@@ -12,6 +12,8 @@ internal sealed class DenonAvrClient(HttpClient http, string host)
     public const string MainZonePath = "/goform/formMainZone_MainZoneXml.xml";
     public const string NowPlayingPath = "/goform/formNetAudio_StatusXml.xml";
 
+    private const string ErrorPageTitle = "<title>Document Error";
+
     public static string ZoneStatusPath(int zone) =>
         zone == 1 ? MainZoneStatusPath : $"/goform/formZone{zone}_Zone{zone}XmlStatus.xml";
 
@@ -35,6 +37,9 @@ internal sealed class DenonAvrClient(HttpClient http, string host)
             ? await http.GetAsync(Url(port, request.PathAndQuery), ct)
             : await http.PostAsync(Url(port, request.PathAndQuery), content, ct);
         response.EnsureSuccessStatusCode();
+        var answer = await response.Content.ReadAsStringAsync(ct);
+        if (answer.Contains(ErrorPageTitle, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("it answered with an error page");
     }
 
     private Uri Url(int port, string pathAndQuery)

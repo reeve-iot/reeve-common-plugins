@@ -22,16 +22,36 @@ receiver is taken as an older one on port 80.
 
 A receiver with the command interface is then asked for `GetFriendlyName` through `/goform/AppCommand.xml`. When it
 answers, state is read through that interface; otherwise, and for an older receiver, state is read from the status
-documents. A port 80 that refuses, forbids or answers with any other page is passed over in the same way, so a receiver
-on port 8080 is found whatever its port 80 does. The name comes from that answer, else from
+documents. When port 80 does not answer and port 8080 answers with something else, the reading fails and names that
+port. A port 80 that refuses, forbids or answers with any other page is passed over in the same way, so a receiver on
+port 8080 is found whatever its port 80 does. The name comes from that answer, else from
 `/goform/formMainZone_MainZoneXml.xml`, else it is the model name or `Denon AVR`.
+
+## Knowing the receiver
+
+The `MacAddress` of `Deviceinfo.xml` is the receiver's identity. The instance keeps the first one it reads until it is
+restarted, also through outages and a lost lease on the same replica. After every reading, before its state is
+published, and before every command, the plugin reads `Deviceinfo.xml` again and compares. When another receiver
+answers, nothing is sent or published, the zones go offline, and health names both receivers. Restarting the instance
+accepts the new one, which then takes over the device entries `main`, `zone2` and `zone3`.
+
+What this does not cover:
+
+- A receiver without `Deviceinfo.xml` (the status documents only) has no identity in what the plugin reads. Before a
+  command the plugin checks that a receiver's main zone document answers, but another receiver of that kind at the
+  address is taken for the same one.
+- The identity is not stored. After a restart, or on another replica that takes over, the receiver that answers first
+  is accepted.
+- Between the check and the command there is one request's time in which the address could change hands.
+
+XML is read without document type definitions and up to 1 MiB.
 
 ## Reading state
 
 | Interface | Requests per reading |
 |---|---|
-| Command interface | Two POSTs to `/goform/AppCommand.xml`: power, source, volume, mute and sound mode of all zones, then the renamed and the hidden sources. A request carries at most five commands, which is what a receiver accepts. |
-| Status documents | `/goform/formMainZone_MainZoneXmlStatus.xml` and `/goform/formMainZone_MainZoneXml.xml` for the main zone, `/goform/formZone2_Zone2XmlStatus.xml` and `/goform/formZone3_Zone3XmlStatus.xml` for the other zones. |
+| Command interface | `/goform/Deviceinfo.xml` for the identity and the source list, and two POSTs to `/goform/AppCommand.xml`: power, source, volume, mute and sound mode of all zones, then the renamed and the hidden sources. A request carries at most five commands, which is what a receiver accepts. |
+| Status documents | `/goform/Deviceinfo.xml` on the models that have it, `/goform/formMainZone_MainZoneXmlStatus.xml` and `/goform/formMainZone_MainZoneXml.xml` for the main zone, `/goform/formZone2_Zone2XmlStatus.xml` and `/goform/formZone3_Zone3XmlStatus.xml` for the other zones. |
 
 On port 80, while the main zone is on and on a network audio source, `/goform/formNetAudio_StatusXml.xml` is read
 too: a first line that starts with `Now Playing` means playing, and the second and third lines are title and artist.
@@ -53,17 +73,21 @@ Sources renamed to the same name keep their original names. When two default nam
 which is the code the receiver reports. The code `NET` shows as the network source, or as `Online Music` on a model
 that lists that instead.
 
-A reading that fails, by a connection error, a timeout or an answer that is not the expected document, marks every
-zone offline until the next successful one.
+A reading that fails, by a connection error, a timeout or an answer that is not the expected document, marks every zone
+offline until the next successful one. An offline event that the host does not accept is sent again after the next
+failed reading.
 
 ## Pushed updates
 
-With `UseTelnet` on, the holder connects to port 23 and listens. A line about power (`PW`, `ZM`, `Z2`, `Z3`),
-volume (`MV`, except `MVMAX`), mute (`MU`), source (`SI`), sound mode (`MS`, `MN`) or network audio (`NS`) starts a
-reading over HTTP at once; the line itself is not interpreted, so pushed and polled state cannot disagree. Requests
+With `UseTelnet` on, the holder connects to port 23 and listens. A line about power (`PW`, `ZM`, `Z2`, `Z3`), volume
+(`MV`, except `MVMAX`), mute (`MU`), source (`SI`), sound mode (`MS`, `MN`) or network audio (`NSE`, only its status,
+title and artist lines) starts a reading over HTTP, at once when the last one began more than a second ago and
+otherwise after that second; the line itself is not interpreted, so pushed and polled state cannot disagree. Requests
 arriving during a reading are served by one more reading. A lost connection is retried every 30 s, and polling
 continues meanwhile. A failed reading also closes the telnet connection, because a receiver that lost its power never
-closes it itself. The plugin sends nothing over telnet.
+closes it itself. A repeated power, status, title or artist line starts none. After 30 s without a line the plugin
+sends the power query `PW?`, as denonavr does, and after another 30 s without an answer it opens a new connection. It
+sends nothing else over telnet.
 
 ## Commands
 
@@ -78,6 +102,15 @@ closes it itself. The plugin sends nothing over telnet.
 
 `<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
 transport. A command starts a reading, whether it succeeded or not.
+
+A command is refused without being sent while the receiver is offline, or when the check described in
+[Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at
+the address and the first failed reading, except in the moment between the check and the request.
+
+What a receiver answers to a command that worked is not known from any recording, and denonavr ignores it, so any
+success status counts, except the receiver's own `Document Error` page. A refusal, a receiver that cannot be reached and
+a command stopped because this replica lost the lease say how many steps were sent. A timeout, or a connection that
+breaks before the answer, says that the command may have been executed.
 
 ## Origin
 

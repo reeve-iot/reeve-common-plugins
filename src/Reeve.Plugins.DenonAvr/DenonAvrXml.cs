@@ -7,7 +7,7 @@ using System.Xml.Linq;
 namespace Reeve.Plugins.DenonAvr;
 
 internal sealed record DenonAvrDeviceInfo(
-    string? ModelName, string? ApiVersion,
+    string? ModelName, string? ApiVersion, string? MacAddress,
     IReadOnlyDictionary<int, IReadOnlyList<DenonAvrSourceFunction>> SourcesByZone)
 {
     public bool HasCommandInterface =>
@@ -47,11 +47,20 @@ internal static partial class DenonAvrXml
     [GeneratedRegex(@"AV[CR]-[XSA]|SR500[6-9]|SR60(07|08|09|10|11|12|13)|SR70(07|08|09|10|11|12|13)|SR501[3-4]|NR1604|NR1710")]
     internal static partial Regex CommandInterfaceModels();
 
+    private static readonly XmlReaderSettings ReaderSettings = new()
+    {
+        DtdProcessing = DtdProcessing.Ignore,
+        XmlResolver = null,
+        MaxCharactersInDocument = 1024 * 1024,
+        MaxCharactersFromEntities = 1024,
+    };
+
     public static XElement? ParseRoot(string xml)
     {
         try
         {
-            return XDocument.Parse(xml).Root;
+            using var reader = XmlReader.Create(new StringReader(xml), ReaderSettings);
+            return XDocument.Load(reader).Root;
         }
         catch (XmlException)
         {
@@ -78,6 +87,7 @@ internal static partial class DenonAvrXml
         return new DenonAvrDeviceInfo(
             Text(root.Element("ModelName")),
             Text(root.Element("CommApiVers")),
+            Text(root.Element("MacAddress")),
             zones);
     }
 

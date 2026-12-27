@@ -113,12 +113,16 @@ internal sealed class ScriptedReceiver : FakeReceiver
 
     public string NetworkFunction { get; set; } = "NETWORK";
 
+    public string ModelName { get; set; } = "AVR-X2700H";
+
+    public string MacAddress { get; set; } = "0005CD000001";
+
     protected override string? Answer(ReceivedRequest request)
     {
         if (request.Port != 8080) throw new HttpRequestException("Connection refused");
         var path = request.PathAndQuery.Split('?')[0];
         if (path == "/goform/Deviceinfo.xml")
-            return "<Device_Info><CommApiVers>0301</CommApiVers><ModelName>AVR-X2700H</ModelName><DeviceZones>2</DeviceZones>"
+            return $"<Device_Info><CommApiVers>0301</CommApiVers><ModelName>{ModelName}</ModelName><MacAddress>{MacAddress}</MacAddress>"
                 + Capabilities(0) + Capabilities(1) + "</Device_Info>";
         if (path.StartsWith("/goform/formiPhoneApp", StringComparison.Ordinal)) return "";
         if (path != "/goform/AppCommand.xml") return null;
