@@ -47,6 +47,15 @@ internal static class ThinQJson
     public static string? LocationOf(JsonObject entry) =>
         entry.Child(Location)?[LocationName].Text() ?? entry[LocationName].Text();
 
+    public static bool Covers(JsonNode? reported, JsonNode? wanted) =>
+        (reported, wanted) switch
+        {
+            (JsonObject known, JsonObject settings) => settings.All(entry => Covers(known[entry.Key], entry.Value)),
+            (JsonArray entries, JsonObject settings) => entries.Any(entry => Covers(entry, settings)),
+            _ when wanted.Number() is { } number => reported.Number() == number,
+            _ => JsonNode.DeepEquals(reported, wanted),
+        };
+
     public static JsonNode Merge(JsonNode state, JsonNode report)
     {
         var merged = Overlay(state, report);

@@ -9,7 +9,11 @@ internal sealed class ThinQAppliance(ThinQListedDevice listed, JsonObject profil
     public const int SubscriptionHours = 24;
 
     private readonly string profileText = profile.ToJsonString();
-    private readonly JsonObject requested = [];
+    private readonly Lock timing = new();
+    private JsonObject requested = [];
+    private DateTimeOffset? dueAt = DateTimeOffset.MinValue;
+    private DateTimeOffset? confirmAt;
+    private bool pushConfirms;
 
     public ThinQListedDevice Listed { get; private set; } = listed;
 
@@ -27,7 +31,16 @@ internal sealed class ThinQAppliance(ThinQListedDevice listed, JsonObject profil
 
     public DateTimeOffset NextEnergyRead { get; set; }
 
-    public DateTimeOffset? ReadAt { get; set; } = DateTimeOffset.MinValue;
+    public DateTimeOffset? ReadAt
+    {
+        get
+        {
+            lock (timing)
+            {
+                return confirmAt ?? dueAt;
+            }
+        }
+    }
 
     public DateTimeOffset LastRead { get; set; } = DateTimeOffset.MinValue;
 
@@ -37,31 +50,57 @@ internal sealed class ThinQAppliance(ThinQListedDevice listed, JsonObject profil
 
     public JsonNode? StateAsRequested => State is { } state && requested.Count > 0 ? ThinQJson.Merge(state, requested) : State;
 
-    public void ReadBefore(DateTimeOffset at) => ReadAt = ReadAt is { } known && known < at ? known : at;
+    public void ReadBefore(DateTimeOffset at)
+    {
+        lock (timing)
+        {
+            dueAt = dueAt is { } known && known < at ? known : at;
+        }
+    }
+
+    public void ConfirmAt(DateTimeOffset at, bool byPushToo)
+    {
+        lock (timing)
+        {
+            pushConfirms = byPushToo && (confirmAt is null || pushConfirms);
+            confirmAt = at;
+        }
+    }
+
+    public void FinishReading()
+    {
+        lock (timing)
+        {
+            dueAt = null;
+            confirmAt = null;
+        }
+    }
 
     public void TakeState(JsonNode state)
     {
         State = state;
         Offline = false;
-        requested.Clear();
+        requested = [];
     }
 
     public void TakeReport(JsonNode report)
     {
         State = ThinQJson.Merge(State!, report);
-        foreach (var name in (report as JsonObject)?.Select(entry => entry.Key) ?? [])
+        lock (timing)
         {
-            requested.Remove(name);
+            if (confirmAt is null)
+            {
+                requested = [];
+            }
+            else if (pushConfirms && ReportsRequested(report) && ThinQJson.Covers(State, requested))
+            {
+                requested = [];
+                confirmAt = null;
+            }
         }
     }
 
-    public void Remember(JsonObject settings)
-    {
-        foreach (var (name, value) in settings)
-        {
-            requested[name] = value?.DeepClone();
-        }
-    }
+    public void Remember(JsonObject settings) => requested = ThinQJson.Merge(requested, settings).AsObject();
 
     public void Inherit(ThinQAppliance known)
     {
@@ -79,6 +118,9 @@ internal sealed class ThinQAppliance(ThinQListedDevice listed, JsonObject profil
             Units = ThinQUnits.Build(current, profile, ReportsEnergy);
         }
     }
+
+    private bool ReportsRequested(JsonNode report) =>
+        requested.Any(entry => entry.Value is { } wanted && ThinQJson.Covers((report as JsonObject)?[entry.Key], wanted));
 
     public string Signature(ThinQUnit unit, JsonNode state) => $"{unit.FriendlyName}\n{ReportsEnergy}\n{unit.Domain(state)}\n{profileText}";
 }

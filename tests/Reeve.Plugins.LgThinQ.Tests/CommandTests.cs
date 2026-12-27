@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.LgThinQ.Simulator;
 
 namespace Reeve.Plugins.LgThinQ.Tests;
 
@@ -153,6 +154,108 @@ public sealed class CommandTests
         await rig.Signal.UntilAsync(() => rig.CallsTo("/state") > reads && rig.Sink.CanonicalStateChanges.Count >= published + 2, "the state read after the command");
         rig.Sink.CanonicalStateChanges.Select(change => change.State).OfType<FanDevice>().Should().OnlyContain(fan => fan.Percent == 20);
     }
+
+    private static readonly TimeSpan Confirmation = TimeSpan.FromMinutes(5);
+
+    [Fact]
+    public async Task A_reading_that_falls_due_during_another_one_follows_at_once()
+    {
+        await using var rig = new Rig("washer", "hood") { ConfirmationDelay = Confirmation };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        var hood = rig.Cloud.Appliances[1];
+        await rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Enum("appliance.command", "start"));
+        rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SendAsync(rig, hood, 100);
+        await rig.StepAsync(TimeSpan.Zero);
+        rig.Cloud.ErrorFor = call =>
+        {
+            if (call.Path == $"/devices/{rig.Appliance.Id}/state")
+            {
+                rig.Clock.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            return null;
+        };
+
+        rig.Clock.Advance(TimeSpan.FromMinutes(4.5));
+        rig.Plugin.Wake();
+
+        await rig.Signal.UntilAsync(
+            () => rig.Sink.CanonicalStateChanges.Any(change => change.State is FanDevice { Percent: 100 }), "the hood without another wake");
+    }
+
+    [Fact]
+    public async Task The_reading_follows_the_last_command_of_a_burst_and_undoes_nothing()
+    {
+        await using var rig = new Rig("hood") { ConfirmationDelay = Confirmation };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        rig.Appliance.IgnoresCommands = true;
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 40));
+        rig.Clock.Advance(TimeSpan.FromMinutes(4));
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+        var reads = rig.CallsTo("/state");
+
+        await rig.StepAsync(TimeSpan.FromMinutes(4));
+        rig.CallsTo("/state").Should().Be(reads);
+        await rig.SendAsync(DeviceType.Light, ":lamp", DeviceCommandValue.Toggle("light.isOn", false));
+        rig.Cloud.Controls()[^1].ToJsonString().Should().Be("""{"ventilation":{"fanSpeed":5},"lamp":{"lampBrightness":0}}""");
+
+        rig.Appliance.State["ventilation"]!["fanSpeed"] = 5;
+        await rig.PassAsync(TimeSpan.FromMinutes(6), () => rig.State<FanDevice>().Percent == 100, "the fan as the appliance has set it");
+    }
+
+    [Fact]
+    public async Task A_refresh_right_after_a_command_waits_until_the_appliance_has_settled()
+    {
+        await using var rig = new Rig("hood") { ConfirmationDelay = Confirmation };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        await rig.StepAsync(TimeSpan.FromMinutes(58));
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+        var reads = rig.CallsTo("/state");
+
+        await rig.StepAsync(TimeSpan.FromMinutes(3));
+        rig.CallsTo("/state").Should().Be(reads);
+        await rig.PassAsync(TimeSpan.FromMinutes(3), () => rig.State<FanDevice>().Percent == 100, "the reading after the command");
+        rig.CallsTo("/state").Should().Be(reads + 1);
+    }
+
+    [Fact]
+    public async Task A_pushed_report_of_the_commanded_value_saves_the_reading()
+    {
+        await using var rig = new Rig("hood") { ConfirmationDelay = Confirmation };
+        await rig.StartAsync();
+        var reads = rig.CallsTo("/state");
+
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+        await rig.UntilStateAsync<FanDevice>(state => state.Percent == 100, "the pushed speed");
+        await rig.StepAsync(TimeSpan.FromMinutes(6));
+
+        rig.CallsTo("/state").Should().Be(reads);
+    }
+
+    [Fact]
+    public async Task A_late_report_of_an_earlier_command_neither_saves_the_reading_nor_changes_what_the_next_command_sends()
+    {
+        await using var rig = new Rig("hood") { ConfirmationDelay = Confirmation };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        var reads = rig.CallsTo("/state");
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 40));
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+
+        await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"ventilation":{"fanSpeed":2}}""")!);
+        await rig.UntilStateAsync<FanDevice>(state => state.Percent == 40, "the late report");
+        await rig.SendAsync(DeviceType.Light, ":lamp", DeviceCommandValue.Toggle("light.isOn", false));
+
+        rig.Cloud.Controls()[^1]["ventilation"]!["fanSpeed"]!.ToJsonString().Should().Be("5");
+        await rig.PassAsync(TimeSpan.FromMinutes(6), () => rig.CallsTo("/state") == reads + 1, "the reading");
+    }
+
+    private static Task SendAsync(Rig rig, SimulatedAppliance hood, double percent) => rig.Plugin.SendDeviceCommandAsync(
+        $"lg-thinq:{hood.Id}", DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", percent)), CancellationToken.None);
 
     [Fact]
     public async Task A_refused_command_publishes_nothing_of_its_own()
