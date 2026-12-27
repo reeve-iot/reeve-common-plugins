@@ -570,4 +570,39 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         ownership.Released.Count.Should().Be(1);
         host.Sink.AvailabilityChanges.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_resync_publishes_every_device_again()
+    {
+        var host = Host();
+        var (plugin, _) = await ConnectedAsync(host);
+        host.Sink.Reset();
+
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+
+        host.Sink.CanonicalStateChanges.Select(change => change.DeviceSourceId).Should().BeEquivalentTo(LampId, MotionId);
+    }
+
+    [Fact]
+    public async Task A_command_before_the_connection_is_open_says_that_it_was_not_sent()
+    {
+        var plugin = Plugin(Host());
+        await plugin.StartAsync(CancellationToken.None);
+
+        var act = () => plugin.SendDeviceCommandAsync(LampId, DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true)), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*was not sent*");
+    }
+
+    [Fact]
+    public async Task The_factory_creates_a_plugin_that_starts_with_the_configuration_it_asks_for()
+    {
+        var factory = new HomeKitControllerPluginRegistration().GetPluginFactories().Single();
+        var required = factory.ConfigurationSchema.Where(field => field.Required).ToDictionary(field => field.Name, _ => "192.0.2.40");
+
+        await using var plugin = factory.Create(Instance, required, Host());
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
+        factory.RequestedPermissions.Should().Equal(PluginPermissions.Storage);
+    }
 }

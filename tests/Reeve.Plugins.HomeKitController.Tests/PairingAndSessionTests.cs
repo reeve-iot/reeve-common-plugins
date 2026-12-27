@@ -168,4 +168,130 @@ public sealed class PairingAndSessionTests
 
         await FluentActions.Awaiting(() => session.ReadAsync([First], Cancel)).Should().ThrowAsync<HapProtocolException>();
     }
+
+    [Fact]
+    public async Task The_attribute_database_is_read_with_the_limits_and_permissions_of_every_characteristic()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var reading = session.GetAccessoriesAsync(Cancel);
+        accessory.Reply("HTTP/1.1 200 OK",
+            """
+            {"accessories":[{"aid":1,"services":[{"iid":9,"type":"0000004A-0000-1000-8000-0026BB765291","primary":true,"characteristics":[
+            {"iid":10,"type":"33","format":"uint8","perms":["pr","pw","ev"],"value":1,"valid-values":[0,1]},
+            {"iid":11,"type":"35","format":"float","perms":["pr"],"value":20.5,"minValue":10,"maxValue":38,"minStep":0.5,"unit":"celsius"},
+            {"iid":12,"type":"23","format":"string","perms":["pr"],"value":"Hall"},
+            {"iid":13,"type":"25","format":"bool","perms":["pw"],"value":null}]}]}]}
+            """);
+
+        var service = (await reading).Single().Services.Single();
+        (service.Type, service.Primary).Should().Be((HapServiceType.Thermostat, true));
+        service.Characteristics.Should().BeEquivalentTo(new[]
+        {
+            new HapCharacteristic(1, 10, "33", "uint8", true, true, true, null, null, null, null, [0, 1], HapValue.Of(1d)),
+            new HapCharacteristic(1, 11, "35", "float", true, false, false, 10, 38, 0.5, "celsius", null, HapValue.Of(20.5)),
+            new HapCharacteristic(1, 12, "23", "string", true, false, false, null, null, null, null, null, HapValue.Of("Hall")),
+            new HapCharacteristic(1, 13, "25", "bool", false, true, false, null, null, null, null, null, HapValue.Null),
+        });
+    }
+
+    [Fact]
+    public async Task Subscribing_asks_for_events_in_batches()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+        var ids = Enumerable.Range(1, 65).Select(iid => new HapCharacteristicId(1, iid)).ToList();
+
+        var subscribing = session.SubscribeAsync(ids, Cancel);
+        var first = await accessory.Requests.ReadAsync(Cancel);
+        accessory.Reply("HTTP/1.1 204 No Content");
+        var second = await accessory.Requests.ReadAsync(Cancel);
+        accessory.Reply("HTTP/1.1 204 No Content");
+        await subscribing;
+
+        Encoding.UTF8.GetString(first.Body).Should().Contain("""{"aid":1,"iid":64,"ev":true}""").And.NotContain("\"iid\":65");
+        Encoding.UTF8.GetString(second.Body).Should().Be("""{"characteristics":[{"aid":1,"iid":65,"ev":true}]}""");
+    }
+
+    [Fact]
+    public async Task Unpairing_names_the_controller_to_remove_and_accepts_the_confirmation()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var removal = session.RemovePairingAsync("controller-1", Cancel);
+        var request = await accessory.Requests.ReadAsync(Cancel);
+        accessory.ReplyTlv(new Tlv8().Add(TlvType.State, 2));
+        await removal;
+
+        var sent = Tlv8.Decode(request.Body);
+        request.Target.Should().Be("/pairings");
+        (sent.GetByte(TlvType.State), sent.GetByte(TlvType.Method)).Should().Be(((byte)1, (byte)4));
+        Encoding.UTF8.GetString(sent.Get(TlvType.Identifier)!).Should().Be("controller-1");
+    }
+
+    [Theory]
+    [InlineData((int)HapPairingError.Backoff, "*wait before another*")]
+    [InlineData((int)HapPairingError.MaxPeers, "*cannot store another pairing*")]
+    [InlineData((int)HapPairingError.MaxTries, "*too many failed attempts*")]
+    [InlineData((int)HapPairingError.Unavailable, "*already paired with another controller*")]
+    [InlineData((int)HapPairingError.Busy, "*busy*")]
+    [InlineData(42, "*error 42*")]
+    public async Task A_pairing_request_the_accessory_refuses_ends_with_its_reason(int error, string message)
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var removal = session.RemovePairingAsync("controller-1", Cancel);
+        accessory.ReplyTlv(new Tlv8().Add(TlvType.State, 2).Add(TlvType.Error, (byte)error));
+
+        (await FluentActions.Awaiting(() => removal).Should().ThrowAsync<HapPairingException>()).WithMessage(message);
+    }
+
+    [Fact]
+    public async Task An_unexpected_http_status_fails_each_kind_of_request()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+        Func<Task>[] requests =
+        [
+            () => session.GetAccessoriesAsync(Cancel),
+            () => session.ReadAsync([First], Cancel),
+            () => session.WriteAsync([new HapWrite(First, HapValue.Of(1.5))], Cancel),
+        ];
+
+        foreach (var request in requests)
+        {
+            accessory.Reply("HTTP/1.1 500 Internal Server Error");
+            await request.Should().ThrowAsync<HapProtocolException>().WithMessage("*HTTP 500*");
+        }
+    }
+
+    [Fact]
+    public async Task An_event_that_cannot_be_read_ends_the_event_stream()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        accessory.Reply("EVENT/1.0 200 OK", "{}");
+
+        (await FluentActions.Awaiting(() => session.Events.Completion).Should().ThrowAsync<HapProtocolException>())
+            .WithMessage("*could not be read*");
+    }
+
+    [Fact]
+    public async Task Closing_the_session_fails_the_request_in_flight_and_the_one_waiting_behind_it()
+    {
+        await using var accessory = new ScriptedAccessory();
+        var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+        var inFlight = session.ReadAsync([First], Cancel);
+        await accessory.Requests.ReadAsync(Cancel);
+        var waiting = session.ReadAsync([Second], Cancel);
+
+        await session.DisposeAsync();
+
+        await FluentActions.Awaiting(() => inFlight).Should().ThrowAsync<HapProtocolException>();
+        await FluentActions.Awaiting(() => waiting).Should().ThrowAsync<HapProtocolException>();
+    }
 }

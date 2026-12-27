@@ -41,7 +41,7 @@ internal abstract class HomeKitDevice
     {
         SourceId = $"{accessory.SourcePrefix}:{accessory.Aid}:{suffix}";
         Name = name;
-        Id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes(SourceId)));
+        Id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(SourceId)).AsSpan(0, 16));
 
         if (accessory.Information is { } information)
         {

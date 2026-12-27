@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.Loader;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
@@ -483,7 +484,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private async Task PollLoopAsync(IHapSession current, CancellationToken cancellationToken)
     {
-        while (true)
+        while (!cancellationToken.IsCancellationRequested)
         {
             await Task.Delay(PollIntervalOverride ?? config!.PollInterval, cancellationToken).ConfigureAwait(false);
             await RefreshAsync(current, publishAll: false, cancellationToken).ConfigureAwait(false);
@@ -545,7 +546,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private static string Fingerprint(HomeKitDevice device) =>
         device.Name + "|" + string.Join(';', device.Watched.Select(characteristic =>
-            FormattableString.Invariant(
+            string.Create(CultureInfo.InvariantCulture,
                 $"{characteristic.Id}:{characteristic.Type}:{characteristic.Writable}:{characteristic.MinValue}:{characteristic.MaxValue}:{characteristic.MinStep}:{(characteristic.ValidValues is null ? "" : string.Join(',', characteristic.ValidValues))}")));
 
     private async Task ApplyAsync(

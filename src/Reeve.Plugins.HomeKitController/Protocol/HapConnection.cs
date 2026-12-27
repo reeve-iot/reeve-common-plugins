@@ -102,7 +102,7 @@ internal sealed class HapConnection : IAsyncDisposable
         }
 
         secure = new HapSecureChannel(writeKey, readKey);
-        reader = Task.Run(ReadLoopAsync);
+        reader = Task.Run(ReadLoopAsync, CancellationToken.None);
     }
 
     public async Task<HapMessage> SendAsync(string method, string target, string? contentType, byte[] body, CancellationToken cancellationToken)
@@ -248,5 +248,7 @@ internal sealed class HapConnection : IAsyncDisposable
         }
 
         events.Writer.TryComplete();
+        await requestGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        closing.Dispose();
     }
 }

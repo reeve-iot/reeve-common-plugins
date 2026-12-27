@@ -18,9 +18,6 @@ internal static class HapCrypto
     public static byte[] Seal(byte[] key, string nonceLabel, ReadOnlySpan<byte> plaintext) =>
         Seal(key, LabelNonce(nonceLabel), plaintext, default);
 
-    public static byte[] Open(byte[] key, string nonceLabel, ReadOnlySpan<byte> sealedData) =>
-        Open(key, LabelNonce(nonceLabel), sealedData, default);
-
     public static byte[] Seal(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> plaintext, ReadOnlySpan<byte> associatedData)
     {
         var output = new byte[plaintext.Length + TagSize];
@@ -28,6 +25,9 @@ internal static class HapCrypto
         cipher.Encrypt(nonce, plaintext, output.AsSpan(0, plaintext.Length), output.AsSpan(plaintext.Length), associatedData);
         return output;
     }
+
+    public static byte[] Open(byte[] key, string nonceLabel, ReadOnlySpan<byte> sealedData) =>
+        Open(key, LabelNonce(nonceLabel), sealedData, default);
 
     public static byte[] Open(byte[] key, ReadOnlySpan<byte> nonce, ReadOnlySpan<byte> sealedData, ReadOnlySpan<byte> associatedData)
     {

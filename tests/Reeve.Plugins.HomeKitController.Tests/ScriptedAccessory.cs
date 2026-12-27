@@ -72,6 +72,13 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
         outgoing.Writer.TryWrite(Encoding.ASCII.GetBytes(
             $"{head}\r\nContent-Length: {body.Length.ToString(CultureInfo.InvariantCulture)}\r\n\r\n{body}"));
 
+    public void ReplyTlv(Tlv8 message)
+    {
+        var body = message.Encode();
+        outgoing.Writer.TryWrite(HapCrypto.Concat(
+            Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length.ToString(CultureInfo.InvariantCulture)}\r\n\r\n"), body));
+    }
+
     public void Garble() => outgoing.Writer.TryWrite([]);
 
     public async ValueTask DisposeAsync()

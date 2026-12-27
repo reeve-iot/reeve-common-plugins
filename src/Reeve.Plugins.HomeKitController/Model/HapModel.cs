@@ -52,7 +52,7 @@ internal readonly record struct HapValue(HapValueKind Kind, double Number, strin
             case HapValueKind.Bool:
                 writer.WriteBooleanValue(Number != 0);
                 break;
-            case HapValueKind.Number when Number == Math.Floor(Number) && Math.Abs(Number) < 1e15:
+            case HapValueKind.Number when double.IsInteger(Number) && Math.Abs(Number) < 1e15:
                 writer.WriteNumberValue((long)Number);
                 break;
             case HapValueKind.Number:
