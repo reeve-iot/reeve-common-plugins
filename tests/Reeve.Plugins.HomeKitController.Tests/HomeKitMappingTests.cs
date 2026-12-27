@@ -271,11 +271,11 @@ public sealed class HomeKitMappingTests
 
         var descriptor = (DiscoveredAlarmControlPanelDevice)device.Describe(Hap.Values(accessory));
         var trigger = () => device.Translate(DeviceCommand.Single(DeviceType.AlarmControlPanel,
-            DeviceCommandValue.Enum("alarmControlPanel.state", AlarmControlPanelStateTokens.Triggered)));
+            DeviceCommandValue.Enum("alarmcontrolpanel.state", AlarmControlPanelStateTokens.Triggered)));
 
         State<AlarmControlPanelDevice>(accessory).State.Should().Be(AlarmControlPanelStateTokens.Triggered);
         descriptor.State.AllowedValues.Should().Equal(AlarmControlPanelStateTokens.ArmedAway, AlarmControlPanelStateTokens.Disarmed);
-        trigger.Should().Throw<NotSupportedException>();
+        trigger.Should().Throw<NotSupportedException>().WithMessage("*cannot be set to*");
     }
 
     [Theory]

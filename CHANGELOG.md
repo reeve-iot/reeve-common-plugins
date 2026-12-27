@@ -49,6 +49,15 @@ Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so upd
 
 - The raw commands can be sent: they are writable vendor properties, such as `{"properties":{"sendKey":"home"}}`.
 
+## homekit-controller 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- HomeKit Device: an alarm panel can be armed and disarmed. Every such command was refused as a capability the alarm
+  does not support.
+
 ## 1.7.0 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
