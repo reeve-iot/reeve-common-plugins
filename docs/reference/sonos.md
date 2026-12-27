@@ -58,9 +58,12 @@ The host's HTTP client follows redirects, and a plugin cannot turn that off. A r
 host is discarded, but that host has already received the request by then. The backend checks every hop against its
 address rules and the granted hosts, which are `*` here.
 
-A HTTP 500 that carries a UPnP error code is a refusal by the speaker. Codes 701, 711 and 712, which a speaker
-returns when the transport cannot make the transition, are ignored for transport commands and seeks and fail every
-other action.
+A HTTP 500 that carries a UPnP error code is a refusal by the speaker, and fails the command. The one exception is
+code 701, 711 or 712, which a speaker returns when the transport cannot make the transition, on `Play`, `Pause` or
+`Stop` of a transport command: the plugin then reads `GetTransportInfo`, and the command succeeds when the speaker is
+already there (`PLAYING` or `TRANSITIONING`; `PAUSED_PLAYBACK` or `STOPPED`; and `STOPPED` respectively). A seek,
+`Next` or `Previous` refused with these codes fails and names what was refused. A refusal of a later step of a command
+also says after how many of its steps the command stopped.
 
 ## State mapping
 
@@ -124,5 +127,4 @@ python3 sonos_simulator.py household.json --loopback-base 127.0.0.11 --events
 ```
 
 `--loopback-base` puts the speakers on consecutive loopback addresses, each on port 1400, which clients that
-assume that port need. No real speaker was available when the plugin was written; it has been run against this
-simulator only.
+assume that port need.

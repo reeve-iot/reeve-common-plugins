@@ -134,15 +134,3 @@ which is safe because only the lease holder reads, and no reported keys.
 | No confirmation, or the connection fails after a message went out | `TimeoutException`: it may have been carried out |
 | The device accepts a command but does not show it | `TimeoutException` |
 | Device off while a replica starts or takes over | Marked offline when it was served before, which the `storage` permission makes known |
-
-## Simulator
-
-`tests/Reeve.Plugins.TpLink.Simulator` plays the device side of all four protocols and shares no code with the plugin. The
-tests run the plugin against it on loopback addresses. Run on its own, it serves devices to other clients at the standard
-ports:
-
-```bash
-dotnet run --project tests/Reeve.Plugins.TpLink.Simulator -c Release -- hs300@127.0.0.11 p110@127.0.0.12
-```
-
-Without arguments it lists the kinds. Port 80 needs the right to bind a low port.

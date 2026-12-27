@@ -3,6 +3,7 @@
     <Project Path="src/Reeve.Plugins.AppleTv/Reeve.Plugins.AppleTv.csproj" />
     <Project Path="src/Reeve.Plugins.BambuLab/Reeve.Plugins.BambuLab.csproj" />
     <Project Path="src/Reeve.Plugins.Broadlink/Reeve.Plugins.Broadlink.csproj" />
+    <Project Path="src/Reeve.Plugins.TpLink/Reeve.Plugins.TpLink.csproj" />
     <Project Path="src/Reeve.Plugins.Cast/Reeve.Plugins.Cast.csproj" />
     <Project Path="src/Reeve.Plugins.CSharpScript/Reeve.Plugins.CSharpScript.csproj" />
     <Project Path="src/Reeve.Plugins.DLNA/Reeve.Plugins.DLNA.csproj" />
@@ -24,7 +25,6 @@
     <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
     <Project Path="src/Reeve.Plugins.SamsungTv/Reeve.Plugins.SamsungTv.csproj" />
     <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
-    <Project Path="src/Reeve.Plugins.TpLink/Reeve.Plugins.TpLink.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
@@ -32,6 +32,8 @@
     <Project Path="tests/Reeve.Plugins.BambuLab.Tests/Reeve.Plugins.BambuLab.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Broadlink.Simulator/Reeve.Plugins.Broadlink.Simulator.csproj" />
     <Project Path="tests/Reeve.Plugins.Broadlink.Tests/Reeve.Plugins.Broadlink.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.TpLink.Simulator/Reeve.Plugins.TpLink.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.TpLink.Tests/Reeve.Plugins.TpLink.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Cast.Tests/Reeve.Plugins.Cast.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.CSharpScript.Tests/Reeve.Plugins.CSharpScript.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.DLNA.Tests/Reeve.Plugins.DLNA.Tests.csproj" />
@@ -62,7 +64,9 @@
     <Project Path="tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/Reeve.Plugins.SamsungTv.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
-    <Project Path="tests/Reeve.Plugins.TpLink.Tests/Reeve.Plugins.TpLink.Tests.csproj" />
-    <Project Path="tests/Reeve.Plugins.TpLink.Simulator/Reeve.Plugins.TpLink.Simulator.csproj" />
+    <Project Path="tests/Reeve.TestSelection.Tests/Reeve.TestSelection.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/test-selection/Reeve.TestSelection.csproj" />
   </Folder>
 </Solution>

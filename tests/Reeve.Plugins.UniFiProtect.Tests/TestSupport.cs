@@ -11,6 +11,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAuthoring.TestKit;
+using Reeve.Plugins.UniFiProtect.Protocol;
 using Reeve.Plugins.UniFiProtect.Simulator;
 
 namespace Reeve.Plugins.UniFiProtect.Tests;
@@ -91,7 +92,18 @@ internal sealed class RoutedPinningEgress(Uri console, bool inProcess) : IHttpEg
             Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData())), StringComparer.OrdinalIgnoreCase);
 }
 
-internal sealed class InterceptedHost(FakePluginHostServices inner, Action onUnavailable)
+internal sealed class FailingEgress(HttpRequestError error) : IHttpEgress
+{
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new(new FailingHandler(error));
+
+    private sealed class FailingHandler(HttpRequestError error) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromException<HttpResponseMessage>(new HttpRequestException(error, "raw network text"));
+    }
+}
+
+internal sealed class InterceptedHost(FakePluginHostServices inner, Action onUnavailable, Action? onDiscovered = null)
     : IPluginHostServices, IDeviceEventSink
 {
     public IPluginAuditSink AuditSink => inner.AuditSink;
@@ -107,7 +119,10 @@ internal sealed class InterceptedHost(FakePluginHostServices inner, Action onUna
         where T : class => inner.TryGet<T>();
 
     public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken)
-        => inner.DeviceEvents.DeviceDiscoveredAsync(device, cancellationToken);
+    {
+        onDiscovered?.Invoke();
+        return inner.DeviceEvents.DeviceDiscoveredAsync(device, cancellationToken);
+    }
 
     public Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken)
         => inner.DeviceEvents.DeviceRemovedAsync(deviceSourceId, cancellationToken);
@@ -155,11 +170,24 @@ internal sealed class RecordingLogger : ILogger
 
 internal sealed class DirectPlugin : IAsyncDisposable
 {
-    private DirectPlugin(ProtectSimulator simulator, FakePluginHostServices host, Action? onUnavailable)
+    private DirectPlugin(
+        ProtectSimulator simulator, FakePluginHostServices host, Action? onUnavailable, TimeSpan? keepAlive, string? pin,
+        Action? onDiscovered)
     {
         (Simulator, Host) = (simulator, host);
-        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(simulator),
-            onUnavailable is null ? host : new InterceptedHost(host, onUnavailable), Clock);
+        var configuration = World.Configuration(simulator, pin: pin);
+        if (pin is "")
+        {
+            configuration.Remove(ProtectConfiguration.PinnedCertKey);
+        }
+
+        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), configuration,
+            onUnavailable is null && onDiscovered is null
+                ? host
+                : new InterceptedHost(host, onUnavailable ?? (() => { }), onDiscovered), Clock)
+        {
+            StreamKeepAlive = keepAlive ?? ProtectSocket.KeepAlive,
+        };
     }
 
     public ProtectSimulator Simulator { get; }
@@ -172,7 +200,8 @@ internal sealed class DirectPlugin : IAsyncDisposable
 
     public static async Task<DirectPlugin> StartAsync(
         IPluginConnectionOwnership? ownership = null, Action<ProtectSimulator>? prepare = null, ILogger? logger = null,
-        Action? onUnavailable = null)
+        Action? onUnavailable = null, TimeSpan? keepAlive = null, string? pin = null,
+        Action? onDiscovered = null)
     {
         var simulator = await ProtectSimulator.StartAsync();
         prepare?.Invoke(simulator);
@@ -182,7 +211,7 @@ internal sealed class DirectPlugin : IAsyncDisposable
             host.With(ownership);
         }
 
-        var direct = new DirectPlugin(simulator, host, onUnavailable);
+        var direct = new DirectPlugin(simulator, host, onUnavailable, keepAlive, pin, onDiscovered);
         await direct.Plugin.StartAsync(CancellationToken.None);
         return direct;
     }

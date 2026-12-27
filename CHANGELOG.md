@@ -9,11 +9,55 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
-### Added
+### Fixed
 
-- TP-Link Kasa and Tapo (`tplink`): a new plugin that finds TP-Link Kasa and Tapo plugs, power strips, wall switches,
-  dimmers, bulbs and light strips on the local network and controls them directly, with energy metering, without the
-  TP-Link cloud. Tapo and newer Kasa devices need the TP-Link account and Third-Party Compatibility turned on in the app.
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+
+## sonos 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A seek, `next` or `previous` that the speaker refuses fails with the reason instead of being reported as done.
+- A refused `play`, `pause` or `stop` counts as done only when the speaker is already in that state.
+- A refusal after earlier steps of a command says how far the command got.
+
+## denonavr 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A sound mode that the receiver ignores fails and names the mode instead of being reported as set. Some modes cannot be
+  checked; the README lists them.
+
+## unifi-protect 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A console certificate that does not match the pinned SHA-256, or is not trusted, is named in plain words.
+- A lost connection to the console is named instead of showing an internal error text.
+
+## samsungtv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw command `sendKey` can be sent: it is a writable vendor property, such as
+  `{"properties":{"sendKey":"KEY_HOME"}}`.
+
+## apple-tv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw commands can be sent: they are writable vendor properties, such as `{"properties":{"sendKey":"home"}}`.
+  `setShuffle` takes `on` and `off`.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

@@ -24,7 +24,7 @@ public abstract class SamsungTvPowerScenarios(ISimulatedTv tv)
 
     private async Task<IReadOnlyList<string>> KeysAfterMarkerAsync(SamsungTvPlugin plugin, int expected)
     {
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
         return await tv.KeysAsync(expected);
     }
 
