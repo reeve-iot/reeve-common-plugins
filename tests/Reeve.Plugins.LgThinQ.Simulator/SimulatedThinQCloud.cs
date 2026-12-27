@@ -13,6 +13,8 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
     public const string ApiKey = "simulated-api-key";
     public const string Country = "PL";
 
+    private const string Devices = "devices";
+
     private readonly Lock gate = new();
     private readonly List<SimulatedCall> calls = [];
     private readonly HashSet<string> registeredClients = [];
@@ -33,19 +35,16 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
     public bool PublishesReports { get; set; } = true;
 
-    public IReadOnlyList<SimulatedCall> Calls
+    public IReadOnlyList<SimulatedCall> Calls()
     {
-        get
+        lock (gate)
         {
-            lock (gate)
-            {
-                return [.. calls];
-            }
+            return [.. calls];
         }
     }
 
-    public IReadOnlyList<JsonNode> Controls =>
-        [.. Calls.Where(call => call.Path.EndsWith("/control", StringComparison.Ordinal)).Select(call => JsonNode.Parse(call.Body!)!)];
+    public IReadOnlyList<JsonNode> Controls() =>
+        [.. Calls().Where(call => call.Path.EndsWith("/control", StringComparison.Ordinal)).Select(call => JsonNode.Parse(call.Body!)!)];
 
     public Task ReportAsync(SimulatedAppliance appliance, JsonNode report) => Push.PublishAsync(new JsonObject
     {
@@ -122,15 +121,15 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
         var segments = uri.AbsolutePath.Trim('/').Split('/').Select(Uri.UnescapeDataString).ToArray();
         return (call.Method, segments) switch
         {
-            ("GET", ["devices"]) => Ok(new JsonArray([.. Appliances.Select(appliance => appliance.Listing)])),
+            ("GET", [Devices]) => Ok(new JsonArray([.. Appliances.Select(appliance => appliance.Listing)])),
             ("GET", ["route"]) => Ok(new JsonObject { ["apiServer"] = "https://api-eic.lgthinq.com", ["mqttServer"] = Push.Address }),
             ("POST", ["client"]) => Register(call),
             ("POST", ["client", "certificate"]) => Certificate(call),
-            ("GET", ["devices", "energy", var id, "profile"]) => For(id, appliance => Ok(appliance.EnergyProfile.DeepClone())),
-            ("GET", ["devices", "energy", var id, "usage"]) => For(id, appliance => Usage(appliance, uri)),
-            ("GET", ["devices", var id, "profile"]) => For(id, appliance => Ok(appliance.Profile.DeepClone())),
-            ("GET", ["devices", var id, "state"]) => For(id, appliance => appliance.Connected ? Ok(appliance.State.DeepClone()) : Error("1222")),
-            ("POST", ["devices", var id, "control"]) => await ControlAsync(id, call),
+            ("GET", [Devices, "energy", var id, "profile"]) => For(id, appliance => Ok(appliance.EnergyProfile.DeepClone())),
+            ("GET", [Devices, "energy", var id, "usage"]) => For(id, appliance => Usage(appliance, uri)),
+            ("GET", [Devices, var id, "profile"]) => For(id, appliance => Ok(appliance.Profile.DeepClone())),
+            ("GET", [Devices, var id, "state"]) => For(id, appliance => appliance.Connected ? Ok(appliance.State.DeepClone()) : Error("1222")),
+            ("POST", [Devices, var id, "control"]) => await ControlAsync(id, call),
             ("POST", ["push", var id, "subscribe"]) => PushSubscriptions.Add(id) ? Ok(new JsonObject()) : Error("1207"),
             ("POST", ["event", var id, "subscribe"]) => SubscribeEvents(id, call),
             _ => Error("1000"),
@@ -217,7 +216,7 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
         (HttpStatusCode.OK, new JsonObject { ["messageId"] = "simulated", ["timestamp"] = "2024-10-10T00:00:00", ["response"] = response });
 
     private static (HttpStatusCode, JsonNode) Error(string code) => code == "unreadable"
-        ? (HttpStatusCode.BadGateway, JsonValue.Create("bad gateway")!)
+        ? (HttpStatusCode.BadGateway, JsonValue.Create("bad gateway"))
         : code == "forbidden" ? (HttpStatusCode.Forbidden, new JsonObject { ["message"] = "Forbidden" })
         : (HttpStatusCode.BadRequest, new JsonObject { ["error"] = new JsonObject { ["code"] = code, ["message"] = $"Simulated error {code}" } });
 }

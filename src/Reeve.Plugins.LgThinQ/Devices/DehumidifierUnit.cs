@@ -7,10 +7,12 @@ namespace Reeve.Plugins.LgThinQ.Devices;
 internal sealed class DehumidifierUnit(ThinQUnitName name, JsonNode? profile)
     : ThinQUnit(name, ThinQExtra.Offered(profile, new ThinQExtra("airFlow", "windStrengthLevel", "Wind strength")))
 {
+    private const string Humidity = "humidity";
+
     private readonly ThinQProperty? power = ThinQProfile.Find(profile, "operation", "dehumidifierOperationMode");
     private readonly ThinQProperty? jobMode = ThinQProfile.Find(profile, "dehumidifierJobMode", "currentJobMode");
-    private readonly ThinQProperty? current = ThinQProfile.Find(profile, "humidity", "currentHumidity");
-    private readonly ThinQProperty? target = ThinQProfile.Find(profile, "humidity", "targetHumidity");
+    private readonly ThinQProperty? current = ThinQProfile.Find(profile, Humidity, "currentHumidity");
+    private readonly ThinQProperty? target = ThinQProfile.Find(profile, Humidity, "targetHumidity");
 
     public override TypedDiscoveredDevice Describe(JsonNode state)
     {
@@ -29,8 +31,8 @@ internal sealed class DehumidifierUnit(ThinQUnitName name, JsonNode? profile)
     public override CanonicalDevice? Read(JsonNode state, ThinQEnergy? energy, DateTimeOffset now) =>
         IsOn(state.Member("operation", "dehumidifierOperationMode").Text()) is not { } on ? null : new HumidifierDevice(Id, SourceId, FriendlyName, true, now,
             IsOn: on,
-            CurrentHumidity: state.Member("humidity", "currentHumidity").Number(),
-            TargetHumidity: state.Member("humidity", "targetHumidity").Number() is { } percent ? (int)Math.Round(percent) : null,
+            CurrentHumidity: state.Member(Humidity, "currentHumidity").Number(),
+            TargetHumidity: state.Member(Humidity, "targetHumidity").Number() is { } percent ? (int)Math.Round(percent) : null,
             Mode: OpenModes.Read(jobMode, state),
             DeviceClass: HumidifierDeviceClassTokens.Dehumidifier,
             UnmappedProperties: ReadExtras(state, energy));

@@ -196,8 +196,8 @@ public sealed class HomeAssistantComparisonTests
         await rig.SendAsync(Enum.Parse<DeviceType>(type), suffix, JsonSerializer.Deserialize<DeviceCommandValue>(value)!);
 
         var expected = Library[fixture]!["commands"]![index]!["sent"]!.AsArray().Single();
-        JsonNode.DeepEquals(rig.Cloud.Controls.Single(), expected).Should().BeTrue(
-            "the library sent {0} and the plugin {1}", expected!.ToJsonString(), rig.Cloud.Controls.Single().ToJsonString());
+        JsonNode.DeepEquals(rig.Cloud.Controls().Single(), expected).Should().BeTrue(
+            "the library sent {0} and the plugin {1}", expected!.ToJsonString(), rig.Cloud.Controls().Single().ToJsonString());
     }
 
     internal static string? Property(CanonicalDevice device, string key) =>

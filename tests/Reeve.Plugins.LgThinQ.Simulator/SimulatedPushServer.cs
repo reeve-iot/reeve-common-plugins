@@ -26,7 +26,7 @@ public sealed class SimulatedPushServer : IAsyncDisposable
     public SimulatedPushServer()
     {
         listener.Start();
-        accepting = Task.Run(AcceptAsync);
+        accepting = Task.Run(AcceptAsync, CancellationToken.None);
     }
 
     public event Action? Changed;
@@ -139,7 +139,7 @@ public sealed class SimulatedPushServer : IAsyncDisposable
             try
             {
                 var client = await listener.AcceptTcpClientAsync(stopping.Token);
-                _ = Task.Run(() => ServeAsync(client));
+                _ = Task.Run(() => ServeAsync(client), CancellationToken.None);
             }
             catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
             {
@@ -188,14 +188,14 @@ public sealed class SimulatedPushServer : IAsyncDisposable
                 await WelcomeAsync(client, stream, body);
                 break;
             case 8:
-                await stream.WriteAsync(new byte[] { 0x90, 3, body[0], body[1], ReadText(body, 2) == Topic ? (byte)1 : (byte)0x80 });
+                await stream.WriteAsync(new byte[] { 0x90, 3, body[0], body[1], ReadText(body, 2) == Topic ? (byte)1 : (byte)0x80 }, stopping.Token);
                 await StartAsync(stream);
                 break;
             case 4:
                 Acknowledged++;
                 break;
             case 12:
-                await stream.WriteAsync(new byte[] { 0xD0, 0 });
+                await stream.WriteAsync(new byte[] { 0xD0, 0 }, stopping.Token);
                 break;
             case 14:
                 throw new EndOfStreamException();
@@ -219,7 +219,7 @@ public sealed class SimulatedPushServer : IAsyncDisposable
             Connections++;
         }
 
-        await stream.WriteAsync(new byte[] { 0x20, 2, resumed ? (byte)1 : (byte)0, RefuseConnections ? (byte)5 : (byte)0 });
+        await stream.WriteAsync(new byte[] { 0x20, 2, resumed ? (byte)1 : (byte)0, RefuseConnections ? (byte)5 : (byte)0 }, stopping.Token);
     }
 
     private async Task StartAsync(SslStream stream)
@@ -240,26 +240,25 @@ public sealed class SimulatedPushServer : IAsyncDisposable
 
     private async Task DeliverAsync(SslStream stream, string payload)
     {
-        using var packet = new MemoryStream();
         var topic = Encoding.UTF8.GetBytes(Topic);
-        packet.Write([(byte)(topic.Length >> 8), (byte)topic.Length]);
-        packet.Write(topic);
         var number = ++nextPacket;
-        packet.Write([(byte)(number >> 8), (byte)number]);
-        packet.Write(Encoding.UTF8.GetBytes(payload));
+        byte[] packet =
+        [
+            (byte)(topic.Length >> 8), (byte)topic.Length, .. topic,
+            (byte)(number >> 8), (byte)number, .. Encoding.UTF8.GetBytes(payload),
+        ];
 
-        using var frame = new MemoryStream();
-        frame.WriteByte(0x32);
-        var length = (int)packet.Length;
+        var frame = new List<byte> { 0x32 };
+        var length = packet.Length;
         do
         {
             var digit = length % 128;
             length /= 128;
-            frame.WriteByte((byte)(length > 0 ? digit | 0x80 : digit));
+            frame.Add((byte)(length > 0 ? digit | 0x80 : digit));
         }
         while (length > 0);
-        packet.WriteTo(frame);
-        await stream.WriteAsync(frame.ToArray());
+        frame.AddRange(packet);
+        await stream.WriteAsync(frame.ToArray(), stopping.Token);
     }
 
     private async Task<(int Kind, byte[] Body)?> ReadPacketAsync(SslStream stream)

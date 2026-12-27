@@ -123,7 +123,7 @@ internal sealed class Rig : IAsyncDisposable
 
     public Task SendAsync(DeviceType type, params DeviceCommandValue[] values) => SendAsync(type, string.Empty, values);
 
-    public int CallsTo(string path) => Cloud.Calls.Count(call => call.Path.Contains(path, StringComparison.Ordinal));
+    public int CallsTo(string path) => Cloud.Calls().Count(call => call.Path.Contains(path, StringComparison.Ordinal));
 
     public async ValueTask DisposeAsync()
     {

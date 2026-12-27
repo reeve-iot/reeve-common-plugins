@@ -17,7 +17,7 @@ public sealed class CommandTests
         await rig.SendAsync(DeviceType.Climate,
             DeviceCommandValue.Number("climate.targetTemperature", 22), DeviceCommandValue.Enum("climate.mode", "cool"));
 
-        rig.Cloud.Controls.Select(control => control.ToJsonString()).Should().Equal(
+        rig.Cloud.Controls().Select(control => control.ToJsonString()).Should().Equal(
             """{"operation":{"airConOperationMode":"POWER_ON"}}""",
             """{"airConJobMode":{"currentJobMode":"COOL"}}""",
             """{"temperatureInUnits":{"coolTargetTemperature":22,"unit":"C"}}""");
@@ -47,7 +47,7 @@ public sealed class CommandTests
         var tooWarm = () => rig.SendAsync(DeviceType.Climate, DeviceCommandValue.Number("climate.targetTemperature", 31));
 
         await tooWarm.Should().ThrowAsync<NotSupportedException>().WithMessage("*from 18 to 30 °C*not sent*");
-        rig.Cloud.Controls.Single()["temperatureInUnits"]!["coolTargetTemperature"]!.ToJsonString().Should().Be("21");
+        rig.Cloud.Controls().Single()["temperatureInUnits"]!["coolTargetTemperature"]!.ToJsonString().Should().Be("21");
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class CommandTests
         var warmer = () => rig.SendAsync(DeviceType.Climate, DeviceCommandValue.Number("climate.targetTemperature", 22));
 
         await warmer.Should().ThrowAsync<NotSupportedException>().WithMessage("*present mode*");
-        rig.Cloud.Controls.Should().ContainSingle();
+        rig.Cloud.Controls().Should().ContainSingle();
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public sealed class CommandTests
             DeviceCommandValue.Enum("climate.mode", "dry"), DeviceCommandValue.Enum("climate.fanMode", "turbo"));
 
         await command.Should().ThrowAsync<NotSupportedException>();
-        rig.Cloud.Controls.Should().BeEmpty();
+        rig.Cloud.Controls().Should().BeEmpty();
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class CommandTests
         await rig.SendAsync(DeviceType.Climate,
             DeviceCommandValue.Enum("climate.mode", "heat"), DeviceCommandValue.Number("climate.targetTemperature", 16));
 
-        rig.Cloud.Controls[^1]["temperatureInUnits"]!["heatTargetTemperature"]!.ToJsonString().Should().Be("16");
+        rig.Cloud.Controls()[^1]["temperatureInUnits"]!["heatTargetTemperature"]!.ToJsonString().Should().Be("16");
         rig.Described<DiscoveredClimateDevice>().TargetTemperature!.Should().BeEquivalentTo(new { MinValue = 16, MaxValue = 28 });
     }
 }

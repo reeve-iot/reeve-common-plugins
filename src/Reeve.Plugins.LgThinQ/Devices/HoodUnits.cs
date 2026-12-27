@@ -32,7 +32,7 @@ internal sealed class HoodControls(JsonNode? profile)
     public static double PercentStep(ThinQRange range)
     {
         var step = range.Step * 100 / (range.Max - range.Min);
-        return step == Math.Truncate(step) ? step : 1;
+        return double.IsInteger(step) ? step : 1;
     }
 
     public JsonObject? Payload(ThinQProperty changed, double level, JsonNode state)

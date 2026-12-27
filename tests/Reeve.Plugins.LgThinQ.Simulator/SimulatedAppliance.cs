@@ -6,6 +6,12 @@ namespace Reeve.Plugins.LgThinQ.Simulator;
 
 public sealed class SimulatedAppliance
 {
+    private const string Info = "deviceInfo";
+    private const string Temperatures = "temperatureInUnits";
+    private const string Operation = "operation";
+    private const string Off = "POWER_OFF";
+    private const string RunState = "runState";
+
     private readonly JsonObject listing;
 
     public SimulatedAppliance(string folder)
@@ -28,14 +34,14 @@ public sealed class SimulatedAppliance
 
     public string Type
     {
-        get => (string)listing["deviceInfo"]!["deviceType"]!;
-        set => listing["deviceInfo"]!["deviceType"] = value;
+        get => (string)listing[Info]!["deviceType"]!;
+        set => listing[Info]!["deviceType"] = value;
     }
 
     public string Alias
     {
-        get => (string)listing["deviceInfo"]!["alias"]!;
-        set => listing["deviceInfo"]!["alias"] = value;
+        get => (string)listing[Info]!["alias"]!;
+        set => listing[Info]!["alias"] = value;
     }
 
     public JsonNode Profile { get; set; }
@@ -88,7 +94,7 @@ public sealed class SimulatedAppliance
 
     private string? Refusal(JsonNode profile, string resource, JsonObject settings)
     {
-        var described = resource == "temperatureInUnits"
+        var described = resource == Temperatures
             ? profile[resource]?.AsArray().FirstOrDefault(entry => (string?)entry!["unit"] == (string?)settings["unit"])
             : profile[resource];
         foreach (var (name, value) in settings.Where(entry => entry.Key != "unit"))
@@ -100,23 +106,23 @@ public sealed class SimulatedAppliance
             }
         }
 
-        return resource == "operation" ? PowerRefusal(settings) : IsSwitchedOff() ? "2304" : null;
+        return resource == Operation ? PowerRefusal(settings) : IsSwitchedOff() ? "2304" : null;
     }
 
     private string? PowerRefusal(JsonObject settings)
     {
         var (name, value) = settings.Single();
-        var now = (string?)State["operation"]?[name];
+        var now = (string?)State[Operation]?[name];
         return (now, (string?)value) switch
         {
             ("POWER_ON", "POWER_ON") => "2302",
-            ("POWER_OFF", "POWER_OFF") => "2304",
+            (Off, Off) => "2304",
             _ => null,
         };
     }
 
     private bool IsSwitchedOff() =>
-        State is JsonObject whole && whole["operation"] is JsonObject operation && operation.Any(entry => (string?)entry.Value == "POWER_OFF");
+        State is JsonObject whole && whole[Operation] is JsonObject operation && operation.Any(entry => (string?)entry.Value == Off);
 
     private static bool Accepts(JsonNode? allowed, JsonNode value) => allowed switch
     {
@@ -145,14 +151,14 @@ public sealed class SimulatedAppliance
         {
             report[resource] = resource switch
             {
-                "temperatureInUnits" => HeatTo(settings!.AsObject()),
-                "operation" when State["runState"] is not null => null,
+                Temperatures => HeatTo(settings!.AsObject()),
+                Operation when State[RunState] is not null => null,
                 _ => Store(resource, settings!.AsObject()),
             };
             if (report[resource] is null)
             {
                 report.Remove(resource);
-                report["runState"] = Run((string)settings!.AsObject().Single().Value!);
+                report[RunState] = Run((string)settings!.AsObject().Single().Value!);
             }
         }
 
@@ -171,24 +177,24 @@ public sealed class SimulatedAppliance
 
     private JsonObject Run(string operation)
     {
-        State["runState"]!["currentState"] = operation switch
+        State[RunState]!["currentState"] = operation switch
         {
             "START" => "RUNNING",
             "STOP" => "PAUSE",
             "POWER_ON" => "INITIAL",
-            _ => "POWER_OFF",
+            _ => Off,
         };
-        return State["runState"]!.DeepClone().AsObject();
+        return State[RunState]!.DeepClone().AsObject();
     }
 
     private JsonArray HeatTo(JsonObject settings)
     {
         var celsius = settings.Single(entry => entry.Key != "unit").Value!.GetValue<double>();
-        foreach (var entry in State["temperatureInUnits"]!.AsArray())
+        foreach (var entry in State[Temperatures]!.AsArray())
         {
             entry!["targetTemperature"] = (string)entry["unit"]! == "C" ? celsius : Math.Round((celsius * 9 / 5) + 32);
         }
 
-        return State["temperatureInUnits"]!.DeepClone().AsArray();
+        return State[Temperatures]!.DeepClone().AsArray();
     }
 }

@@ -30,7 +30,7 @@ public sealed class ConfigurationTests
             health.Message.Should().NotContain(value);
         }
 
-        rig.Cloud.Calls.Should().BeEmpty();
+        rig.Cloud.Calls().Should().BeEmpty();
     }
 
     [Theory]

@@ -13,7 +13,7 @@ public sealed class ConnectionTests
     public async Task A_pushed_report_changes_only_what_it_names()
     {
         await using var rig = await Rig.StartedAsync("air_conditioner");
-        var calls = rig.Cloud.Calls.Count;
+        var calls = rig.Cloud.Calls().Count;
 
         await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse(
             """{"temperatureInUnits":[{"unit":"C","currentTemperature":23}],"airQualitySensor":{"PM2":31}}""")!);
@@ -21,7 +21,7 @@ public sealed class ConnectionTests
         await rig.UntilStateAsync<ClimateDevice>(state => state.CurrentTemperature == 23, "the new temperature");
         rig.State<ClimateDevice>().Should().BeEquivalentTo(new { TargetTemperature = 19.0, Mode = "cool", CurrentHumidity = 40.0 });
         await rig.UntilStateAsync<SensorDevice>(state => state is { Pm25: 31, Pm10: 7 }, "the new reading", ":air");
-        rig.Cloud.Calls.Should().HaveCount(calls);
+        rig.Cloud.Calls().Should().HaveCount(calls);
     }
 
     [Fact]
@@ -77,8 +77,8 @@ public sealed class ConnectionTests
         await rig.RestartAsync();
         await rig.StartAsync();
 
-        rig.Cloud.Calls.Select(call => call.ClientId).Distinct().Should().ContainSingle();
-        rig.Cloud.Push.ConnectedClient.Should().Be(rig.Cloud.Calls[0].ClientId);
+        rig.Cloud.Calls().Select(call => call.ClientId).Distinct().Should().ContainSingle();
+        rig.Cloud.Push.ConnectedClient.Should().Be(rig.Cloud.Calls()[0].ClientId);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class ConnectionTests
         await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Unhealthy, "the refusal");
 
         rig.Health.Message.Should().Contain("cannot be decrypted");
-        rig.Cloud.Calls.Should().BeEmpty();
+        rig.Cloud.Calls().Should().BeEmpty();
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class ConnectionTests
         rig.Cloud.ErrorFor = _ => "1103";
         await rig.PassAsync(OneRefresh, () => rig.Health.Status == PluginHealthStatus.Unhealthy, "the refused token");
 
-        var secrets = new[] { SimulatedThinQCloud.AccessToken, SimulatedThinQCloud.ApiKey, rig.Cloud.Calls[0].ClientId, "PRIVATE KEY" };
+        var secrets = new[] { SimulatedThinQCloud.AccessToken, SimulatedThinQCloud.ApiKey, rig.Cloud.Calls()[0].ClientId, "PRIVATE KEY" };
         var written = rig.Host.Log.Lines.Concat(rig.Settings.Values.Values.Select(value => $"{value}")).Append(rig.Health.Message!);
         written.Should().NotContain(line => secrets.Any(secret => line.Contains(secret, StringComparison.Ordinal)));
     }
@@ -131,12 +131,12 @@ public sealed class ConnectionTests
         rig.Cloud.ErrorFor = _ => "1306";
         await rig.PassAsync(OneRefresh, () => rig.Health.Status == PluginHealthStatus.Degraded, "the call limit");
         rig.Health.Message.Should().Contain("number of API calls").And.Contain("60 min");
-        var calls = rig.Cloud.Calls.Count;
+        var calls = rig.Cloud.Calls().Count;
         rig.Cloud.ErrorFor = _ => null;
 
         await rig.StepAsync(TimeSpan.FromMinutes(50));
         await rig.StepAsync(TimeSpan.Zero);
-        rig.Cloud.Calls.Should().HaveCount(calls);
+        rig.Cloud.Calls().Should().HaveCount(calls);
 
         await rig.PassAsync(TimeSpan.FromMinutes(11), () => rig.Health.Status == PluginHealthStatus.Healthy, "the calls again");
     }
@@ -181,12 +181,12 @@ public sealed class ConnectionTests
     public async Task A_dropped_push_connection_is_opened_again_and_delivers_what_was_missed_without_new_calls()
     {
         await using var rig = await Rig.StartedAsync("hood");
-        var calls = rig.Cloud.Calls.Count;
+        var calls = rig.Cloud.Calls().Count;
         rig.Cloud.Push.DropConnection();
         await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"ventilation":{"fanSpeed":4}}""")!);
 
         await rig.UntilStateAsync<FanDevice>(state => state.Percent == 80, "the missed report");
-        rig.Cloud.Calls.Should().HaveCount(calls);
+        rig.Cloud.Calls().Should().HaveCount(calls);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class ConnectionTests
         await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
 
         await rig.Signal.UntilAsync(() => rig.Sink.Discovered.Count == described * 2, "the devices again");
-        rig.Cloud.Calls.Count(call => call.Path == $"/devices/{rig.Appliance.Id}/profile").Should().Be(2);
+        rig.Cloud.Calls().Count(call => call.Path == $"/devices/{rig.Appliance.Id}/profile").Should().Be(2);
         rig.CallsTo("/push/").Should().Be(1);
     }
 
@@ -312,7 +312,7 @@ public sealed class ConnectionTests
         await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Toggle("fan.isOn", true));
 
         rig.Ownership.Forwarded.Should().Equal(rig.Source);
-        rig.Cloud.Calls.Should().BeEmpty();
+        rig.Cloud.Calls().Should().BeEmpty();
         rig.Health.Status.Should().Be(PluginHealthStatus.Healthy);
     }
 

@@ -16,7 +16,7 @@ internal sealed record ThinQRange(double Min, double Max, double Step)
     }
 
     public static JsonNode Wire(double value) =>
-        value == Math.Truncate(value) ? JsonValue.Create((long)value) : JsonValue.Create(value);
+        double.IsInteger(value) ? JsonValue.Create((long)value) : JsonValue.Create(value);
 }
 
 internal sealed record ThinQProperty(
@@ -58,7 +58,7 @@ internal static class ThinQProfile
         };
     }
 
-    private static IReadOnlyList<string> Values(JsonNode? values, string mode) =>
+    private static List<string> Values(JsonNode? values, string mode) =>
         ((values as JsonObject)?[mode] as JsonArray)?.Select(value => value.Text()).OfType<string>().Distinct().ToList() ?? [];
 
     private static ThinQRange? Range(JsonNode? values, string mode)
