@@ -16,6 +16,9 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 - Apple TV (`apple-tv`): a new plugin that controls an Apple TV HD or 4K with tvOS 15 or later over the home network.
   It pairs with the PINs on the screen and shows the Apple TV as a media player with power, apps, playback, volume and
   what is playing; raw commands press the keys of the remote and enter text.
+- Broadlink (`broadlink`): a new plugin for Broadlink devices on the local network. It switches the SP, MP and BG
+  plugs and power strips and reports their meters, reads the A1 and A2 sensors, and sends and learns infrared and
+  radio codes with the RM universal remotes.
 
 ### Changed
 
