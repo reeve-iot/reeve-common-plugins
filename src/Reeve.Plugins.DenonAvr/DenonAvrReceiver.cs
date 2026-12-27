@@ -254,23 +254,26 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         var started = clock.GetTimestamp();
         while (true)
         {
-            string? after;
-            try
-            {
-                after = await ReadSoundModeAsync(current, ct);
-            }
-            catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
-            {
-                var cause = stopping.IsCancellationRequested
-                    ? $"This replica gave up the receiver at {options.Host}."
-                    : Describe(ex);
-                throw new TimeoutException($"{cause} {unconfirmed}", ex);
-            }
-
+            var after = await ReadSoundModeAfterAsync(current, unconfirmed, ct);
             var changed = before is null || DenonAvrSoundModes.Changed(before.Mode, after);
             if (DenonAvrSoundModes.Names(mode, after) || (changeProvesIt && changed)) return;
             if (clock.GetElapsedTime(started) >= window) throw NotSwitched(check, after, changed, window, unconfirmed);
             await Task.Delay(SoundModeRecheck, clock, ct);
+        }
+    }
+
+    private async Task<string?> ReadSoundModeAfterAsync(DenonAvrProfile current, string unconfirmed, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadSoundModeAsync(current, ct);
+        }
+        catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
+        {
+            var cause = stopping.IsCancellationRequested
+                ? $"This replica gave up the receiver at {options.Host}."
+                : Describe(ex);
+            throw new TimeoutException($"{cause} {unconfirmed}", ex);
         }
     }
 
