@@ -120,8 +120,4 @@ code of its own and applies each `SET` to its state; a garage door and a shutter
 movement ends, as in the traces. The tests also compare the questions and commands the plugin sends with those the
 traces recorded as answered by the real device.
 
-No subdevice was offline in the traces of a supported kind, so what a hub answers for one is taken from `meross_lan`'s
-source.
-
-What this cannot show: timing and buffer limits of real firmware, a power strip (its channels are built from a
-changed recording), the remaining statuses of the smoke alarm, and firmware the traces do not cover.
+What a hub answers for an offline subdevice follows `meross_lan`.
