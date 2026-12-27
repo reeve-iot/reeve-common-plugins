@@ -7,11 +7,17 @@ internal static class ReolinkReader
     private const string ChannelKey = "channel";
     private const string StateKey = "state";
     private const string AlarmStateKey = "alarm_state";
+    private const string EventsCommand = "GetEvents";
+    private const string MotionCommand = "GetMdState";
+    private const string AiCommand = "GetAiState";
+    private const string SupportKey = "support";
+    private const string IspCommand = "GetIsp";
+    private const string ZoomCommand = "GetZoomFocus";
 
     private static readonly string[] RestingCommands =
-        ["GetIsp", "GetIrLights", "GetPowerLed", "GetEvents", "GetMdState", "GetAiState"];
+        [IspCommand, "GetIrLights", "GetPowerLed", EventsCommand, MotionCommand, AiCommand];
 
-    private static readonly string[] WakingCommands = ["GetWhiteLed", "GetZoomFocus", "GetPtzPreset"];
+    private static readonly string[] WakingCommands = ["GetWhiteLed", ZoomCommand, "GetPtzPreset"];
 
     public static async Task<ReolinkHost> DescribeAsync(
         ReolinkApiClient api, string username, CancellationToken cancellationToken)
@@ -87,13 +93,13 @@ internal static class ReolinkReader
     private static IEnumerable<(int Channel, ReolinkRequest Request)> ChannelRequests(int channel, JsonObject ability) =>
         (Advertises(ability, "battery") ? RestingCommands : [.. RestingCommands, .. WakingCommands])
         .Select(command => (channel, new ReolinkRequest(
-            command, new JsonObject { [ChannelKey] = channel }, Convert.ToInt32(command == "GetZoomFocus"))));
+            command, new JsonObject { [ChannelKey] = channel }, Convert.ToInt32(command == ZoomCommand))));
 
     public static async Task<ReolinkChannel> WithCurrentIspAsync(
         ReolinkApiClient api, ReolinkChannel channel, CancellationToken cancellationToken)
     {
         var replies = await api.SendAsync(
-            [new ReolinkRequest("GetIsp", new JsonObject { [ChannelKey] = channel.Index })], cancellationToken).ConfigureAwait(false);
+            [new ReolinkRequest(IspCommand, new JsonObject { [ChannelKey] = channel.Index })], cancellationToken).ConfigureAwait(false);
         return channel with { Isp = Required(replies[0], "Isp") };
     }
 
@@ -102,10 +108,10 @@ internal static class ReolinkReader
         var param = new JsonObject { [ChannelKey] = channel.Index };
         return channel.EventSource switch
         {
-            ReolinkEventSource.Events => [new ReolinkRequest("GetEvents", param)],
+            ReolinkEventSource.Events => [new ReolinkRequest(EventsCommand, param)],
             ReolinkEventSource.MotionAndAi when channel.ReportsAi =>
-                [new ReolinkRequest("GetMdState", param), new ReolinkRequest("GetAiState", param.DeepClone().AsObject())],
-            ReolinkEventSource.MotionAndAi => [new ReolinkRequest("GetMdState", param)],
+                [new ReolinkRequest(MotionCommand, param), new ReolinkRequest(AiCommand, param.DeepClone().AsObject())],
+            ReolinkEventSource.MotionAndAi => [new ReolinkRequest(MotionCommand, param)],
             _ => [],
         };
     }
@@ -121,7 +127,7 @@ internal static class ReolinkReader
     private static ReolinkChannel ReadChannel(
         int index, string name, JsonObject ability, Dictionary<string, ReolinkReply> answers)
     {
-        var isp = Member(answers["GetIsp"], "Isp");
+        var isp = Member(answers[IspCommand], "Isp");
         var infrared = Advertises(ability, "ledControl") ? Member(answers["GetIrLights"], "IrLights") : null;
         var whiteLed = Advertises(ability, "floodLight") || Advertises(ability, "supportFLswitch")
             ? Member(answers.GetValueOrDefault("GetWhiteLed"), "WhiteLed")
@@ -130,11 +136,11 @@ internal static class ReolinkReader
             ? Member(answers["GetPowerLed"], "PowerLed")
             : null;
         var statusLed = ReolinkJson.Text(powerLed?[StateKey]);
-        var zoomFocus = answers.GetValueOrDefault("GetZoomFocus") is { Succeeded: true } zoom ? zoom : null;
+        var zoomFocus = answers.GetValueOrDefault(ZoomCommand) is { Succeeded: true } zoom ? zoom : null;
         var presets = answers.GetValueOrDefault("GetPtzPreset") is { Succeeded: true } ptz ? ptz : null;
 
         var source = Source(answers);
-        var channel = new ReolinkChannel(index, name, Online: true, source, ReportsAi: answers["GetAiState"].Succeeded);
+        var channel = new ReolinkChannel(index, name, Online: true, source, ReportsAi: answers[AiCommand].Succeeded);
         return channel with
         {
             HasSiren = Advertises(ability, "supportAudioAlarm") || Advertises(ability, "alarmAudio"),
@@ -149,18 +155,18 @@ internal static class ReolinkReader
             ZoomPosition = ReolinkJson.Number(ReolinkJson.Member(zoomFocus?.Value, "ZoomFocus", "zoom")?["pos"]),
             Presets = ReadPresets(presets?.Value?["PtzPreset"] as JsonArray),
             Detections = ReadDetections(
-                channel, source == ReolinkEventSource.Events ? [answers["GetEvents"]] : [answers["GetMdState"], answers["GetAiState"]]),
+                channel, source == ReolinkEventSource.Events ? [answers[EventsCommand]] : [answers[MotionCommand], answers[AiCommand]]),
         };
     }
 
     private static ReolinkEventSource Source(Dictionary<string, ReolinkReply> answers)
     {
-        if (answers["GetEvents"].Succeeded)
+        if (answers[EventsCommand].Succeeded)
         {
             return ReolinkEventSource.Events;
         }
 
-        return answers["GetMdState"].Succeeded ? ReolinkEventSource.MotionAndAi : ReolinkEventSource.None;
+        return answers[MotionCommand].Succeeded ? ReolinkEventSource.MotionAndAi : ReolinkEventSource.None;
     }
 
     private static JsonObject? Member(ReolinkReply? reply, string member) =>
@@ -208,17 +214,17 @@ internal static class ReolinkReader
             Motion(value["md"] as JsonObject, classes?["other"] as JsonObject),
             supported,
             active,
-            ReolinkJson.Flag(visitor?["support"]) is true && ReolinkJson.Flag(visitor?[AlarmStateKey]) is true);
+            ReolinkJson.Flag(visitor?[SupportKey]) is true && ReolinkJson.Flag(visitor?[AlarmStateKey]) is true);
     }
 
     private static bool? Motion(JsonObject? picture, JsonObject? infraredSensor)
     {
-        if (picture is not null && ReolinkJson.Flag(picture["support"]) is not false)
+        if (picture is not null && ReolinkJson.Flag(picture[SupportKey]) is not false)
         {
             return ReolinkJson.Flag(picture[AlarmStateKey]);
         }
 
-        return ReolinkJson.Flag(infraredSensor?["support"]) is true ? ReolinkJson.Flag(infraredSensor?[AlarmStateKey]) : null;
+        return ReolinkJson.Flag(infraredSensor?[SupportKey]) is true ? ReolinkJson.Flag(infraredSensor?[AlarmStateKey]) : null;
     }
 
     private static ReolinkDetections? FromMotionAndAi(ReolinkReply motion, ReolinkReply? ai)
@@ -260,7 +266,7 @@ internal static class ReolinkReader
             return ReolinkJson.Flag(node);
         }
 
-        return ReolinkJson.Flag(state["support"]) is true ? ReolinkJson.Flag(state[AlarmStateKey]) is true : null;
+        return ReolinkJson.Flag(state[SupportKey]) is true ? ReolinkJson.Flag(state[AlarmStateKey]) is true : null;
     }
 
     private static JsonObject Required(ReolinkReply reply, string member) =>
