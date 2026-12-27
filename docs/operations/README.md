@@ -33,6 +33,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | [README](../../src/Reeve.Plugins.DLNA/README.md) |
+| Sonos | `sonos` | [README](../../src/Reeve.Plugins.Sonos/README.md) |
 | ESPHome | `esphome` | [README](../../src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | [README](../../src/Reeve.Plugins.UniFi/README.md) |
 | UniFi Protect | `unifi-protect` | [README](../../src/Reeve.Plugins.UniFiProtect/README.md) |

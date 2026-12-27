@@ -13,6 +13,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Bambu Lab | `bambu-lab` | input | a Bambu Lab 3D printer over its local MQTT interface (TLS); the camera is served by Reeve's media plane | [README](src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | input | Chromecast and Nest devices over the Cast protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | input | UPnP media renderers (SSDP and SOAP) | [README](src/Reeve.Plugins.DLNA/README.md) |
+| Sonos | `sonos` | input | Sonos speakers on the local network (SSDP and UPnP SOAP) | [README](src/Reeve.Plugins.Sonos/README.md) |
 | ESPHome | `esphome` | input | ESPHome nodes over the native API, and BLE sensors through their Bluetooth proxy | [README](src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | input | a UniFi controller's local network API | [README](src/Reeve.Plugins.UniFi/README.md) |
 | UniFi Protect | `unifi-protect` | input | a UniFi Protect console's integration API: cameras, doorbells, floodlights and sensors | [README](src/Reeve.Plugins.UniFiProtect/README.md) |
