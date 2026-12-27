@@ -18,7 +18,9 @@ internal sealed class SharedOwnership
     {
         lock (gate)
         {
+            var fenced = holders.GetValueOrDefault(resourceId);
             holders[resourceId] = new Lease(this, new Replica(this), resourceId);
+            fenced?.Fence();
         }
     }
 
@@ -51,6 +53,9 @@ internal sealed class SharedOwnership
             string resourceId, string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
             Holder(resourceId).SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken);
 
+        public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken) =>
+            Holder(resourceId).TriggerResyncAsync(cancellationToken);
+
         private IInputPlugin Holder(string resourceId)
         {
             lock (owner.gate)
@@ -68,7 +73,13 @@ internal sealed class SharedOwnership
 
     private sealed class Lease(SharedOwnership owner, Replica replica, string resourceId) : IPluginConnectionLease
     {
+        private readonly CancellationTokenSource lost = new();
+
         public Replica Replica => replica;
+
+        public CancellationToken Lost => lost.Token;
+
+        public void Fence() => lost.Cancel();
 
         public string ResourceId => resourceId;
 

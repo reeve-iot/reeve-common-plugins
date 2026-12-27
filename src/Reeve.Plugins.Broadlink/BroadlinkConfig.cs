@@ -12,6 +12,7 @@ internal sealed class BroadlinkConfig
 
     public const int DefaultPort = 80;
     public const int MinPollSeconds = 5;
+    public const int MaxPollSeconds = 120;
 
     public required IPAddress Address { get; init; }
 
@@ -75,6 +76,12 @@ internal sealed class BroadlinkConfig
             octets[i] = (byte)value;
         }
 
+        if (octets[0] is 0 or >= 224)
+        {
+            throw new ArgumentException(
+                "Host is not the address of one device: addresses that start with 0 or with 224 and above are reserved, multicast or broadcast.");
+        }
+
         return new IPAddress(octets);
     }
 
@@ -103,6 +110,12 @@ internal sealed class BroadlinkConfig
         if (!int.TryParse(raw, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
         {
             throw new ArgumentException("PollIntervalSeconds must be a whole number of seconds.");
+        }
+
+        if (seconds > MaxPollSeconds)
+        {
+            throw new ArgumentException(
+                $"PollIntervalSeconds must be at most {MaxPollSeconds}: some devices restart when they hear nothing for two minutes.");
         }
 
         if (seconds < MinPollSeconds)

@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -26,7 +27,7 @@ public sealed class ReplicaTests
 
         public required BroadlinkPlugin Follower { get; init; }
 
-        public static async Task<Pair> StartAsync(string kind)
+        public static async Task<Pair> StartAsync(string kind, Action<BroadlinkPlugin>? configure = null)
         {
             var simulated = Rig.Simulate(kind);
             var shared = new SharedOwnership();
@@ -36,6 +37,8 @@ public sealed class ReplicaTests
             var hostB = Rig.NewHost().With<IPluginConnectionOwnership>(replicaB);
             var a = Rig.NewPlugin(simulated, hostA);
             var b = Rig.NewPlugin(simulated, hostB);
+            configure?.Invoke(a);
+            configure?.Invoke(b);
             replicaA.Plugin = a;
             replicaB.Plugin = b;
 
@@ -142,6 +145,48 @@ public sealed class ReplicaTests
         await Wait.Until(() => pair.FollowerHost.DeviceEventSink.CanonicalStateChanges.Count > 0, "the follower publishes");
         pair.Follower.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
         pair.Simulated.AuthenticationCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_holder_whose_lease_is_fenced_lets_go_without_waiting_for_the_next_poll()
+    {
+        await using var pair = await Pair.StartAsync("sp2", plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1));
+
+        pair.Shared.TakeOverByAnotherHost("127.0.0.1:" + pair.Simulated.EndPoint.Port);
+
+        await Wait.Until(() => pair.Holder.GetHealth().Message == BroadlinkPlugin.FollowerNote, "the old holder follows");
+    }
+
+    [Fact]
+    public async Task A_lost_lease_is_asked_for_again_only_after_the_follower_interval()
+    {
+        await using var simulated = Rig.Simulate("sp2");
+        var lease = Substitute.For<IPluginConnectionLease>();
+        lease.IsStillOwnedAsync(Arg.Any<CancellationToken>()).Returns(false);
+        var ownership = Substitute.For<IPluginConnectionOwnership>();
+        ownership.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(lease);
+        using var host = Rig.NewHost().With(ownership);
+        var time = new ParkingTime(TimeSpan.FromMinutes(1));
+        await using var plugin = Rig.NewPlugin(simulated, host);
+        plugin.Time = time;
+        plugin.FollowerRetryInterval = TimeSpan.FromMinutes(1);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await time.Parked.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await ownership.Received(1).TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        plugin.GetHealth().Message.Should().Be(BroadlinkPlugin.FollowerNote);
+    }
+
+    [Fact]
+    public async Task A_resync_on_the_follower_makes_the_holder_announce_the_device_again()
+    {
+        await using var pair = await Pair.StartAsync("sp2", plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1));
+
+        await pair.Follower.TriggerResyncAsync(CancellationToken.None);
+
+        pair.HolderHost.DeviceEventSink.Discovered.Should().HaveCount(2);
+        pair.FollowerHost.DeviceEventSink.Discovered.Should().BeEmpty();
     }
 
     private sealed class InstanceContext(FakePluginHostServices host, Dictionary<string, object?> form)
