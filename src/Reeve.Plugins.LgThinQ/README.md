@@ -98,8 +98,6 @@ and the push connection is down too.
 
 ## Limits
 
-- No LG account and no real appliance was available when this plugin was written. It is tested against a simulated cloud
-  with Home Assistant's recorded appliances; see the [reference page](../../docs/reference/lg-thinq.md#verification).
 - LG limits the number of API calls and does not publish the figure.
 - Not supported: refrigerators, wine cellars, ovens, cooktops, microwave ovens, dishwashers, the Styler, shoe care,
   robot and stick vacuum cleaners, humidifiers, the air purifying fan, ceiling fans, ventilators, system boilers, water

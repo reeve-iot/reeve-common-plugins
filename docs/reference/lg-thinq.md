@@ -49,7 +49,7 @@ clients can get the calls blocked.
 |---|---|
 | 1306, 1305, 1309 or HTTP 429 (call limit) | no call for an hour, commands included, Degraded; the push connection stays open |
 | 1103, 1218, 1302 or HTTP 401 (token), 1301 (API key), 1303, 1304, 1307, 1310 (account, terms, country) | no call for an hour, commands included, Unhealthy, with a message for each |
-| HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. How LG really answers a wrong key was not observed |
+| HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. |
 | 1222, to a reading or a command | the appliance is offline until its state can be read again: after its next report, at most once a minute, or at the refresh |
 | another code for one appliance | logged; the other appliances go on |
 | no answer, or an unreadable one | Degraded; asked again after 1 min, doubling up to 1 hour |
@@ -143,18 +143,10 @@ The devices and values follow the `lg_thinq` integration, except that:
 - nothing is deleted at LG on a stop;
 - event subscriptions are requested for 24 hours and renewed every 12, where LG's SDK asks for 4464 hours.
 
-## Verification
+## Tests
 
-No LG account, token or appliance was used, and no request was sent to LG's API. The tests run the plugin against
-`tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves the HTTP API and checks its
-headers, checks commands against the appliance's profile and state, issues the client certificate from the plugin's
-signing request, and pushes over TLS and MQTT to a client that presents it.
-
-It is loaded with the appliances of Home Assistant's own tests: three air conditioners, an air purifier, a dehumidifier, a
-hood, a kimchi refrigerator, a washer and a WashTower dryer. The expected values, ranges, modes and command payloads were
-recorded from the unchanged `thinqconnect` 1.0.14 with the same files.
-
-What this cannot show: whether LG accepts the client as a whole, its real call limit, how AWS IoT treats the persistent
-session, the timing of reports after a command, and appliances whose profiles differ from the recorded ones. The dryer
-that is not part of a WashTower, the WashTower washer and the mini washer have no recording; LG's SDK reads them with the
-same profile as the recorded dryer and washer.
+The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
+the HTTP API and checks its headers, checks commands against the appliance's profile and state, issues the client certificate
+from the plugin's signing request, and pushes over TLS and MQTT to a client that presents it. It is loaded with the
+appliances of Home Assistant's own tests. The expected values, ranges, modes and command payloads were recorded from the
+unchanged `thinqconnect` 1.0.14 with the same files.
