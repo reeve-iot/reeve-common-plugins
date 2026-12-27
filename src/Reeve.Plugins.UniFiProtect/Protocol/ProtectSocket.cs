@@ -14,21 +14,23 @@ internal static class ProtectSocket
 
     internal static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(10);
 
-    private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(20);
 
     public static async Task RunAsync(
         string stream,
         ProtectConfiguration configuration,
         RemoteCertificateValidationCallback? hostTrust,
         TimeProvider clock,
+        TimeSpan keepAlive,
         Action opened,
         Func<JsonObject, ValueTask> received,
         CancellationToken cancellationToken)
     {
         using var socket = new ClientWebSocket();
+        socket.Options.CollectHttpResponseDetails = true;
         socket.Options.SetRequestHeader(ProtectApiClient.ApiKeyHeader, configuration.ApiKey);
-        socket.Options.KeepAliveInterval = KeepAlive;
-        socket.Options.KeepAliveTimeout = KeepAlive;
+        socket.Options.KeepAliveInterval = keepAlive;
+        socket.Options.KeepAliveTimeout = keepAlive;
         using var http = new HttpMessageInvoker(new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -43,10 +45,10 @@ internal static class ProtectSocket
         {
             await ReadAsync(socket, stream, configuration, received, cancellationToken).ConfigureAwait(false);
         }
-        catch (WebSocketException ex)
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException
+            && !cancellationToken.IsCancellationRequested)
         {
-            throw new ProtectApiException(
-                $"The {stream} stream of the console at {configuration.BaseUri.Authority} broke: {ex.Message}", ex);
+            throw Lost(stream, configuration, ex);
         }
     }
 
@@ -65,12 +67,20 @@ internal static class ProtectSocket
             throw new ProtectApiException(
                 $"The console at {configuration.BaseUri.Authority} did not open its {stream} stream in time.", ex);
         }
-        catch (WebSocketException ex)
+        catch (Exception ex) when (ex is WebSocketException or IOException or OperationCanceledException
+            && !cancellationToken.IsCancellationRequested)
         {
+            var console = configuration.BaseUri.Authority;
+            var status = (int)socket.HttpStatusCode;
             throw new ProtectApiException(
-                $"The console at {configuration.BaseUri.Authority} did not open its {stream} stream: {ex.Message}", ex);
+                ProtectTransport.CertificateRefusal(ex, console, configuration.PinnedCertSha256 is not null)
+                ?? $"The console at {console} did not open its {stream} stream: "
+                + (status == 0 ? "the connection failed." : $"it answered HTTP {status}."), ex);
         }
     }
+
+    private static ProtectApiException Lost(string stream, ProtectConfiguration configuration, Exception cause)
+        => new($"The connection to the console at {configuration.BaseUri.Authority} was lost ({stream} stream).", cause);
 
     private static async Task ReadAsync(
         ClientWebSocket socket, string stream, ProtectConfiguration configuration,

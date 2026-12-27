@@ -23,6 +23,78 @@ public sealed class ConsoleFaultTests
     }
 
     [Fact]
+    public async Task A_certificate_that_does_not_match_the_pin_is_named_in_plain_words()
+    {
+        var pin = new string('B', 64);
+        await using var direct = await DirectPlugin.StartAsync(pin: pin);
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("does not match the pinned SHA-256").And.Contain("Pinned cert SHA-256")
+            .And.NotContain("RemoteCertificate").And.NotContain(pin).And.NotContain(direct.Simulator.CertificateSha256);
+    }
+
+    [Fact]
+    public async Task An_untrusted_certificate_without_a_pin_is_named_in_plain_words()
+    {
+        await using var direct = await DirectPlugin.StartAsync(pin: "");
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("is not trusted").And.Contain("Pinned cert SHA-256").And.NotContain("RemoteCertificate");
+    }
+
+    [Fact]
+    public async Task A_console_that_stops_answering_on_its_streams_is_reported_as_a_lost_connection()
+    {
+        await using var direct = await DirectPlugin.StartAsync(
+            prepare: simulator => simulator.SilentStreams = true, keepAlive: TimeSpan.FromMilliseconds(200));
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("was lost").And.NotContain("Exception").And.NotContain("Aborted");
+    }
+
+    [Theory]
+    [InlineData(HttpRequestError.ProxyTunnelError, "Reeve could not connect to it")]
+    [InlineData(HttpRequestError.Unknown, "the connection failed.")]
+    public async Task A_request_that_fails_on_the_way_says_so_in_plain_words(HttpRequestError error, string expected)
+    {
+        using var host = new FakePluginHostServices().With<IHttpEgress>(new FailingEgress(error));
+        await using var plugin = new UniFiProtectPlugin(
+            Guid.NewGuid(), World.Configuration("https://127.0.0.1:1"), host, new ManualClock());
+        await plugin.StartAsync(CancellationToken.None);
+
+        await Awaiting.Eventually(
+            () => plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failure to be reported");
+
+        plugin.GetHealth().Message.Should().Contain(expected).And.NotContain("raw network text");
+    }
+
+    [Fact]
+    public async Task A_resync_that_hits_an_unexpected_error_does_not_show_its_text()
+    {
+        var broken = false;
+        await using var direct = await DirectPlugin.StartAsync(onDiscovered: () =>
+        {
+            if (Volatile.Read(ref broken))
+            {
+                throw new InvalidCastException("raw internal text");
+            }
+        });
+        await direct.ConnectedAsync();
+        Volatile.Write(ref broken, true);
+
+        var act = () => direct.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("unexpected error").And.NotContain("raw internal text");
+    }
+
+    [Fact]
     public async Task The_api_key_reaches_no_log_line_when_the_console_refuses_it_or_breaks_the_streams()
     {
         var log = new RecordingLogger();

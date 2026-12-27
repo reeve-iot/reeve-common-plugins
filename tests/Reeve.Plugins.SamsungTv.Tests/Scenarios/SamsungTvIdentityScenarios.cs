@@ -40,7 +40,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
             var command = () => plugin.SendDeviceCommandAsync(DeviceId, Command(value), CancellationToken.None);
             await command.Should().ThrowAsync<InvalidOperationException>();
         }
-        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
         await key.Should().ThrowAsync<InvalidOperationException>();
 
         var state = await tv.StateAsync();
@@ -133,7 +133,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         var volume = () => plugin.SendDeviceCommandAsync(
             DeviceId, Command(DeviceCommandValue.Number("mediaplayer.volume", 77)), CancellationToken.None);
         await volume.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Nothing was sent*");
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
 
         (await tv.StateAsync())["settings"]!["volume"]!.GetValue<int>().Should().Be(10);
         (await tv.KeysAsync(1)).Should().Equal("Click:KEY_HOME");

@@ -145,6 +145,5 @@ its standard input and prints the code and every key and link it receives:
 dotnet run --project tests/Reeve.Plugins.AndroidTvRemote.Simulator -- 6466 6467
 ```
 
-An independent client, `androidtvremote2`, pairs with the simulator and controls it, and so does Home Assistant's
-integration. `DocumentedBytesTests` replays messages that the public description recorded from a real TV and compares
-the bytes the plugin sends with the documented ones.
+`DocumentedBytesTests` replays the messages of a TV that the public description records, and compares the bytes the
+plugin sends with the documented ones.

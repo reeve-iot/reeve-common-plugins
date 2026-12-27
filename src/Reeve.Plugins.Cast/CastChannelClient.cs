@@ -46,6 +46,8 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     internal CastDeviceAuthenticator Authenticator { get; init; } = CastDeviceAuthenticator.Google;
 
     internal bool AllowUnverifiedDevices { get; init; }
@@ -72,9 +74,9 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             try
             {
                 LogConnecting(logger, host, port);
-                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                using (var connectDeadline = new CancellationTokenSource(ConnectTimeout, Clock))
+                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectDeadline.Token))
                 {
-                    connectCts.CancelAfter(ConnectTimeout);
                     tcp = new TcpClient();
                     await tcp.ConnectAsync(host, port, connectCts.Token);
 
@@ -98,7 +100,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 connected = true;
                 backoff = 1000;
 
-                Interlocked.Exchange(ref lastReceivedTicks, DateTimeOffset.UtcNow.Ticks);
+                Interlocked.Exchange(ref lastReceivedTicks, Clock.GetUtcNow().Ticks);
 
                 await SendAsync(CastNamespaces.Connection, CastNamespaces.PlatformReceiverId,
                     """{"type":"CONNECT"}""", ct);
@@ -135,7 +137,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 Cleanup();
             }
 
-            try { await Task.Delay(Jitter(backoff), ct); }
+            try { await Task.Delay(Jitter(backoff), Clock, ct); }
             catch (OperationCanceledException) { break; }
 
             backoff = Math.Min(backoff * 2, maxBackoff);
@@ -213,7 +215,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     private async Task WarnIfUnansweredAsync(byte[] nonce, CancellationToken ct)
     {
-        try { await Task.Delay(ConnectTimeout, ct); }
+        try { await Task.Delay(ConnectTimeout, Clock, ct); }
         catch (OperationCanceledException) { return; }
 
         if (Interlocked.CompareExchange(ref pendingAuthNonce, null, nonce) == nonce)
@@ -257,11 +259,11 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromSeconds(heartbeatSeconds), ct);
+                await Task.Delay(TimeSpan.FromSeconds(heartbeatSeconds), Clock, ct);
 
                 var lastTicks = Interlocked.Read(ref lastReceivedTicks);
                 var lastReceived = new DateTimeOffset(lastTicks, TimeSpan.Zero);
-                if (DateTimeOffset.UtcNow - lastReceived > TimeSpan.FromSeconds(heartbeatSeconds * 3))
+                if (Clock.GetUtcNow() - lastReceived > TimeSpan.FromSeconds(heartbeatSeconds * 3))
                 {
                     logger.LogWarning("[Cast:{Host}] No message for {Timeout}s — dead socket; dropping.",
                         host, heartbeatSeconds * 3);
@@ -299,7 +301,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             var msgBuf = new byte[len];
             if (!await ReadExactAsync(msgBuf, ct)) break;
 
-            Interlocked.Exchange(ref lastReceivedTicks, DateTimeOffset.UtcNow.Ticks);
+            Interlocked.Exchange(ref lastReceivedTicks, Clock.GetUtcNow().Ticks);
 
             CastMessage msg;
             try { msg = CastMessage.Parser.ParseFrom(msgBuf); }
