@@ -136,6 +136,19 @@ public class InteractionTests
     }
 
     [Fact]
+    public async Task A_first_press_rings_when_the_connection_breaks_before_a_settled_pull_was_answered()
+    {
+        await using var rig = await Rig.StartAsync(c => c.RepeatOperation = "", timings: Rig.Fast with { Pull = TimeSpan.FromSeconds(40) });
+        await rig.UntilOnlineAsync();
+
+        rig.Simulator.RememberSilently("ring", Say.Ring(true));
+        rig.Simulator.Restart();
+
+        await rig.UntilSubscribedAsync(2);
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the first press");
+    }
+
+    [Fact]
     public async Task A_ring_found_after_a_long_silence_is_not_taken_for_a_new_press()
     {
         await using var rig = await Rig.StartAsync(c => c.RepeatOperation = "", timings: Rig.Fast with { RingMemory = TimeSpan.Zero });

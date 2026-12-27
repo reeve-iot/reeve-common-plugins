@@ -489,6 +489,7 @@ internal sealed partial class CameraSession(
         lock (_gate)
         {
             _settled = true;
+            _board.Heard(clock.GetUtcNow());
         }
     }
 
