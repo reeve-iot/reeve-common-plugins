@@ -13,12 +13,6 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 - Meross: a new plugin that controls a Meross plug, switch, bulb, light strip, garage door opener, roller shutter,
   thermostat or hub with its valves and sensors over the device's local HTTP interface, without the Meross cloud.
-
-### Changed
-
-- Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0, so it needs a Reeve host with
-  SDK 1.15.0 support.
-
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
