@@ -370,7 +370,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         if (fenceTask is not null)
             await fenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-        await pollGate.WaitAsync();
+        await pollGate.WaitAsync(CancellationToken.None);
         await ReleaseLeaseAsync();
         loopCts?.Dispose();
         release.Dispose();
