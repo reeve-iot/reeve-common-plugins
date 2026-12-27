@@ -4,6 +4,9 @@ Adds a camera to Reeve by its RTSP address and shows it as a Camera device. One 
 hands the address to Reeve's shared media plane, which pulls the stream and serves it to viewers; the plugin itself
 never touches the video. Give it the camera's ONVIF address as well and the camera gets pan and tilt controls.
 
+For a camera that speaks ONVIF, the [ONVIF Camera](../Reeve.Plugins.Onvif/README.md) plugin finds the stream itself and
+adds motion, detections, zoom, presets and relay outputs.
+
 An RTSP stream carries no motion or detections, so on its own the camera offers the picture and, with ONVIF, pan and
 tilt. Detections from Frigate are added to the camera by the [Frigate detections](../Reeve.Plugins.FrigateEvents/README.md)
 plugin.

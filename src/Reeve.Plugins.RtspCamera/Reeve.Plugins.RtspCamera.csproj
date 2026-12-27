@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\Onvif\*.cs" Link="Shared\Onvif\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Reeve.PluginAbstractions" />
     <PackageReference Include="Reeve.Contracts" />
   </ItemGroup>

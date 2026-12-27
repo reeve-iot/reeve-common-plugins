@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Onvif.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\HolderCommand.cs" Link="Shared\HolderCommand.cs" />
+    <Compile Include="..\Shared\Onvif\*.cs" Link="Shared\Onvif\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant onvif integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the choice of camera features and event handling ported into Reeve.Plugins.Onvif.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/onvif" />
+    <ReeveThirdPartyWork Include="onvif-parsers (event topic tables)"
+                         License="Apache-2.0"
+                         Copyright="Copyright Open Video Libs and onvif-parsers contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the vendor event topics in Reeve.Plugins.Onvif.dll"
+                         Source="https://github.com/openvideolibs/onvif-parsers" />
+  </ItemGroup>
+
+</Project>
