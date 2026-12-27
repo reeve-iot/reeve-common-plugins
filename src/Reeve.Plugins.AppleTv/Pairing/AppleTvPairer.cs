@@ -17,6 +17,11 @@ internal sealed class AppleTvPairer : IAppleTvPairer
     public async Task<IPinPairing> StartCompanionAsync(string host, int port, CancellationToken cancellationToken)
     {
         var channel = await CompanionChannel.OpenAsync(host, port, ConnectTimeout, cancellationToken).ConfigureAwait(false);
+        return await ShowPinAsync(channel, host, port, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task<IPinPairing> ShowPinAsync(CompanionChannel channel, string host, int port, CancellationToken cancellationToken)
+    {
         try
         {
             var challenge = await CompanionHandshake.StartPairingAsync(channel, cancellationToken).ConfigureAwait(false);
@@ -29,7 +34,7 @@ internal sealed class AppleTvPairer : IAppleTvPairer
             {
                 AuthenticationException => new AppleTvUnreachableException(
                     $"The Apple TV at {host} refuses to start the pairing. After several wrong PINs it does so for a while; wait a few minutes.", ex),
-                ProtocolException => new AppleTvUnreachableException(
+                _ when IsLost(ex) => new AppleTvUnreachableException(
                     $"The device at {host} accepts connections on port {port} but does not answer the pairing. " +
                     "Check the address and the Companion port, and wake or restart the Apple TV.", ex),
                 _ => ex,
@@ -62,6 +67,8 @@ internal sealed class AppleTvPairer : IAppleTvPairer
         }
     }
 
+    private static bool IsLost(Exception ex) => ex is ProtocolException or InvalidOperationException or IOException;
+
     private static bool IsFailure(Exception ex) =>
         ex is SocketException or IOException or OperationCanceledException or TimeoutException or InvalidOperationException
             or KeyNotFoundException or UnauthorizedAccessException or AuthenticationException;
@@ -75,7 +82,7 @@ internal sealed class AppleTvPairer : IAppleTvPairer
                 return await CompanionHandshake.FinishPairingAsync(
                     channel, challenge, pin, CompanionLink.ControllerName, cancellationToken).ConfigureAwait(false);
             }
-            catch (ProtocolException ex)
+            catch (Exception ex) when (IsLost(ex))
             {
                 throw new AppleTvUnreachableException("The Apple TV did not finish the pairing.", ex);
             }

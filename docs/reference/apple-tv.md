@@ -19,7 +19,8 @@ The Companion port is looked up with a unicast mDNS query to the address before 
 unless `companionPort` is set. When either link closes, the plugin closes the other, reports the device offline and
 connects again after about 2 s. A failed attempt is repeated after 15 s, doubling up to 5 min, plus up to 50 % jitter.
 The replica keeps the lease while it waits, so the others stay followers and forward to it. A resync cuts the wait
-short.
+short. A replica that cannot reach the Apple TV therefore keeps it even when another replica could; stop that replica to
+hand the Apple TV over.
 
 When Reeve does not take a report, the plugin closes the connection, reports the device offline and tries again like
 after a failed attempt.
@@ -42,7 +43,9 @@ exception; the plugin matches that text.
 A command the Apple TV answers with an error fails as refused; over AirPlay both the sending error and the status of the
 app that handles the command count. One it does not answer, or that a stop or a cancelled call cuts off, fails as a
 timeout that says it may have been carried out. A key press that is cut off still releases the key. Setting an AirPlay
-volume has no answer, so the plugin waits up to 5 s for the volume event, unless the volume has that value already.
+volume has no answer, so the plugin waits up to 5 s for the volume event, unless the volume has that value already. Any
+volume event of that output counts, whatever its value, as in pyatv: a change made with the remote at the same moment
+confirms the command too. The volume shown is always the reported one.
 
 Commands run one after another. A typed command resolves every value before it sends the first. A replica without the
 lease forwards commands and resyncs to the holder and does not retry them.

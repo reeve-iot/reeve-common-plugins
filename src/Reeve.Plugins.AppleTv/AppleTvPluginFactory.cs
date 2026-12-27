@@ -116,12 +116,18 @@ public sealed class AppleTvPluginFactory : IPluginFactory, IConfigFlowFactory
             || !AppleTvSettings.TryParsePort(Answer(answers, AppleTvSettings.AirPlayPortKey), out var airPlayPort))
             return new ConfigFlowResult.Retry("A port has to be a number from 1 to 65535, or empty.");
 
-        var (port, name) = companionPort is { } typed
-            ? (typed, AppleTvSettings.DefaultName)
-            : await Pairer.FindAsync(host!, ct).ConfigureAwait(false);
-        var flow = new PairingFlow(host!, port, airPlayPort ?? AppleTvSettings.DefaultAirPlayPort, name);
-        await flow.StartCompanionAsync(Pairer, ct).ConfigureAwait(false);
+        var flow = new PairingFlow(host!, companionPort, airPlayPort ?? AppleTvSettings.DefaultAirPlayPort);
         Flows.Add(context.FlowId, flow);
+        try
+        {
+            await flow.StartCompanionAsync(Pairer, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await flow.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
         return new ConfigFlowResult.NextStep(PinStep(CompanionPinStepId, "The Apple TV shows a PIN on its screen. Enter it here."));
     }
 

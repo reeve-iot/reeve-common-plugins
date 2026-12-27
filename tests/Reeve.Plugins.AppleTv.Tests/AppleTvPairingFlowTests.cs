@@ -22,7 +22,13 @@ public sealed class AppleTvPairingFlowTests
         public Task<(int Port, string Name)> FindAsync(string host, CancellationToken cancellationToken) =>
             throw new AppleTvUnreachableException("No Apple TV answers.");
 
-        public Task<IPinPairing> StartCompanionAsync(string host, int port, CancellationToken cancellationToken) => Start($"companion {host}:{port}");
+        public Func<Task> BeforeThePin { get; set; } = () => Task.CompletedTask;
+
+        public async Task<IPinPairing> StartCompanionAsync(string host, int port, CancellationToken cancellationToken)
+        {
+            await BeforeThePin();
+            return await Start($"companion {host}:{port}");
+        }
 
         public Task<IPinPairing> StartAirPlayAsync(string host, int port, CancellationToken cancellationToken) =>
             AirPlayOff ? throw new AppleTvUnreachableException("AirPlay is off.") : Start($"airplay {host}:{port}");
@@ -114,12 +120,26 @@ public sealed class AppleTvPairingFlowTests
     public async Task A_PIN_shown_after_its_pairing_ended_is_closed_at_once()
     {
         var pairer = new FakePairer();
-        var flow = new PairingFlow("192.0.2.20", 49160, 7000, "TV");
+        var flow = new PairingFlow("192.0.2.20", 49160, 7000);
         await flow.DisposeAsync();
 
         var act = () => flow.StartCompanionAsync(pairer, CancellationToken.None);
 
         await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*took too long*");
+        pairer.Closed.Task.IsCompleted.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_setup_abandoned_before_the_PIN_appears_closes_the_pairing_at_once()
+    {
+        using var services = new ObservedHost();
+        var pairer = new FakePairer();
+        var run = Run(pairer, services, ("host", "192.0.2.20"), ("companionPort", "49160"));
+        pairer.BeforeThePin = () => run.AbandonAsync().AsTask();
+
+        var result = await run.StartAsync();
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>();
         pairer.Closed.Task.IsCompleted.Should().BeTrue();
     }
 

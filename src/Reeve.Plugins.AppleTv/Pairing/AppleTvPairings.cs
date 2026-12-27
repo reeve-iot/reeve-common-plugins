@@ -18,7 +18,7 @@ internal interface IAppleTvPairer
     Task<IPinPairing> StartAirPlayAsync(string host, int port, CancellationToken cancellationToken);
 }
 
-internal sealed class PairingFlow(string host, int companionPort, int airPlayPort, string name) : IAsyncDisposable
+internal sealed class PairingFlow(string host, int? companionPort, int airPlayPort) : IAsyncDisposable
 {
     private readonly Lock gate = new();
     private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,18 +28,17 @@ internal sealed class PairingFlow(string host, int companionPort, int airPlayPor
 
     public string Host => host;
 
-    public int CompanionPort => companionPort;
-
     public int AirPlayPort => airPlayPort;
 
-    public string Name => name;
+    public string Name { get; private set; } = AppleTvSettings.DefaultName;
 
     public HapCredentials? CompanionCredentials { get; private set; }
 
     public async Task StartCompanionAsync(IAppleTvPairer pairer, CancellationToken cancellationToken)
     {
         await StopRunningAsync().ConfigureAwait(false);
-        await ShowAsync(await pairer.StartCompanionAsync(host, companionPort, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+        if (companionPort is null) (companionPort, Name) = await pairer.FindAsync(host, cancellationToken).ConfigureAwait(false);
+        await ShowAsync(await pairer.StartCompanionAsync(host, companionPort.Value, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     public async Task StartAirPlayAsync(IAppleTvPairer pairer, CancellationToken cancellationToken)

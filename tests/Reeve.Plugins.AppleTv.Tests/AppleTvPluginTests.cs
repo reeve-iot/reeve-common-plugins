@@ -52,6 +52,8 @@ public sealed class AppleTvPluginTests
     [InlineData("host", "0.0.0.0", "unspecified")]
     [InlineData("host", "127.0.0.1", "loopback")]
     [InlineData("host", "localhost", "loopback")]
+    [InlineData("host", "LOCALHOST.", "loopback")]
+    [InlineData("host", "127.0.0.1.", "ambiguous")]
     [InlineData("companionPort", "70000", "Companion port")]
     [InlineData("airPlayPort", "x", "AirPlay port")]
     [InlineData("deviceId", "", "identifier")]

@@ -34,8 +34,8 @@ internal sealed record AppleTvSettings(
             return address.ToString() == value ? UnusableAddress(address) : ambiguous;
         }
 
-        if (value.Split('.').All(part => part.Length > 0 && char.IsAsciiDigit(part[0]))) return ambiguous;
-        if (string.Equals(value, "localhost", StringComparison.OrdinalIgnoreCase)) return Unusable(value, "a loopback address");
+        if (value.TrimEnd('.').Split('.').All(part => part.Length > 0 && char.IsAsciiDigit(part[0]))) return ambiguous;
+        if (string.Equals(value.TrimEnd('.'), "localhost", StringComparison.OrdinalIgnoreCase)) return Unusable(value, "a loopback address");
         return Uri.CheckHostName(value) is UriHostNameType.Dns ? null : wrong;
     }
 

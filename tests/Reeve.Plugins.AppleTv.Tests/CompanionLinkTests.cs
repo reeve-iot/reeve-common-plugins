@@ -144,6 +144,48 @@ public sealed class CompanionLinkTests
     }
 
     [Fact]
+    public async Task A_cut_off_key_press_does_not_wait_for_the_answer_to_the_release()
+    {
+        await using var tv = new LoopbackCompanion { Capabilities = 0, UnansweredCommand = "_hidC" };
+        await using var session = await ConnectAsync(tv);
+        using var caller = new CancellationTokenSource();
+        var press = session.Companion.PressAsync(HidCommand.Up, TimeSpan.Zero, caller.Token);
+        await tv.UntilReceivedAsync(1);
+        var askedBeforeTheRelease = session.Companion.ReleaseAsync(HidCommand.Down, CancellationToken.None);
+        await tv.UntilReceivedAsync(2);
+
+        await caller.CancelAsync();
+
+        (await Task.WhenAny(press, askedBeforeTheRelease)).Should().BeSameAs(press);
+    }
+
+    [Fact]
+    public async Task A_connection_closed_while_the_PIN_is_shown_does_not_finish_the_pairing()
+    {
+        await using var tv = new LoopbackCompanion();
+        await using var channel = await CompanionChannel.OpenAsync(LoopbackCompanion.Host, tv.Port, TimeSpan.FromSeconds(10), CancellationToken.None);
+        await using var pairing = await AppleTvPairer.ShowPinAsync(channel, LoopbackCompanion.Host, tv.Port, CancellationToken.None);
+        tv.Drop();
+        await channel.Closed.WaitAsync(TimeSpan.FromSeconds(20));
+
+        var act = () => pairing.FinishAsync(1234, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*did not finish the pairing*");
+    }
+
+    [Fact]
+    public async Task A_connection_closed_before_the_pairing_starts_is_no_wrong_PIN()
+    {
+        await using var tv = new LoopbackCompanion();
+        await using var channel = await CompanionChannel.OpenAsync(LoopbackCompanion.Host, tv.Port, TimeSpan.FromSeconds(10), CancellationToken.None);
+        channel.Connection.Fault(null);
+
+        var act = () => AppleTvPairer.ShowPinAsync(channel, LoopbackCompanion.Host, tv.Port, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AppleTvUnreachableException>().WithMessage("*does not answer the pairing*");
+    }
+
+    [Fact]
     public async Task A_dropped_connection_closes_the_session()
     {
         await using var tv = new LoopbackCompanion();

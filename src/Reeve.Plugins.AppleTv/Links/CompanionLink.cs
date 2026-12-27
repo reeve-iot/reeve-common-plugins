@@ -143,12 +143,15 @@ internal sealed class CompanionLink : ICompanionLink, ICompanionProtocolListener
         }
         catch
         {
-            await api.SendHidCommandAsync(down: false, key).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _ = LetGoAsync(key);
             throw;
         }
 
-        await api.SendHidCommandAsync(down: false, key).ConfigureAwait(false);
+        await ReleaseAsync(key, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task LetGoAsync(HidCommand key) =>
+        await api.SendHidCommandAsync(down: false, key).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
     public Task ReleaseAsync(HidCommand key, CancellationToken cancellationToken) =>
         api.SendHidCommandAsync(down: false, key).WaitAsync(cancellationToken);
