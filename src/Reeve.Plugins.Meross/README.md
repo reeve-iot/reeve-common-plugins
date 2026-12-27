@@ -15,7 +15,7 @@ each subdevice.
 - The device key: the key of the Meross account the device was paired with. It is not shown in the Meross app; read
   it with a tool that signs in to your account, or pair the device with a key of your own. A device paired without a
   key takes an empty one.
-- A Reeve host with Reeve SDK 1.14.1 support.
+- A Reeve host with Reeve SDK 1.16.0 support.
 
 ## Installation
 
