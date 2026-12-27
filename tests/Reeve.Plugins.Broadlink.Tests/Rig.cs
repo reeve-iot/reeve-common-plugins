@@ -28,7 +28,7 @@ internal sealed class Rig : IAsyncDisposable
 
     public RecordingDeviceEventSink Events => Host.DeviceEventSink;
 
-    public T Behaviour<T>() where T : DeviceBehaviour => (T)Simulated.Behaviour;
+    public T Behaviour<T>() where T : IDeviceBehaviour => (T)Simulated.Behaviour;
 
     public string SourceId => "broadlink-" + Convert.ToHexString(Simulated.Mac).ToLowerInvariant();
 
@@ -86,7 +86,7 @@ internal sealed class Rig : IAsyncDisposable
         await Wait.Until(() => Events.CanonicalStateChanges.Count > seen, "another state is published");
     }
 
-    public async Task ReplaceDeviceAsync(byte lastMacByte, DeviceBehaviour behaviour, bool keepsSession = false)
+    public async Task ReplaceDeviceAsync(byte lastMacByte, IDeviceBehaviour behaviour, bool keepsSession = false)
     {
         var gone = Simulated;
         await gone.DisposeAsync();

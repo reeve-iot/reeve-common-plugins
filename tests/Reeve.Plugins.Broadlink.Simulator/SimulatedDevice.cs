@@ -20,7 +20,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     private byte[] sessionKey = FactoryKey;
     private uint sessionId;
 
-    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, DeviceBehaviour behaviour,
+    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, IDeviceBehaviour behaviour,
         SimulatedDevice? sessionFrom = null)
     {
         ProductId = productId;
@@ -46,7 +46,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     public string Name { get; }
 
-    public DeviceBehaviour Behaviour { get; }
+    public IDeviceBehaviour Behaviour { get; }
 
     public bool Locked { get; set; }
 
@@ -276,7 +276,7 @@ public readonly record struct Outcome(short Error, byte[] Payload)
     public static Outcome Refused(short error) => new(error, []);
 }
 
-public abstract class DeviceBehaviour
+public interface IDeviceBehaviour
 {
-    public abstract Outcome Handle(byte[] request);
+    Outcome Handle(byte[] request);
 }
