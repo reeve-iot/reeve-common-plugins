@@ -38,6 +38,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
+| Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
