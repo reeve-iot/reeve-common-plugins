@@ -45,6 +45,8 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     public bool Silent { get; set; }
 
+    public bool AnswersWatchdog { get; set; }
+
     public int AuthenticationCount { get; private set; }
 
     public int WatchdogFeeds { get; private set; }
@@ -95,12 +97,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     {
         if (datagram.Length == 0x30 && datagram[0] == 0)
         {
-            if (datagram[0x26] == 1)
-            {
-                WatchdogFeeds++;
-            }
-
-            return datagram[0x26] == 6 ? Announce() : null;
+            return AnswerPlain(datagram[0x26]);
         }
 
         if (datagram.Length < 0x38 || datagram[0] != 0x5a || datagram[1] != 0xa5 || !ChecksumHolds(datagram, 0x20))
@@ -115,18 +112,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
         if (command == 0x65)
         {
-            if (Locked)
-            {
-                return Envelope(0x3e9, counter, -1, [], FactoryKey);
-            }
-
-            AuthenticationCount++;
-            sessionId = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
-            sessionKey = RandomNumberGenerator.GetBytes(16);
-            var grant = new byte[0x20];
-            BitConverter.GetBytes(sessionId).CopyTo(grant, 0);
-            sessionKey.CopyTo(grant, 4);
-            return Envelope(0x3e9, counter, 0, grant, FactoryKey);
+            return Authenticate(counter);
         }
 
         if (command != 0x6a)
@@ -151,8 +137,46 @@ public sealed class SimulatedDevice : IAsyncDisposable
         return Envelope(0x3ee, counter, result.Error, result.Payload, sessionKey);
     }
 
+    private byte[]? AnswerPlain(byte kind)
+    {
+        switch (kind)
+        {
+            case 1:
+                WatchdogFeeds++;
+                return AnswersWatchdog ? WatchdogAnswer() : null;
+            case 6:
+                return Announce();
+            default:
+                return null;
+        }
+    }
+
+    private byte[] Authenticate(byte[] counter)
+    {
+        if (Locked)
+        {
+            return Envelope(0x3e9, counter, -1, [], FactoryKey);
+        }
+
+        AuthenticationCount++;
+        sessionId = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
+        sessionKey = RandomNumberGenerator.GetBytes(16);
+        var grant = new byte[0x20];
+        BitConverter.GetBytes(sessionId).CopyTo(grant, 0);
+        sessionKey.CopyTo(grant, 4);
+        return Envelope(0x3e9, counter, 0, grant, FactoryKey);
+    }
+
     private static bool IsFirmwareQuestion(byte[] request) =>
         request.Length == 16 && request[0] == 0x68 && request.Skip(1).All(b => b == 0);
+
+    private static byte[] WatchdogAnswer()
+    {
+        var packet = new byte[0x30];
+        packet[0x26] = 2;
+        WriteChecksum(packet, 0x20);
+        return packet;
+    }
 
     private byte[] Announce()
     {
