@@ -165,17 +165,6 @@ A refusal by Home Connect is reported as not carried out, with its reason. No an
 reported as a timeout that says the command may have been carried out. So is a failure after the first request of a
 command that needs several, with the number of steps that went through. Nothing is sent twice.
 
-## Verification
-
-No real appliance, no real account and not the vendor's simulator were used. The tests run the plugin against an HTTP
-server in the test project that stands in for the API, the token endpoint and the event stream. It serves the fixtures
-of Home Assistant's own tests and shares no code with the plugin. The expected values of the programme sequences are those
-Home Assistant's tests state for the same events; Home Assistant itself was not run.
-
-What this cannot show: whether Home Connect accepts the documented device flow for every kind of application, whether a
-refresh token stays valid when it was replaced, how long it lasts, whether a stream ends when its access token expires,
-and how real appliances react to a start without options or to switching an air conditioner on by its mode.
-
 ## Trying it with simulated appliances
 
 The developer portal has simulated appliances, for which you need a developer account:
