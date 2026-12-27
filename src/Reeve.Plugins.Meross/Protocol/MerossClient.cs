@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -18,7 +19,7 @@ internal sealed class MerossClient(HttpClient http, string host, string key)
             request.Namespace, request.Method, request.Payload, key,
             MerossMessage.NewMessageId(), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
-        using var content = new StringContent(message.ToJsonString(), Encoding.UTF8, "application/json");
+        using var content = new StringContent(message.ToJsonString(), Encoding.UTF8, new MediaTypeHeaderValue("application/json"));
 
         try
         {
@@ -38,7 +39,7 @@ internal sealed class MerossClient(HttpClient http, string host, string key)
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new MerossTransportException($"The device at {host} did not answer {request.Namespace} in time.", ex);
+            throw new TimeoutException($"The device at {host} did not answer {request.Namespace} in time.", ex);
         }
     }
 }

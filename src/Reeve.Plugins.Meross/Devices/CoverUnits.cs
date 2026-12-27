@@ -25,7 +25,7 @@ internal sealed class GarageDoorUnit(string sourceId, string friendlyName, int c
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
-        if (MerossJson.ByChannel(snapshot.Digest["garageDoor"], channel).Integer("open") is not { } open)
+        if (MerossJson.ByChannel(snapshot.Digest["garageDoor"], channel).Integer(MerossKeys.Open) is not { } open)
         {
             return null;
         }
@@ -56,22 +56,22 @@ internal sealed class GarageDoorUnit(string sourceId, string friendlyName, int c
             [
                 new MerossRequest(MerossNamespaces.GarageDoorState, MerossMethods.Set, new JsonObject
                 {
-                    ["state"] = new JsonObject { ["channel"] = channel, ["open"] = requested ? 1 : 0 },
+                    [MerossKeys.State] = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.Open] = requested ? 1 : 0 },
                 }),
             ]
             : [];
     }
 }
 
-internal sealed class RollerShutterUnit(string sourceId, string friendlyName, int channel)
+internal sealed class RollerShutterUnit(string sourceId, string friendlyName, int channel, bool movesToPosition)
     : MerossUnit(sourceId, friendlyName)
 {
-    public override string Signature => $"shutter:{channel}";
+    public override string Signature => $"shutter:{channel}:{movesToPosition}";
 
     public override TypedDiscoveredDevice Describe() =>
         new DiscoveredCoverDevice(
             SourceId, FriendlyName, null,
-            new DiscoveredNumericFeature("position", "Position", IsControllable: true, 0, 100, 1, "%"),
+            new DiscoveredNumericFeature("position", "Position", IsControllable: movesToPosition, 0, 100, movesToPosition ? 1 : 100, "%"),
             new DiscoveredEnumFeature("state", "State", IsControllable: true,
                 [CoverStateTokens.Open, CoverStateTokens.Close, CoverStateTokens.Stop]),
             Moving: new DiscoveredToggleFeature("moving", "Moving", IsControllable: false));
@@ -79,9 +79,9 @@ internal sealed class RollerShutterUnit(string sourceId, string friendlyName, in
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
         var state = MerossJson.ByChannel(
-            snapshot.Reply(MerossNamespaces.RollerShutterState)?["state"], channel).Integer("state");
+            snapshot.Reply(MerossNamespaces.RollerShutterState)?[MerossKeys.State], channel).Integer(MerossKeys.State);
         var reported = MerossJson.ByChannel(
-            snapshot.Reply(MerossNamespaces.RollerShutterPosition)?["position"], channel).Integer("position");
+            snapshot.Reply(MerossNamespaces.RollerShutterPosition)?[MerossKeys.Position], channel).Integer(MerossKeys.Position);
 
         if (state is null && reported is null)
         {
@@ -113,7 +113,7 @@ internal sealed class RollerShutterUnit(string sourceId, string friendlyName, in
                 { Key: CoverKeys.State, TokenValue: CoverStateTokens.Open } => 100,
                 { Key: CoverKeys.State, TokenValue: CoverStateTokens.Close } => 0,
                 { Key: CoverKeys.State, TokenValue: CoverStateTokens.Stop } => MerossCanonicalMaps.RollerShutterStop,
-                { Key: CoverKeys.Position, NumberValue: { } percent } => (int)Math.Clamp(Math.Round(percent), 0, 100),
+                { Key: CoverKeys.Position, NumberValue: { } percent } when movesToPosition || percent is 0 or 100 => (int)Math.Clamp(Math.Round(percent), 0, 100),
                 _ => throw Unsupported(value),
             };
         }
@@ -123,7 +123,7 @@ internal sealed class RollerShutterUnit(string sourceId, string friendlyName, in
             [
                 new MerossRequest(MerossNamespaces.RollerShutterPosition, MerossMethods.Set, new JsonObject
                 {
-                    ["position"] = new JsonObject { ["channel"] = channel, ["position"] = target },
+                    [MerossKeys.Position] = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.Position] = target },
                 }),
             ]
             : [];

@@ -14,9 +14,11 @@ internal static class MerossJson
 
     public static JsonObject? Child(this JsonObject? parent, string key) => parent?[key] as JsonObject;
 
-    public static double? Number(this JsonObject? parent, string key)
+    public static double? Number(this JsonObject? parent, string key) => Number(parent?[key]);
+
+    public static double? Number(JsonNode? node)
     {
-        if (parent?[key] is not JsonValue value)
+        if (node is not JsonValue value)
         {
             return null;
         }
@@ -44,8 +46,8 @@ internal static class MerossJson
             : null;
 
     public static JsonObject? ByChannel(JsonNode? node, int channel) =>
-        Items(node).FirstOrDefault(item => (item.Integer("channel") ?? 0) == channel);
+        Items(node).FirstOrDefault(item => (item.Integer(MerossKeys.Channel) ?? 0) == channel);
 
     public static JsonObject? ById(IEnumerable<JsonObject> items, string id) =>
-        items.FirstOrDefault(item => string.Equals(item.Text("id"), id, StringComparison.OrdinalIgnoreCase));
+        items.FirstOrDefault(item => string.Equals(item.Text(MerossKeys.Id), id, StringComparison.OrdinalIgnoreCase));
 }

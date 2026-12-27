@@ -119,4 +119,18 @@ public sealed class PlugTests
     }
 
     private static JsonObject Socket(int channel, int onoff) => new() { ["channel"] = channel, ["onoff"] = onoff };
+
+    [Theory]
+    [InlineData("2024-04-29T22:59:00Z", 468)]
+    [InlineData("2024-04-29T23:01:00Z", 0)]
+    public async Task The_energy_of_an_earlier_day_is_not_reported_as_todays(string deviceTime, double energy)
+    {
+        var rig = new Rig("mss310-toggle");
+        await using var _ = rig;
+        rig.Device.ChangeTime(DateTimeOffset.Parse(deviceTime, System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeSeconds());
+
+        await rig.StartAsync();
+
+        rig.State<OutletDevice>().Power!.Energy.Should().Be(energy);
+    }
 }

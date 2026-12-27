@@ -20,7 +20,10 @@ internal abstract class MerossUnit(string sourceId, string friendlyName)
 
     public abstract CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt);
 
-    public abstract IReadOnlyList<MerossRequest> Translate(DeviceCommand command, MerossSnapshot snapshot);
+    public virtual bool IsReachable(MerossSnapshot snapshot) => true;
+
+    public virtual IReadOnlyList<MerossRequest> Translate(DeviceCommand command, MerossSnapshot snapshot) =>
+        throw new NotSupportedException($"{FriendlyName} is read-only and accepts no command.");
 
     protected NotSupportedException Unsupported(DeviceCommandValue value) =>
         new($"{FriendlyName} does not accept the capability {value.Key}.");

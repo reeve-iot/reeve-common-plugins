@@ -14,22 +14,32 @@ internal static class MerossLayoutBuilder
 
     private static readonly string[] OutletTypePrefixes = ["mss1", "mss2", "mss3", "mss4", "mss6", "mop"];
     private static readonly HashSet<string> ValveKeys = ["mts100", "mts100v3", "mts150", "mts150p"];
-    private static readonly HashSet<string> TemperatureHumidityKeys = ["ms100", "ms100f"];
+    private static readonly HashSet<string> TemperatureHumidityKeys = ["ms100", "tempHum"];
     private const string ContactKey = "doorWindow";
     private const string SmokeKey = "smokeAlarm";
 
-    public static MerossLayout Build(MerossIdentity identity, JsonObject allPayload, string friendlyName)
+    private static readonly Dictionary<string, string> Models = new()
+    {
+        ["tempHum"] = "ms100f",
+        [ContactKey] = "ms200",
+        [SmokeKey] = "gs559",
+    };
+
+    private static readonly Version FirstShutterFirmwareWithPositions = new(6, 6, 6);
+
+    public static MerossLayout Build(
+        MerossIdentity identity, JsonObject allPayload, string friendlyName, IDictionary<string, string> knownKinds)
     {
         var digest = new MerossSnapshot(allPayload, new Dictionary<string, IReadOnlyList<JsonObject>>()).Digest;
         var root = $"meross:{identity.Uuid}";
         var units = new List<MerossUnit>();
         var polls = new List<MerossPoll>();
 
-        if (digest.Child("hub") is { } hub)
+        if (digest.Child("hub") is not null)
         {
-            AddHub(identity, hub, root, friendlyName, units, polls);
+            AddHub(identity, digest, knownKinds, root, friendlyName, units, polls);
         }
-        else if (digest.Child("thermostat")?["mode"] is { } modes)
+        else if (digest.Child(MerossKeys.Thermostat)?[MerossKeys.Mode] is { } modes)
         {
             AddThermostats(modes, root, friendlyName, units);
         }
@@ -39,15 +49,16 @@ internal static class MerossLayoutBuilder
         }
         else if (identity.Has(MerossNamespaces.RollerShutterState) && identity.Has(MerossNamespaces.RollerShutterPosition))
         {
-            units.Add(new RollerShutterUnit(root, friendlyName, 0));
-            polls.Add(new MerossPoll("shutter-state", MerossNamespaces.RollerShutterState, new JsonObject { ["state"] = new JsonArray() }));
-            polls.Add(new MerossPoll("shutter-position", MerossNamespaces.RollerShutterPosition, new JsonObject { ["position"] = new JsonArray() }));
+            units.Add(new RollerShutterUnit(root, friendlyName, 0, MovesToPosition(identity)));
+            polls.Add(new MerossPoll("shutter-state", MerossNamespaces.RollerShutterState, new JsonObject { [MerossKeys.State] = new JsonArray() }));
+            polls.Add(new MerossPoll("shutter-position", MerossNamespaces.RollerShutterPosition, new JsonObject { [MerossKeys.Position] = new JsonArray() }));
         }
-        else if (identity.Has(MerossNamespaces.Light) && MerossJson.Items(digest["light"]).FirstOrDefault() is { } light)
+        else if (identity.Has(MerossNamespaces.Light) && MerossJson.Items(digest[MerossKeys.Light]).FirstOrDefault() is { } light)
         {
-            units.Add(new LightUnit(root, friendlyName, light.Integer("channel") ?? 0,
-                identity.Ability(MerossNamespaces.Light).Integer("capacity") ?? light.Integer("capacity") ?? 0,
-                identity.Has(MerossNamespaces.ToggleX)));
+            var channel = light.Integer(MerossKeys.Channel) ?? 0;
+            units.Add(new LightUnit(root, friendlyName, channel,
+                identity.Ability(MerossNamespaces.Light).Integer(MerossKeys.Capacity) ?? MerossCanonicalMaps.LightCapacityLuminance,
+                identity.Has(MerossNamespaces.ToggleX) && MerossJson.ByChannel(digest[MerossKeys.ToggleX], channel) is not null));
         }
         else
         {
@@ -57,15 +68,18 @@ internal static class MerossLayoutBuilder
         return new MerossLayout(units, polls);
     }
 
+    private static bool MovesToPosition(MerossIdentity identity) =>
+        Version.TryParse(identity.FirmwareVersion, out var firmware) && firmware >= FirstShutterFirmwareWithPositions;
+
     private static void AddToggles(
         MerossIdentity identity, JsonObject digest, string root, string friendlyName, List<MerossUnit> units, List<MerossPoll> polls)
     {
-        var merossChannels = MerossJson.Items(digest["togglex"])
-            .Select(entry => entry.Integer("channel") ?? 0)
+        var merossChannels = MerossJson.Items(digest[MerossKeys.ToggleX])
+            .Select(entry => entry.Integer(MerossKeys.Channel) ?? 0)
             .Distinct()
             .Order()
             .ToList();
-        var legacy = merossChannels.Count == 0 && digest.Child("toggle") is not null && identity.Has(MerossNamespaces.Toggle);
+        var legacy = merossChannels.Count == 0 && digest.Child(MerossKeys.Toggle) is not null && identity.Has(MerossNamespaces.Toggle);
 
         if (merossChannels.Count == 0 && !legacy)
         {
@@ -101,13 +115,13 @@ internal static class MerossLayoutBuilder
         var entries = MerossJson.Items(modes).ToList();
         foreach (var entry in entries)
         {
-            var channel = entry.Integer("channel") ?? 0;
+            var channel = entry.Integer(MerossKeys.Channel) ?? 0;
             units.Add(new ThermostatUnit(
                 entries.Count == 1 ? root : $"{root}:thermostat{channel}",
                 entries.Count == 1 ? friendlyName : $"{friendlyName} {channel}",
                 channel,
-                MerossCanonicalMaps.Temperature(entry.Number("min")),
-                MerossCanonicalMaps.Temperature(entry.Number("max"))));
+                MerossCanonicalMaps.Temperature(entry.Number(MerossKeys.Min)),
+                MerossCanonicalMaps.Temperature(entry.Number(MerossKeys.Max))));
         }
     }
 
@@ -116,7 +130,7 @@ internal static class MerossLayoutBuilder
         var entries = MerossJson.Items(doors).ToList();
         foreach (var entry in entries.Where(entry => entry.Integer("doorEnable") != 0))
         {
-            var channel = entry.Integer("channel") ?? 0;
+            var channel = entry.Integer(MerossKeys.Channel) ?? 0;
             units.Add(new GarageDoorUnit(
                 entries.Count == 1 ? root : $"{root}:door{channel}",
                 entries.Count == 1 ? friendlyName : $"{friendlyName} {channel}",
@@ -125,30 +139,31 @@ internal static class MerossLayoutBuilder
     }
 
     private static void AddHub(
-        MerossIdentity identity, JsonObject hub, string root, string friendlyName, List<MerossUnit> units, List<MerossPoll> polls)
+        MerossIdentity identity, JsonObject digest, IDictionary<string, string> knownKinds, string root, string friendlyName,
+        List<MerossUnit> units, List<MerossPoll> polls)
     {
         units.Add(new HubUnit(root, friendlyName, identity));
 
         var valves = new List<string>();
         var sensors = new List<string>();
 
-        foreach (var entry in MerossJson.Items(hub["subdevice"]))
+        foreach (var entry in HubSubdevices.List(digest))
         {
-            if (entry.Text("id") is not { } id)
+            var id = entry.Text(MerossKeys.Id)!;
+            var sourceId = $"{root}:{id.ToLowerInvariant()}";
+            if (KindOf(entry, sourceId, knownKinds) is not { } kind)
             {
                 continue;
             }
 
-            var kind = entry.Select(member => member.Key).FirstOrDefault(key => entry[key] is JsonObject && IsKnown(key));
-            var sourceId = $"{root}:{id.ToLowerInvariant()}";
-            var name = $"{kind} {id}";
+            var name = $"Meross {Models.GetValueOrDefault(kind, kind)} {id}";
 
-            if (kind is not null && ValveKeys.Contains(kind))
+            if (ValveKeys.Contains(kind))
             {
-                units.Add(new HubValveUnit(sourceId, name, id));
+                units.Add(new HubValveUnit(sourceId, name, id, kind));
                 valves.Add(id);
             }
-            else if (kind is not null)
+            else
             {
                 units.Add(kind switch
                 {
@@ -169,6 +184,23 @@ internal static class MerossLayoutBuilder
         }
     }
 
+    private static string? KindOf(JsonObject entry, string sourceId, IDictionary<string, string> knownKinds)
+    {
+        var reported = entry.Select(member => member.Key).Where(key => entry[key] is JsonObject).ToList();
+        if (reported.Count == 0)
+        {
+            return knownKinds.TryGetValue(sourceId, out var known) ? known : null;
+        }
+
+        var kind = reported.Find(IsKnown);
+        if (kind is not null)
+        {
+            knownKinds[sourceId] = kind;
+        }
+
+        return kind;
+    }
+
     private static bool IsKnown(string key) =>
         ValveKeys.Contains(key) || TemperatureHumidityKeys.Contains(key) || key is ContactKey or SmokeKey;
 
@@ -179,10 +211,10 @@ internal static class MerossLayoutBuilder
             var ids = new JsonArray();
             foreach (var subdeviceId in chunk)
             {
-                ids.Add((JsonNode)new JsonObject { ["id"] = subdeviceId });
+                ids.Add((JsonNode)new JsonObject { [MerossKeys.Id] = subdeviceId });
             }
 
-            polls.Add(new MerossPoll($"{id}:{string.Join(',', chunk)}", @namespace, new JsonObject { ["all"] = ids }));
+            polls.Add(new MerossPoll($"{id}:{string.Join(',', chunk)}", @namespace, new JsonObject { [MerossKeys.All] = ids }));
         }
     }
 }

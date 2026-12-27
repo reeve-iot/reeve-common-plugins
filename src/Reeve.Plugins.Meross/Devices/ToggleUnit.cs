@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -75,9 +76,9 @@ internal sealed class ToggleUnit(
 
             requests.Add(legacyToggle
                 ? new MerossRequest(MerossNamespaces.Toggle, MerossMethods.Set,
-                    new JsonObject { ["toggle"] = new JsonObject { ["onoff"] = isOn ? 1 : 0 } })
+                    new JsonObject { [MerossKeys.Toggle] = new JsonObject { [MerossKeys.OnOff] = isOn ? 1 : 0 } })
                 : new MerossRequest(MerossNamespaces.ToggleX, MerossMethods.Set,
-                    new JsonObject { ["togglex"] = new JsonObject { ["channel"] = channel.MerossChannel, ["onoff"] = isOn ? 1 : 0 } }));
+                    new JsonObject { [MerossKeys.ToggleX] = new JsonObject { [MerossKeys.Channel] = channel.MerossChannel, [MerossKeys.OnOff] = isOn ? 1 : 0 } }));
         }
 
         return requests;
@@ -89,24 +90,31 @@ internal sealed class ToggleUnit(
     private bool? ReadOnOff(MerossSnapshot snapshot, int merossChannel)
     {
         var entry = legacyToggle
-            ? snapshot.Digest.Child("toggle")
-            : MerossJson.ByChannel(snapshot.Digest["togglex"], merossChannel);
-        return entry.Integer("onoff") is { } onoff ? onoff != 0 : null;
+            ? snapshot.Digest.Child(MerossKeys.Toggle)
+            : MerossJson.ByChannel(snapshot.Digest[MerossKeys.ToggleX], merossChannel);
+        return entry.Integer(MerossKeys.OnOff) is { } onoff ? onoff != 0 : null;
     }
 
     private PowerSpec? ReadPower(MerossSnapshot snapshot)
     {
         var electricity = metersPower ? snapshot.Reply(MerossNamespaces.Electricity).Child("electricity") : null;
-        var today = metersEnergy
-            ? snapshot.Entries(MerossNamespaces.ConsumptionX, "consumptionx").MaxBy(entry => entry.Number("time") ?? 0)
-            : null;
 
         var spec = new PowerSpec(
             Power: electricity.Number("power") / 1000d,
-            Energy: today.Number("value"),
+            Energy: metersEnergy ? ReadEnergyToday(snapshot) : null,
             Voltage: electricity.Number("voltage") / 10d,
             Current: electricity.Number("current") / 1000d);
 
         return spec == new PowerSpec() ? null : spec;
+    }
+
+    private static double? ReadEnergyToday(MerossSnapshot snapshot)
+    {
+        var last = snapshot.Entries(MerossNamespaces.ConsumptionX, "consumptionx").MaxBy(entry => entry.Number("time") ?? 0);
+        var isFromAnEarlierDay = snapshot.DeviceDate is { } today
+            && DateOnly.TryParseExact(last.Text("date"), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)
+            && day < today;
+
+        return isFromAnEarlierDay ? 0 : last.Number("value");
     }
 }

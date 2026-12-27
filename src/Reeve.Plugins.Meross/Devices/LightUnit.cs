@@ -15,7 +15,7 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
 
     private bool Supports(int flag) => (capacity & flag) != 0;
 
-    public override string Signature => $"light:{channel}:{capacity}";
+    public override string Signature => $"light:{channel}:{capacity}:{hasToggleX}";
 
     public override TypedDiscoveredDevice Describe() =>
         new DiscoveredLightDevice(
@@ -34,35 +34,35 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
-        var light = MerossJson.ByChannel(snapshot.Digest["light"], channel);
+        var light = MerossJson.ByChannel(snapshot.Digest[MerossKeys.Light], channel);
         var onoff = hasToggleX
-            ? MerossJson.ByChannel(snapshot.Digest["togglex"], channel).Integer("onoff")
-            : light.Integer("onoff");
+            ? MerossJson.ByChannel(snapshot.Digest[MerossKeys.ToggleX], channel).Integer(MerossKeys.OnOff)
+            : light.Integer(MerossKeys.OnOff);
 
         if (light is null || onoff is not { } isOn)
         {
             return null;
         }
 
-        var mode = light.Integer("capacity") ?? 0;
+        var mode = light.Integer(MerossKeys.Capacity) ?? 0;
         var showsColor = (mode & MerossCanonicalMaps.LightCapacityRgb) != 0;
         var showsTemperature = !showsColor && (mode & MerossCanonicalMaps.LightCapacityTemperature) != 0;
 
         return new LightDevice(Id, SourceId, FriendlyName, true, observedAt, isOn != 0,
-            Brightness: Supports(MerossCanonicalMaps.LightCapacityLuminance) && light.Integer("luminance") is >= 0 and <= 100 and var luminance
+            Brightness: Supports(MerossCanonicalMaps.LightCapacityLuminance) && light.Integer(MerossKeys.Luminance) is >= 0 and <= 100 and var luminance
                 ? luminance
                 : null,
-            ColorTemperature: showsTemperature && light.Integer("temperature") is { } temperature
+            ColorTemperature: showsTemperature && light.Integer(MerossKeys.Temperature) is { } temperature
                 ? MerossCanonicalMaps.LightTemperatureToKelvin(temperature)
                 : null,
-            Color: showsColor && light.Integer("rgb") is >= 0 and <= 0xFFFFFF and var rgb
+            Color: showsColor && light.Integer(MerossKeys.Rgb) is >= 0 and <= 0xFFFFFF and var rgb
                 ? new ColorValue((byte)(rgb >> 16), (byte)((rgb >> 8) & 0xFF), (byte)(rgb & 0xFF))
                 : null);
     }
 
     public override IReadOnlyList<MerossRequest> Translate(DeviceCommand command, MerossSnapshot snapshot)
     {
-        var current = MerossJson.ByChannel(snapshot.Digest["light"], channel) ?? throw NoReading();
+        var current = MerossJson.ByChannel(snapshot.Digest[MerossKeys.Light], channel) ?? throw NoReading();
         bool? isOn = null;
         JsonObject? light = null;
 
@@ -75,17 +75,17 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
                     break;
                 case BrightnessKey when value.NumberValue is { } percent && Supports(MerossCanonicalMaps.LightCapacityLuminance):
                     light ??= Restate(current);
-                    light["luminance"] = (int)Math.Clamp(Math.Round(percent), 1, 100);
+                    light[MerossKeys.Luminance] = (int)Math.Clamp(Math.Round(percent), 1, 100);
                     break;
                 case ColorTemperatureKey when value.NumberValue is { } kelvin && Supports(MerossCanonicalMaps.LightCapacityTemperature):
                     light ??= Restate(current);
-                    light["temperature"] = MerossCanonicalMaps.KelvinToLightTemperature(kelvin);
-                    light["capacity"] = MerossCanonicalMaps.LightCapacityTemperature | LuminanceFlag();
+                    light[MerossKeys.Temperature] = MerossCanonicalMaps.KelvinToLightTemperature(kelvin);
+                    light[MerossKeys.Capacity] = MerossCanonicalMaps.LightCapacityTemperature | LuminanceFlag();
                     break;
                 case ColorKey when value.ColorValue is { } color && Supports(MerossCanonicalMaps.LightCapacityRgb):
                     light ??= Restate(current);
-                    light["rgb"] = (color.Red << 16) | (color.Green << 8) | color.Blue;
-                    light["capacity"] = MerossCanonicalMaps.LightCapacityRgb | LuminanceFlag();
+                    light[MerossKeys.Rgb] = (color.Red << 16) | (color.Green << 8) | color.Blue;
+                    light[MerossKeys.Capacity] = MerossCanonicalMaps.LightCapacityRgb | LuminanceFlag();
                     break;
                 default:
                     throw Unsupported(value);
@@ -103,18 +103,18 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
             if (hasToggleX)
             {
                 requests.Add(new MerossRequest(MerossNamespaces.ToggleX, MerossMethods.Set,
-                    new JsonObject { ["togglex"] = new JsonObject { ["channel"] = channel, ["onoff"] = requested ? 1 : 0 } }));
+                    new JsonObject { [MerossKeys.ToggleX] = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.OnOff] = requested ? 1 : 0 } }));
             }
             else
             {
-                light ??= new JsonObject { ["channel"] = channel };
-                light["onoff"] = requested ? 1 : 0;
+                light ??= new JsonObject { [MerossKeys.Channel] = channel };
+                light[MerossKeys.OnOff] = requested ? 1 : 0;
             }
         }
 
         if (light is not null)
         {
-            requests.Add(new MerossRequest(MerossNamespaces.Light, MerossMethods.Set, new JsonObject { ["light"] = light }));
+            requests.Add(new MerossRequest(MerossNamespaces.Light, MerossMethods.Set, new JsonObject { [MerossKeys.Light] = light }));
         }
 
         return requests;
@@ -124,10 +124,10 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
 
     private JsonObject Restate(JsonObject current)
     {
-        var mode = (current.Integer("capacity") ?? 0)
+        var mode = (current.Integer(MerossKeys.Capacity) ?? 0)
             & (MerossCanonicalMaps.LightCapacityRgb | MerossCanonicalMaps.LightCapacityTemperature | MerossCanonicalMaps.LightCapacityLuminance);
-        var restated = new JsonObject { ["channel"] = channel, ["capacity"] = mode | LuminanceFlag() };
-        foreach (var key in (string[])["rgb", "temperature", "luminance"])
+        var restated = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.Capacity] = mode | LuminanceFlag() };
+        foreach (var key in (string[])[MerossKeys.Rgb, MerossKeys.Temperature, MerossKeys.Luminance])
         {
             if (current.Integer(key) is { } value)
             {

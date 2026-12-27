@@ -12,7 +12,7 @@ internal sealed record MerossIdentity(
 
     public static MerossIdentity Read(JsonObject allPayload, JsonObject abilities)
     {
-        var system = allPayload.Child("all").Child("system");
+        var system = allPayload.Child(MerossKeys.All).Child("system");
         var hardware = system.Child("hardware");
         var firmware = system.Child("firmware");
 

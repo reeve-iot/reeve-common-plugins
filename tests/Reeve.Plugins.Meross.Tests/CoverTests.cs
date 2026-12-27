@@ -29,7 +29,9 @@ public sealed class CoverTests
 
         await rig.SendAsync(DeviceCommandValue.Enum("cover.state", CoverStateTokens.Open), DeviceType.Cover);
 
-        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Open);
+        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Close);
+        rig.Device.FinishMovement();
+        await rig.Eventually(() => rig.State<CoverDevice>().State == CoverStateTokens.Open, "the door is seen open");
         rig.State<CoverDevice>().Position.Should().Be(100);
 
         await rig.SendAsync(DeviceCommandValue.Enum("cover.state", CoverStateTokens.Close), DeviceType.Cover);
@@ -38,7 +40,9 @@ public sealed class CoverTests
         var sent = rig.Device.Sets.Last();
         sent.Namespace.Should().Be(recorded.Namespace);
         JsonNode.DeepEquals(sent.Payload, recorded.Payload).Should().BeTrue();
-        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Close);
+        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Open);
+        rig.Device.FinishMovement();
+        await rig.Eventually(() => rig.State<CoverDevice>().State == CoverStateTokens.Close, "the door is seen closed");
     }
 
     [Fact]
@@ -64,7 +68,8 @@ public sealed class CoverTests
         await rig.SendAsync(DeviceCommandValue.Enum("cover.state", CoverStateTokens.Open), DeviceType.Cover, $"{Rig.Root}:door2");
 
         rig.Device.Sets.Single().Payload["state"]!["channel"]!.GetValue<int>().Should().Be(2);
-        rig.State<CoverDevice>($"{Rig.Root}:door2").State.Should().Be(CoverStateTokens.Open);
+        rig.Device.FinishMovement();
+        await rig.Eventually(() => rig.State<CoverDevice>($"{Rig.Root}:door2").State == CoverStateTokens.Open, "the second door is seen open");
         rig.State<CoverDevice>($"{Rig.Root}:door1").State.Should().Be(CoverStateTokens.Close);
     }
 
@@ -105,7 +110,12 @@ public sealed class CoverTests
 
         await rig.SendAsync(DeviceCommandValue.Number("cover.position", 30), DeviceType.Cover);
 
-        rig.State<CoverDevice>().Position.Should().Be(30);
+        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Closing);
+        rig.State<CoverDevice>().Moving.Should().BeTrue();
+        rig.Device.FinishMovement();
+        await rig.Eventually(() => rig.State<CoverDevice>().Position == 30, "the shutter is seen at its position");
+        rig.State<CoverDevice>().State.Should().Be(CoverStateTokens.Open);
+        rig.State<CoverDevice>().Moving.Should().BeFalse();
     }
 
     [Fact]
@@ -119,5 +129,21 @@ public sealed class CoverTests
 
         rig.State<CoverDevice>().Position.Should().BeNull();
         rig.State<CoverDevice>().State.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_shutter_on_firmware_without_positions_only_opens_and_closes_fully()
+    {
+        await using var rig = await Rig.StartedAsync("mrs100-legacy");
+
+        rig.Described<DiscoveredCoverDevice>().Position.IsControllable.Should().BeFalse();
+
+        var half = () => rig.SendAsync(DeviceCommandValue.Number("cover.position", 50), DeviceType.Cover);
+        await half.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+
+        await rig.SendAsync(DeviceCommandValue.Number("cover.position", 0), DeviceType.Cover);
+
+        rig.Device.RecordedSets.Should().Contain(recorded => JsonNode.DeepEquals(recorded.Payload, rig.Device.Sets.Single().Payload));
     }
 }

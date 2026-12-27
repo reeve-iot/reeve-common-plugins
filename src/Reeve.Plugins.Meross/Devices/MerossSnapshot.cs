@@ -9,7 +9,9 @@ internal sealed class MerossSnapshot(JsonObject allPayload, IReadOnlyDictionary<
 {
     private static readonly JsonObject Empty = [];
 
-    public JsonObject Digest { get; } = allPayload.Child("all").Child("digest") ?? allPayload.Child("all").Child("control") ?? Empty;
+    public JsonObject Digest { get; } = allPayload.Child(MerossKeys.All).Child("digest") ?? allPayload.Child(MerossKeys.All).Child("control") ?? Empty;
+
+    public DateOnly? DeviceDate { get; } = ReadDeviceDate(allPayload.Child(MerossKeys.All).Child("system").Child("time"));
 
     public JsonObject? Reply(string @namespace) =>
         replies.TryGetValue(@namespace, out var payloads) && payloads.Count > 0 ? payloads[0] : null;
@@ -18,4 +20,20 @@ internal sealed class MerossSnapshot(JsonObject allPayload, IReadOnlyDictionary<
         replies.TryGetValue(@namespace, out var payloads)
             ? payloads.SelectMany(payload => MerossJson.Items(payload[key]))
             : [];
+
+    private static DateOnly? ReadDeviceDate(JsonObject? time)
+    {
+        if (time.Integer("timestamp") is not (> 0 and var timestamp))
+        {
+            return null;
+        }
+
+        var offset = (time?["timeRule"] as JsonArray)?.OfType<JsonArray>()
+            .Where(rule => rule.Count > 1 && MerossJson.Number(rule[0]) <= timestamp)
+            .MaxBy(rule => MerossJson.Number(rule[0])) is { } current
+                ? MerossJson.Number(current[1]) ?? 0
+                : 0;
+
+        return DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(timestamp + (long)offset).UtcDateTime);
+    }
 }

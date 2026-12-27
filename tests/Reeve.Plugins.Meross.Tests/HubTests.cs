@@ -130,8 +130,13 @@ public sealed class HubTests
 
         rig.Device.Change((state, _) => state["hub"]!["subdevice"]![0]!["status"] = 2);
 
-        await rig.Eventually(() => !rig.State<SensorDevice>(Sensor).Online, "the sensor goes offline");
-        rig.State<CoordinatorDevice>().Online.Should().BeTrue();
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Sensor, Online: false }), "the sensor goes offline");
+        var states = rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Sensor);
+        var hubStates = rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Rig.Root);
+        await rig.Eventually(() => rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Rig.Root) >= hubStates + 2, "the hub is polled again");
+
+        rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Sensor).Should().Be(states);
+        rig.Sink.AvailabilityChanges.Should().OnlyContain(change => change.DeviceSourceId == Sensor);
     }
 
     [Fact]
@@ -169,5 +174,101 @@ public sealed class HubTests
 
         rig.Device.Requests.Where(r => r.Namespace == "Appliance.Hub.Mts100.All")
             .Select(r => r.Payload["all"]!.AsArray().Count).Should().OnlyContain(count => count <= 4);
+    }
+
+    [Fact]
+    public async Task A_valve_the_hub_no_longer_describes_while_it_is_offline_stays_and_comes_back()
+    {
+        await using var rig = await Rig.StartedAsync("msh300");
+        System.Text.Json.Nodes.JsonNode described = null!;
+        rig.Device.Change((state, _) =>
+        {
+            var subdevice = state["hub"]!["subdevice"]![1]!.AsObject();
+            described = subdevice["mts100v3"]!.DeepClone();
+            subdevice.Remove("mts100v3");
+            subdevice["status"] = 2;
+        });
+
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Valve, Online: false }), "the valve goes offline");
+        rig.Sink.Removed.Should().BeEmpty();
+
+        rig.Device.Change((state, _) =>
+        {
+            state["hub"]!["subdevice"]![1]!["mts100v3"] = described;
+            state["hub"]!["subdevice"]![1]!["status"] = 1;
+        });
+        var states = rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Valve);
+        await rig.Eventually(() => rig.Sink.CanonicalStateChanges.Count(change => change.DeviceSourceId == Valve) > states, "the valve is published again");
+    }
+
+    [Fact]
+    public async Task A_subdevice_the_hub_lists_twice_is_one_device()
+    {
+        await using var rig = await Rig.StartedAsync("msh300hk-many");
+
+        rig.Sink.Discovered.Select(device => device.SourceId).Should().OnlyHaveUniqueItems();
+        rig.State<CoordinatorDevice>().PairedDeviceCount.Should().Be(15);
+        rig.Device.Requests.Where(request => request.Namespace == "Appliance.Hub.Mts100.All")
+            .SelectMany(request => request.Payload["all"]!.AsArray().Select(entry => entry!["id"]!.GetValue<string>()))
+            .Take(15).Should().OnlyHaveUniqueItems();
+        rig.Sink.AvailabilityChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_valve_with_a_motor_heats_while_its_motor_stands_open()
+    {
+        var rig = new Rig("msh300hk-mts150");
+        await using var _ = rig;
+        rig.Device.Change((state, _) => state["hub"]!["subdevice"]![1]!["mts150"]!["motorCurLocation"] = 0);
+
+        await rig.StartAsync();
+
+        rig.State<ClimateDevice>(Rig.Root + ":03002b0e").RunningState.Should().Be(ClimateRunningStateTokens.Heat);
+        rig.State<ClimateDevice>(Rig.Root + ":03004b5a").RunningState.Should().Be(ClimateRunningStateTokens.Idle);
+    }
+
+    [Fact]
+    public async Task A_valve_whose_motor_the_hub_does_not_know_yet_reports_no_running_state()
+    {
+        var rig = new Rig("msh300hk-mts150");
+        await using var _ = rig;
+        rig.Device.Change((state, _) =>
+        {
+            state["hub"]!["subdevice"]![0]!["mts150"]!["motorCurLocation"] = 0;
+            state["hub"]!["subdevice"]![0]!["mts150"]!["motorTotalPath"] = 0;
+        });
+
+        await rig.StartAsync();
+
+        rig.State<ClimateDevice>(Rig.Root + ":03002b0e").RunningState.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_target_temperature_outside_the_valves_range_is_refused()
+    {
+        await using var rig = await Rig.StartedAsync("msh300");
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 40), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_newer_temperature_and_humidity_sensor_is_recognised()
+    {
+        var rig = new Rig("msh300");
+        await using var _ = rig;
+        rig.Device.Change((state, _) =>
+        {
+            var subdevice = state["hub"]!["subdevice"]![0]!.AsObject();
+            subdevice["tempHum"] = subdevice["ms100"]!.DeepClone();
+            subdevice.Remove("ms100");
+        });
+
+        await rig.StartAsync();
+
+        rig.State<SensorDevice>(Sensor).Temperature.Should().Be(15.2);
+        rig.Described<DiscoveredSensorDevice>(Sensor).FriendlyName.Should().Contain("ms100f");
     }
 }

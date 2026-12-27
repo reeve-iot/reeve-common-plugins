@@ -13,6 +13,7 @@ internal sealed record MerossConfig(string Host, string Key, TimeSpan PollInterv
 
     public const int DefaultPollIntervalSeconds = 30;
     public const int MinPollIntervalSeconds = 10;
+    public const int MaxPollIntervalSeconds = 86_400;
 
     public static MerossConfig Parse(IReadOnlyDictionary<string, string> config, ILogger logger)
     {
@@ -36,22 +37,39 @@ internal sealed record MerossConfig(string Host, string Key, TimeSpan PollInterv
 
     private static void ValidateHost(string host)
     {
-        if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '@' or '?' or '#')
+        var (name, port) = SplitPort(host);
+
+        if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '\\' or '@' or '?' or '#')
+            || !IsPort(port)
             || !Uri.TryCreate($"{Uri.UriSchemeHttp}://{host}/config", UriKind.Absolute, out var uri)
-            || string.IsNullOrEmpty(uri.Host))
+            || uri.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6))
         {
             throw new ArgumentException(
-                "Host must be an IP address or a host name, with an optional port (192.0.2.20 or plug.example:8080), without a scheme or a path.");
+                "Host must be an IP address or a host name, with an optional port (192.0.2.20 or plug.example:8080), without a scheme or a path. An IPv6 address stands in square brackets.");
         }
 
-        var name = host.StartsWith('[') ? host : host.Split(':')[0];
-        if (name.All(c => char.IsAsciiDigit(c) || c == '.')
-            && !(IPAddress.TryParse(name, out var address) && address.ToString() == name))
+        if (ReadsAsIpv4(uri) && !(IPAddress.TryParse(name, out var address) && address.ToString() == name))
         {
             throw new ArgumentException(
                 "Host looks like an IPv4 address but is not four decimal numbers from 0 to 255 without leading zeros.");
         }
     }
+
+    private static (string Name, string? Port) SplitPort(string host)
+    {
+        var colon = host.LastIndexOf(':');
+        return colon < 0 || colon < host.LastIndexOf(']')
+            ? (host, null)
+            : (host[..colon], host[(colon + 1)..]);
+    }
+
+    private static bool IsPort(string? port) =>
+        port is null
+        || (int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is > 0 and <= 65535);
+
+    private static bool ReadsAsIpv4(Uri uri) =>
+        uri.HostNameType == UriHostNameType.IPv4
+        || (uri.HostNameType == UriHostNameType.Dns && uri.IdnHost.TrimEnd('.').Split('.')[^1].All(char.IsAsciiDigit));
 
     private static TimeSpan ParsePollInterval(string? text, ILogger logger)
     {
@@ -60,9 +78,11 @@ internal sealed record MerossConfig(string Host, string Key, TimeSpan PollInterv
             return TimeSpan.FromSeconds(DefaultPollIntervalSeconds);
         }
 
-        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds <= 0)
+        if (!int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            || seconds is <= 0 or > MaxPollIntervalSeconds)
         {
-            throw new ArgumentException("PollIntervalSeconds must be a positive whole number of seconds.");
+            throw new ArgumentException(
+                $"PollIntervalSeconds must be a whole number of seconds from {MinPollIntervalSeconds} to {MaxPollIntervalSeconds}.");
         }
 
         if (seconds < MinPollIntervalSeconds)

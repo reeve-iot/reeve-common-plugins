@@ -1,3 +1,4 @@
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Cluster;
 
 namespace Reeve.Plugins.Meross.Tests;
@@ -14,6 +15,10 @@ internal sealed class SharedOwnership
     public int ReleaseCount => Volatile.Read(ref releaseCount);
 
     public IPluginConnectionOwnership ForReplica() => new Replica(this);
+
+    public bool FailReleases { get; set; }
+
+    public Func<string, DeviceCommand, CancellationToken, Task>? Holder { get; set; }
 
     public void TakeOver(string resourceId)
     {
@@ -34,6 +39,12 @@ internal sealed class SharedOwnership
     private sealed class Replica(SharedOwnership owner) : IPluginConnectionOwnership
     {
         public bool IsMultiReplica => true;
+
+        public Task SendDeviceCommandToHolderAsync(
+            string resourceId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken = default) =>
+            owner.Holder is { } holder
+                ? holder(deviceSourceId, command, cancellationToken)
+                : throw new PluginHolderUnavailableException(resourceId, PluginHolderUnavailableReason.NoHolder);
 
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
@@ -81,7 +92,9 @@ internal sealed class SharedOwnership
                 }
             }
 
-            return ValueTask.CompletedTask;
+            return owner.FailReleases
+                ? ValueTask.FromException(new IOException("The lease store is unreachable."))
+                : ValueTask.CompletedTask;
         }
     }
 }

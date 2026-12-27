@@ -7,12 +7,15 @@ namespace Reeve.Plugins.Meross.Tests;
 
 public sealed class LifecycleTests
 {
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+
     [Fact]
     public async Task The_device_is_asked_at_the_address_the_owner_typed()
     {
         await using var rig = await Rig.StartedAsync("mss310r");
 
         rig.Device.Addresses.Should().OnlyContain(address => address == new Uri("http://192.0.2.20/config"));
+        rig.Device.ContentTypes.Should().OnlyContain(type => type == "application/json");
     }
 
     [Fact]
@@ -196,5 +199,187 @@ public sealed class LifecycleTests
 
         await rig.Eventually(() => rig.Plugin.GetHealth().Message?.Contains("follower") == true, "the replica follows");
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task One_missed_answer_does_not_take_the_device_offline()
+    {
+        var shared = new SharedOwnership();
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.StartAsync();
+        var published = rig.Sink.CanonicalStateChanges.Count;
+
+        rig.Device.FailNext(1);
+        await rig.Eventually(() => rig.Device.MissedAnswers == 1, "an answer is missed");
+        await rig.Eventually(() => rig.Sink.CanonicalStateChanges.Count >= published + 3, "the plug is polled again");
+
+        rig.Sink.AvailabilityChanges.Should().BeEmpty();
+        shared.ReleaseCount.Should().Be(0);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task Another_device_at_the_address_is_refused_and_the_known_device_is_kept()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+
+        rig.Device.ReplaceDevice("99990000000000000000aabbccddeeff");
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Rig.Root, Online: false }), "the plug goes offline");
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        rig.Plugin.GetHealth().Message.Should().Contain("Another Meross device");
+        rig.Sink.Removed.Should().BeEmpty();
+        rig.Sink.Discovered.Should().ContainSingle();
+
+        rig.Device.ReplaceDevice(MerossSimulator.Uuid);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the known device is back");
+    }
+
+    [Fact]
+    public async Task A_failed_release_of_the_lease_does_not_leave_the_replica_polling_without_one()
+    {
+        var shared = new SharedOwnership { FailReleases = true };
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.StartAsync();
+
+        shared.TakeOver("192.0.2.20");
+        var attempts = shared.AcquireAttempts;
+        await rig.Eventually(() => shared.AcquireAttempts >= attempts + 2, "the replica retries the lease");
+        var asked = rig.Device.Requests.Count;
+        attempts = shared.AcquireAttempts;
+        await rig.Eventually(() => shared.AcquireAttempts >= attempts + 3, "the replica retries the lease again");
+
+        rig.Plugin.IsLeader.Should().BeFalse();
+        rig.Device.Requests.Count.Should().Be(asked);
+    }
+
+    [Fact]
+    public async Task A_failed_release_of_the_lease_after_an_outage_does_not_end_the_polling()
+    {
+        var shared = new SharedOwnership { FailReleases = true };
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.StartAsync();
+
+        rig.Device.Unreachable = true;
+        await rig.Eventually(() => shared.ReleaseCount == 1, "the lease is given up");
+        rig.Device.Unreachable = false;
+
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the plug is polled again");
+    }
+
+    [Fact]
+    public async Task A_command_on_a_replica_without_the_lease_runs_on_the_holder()
+    {
+        var shared = new SharedOwnership();
+        var leader = new Rig("mss310r", ownership: shared.ForReplica());
+        var follower = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var a = leader;
+        await using var b = follower;
+        await leader.StartAsync();
+        shared.Holder = leader.Plugin.SendDeviceCommandAsync;
+        await follower.Plugin.StartAsync(CancellationToken.None);
+        await follower.Eventually(() => follower.Plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the replica follows");
+
+        await follower.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        leader.Device.Sets.Should().ContainSingle();
+        follower.Device.Requests.Should().BeEmpty();
+        leader.State<OutletDevice>().Channels.Single().IsOn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_command_no_replica_can_run_fails_as_not_executed()
+    {
+        var shared = new SharedOwnership();
+        shared.TakeOver("192.0.2.20");
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*NOT executed*");
+    }
+
+    [Fact]
+    public async Task Stopping_ends_a_command_the_device_does_not_answer()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.HoldRequestsTo("Appliance.Control.ToggleX");
+        var command = rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+        await rig.Device.Held.WaitAsync(Patience);
+
+        await rig.Plugin.StopAsync(CancellationToken.None).WaitAsync(Patience);
+
+        var act = () => command.WaitAsync(Patience);
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
+    }
+
+    [Fact]
+    public async Task A_command_after_the_stop_is_refused()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        await rig.Plugin.StopAsync(CancellationToken.None);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*stopped*");
+    }
+
+    [Fact]
+    public async Task Stopping_during_a_poll_releases_the_lease_and_the_plugin_starts_again()
+    {
+        var shared = new SharedOwnership();
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        rig.Device.HoldRequestsTo("Appliance.System.All");
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Device.Held.WaitAsync(Patience);
+
+        await rig.Plugin.StopAsync(CancellationToken.None).WaitAsync(Patience);
+
+        shared.ReleaseCount.Should().Be(1);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
+
+        rig.Device.SilentTo = null;
+        await rig.StartAsync();
+        rig.State<OutletDevice>().Online.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_command_the_device_does_not_answer_in_time_may_have_been_carried_out()
+    {
+        var rig = new Rig("mss310r") { Plugin = { RequestTimeout = TimeSpan.FromMilliseconds(200) } };
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.HoldRequestsTo("Appliance.Control.ToggleX");
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
+    }
+
+    [Fact]
+    public async Task A_command_that_went_out_succeeds_when_the_state_cannot_be_read_back()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        using var caller = new CancellationTokenSource();
+        rig.Device.Arriving = name =>
+        {
+            if (name == "Appliance.System.All" && rig.Device.Sets.Any())
+            {
+                caller.Cancel();
+            }
+        };
+
+        await rig.Plugin.SendDeviceCommandAsync(
+            Rig.Root,
+            DeviceCommand.Single(DeviceType.Outlet, DeviceCommandValue.Toggle("outlet.channels[1].isOn", false)),
+            caller.Token);
+
+        rig.Device.Sets.Should().ContainSingle();
     }
 }

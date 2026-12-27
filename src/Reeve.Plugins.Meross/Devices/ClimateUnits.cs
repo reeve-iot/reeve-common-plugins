@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -31,6 +32,24 @@ internal static class ClimateKeys
         ClimateModeTokens.SystemOff => false,
         _ => null,
     };
+
+    public static string? RunningState(bool on, bool? heating) => (on, heating) switch
+    {
+        (false, _) or (true, false) => ClimateRunningStateTokens.Idle,
+        (true, true) => ClimateRunningStateTokens.Heat,
+        _ => null,
+    };
+
+    public static int SetpointCommand(string friendlyName, double celsius, double? min, double? max)
+    {
+        if (!double.IsFinite(celsius) || celsius < min || celsius > max)
+        {
+            throw new NotSupportedException(
+                string.Create(CultureInfo.InvariantCulture, $"{friendlyName} accepts a target temperature from {min} to {max} °C."));
+        }
+
+        return MerossCanonicalMaps.TemperatureCommand(celsius);
+    }
 }
 
 internal sealed class ThermostatUnit(string sourceId, string friendlyName, int channel, double? min, double? max)
@@ -43,8 +62,8 @@ internal sealed class ThermostatUnit(string sourceId, string friendlyName, int c
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
-        var mode = MerossJson.ByChannel(snapshot.Digest.Child("thermostat")?["mode"], channel);
-        if (mode.Integer("onoff") is not { } onoff)
+        var mode = MerossJson.ByChannel(snapshot.Digest.Child(MerossKeys.Thermostat)?[MerossKeys.Mode], channel);
+        if (mode.Integer(MerossKeys.OnOff) is not { } onoff)
         {
             return null;
         }
@@ -52,30 +71,30 @@ internal sealed class ThermostatUnit(string sourceId, string friendlyName, int c
         return new ClimateDevice(Id, SourceId, FriendlyName, true, observedAt,
             CurrentTemperature: MerossCanonicalMaps.Temperature(mode.Number("currentTemp")),
             TargetTemperature: MerossCanonicalMaps.Temperature(mode.Number("targetTemp")),
-            SetpointMin: MerossCanonicalMaps.Temperature(mode.Number("min")),
-            SetpointMax: MerossCanonicalMaps.Temperature(mode.Number("max")),
+            SetpointMin: MerossCanonicalMaps.Temperature(mode.Number(MerossKeys.Min)),
+            SetpointMax: MerossCanonicalMaps.Temperature(mode.Number(MerossKeys.Max)),
             Mode: onoff != 0 ? ClimateModeTokens.Heat : ClimateModeTokens.SystemOff,
-            RunningState: onoff != 0 && mode.Integer("state") == 1 ? ClimateRunningStateTokens.Heat : ClimateRunningStateTokens.Idle,
-            Preset: MerossCanonicalMaps.ThermostatPreset(mode.Integer("mode")));
+            RunningState: ClimateKeys.RunningState(onoff != 0, mode.Integer(MerossKeys.State) is { } state ? state != 0 : null),
+            Preset: MerossCanonicalMaps.ThermostatPreset(mode.Integer(MerossKeys.Mode)));
     }
 
     public override IReadOnlyList<MerossRequest> Translate(DeviceCommand command, MerossSnapshot snapshot)
     {
-        var change = new JsonObject { ["channel"] = channel };
+        var change = new JsonObject { [MerossKeys.Channel] = channel };
         foreach (var value in command.Values)
         {
             switch (value.Key)
             {
                 case ClimateKeys.Mode when ClimateKeys.ModeCommand(value) is { } on:
-                    change["onoff"] = on ? 1 : 0;
+                    change[MerossKeys.OnOff] = on ? 1 : 0;
                     break;
                 case ClimateKeys.TargetTemperature when value.NumberValue is { } celsius:
-                    change["mode"] = MerossCanonicalMaps.ThermostatManualMode;
-                    change["manualTemp"] = MerossCanonicalMaps.TemperatureCommand(celsius);
+                    change[MerossKeys.Mode] = MerossCanonicalMaps.ThermostatManualMode;
+                    change["manualTemp"] = ClimateKeys.SetpointCommand(FriendlyName, celsius, min, max);
                     break;
                 case ClimateKeys.Preset when value.TokenValue is { } token && MerossCanonicalMaps.ThermostatPresetCommand(token) is { } mode:
-                    change["mode"] = mode;
-                    change["onoff"] = 1;
+                    change[MerossKeys.Mode] = mode;
+                    change[MerossKeys.OnOff] = 1;
                     break;
                 default:
                     throw Unsupported(value);
@@ -84,38 +103,36 @@ internal sealed class ThermostatUnit(string sourceId, string friendlyName, int c
 
         return change.Count == 1
             ? []
-            : [new MerossRequest(MerossNamespaces.ThermostatMode, MerossMethods.Set, new JsonObject { ["mode"] = new JsonArray(change) })];
+            : [new MerossRequest(MerossNamespaces.ThermostatMode, MerossMethods.Set, new JsonObject { [MerossKeys.Mode] = new JsonArray(change) })];
     }
 }
 
-internal sealed class HubValveUnit(string sourceId, string friendlyName, string subdeviceId)
-    : MerossUnit(sourceId, friendlyName)
+internal sealed class HubValveUnit(string sourceId, string friendlyName, string subdeviceId, string kind)
+    : HubSubdeviceUnit(sourceId, friendlyName, subdeviceId)
 {
-    public override string Signature => $"valve:{subdeviceId}";
+    public override string Signature => $"valve:{SubdeviceId}";
 
     public override TypedDiscoveredDevice Describe() =>
         ClimateKeys.Describe(SourceId, FriendlyName, null, null, MerossCanonicalMaps.ValvePresetTokens, battery: true);
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
-        var entry = MerossJson.ById(snapshot.Entries(MerossNamespaces.HubMts100All, "all"), subdeviceId);
-        var temperature = entry.Child("temperature");
-        if (entry is null || entry.Child("togglex").Integer("onoff") is not { } onoff)
+        var entry = Valve(snapshot);
+        var temperature = entry.Child(MerossKeys.Temperature);
+        if (entry is null || entry.Child(MerossKeys.ToggleX).Integer(MerossKeys.OnOff) is not { } onoff)
         {
             return null;
         }
 
-        return new ClimateDevice(Id, SourceId, FriendlyName, HubSubdevice.IsOnline(snapshot, subdeviceId), observedAt,
+        return new ClimateDevice(Id, SourceId, FriendlyName, true, observedAt,
             CurrentTemperature: MerossCanonicalMaps.Temperature(temperature.Number("room")),
             TargetTemperature: MerossCanonicalMaps.Temperature(temperature.Number("currentSet")),
-            SetpointMin: MerossCanonicalMaps.Temperature(temperature.Number("min")),
-            SetpointMax: MerossCanonicalMaps.Temperature(temperature.Number("max")),
+            SetpointMin: MerossCanonicalMaps.Temperature(temperature.Number(MerossKeys.Min)),
+            SetpointMax: MerossCanonicalMaps.Temperature(temperature.Number(MerossKeys.Max)),
             Mode: onoff != 0 ? ClimateModeTokens.Heat : ClimateModeTokens.SystemOff,
-            RunningState: onoff != 0 && temperature.Integer("heating") == 1
-                ? ClimateRunningStateTokens.Heat
-                : ClimateRunningStateTokens.Idle,
-            Preset: MerossCanonicalMaps.ValvePreset(entry.Child("mode").Integer("state")),
-            BatteryLevel: HubSubdevice.Battery(snapshot, subdeviceId));
+            RunningState: ClimateKeys.RunningState(onoff != 0, IsHeating(snapshot, temperature)),
+            Preset: MerossCanonicalMaps.ValvePreset(entry.Child(MerossKeys.Mode).Integer(MerossKeys.State)),
+            BatteryLevel: Battery(snapshot));
     }
 
     public override IReadOnlyList<MerossRequest> Translate(DeviceCommand command, MerossSnapshot snapshot)
@@ -133,7 +150,10 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
                     break;
                 case ClimateKeys.TargetTemperature when value.NumberValue is { } celsius:
                     mode = MerossCanonicalMaps.ValveCustomMode;
-                    custom = MerossCanonicalMaps.TemperatureCommand(celsius);
+                    var limits = Valve(snapshot).Child(MerossKeys.Temperature);
+                    custom = ClimateKeys.SetpointCommand(FriendlyName, celsius,
+                        MerossCanonicalMaps.Temperature(limits.Number(MerossKeys.Min)),
+                        MerossCanonicalMaps.Temperature(limits.Number(MerossKeys.Max)));
                     break;
                 case ClimateKeys.Preset when value.TokenValue is { } token && MerossCanonicalMaps.ValvePresetCommand(token) is { } preset:
                     mode = preset;
@@ -145,10 +165,27 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
         }
 
         var requests = new List<MerossRequest>();
-        Add(requests, MerossNamespaces.HubMts100Mode, "mode", "state", mode);
-        Add(requests, MerossNamespaces.HubMts100Temperature, "temperature", "custom", custom);
-        Add(requests, MerossNamespaces.HubToggleX, "togglex", "onoff", onoff);
+        Add(requests, MerossNamespaces.HubMts100Mode, MerossKeys.Mode, MerossKeys.State, mode);
+        Add(requests, MerossNamespaces.HubMts100Temperature, MerossKeys.Temperature, "custom", custom);
+        Add(requests, MerossNamespaces.HubToggleX, MerossKeys.ToggleX, MerossKeys.OnOff, onoff);
         return requests;
+    }
+
+    private JsonObject? Valve(MerossSnapshot snapshot) =>
+        MerossJson.ById(snapshot.Entries(MerossNamespaces.HubMts100All, MerossKeys.All), SubdeviceId);
+
+    private bool? IsHeating(MerossSnapshot snapshot, JsonObject? temperature)
+    {
+        var heating = temperature.Integer("heating") is { } reported ? reported != 0 : (bool?)null;
+        if (heating == true || !kind.StartsWith("mts150", StringComparison.OrdinalIgnoreCase))
+        {
+            return heating;
+        }
+
+        var motor = Listed(snapshot).Child(kind);
+        return motor.Number("motorTotalPath") > 0 && motor.Number("motorCurLocation") is { } location
+            ? location > 0
+            : null;
     }
 
     private void Add(List<MerossRequest> requests, string @namespace, string key, string member, int? value)
@@ -157,7 +194,7 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
         {
             requests.Add(new MerossRequest(@namespace, MerossMethods.Set, new JsonObject
             {
-                [key] = new JsonArray(new JsonObject { ["id"] = subdeviceId, [member] = number }),
+                [key] = new JsonArray(new JsonObject { [MerossKeys.Id] = SubdeviceId, [member] = number }),
             }));
         }
     }

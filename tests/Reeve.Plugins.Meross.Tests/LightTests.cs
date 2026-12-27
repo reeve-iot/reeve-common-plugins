@@ -95,4 +95,39 @@ public sealed class LightTests
 
         rig.State<LightDevice>().ColorTemperature.Should().Be(kelvin);
     }
+
+    [Fact]
+    public async Task A_light_whose_switch_is_not_among_the_toggles_is_switched_by_its_light_message()
+    {
+        var rig = new Rig("msl320cpr");
+        await using var _ = rig;
+        rig.Device.Change((state, _) =>
+        {
+            state.Remove("togglex");
+            state["light"]!["onoff"] = 0;
+        });
+
+        await rig.StartAsync();
+        rig.State<LightDevice>().IsOn.Should().BeFalse();
+
+        await rig.SendAsync(DeviceCommandValue.Toggle("light.isOn", true), DeviceType.Light);
+
+        rig.Device.Sets.Should().ContainSingle().Which.Namespace.Should().Be("Appliance.Control.Light");
+        rig.State<LightDevice>().IsOn.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_light_that_does_not_name_its_capabilities_is_a_dimmer()
+    {
+        var rig = new Rig("msl320cpr");
+        await using var _ = rig;
+        rig.Device.ChangeAbility(ability => ability["Appliance.Control.Light"] = new System.Text.Json.Nodes.JsonObject());
+
+        await rig.StartAsync();
+
+        var described = rig.Described<DiscoveredLightDevice>();
+        described.Brightness.Should().NotBeNull();
+        described.Color.Should().BeNull();
+        described.ColorTemperature.Should().BeNull();
+    }
 }

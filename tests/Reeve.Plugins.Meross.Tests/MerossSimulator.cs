@@ -23,6 +23,11 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
     private readonly Dictionary<string, JsonObject> replies = [];
     private readonly List<SimulatedRequest> requests = [];
     private readonly List<Uri> addresses = [];
+    private readonly List<string?> contentTypes = [];
+    private Action? movement;
+    private TaskCompletionSource? held;
+    private int failuresLeft;
+    private int missedAnswers;
 
     public MerossSimulator(string fixture)
     {
@@ -50,6 +55,12 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
 
     public bool Unreachable { get; set; }
 
+    public string? SilentTo { get; set; }
+
+    public Action<string>? Arriving { get; set; }
+
+    public int MissedAnswers => Volatile.Read(ref missedAnswers);
+
     public int? CutRepliesAt { get; set; }
 
     public IReadOnlyList<SimulatedRequest> Requests
@@ -74,7 +85,61 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
         }
     }
 
+    public IReadOnlyList<string?> ContentTypes
+    {
+        get
+        {
+            lock (gate)
+            {
+                return contentTypes.ToArray();
+            }
+        }
+    }
+
+    public Task Held => held!.Task;
+
     public IEnumerable<SimulatedRequest> Sets => Requests.Where(request => request.Method == "SET");
+
+    public void FailNext(int count) => Volatile.Write(ref failuresLeft, count);
+
+    public void HoldRequestsTo(string name)
+    {
+        held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        SilentTo = name;
+    }
+
+    public void ChangeAbility(Action<JsonObject> change)
+    {
+        lock (gate)
+        {
+            change(ability);
+        }
+    }
+
+    public void ChangeTime(long timestamp)
+    {
+        lock (gate)
+        {
+            all["system"]!["time"]!["timestamp"] = timestamp;
+        }
+    }
+
+    public void ReplaceDevice(string uuid)
+    {
+        lock (gate)
+        {
+            all["system"]!["hardware"]!["uuid"] = uuid;
+        }
+    }
+
+    public void FinishMovement()
+    {
+        lock (gate)
+        {
+            movement?.Invoke();
+            movement = null;
+        }
+    }
 
     public void Change(Action<JsonObject, Dictionary<string, JsonObject>> change)
     {
@@ -89,8 +154,9 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Unreachable)
+        if (Unreachable || Interlocked.Decrement(ref failuresLeft) >= 0)
         {
+            Interlocked.Increment(ref missedAnswers);
             throw new HttpRequestException("No route to host");
         }
 
@@ -98,9 +164,19 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
         var message = JsonNode.Parse(body)!.AsObject();
         string answer;
 
+        var name = message["header"]!["namespace"]!.GetValue<string>();
+        Arriving?.Invoke(name);
+
+        if (name == SilentTo)
+        {
+            held?.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
         lock (gate)
         {
             addresses.Add(request.RequestUri!);
+            contentTypes.Add(request.Content.Headers.ContentType?.ToString());
             answer = Answer(message["header"]!.AsObject(), message["payload"]!);
         }
 
@@ -246,20 +322,31 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
     private JsonObject SetGarageDoor(JsonObject change)
     {
         var door = Entry(State["garageDoor"]!, "channel", change["channel"]!);
-        var moved = door["open"]!.GetValue<int>() != change["open"]!.GetValue<int>();
-        door["open"] = change["open"]!.DeepClone();
+        var requested = change["open"]!.GetValue<int>();
         var reported = door.DeepClone().AsObject();
-        reported["execute"] = moved ? 1 : 0;
+        reported["execute"] = door["open"]!.GetValue<int>() != requested ? 1 : 0;
+        movement = () => door["open"] = requested;
         return new JsonObject { ["state"] = reported };
     }
 
     private JsonObject SetShutter(JsonObject change)
     {
         var target = change["position"]!.GetValue<int>();
-        if (target >= 0)
+        var position = Entry(replies["Appliance.RollerShutter.Position"]["position"]!, "channel", change["channel"]!);
+        var state = Entry(replies["Appliance.RollerShutter.State"]["state"]!, "channel", change["channel"]!);
+        movement = null;
+        if (target < 0 || target == position["position"]!.GetValue<int>())
         {
-            Entry(replies["Appliance.RollerShutter.Position"]["position"]!, "channel", change["channel"]!)["position"] = target;
+            state["state"] = 0;
+            return [];
         }
+
+        state["state"] = target > position["position"]!.GetValue<int>() ? 1 : 2;
+        movement = () =>
+        {
+            state["state"] = 0;
+            position["position"] = target;
+        };
 
         return [];
     }

@@ -97,4 +97,30 @@ public sealed class ClimateTests
         await act.Should().ThrowAsync<NotSupportedException>();
         rig.Device.Sets.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(4.5)]
+    [InlineData(35.5)]
+    [InlineData(double.NaN)]
+    public async Task A_target_temperature_outside_the_thermostats_range_is_refused(double celsius)
+    {
+        await using var rig = await Rig.StartedAsync("mts200");
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", celsius), DeviceType.Climate);
+
+        await act.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_thermostat_that_does_not_say_whether_it_heats_reports_no_running_state()
+    {
+        var rig = new Rig("mts200b");
+        await using var _ = rig;
+        rig.Device.Change((state, _) => state["thermostat"]!["mode"]![0]!.AsObject().Remove("state"));
+
+        await rig.StartAsync();
+
+        rig.State<ClimateDevice>().RunningState.Should().BeNull();
+    }
 }

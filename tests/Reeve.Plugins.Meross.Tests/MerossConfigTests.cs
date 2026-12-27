@@ -25,6 +25,19 @@ public sealed class MerossConfigTests
     [InlineData("user@192.0.2.20")]
     [InlineData("192.0.2.020")]
     [InlineData("127.1")]
+    [InlineData("0xC0000214")]
+    [InlineData("192.0.2.0x14")]
+    [InlineData("3221225996")]
+    [InlineData("192.0.2.256")]
+    [InlineData("1.2.3.4.5")]
+    [InlineData("１９２.0.2.20")]
+    [InlineData("192.0.2.020:8080")]
+    [InlineData("192.0.2.20\\x")]
+    [InlineData("2001:db8::20")]
+    [InlineData("-x")]
+    [InlineData("plug.example:")]
+    [InlineData("plug.example:0")]
+    [InlineData("plug.example:65536")]
     public void A_host_that_is_not_a_plain_address_is_refused(string host)
     {
         var act = () => Parse(("Host", host));
@@ -36,6 +49,8 @@ public sealed class MerossConfigTests
     [InlineData("plug.example")]
     [InlineData("192.0.2.20:8080")]
     [InlineData("[2001:db8::20]:8080")]
+    [InlineData("[::ffff:192.0.2.20]")]
+    [InlineData("0x14.example")]
     public void A_host_name_or_an_address_with_a_port_is_accepted(string host)
     {
         Parse(("Host", host)).Host.Should().Be(host);
@@ -51,6 +66,8 @@ public sealed class MerossConfigTests
     [InlineData("0")]
     [InlineData("-5")]
     [InlineData("soon")]
+    [InlineData("86401")]
+    [InlineData("2147483647")]
     public void A_poll_interval_that_is_not_a_positive_number_is_refused(string value)
     {
         var act = () => Parse(("Host", "192.0.2.20"), ("PollIntervalSeconds", value));

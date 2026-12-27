@@ -13,6 +13,8 @@ namespace Reeve.Plugins.Meross;
 
 public sealed partial class MerossPlugin : IInputPlugin
 {
+    private const int FailuresBeforeOffline = 2;
+
     private const string MissingPermission =
         "The http.outbound permission is not granted, so the device cannot be reached. Grant it on the plugin's permissions page.";
 
@@ -29,8 +31,10 @@ public sealed partial class MerossPlugin : IInputPlugin
     private readonly SemaphoreSlim wake = new(0, 1);
     private readonly Dictionary<string, (JsonObject Reply, DateTimeOffset At)> slowReplies = new(StringComparer.Ordinal);
     private readonly HashSet<string> announcedSourceIds = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> subdeviceKinds = new(StringComparer.Ordinal);
 
     private CancellationTokenSource? lifetimeCts;
+    private CancellationToken lifetimeToken;
     private Task? workerTask;
     private Action<AssemblyLoadContext>? unloadHandler;
 
@@ -41,12 +45,14 @@ public sealed partial class MerossPlugin : IInputPlugin
     private MerossLayout? layout;
     private MerossSnapshot? lastSnapshot;
     private string? announcedSignature;
+    private string? announcedUuid;
 
-    private DateTimeOffset? lastSuccessfulPoll;
-    private string? lastError;
+    private long lastSuccessfulPollTicks;
+    private volatile string? lastError;
     private int failedAttempts;
     private volatile bool started;
     private volatile bool isLeader;
+    private volatile bool following;
     private volatile bool announceRequested;
     private bool reportedUnavailable;
 
@@ -84,6 +90,8 @@ public sealed partial class MerossPlugin : IInputPlugin
 
     internal TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
+    internal TimeSpan StopTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         if (config is null || egress is null)
@@ -92,12 +100,20 @@ public sealed partial class MerossPlugin : IInputPlugin
             return Task.CompletedTask;
         }
 
+        if (workerTask is not null)
+        {
+            return Task.CompletedTask;
+        }
+
         LogStarting(logger, instanceId, config);
 
         http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = RequestTimeout });
         client = new MerossClient(http, config.Host, config.Key);
         lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lifetimeToken = lifetimeCts.Token;
         announcedSignature = null;
+        announcedUuid = null;
+        lastError = null;
         started = true;
 
         var context = AssemblyLoadContext.GetLoadContext(typeof(MerossPlugin).Assembly);
@@ -107,7 +123,7 @@ public sealed partial class MerossPlugin : IInputPlugin
             context.Unloading += unloadHandler;
         }
 
-        workerTask = Task.Run(() => RunAsync(lifetimeCts.Token), CancellationToken.None);
+        workerTask = Task.Run(() => RunAsync(lifetimeToken), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -124,7 +140,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         {
             try
             {
-                await workerTask.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+                await workerTask.WaitAsync(StopTimeout, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
             {
@@ -135,21 +151,10 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
 
         await TeardownAsync().ConfigureAwait(false);
+        Interlocked.Exchange(ref lifetimeCts, null)?.Dispose();
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        started = false;
-
-        if (lifetimeCts is not null)
-        {
-            await lifetimeCts.CancelAsync().ConfigureAwait(false);
-        }
-
-        await TeardownAsync().ConfigureAwait(false);
-        lifetimeCts?.Dispose();
-        lifetimeCts = null;
-    }
+    public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {
@@ -177,9 +182,14 @@ public sealed partial class MerossPlugin : IInputPlugin
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (config is null || client is null)
+        if (config is null || egress is null)
         {
             throw new InvalidOperationException($"The plugin is not running: {configError ?? MissingPermission}");
+        }
+
+        if (!started)
+        {
+            throw new InvalidOperationException("The plugin is stopped, so the command was not sent.");
         }
 
         if (ownership is not null && !isLeader)
@@ -190,14 +200,22 @@ public sealed partial class MerossPlugin : IInputPlugin
             return;
         }
 
-        await deviceLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         try
         {
-            await ExecuteCommandLockedAsync(deviceSourceId, command, cancellationToken).ConfigureAwait(false);
+            await deviceLock.WaitAsync(linked.Token).ConfigureAwait(false);
+            try
+            {
+                await ExecuteCommandLockedAsync(deviceSourceId, command, linked.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                deviceLock.Release();
+            }
         }
-        finally
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            deviceLock.Release();
+            throw new TimeoutException("The plugin stopped during the command. It may have been carried out.", ex);
         }
     }
 
@@ -215,17 +233,22 @@ public sealed partial class MerossPlugin : IInputPlugin
             return new PluginHealthReport(PluginHealthStatus.Unknown, "Not started.", now);
         }
 
-        if (!isLeader && lastError is null)
+        if (lastError is { } error)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Degraded, error, now);
+        }
+
+        if (following)
         {
             return new PluginHealthReport(PluginHealthStatus.Healthy, "follower — another replica polls the device", now);
         }
 
-        if (lastSuccessfulPoll is null || lastError is not null)
+        if (Volatile.Read(ref lastSuccessfulPollTicks) is not (> 0 and var ticks))
         {
-            return new PluginHealthReport(PluginHealthStatus.Degraded, lastError ?? "No answer from the device yet.", now);
+            return new PluginHealthReport(PluginHealthStatus.Unknown, "Waiting for the first answer from the device.", now);
         }
 
-        var age = now - lastSuccessfulPoll.Value;
+        var age = now - new DateTimeOffset(ticks, TimeSpan.Zero);
         return age > (PollIntervalOverride ?? config.PollInterval) * 3
             ? new PluginHealthReport(PluginHealthStatus.Degraded, $"Last answer from the device {age.TotalSeconds:0} s ago.", now)
             : new PluginHealthReport(PluginHealthStatus.Healthy, null, now);
@@ -249,10 +272,10 @@ public sealed partial class MerossPlugin : IInputPlugin
             {
                 break;
             }
-            catch (Exception ex) when (ex is MerossKeyException or MerossUnsupportedDeviceException)
+            catch (MerossRefusedDeviceException ex)
             {
                 logger.LogError("The Meross device at {Host} cannot be used: {Reason}", config!.Host, ex.Message);
-                await FailAsync(ex.Message, RefusedRetryDelay, cancellationToken).ConfigureAwait(false);
+                await GiveUpAsync(ex.Message, RefusedRetryDelay, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -260,12 +283,22 @@ public sealed partial class MerossPlugin : IInputPlugin
                 var delay = RetryBaseDelay * Math.Pow(2, Math.Min(failedAttempts - 1, 6));
                 logger.LogWarning(ex,
                     "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, failedAttempts, delay);
-                await FailAsync(ex.Message, delay, cancellationToken).ConfigureAwait(false);
+                if (failedAttempts < FailuresBeforeOffline)
+                {
+                    lastError = ex.Message;
+                    await DelayAsync(delay, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+                else
+                {
+                    await GiveUpAsync(ex.Message, delay, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
+
+        await ReleaseLeaseAsync().ConfigureAwait(false);
     }
 
-    private async Task FailAsync(string reason, TimeSpan delay, CancellationToken cancellationToken)
+    private async Task GiveUpAsync(string reason, TimeSpan delay, CancellationToken cancellationToken)
     {
         lastError = reason;
         try
@@ -311,7 +344,12 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         var all = await client!.GetAsync(MerossNamespaces.SystemAll, new JsonObject { ["all"] = new JsonObject() }, cancellationToken).ConfigureAwait(false);
         var identity = MerossIdentity.Read(all, abilities);
-        var current = MerossLayoutBuilder.Build(identity, all, config!.FriendlyName ?? $"Meross {identity.Type}");
+        if (announcedUuid is not null && announcedUuid != identity.Uuid)
+        {
+            throw new MerossOtherDeviceException();
+        }
+
+        var current = MerossLayoutBuilder.Build(identity, all, config!.FriendlyName ?? $"Meross {identity.Type}", subdeviceKinds);
 
         if (current.Units.Count == 0)
         {
@@ -329,7 +367,13 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         foreach (var unit in current.Units)
         {
-            if (unit.Read(snapshot, now) is { } state)
+            if (!unit.IsReachable(snapshot))
+            {
+                await hostServices.DeviceEvents
+                    .DeviceAvailabilityChangedAsync(unit.SourceId, false, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else if (unit.Read(snapshot, now) is { } state)
             {
                 await hostServices.DeviceEvents
                     .DeviceStateChangedAsync(unit.SourceId, state, rawVendorPayload: null, cancellationToken)
@@ -338,7 +382,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
 
         reportedUnavailable = false;
-        lastSuccessfulPoll = now;
+        Volatile.Write(ref lastSuccessfulPollTicks, now.UtcTicks);
         lastError = null;
     }
 
@@ -415,6 +459,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
 
         announceRequested = false;
+        announcedSignature = null;
 
         foreach (var removed in announcedSourceIds.Except(current.Units.Select(unit => unit.SourceId)).ToList())
         {
@@ -430,10 +475,17 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         LogAnnounced(logger, identity.Type, identity.FirmwareVersion, config!.Host, current.Units.Count);
         announcedSignature = signature;
+        announcedUuid = identity.Uuid;
     }
 
     private async Task ExecuteCommandLockedAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
     {
+        if (ownership is not null && !isLeader)
+        {
+            throw new InvalidOperationException(
+                "The device connection moved to another replica before the command was sent, so the command was not sent. It is safe to send it again.");
+        }
+
         if (layout is null || lastSnapshot is null)
         {
             throw new InvalidOperationException(
@@ -449,16 +501,23 @@ public sealed partial class MerossPlugin : IInputPlugin
             throw new NotSupportedException($"The command for {unit.FriendlyName} carries no value.");
         }
 
-        foreach (var request in requests)
+        try
         {
-            await client!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            foreach (var request in requests)
+            {
+                await client!.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"{ex.Message} The command may have been carried out.", ex);
         }
 
         try
         {
             await PollAndPublishAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogDebug(ex, "Reading the state back after a command failed; the next poll publishes it.");
         }
@@ -477,19 +536,27 @@ public sealed partial class MerossPlugin : IInputPlugin
             if (lease is null)
             {
                 lastError = null;
+                following = true;
                 return false;
             }
         }
 
+        Volatile.Write(ref lastSuccessfulPollTicks, 0);
+        following = false;
         isLeader = true;
         return true;
     }
 
     private async Task<bool> StillOwnsLeaseAsync(CancellationToken cancellationToken)
     {
-        if (lease is null)
+        if (ownership is null)
         {
             return true;
+        }
+
+        if (lease is null)
+        {
+            return false;
         }
 
         try
@@ -531,21 +598,37 @@ public sealed partial class MerossPlugin : IInputPlugin
 
     private async Task ReleaseLeaseExclusiveAsync()
     {
-        await deviceLock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        var entered = await deviceLock.WaitAsync(StopTimeout, CancellationToken.None).ConfigureAwait(false);
         try
         {
             abilities = null;
-            var current = Interlocked.Exchange(ref lease, null);
-            if (current is not null)
-            {
-                await current.DisposeAsync().ConfigureAwait(false);
-            }
-
-            isLeader = false;
+            await ReleaseLeaseAsync().ConfigureAwait(false);
         }
         finally
         {
-            deviceLock.Release();
+            if (entered)
+            {
+                deviceLock.Release();
+            }
+        }
+    }
+
+    private async Task ReleaseLeaseAsync()
+    {
+        isLeader = false;
+        var current = Interlocked.Exchange(ref lease, null);
+        if (current is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await current.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Releasing the connection lease failed; it expires on its own.");
         }
     }
 
