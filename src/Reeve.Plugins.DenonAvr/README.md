@@ -94,9 +94,9 @@ the replica that does; what each outcome means is in [replicas](../../docs/opera
   Dynamic EQ settings, tone control, relative volume steps, and the other receiver settings Home Assistant's
   library can change.
 - The sound mode belongs to the main zone only.
-- A receiver is told apart by the MAC address in its device information. Older models without that document (read through
-  the status documents only) cannot be told apart: another one at the same address is controlled as the same
-  receiver. A replaced receiver is also accepted after a restart of the instance.
+- A receiver is told apart by the MAC address in its device information. Older models without that document (read
+  through the status documents only) cannot be told apart: any receiver that takes the address is controlled as the
+  same one. A replaced receiver is also accepted after a restart of the instance.
 - The plugin is tested against responses recorded from real receivers and against a simulator, not against a
   receiver.
 

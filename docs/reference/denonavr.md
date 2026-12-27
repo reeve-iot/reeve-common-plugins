@@ -31,18 +31,22 @@ port 8080 is found whatever its port 80 does. The name comes from that answer, e
 
 The `MacAddress` of `Deviceinfo.xml` is the receiver's identity. The instance keeps the first one it reads until it is
 restarted, also through outages and a lost lease on the same replica. After every reading, before its state is
-published, and before every command, the plugin reads `Deviceinfo.xml` again and compares. When another receiver
-answers, nothing is sent or published, the zones go offline, and health names both receivers. Restarting the instance
-accepts the new one, which then takes over the device entries `main`, `zone2` and `zone3`.
+published, and before a command, the plugin reads `Deviceinfo.xml` again and compares. Commands within one second of a
+successful check share it, so dragging the volume does not fetch the document for each step; a failed command or
+reading ends that second early. When another receiver answers, nothing is sent or published, the zones go offline, and
+health names both receivers. Restarting the instance accepts the new one, which then takes over the device entries
+`main`, `zone2` and `zone3`.
 
 What this does not cover:
 
 - A receiver without `Deviceinfo.xml` (the status documents only) has no identity in what the plugin reads. Before a
-  command the plugin checks that a receiver's main zone document answers, but another receiver of that kind at the
-  address is taken for the same one.
+  command the plugin checks, with the same second of reuse, that a receiver's main zone document answers, but any
+  receiver that takes the address and serves that document is controlled as the same one, also one that has a MAC
+  address.
+- An empty `MacAddress` counts as no identity.
 - The identity is not stored. After a restart, or on another replica that takes over, the receiver that answers first
   is accepted.
-- Between the check and the command there is one request's time in which the address could change hands.
+- For up to one second after a check, and the time of the request itself, the address could change hands unnoticed.
 
 XML is read without document type definitions and up to 1 MiB.
 
@@ -86,8 +90,8 @@ otherwise after that second; the line itself is not interpreted, so pushed and p
 arriving during a reading are served by one more reading. A lost connection is retried every 30 s, and polling
 continues meanwhile. A failed reading also closes the telnet connection, because a receiver that lost its power never
 closes it itself. A repeated power, status, title or artist line starts none. After 30 s without a line the plugin
-sends the power query `PW?`, as denonavr does, and after another 30 s without an answer it opens a new connection. It
-sends nothing else over telnet.
+sends the power query `PW?`, as denonavr does, and after another 30 s without an answer it closes the connection and
+opens a new one 30 s later, so replacing a dead connection takes up to about 90 s. It sends nothing else over telnet.
 
 ## Commands
 
@@ -105,7 +109,7 @@ transport. A command starts a reading, whether it succeeded or not.
 
 A command is refused without being sent while the receiver is offline, or when the check described in
 [Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at
-the address and the first failed reading, except in the moment between the check and the request.
+the address and the first failed reading, except within the second for which a check is reused.
 
 What a receiver answers to a command that worked is not known from any recording, and denonavr ignores it, so any
 success status counts, except the receiver's own `Document Error` page. A refusal, a receiver that cannot be reached and

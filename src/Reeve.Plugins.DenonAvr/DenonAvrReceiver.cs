@@ -54,6 +54,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private DenonAvrTelnetListener? telnet;
     private DenonAvrProfile? profile;
     private bool identified;
+    private long confirmedAt;
     private Task? pollLoop;
     private Task? telnetLoop;
     private Task? fenceLoop;
@@ -86,6 +87,8 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     public TimeSpan TelnetIdleInterval { get; init; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan ReadingGap { get; init; } = TimeSpan.FromSeconds(1);
+
+    public TimeSpan ConfirmationLifetime { get; init; } = TimeSpan.FromSeconds(1);
 
     public bool Online => online;
 
@@ -135,17 +138,27 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         var plan = DenonAvrCommandTranslator.Translate(command, state);
         try
         {
-            await ConfirmForCommandAsync(current, ct);
+            if (!RecentlyConfirmed()) await ConfirmForCommandAsync(current, ct);
             for (var sent = 0; sent < plan.Requests.Count; sent++)
                 await SendRequestAsync(current.Port, plan.Requests, sent, ct);
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
+        }
+        catch
+        {
+            ForgetConfirmation();
+            throw;
         }
         finally
         {
             RequestRefresh();
         }
     }
+
+    private bool RecentlyConfirmed() =>
+        Volatile.Read(ref confirmedAt) is var at and not 0 && clock.GetElapsedTime(at) < ConfirmationLifetime;
+
+    private void ForgetConfirmation() => Volatile.Write(ref confirmedAt, 0);
 
     private async Task ConfirmForCommandAsync(DenonAvrProfile current, CancellationToken ct)
     {
@@ -196,6 +209,14 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     }
 
     private async Task<DenonAvrProfile> ConfirmAsync(DenonAvrProfile known, CancellationToken ct)
+    {
+        var asked = clock.GetTimestamp();
+        var confirmed = await ReadIdentityAsync(known, ct);
+        Volatile.Write(ref confirmedAt, asked);
+        return confirmed;
+    }
+
+    private async Task<DenonAvrProfile> ReadIdentityAsync(DenonAvrProfile known, CancellationToken ct)
     {
         if (known.Info is null)
             return DenonAvrXml.ParseStatus(await client.TryGetAsync(known.Port, DenonAvrClient.MainZonePath, ct)) is null
@@ -250,6 +271,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             lastError = Describe(ex);
             LogPollFailed(logger, options.Host, ex.Message);
             identified = false;
+            ForgetConfirmation();
             if (online) telnet?.Reconnect();
             online = false;
             await MarkOfflineAsync(onlineZones.ToArray(), ct);

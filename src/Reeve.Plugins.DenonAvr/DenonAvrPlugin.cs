@@ -56,6 +56,8 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
 
     internal TimeSpan ReadingGap { get; init; } = TimeSpan.FromSeconds(1);
 
+    internal TimeSpan ConfirmationLifetime { get; init; } = TimeSpan.FromSeconds(1);
+
     internal TimeSpan LeaseRetryInterval
     {
         get => leaseRetry.Interval;
@@ -199,6 +201,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
                 TelnetReconnectInterval = TelnetReconnectInterval,
                 TelnetIdleInterval = TelnetIdleInterval,
                 ReadingGap = ReadingGap,
+                ConfirmationLifetime = ConfirmationLifetime,
             };
             receiver = created;
             created.Start();
