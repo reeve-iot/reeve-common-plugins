@@ -245,6 +245,11 @@ kept in this repository. The rules for what a sensor can measure and for partial
 from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
 
+The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
+aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
+local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
+Connect client ID or secret.
+
 ## Proposing a change
 
 Open a pull request against `main`. Keep it to one topic, update the documentation the change affects in the same
