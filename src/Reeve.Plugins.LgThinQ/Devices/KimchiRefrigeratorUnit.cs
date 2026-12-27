@@ -60,17 +60,25 @@ internal sealed class KimchiRefrigeratorUnit : ThinQUnit
             return null;
         }
 
-        var levels = property.ReadValues.Contains(NumericMarker) ? [] : property.ReadValues;
-        return new Compartment(location, known.Channel, known.Label, levels);
+        var levels = property.ReadValues.Where(value => value != NumericMarker).ToList();
+        return new Compartment(location, known.Channel, known.Label, levels.Count == 0 || levels.Count < property.ReadValues.Count, levels);
     }
 
     private static DiscoveredApplianceChannel Describe(Compartment compartment)
     {
-        var member = compartment.Levels.Count == 0
-            ? new DiscoveredChannelMember(TargetTemperature, Key(compartment, TargetTemperature), "Target temperature", false)
-            : new DiscoveredChannelMember(TemperatureLevel, Key(compartment, TemperatureLevel), "Temperature level", false,
-                AllowedValues: [.. compartment.Levels.Select(ThinQMaps.Open)]);
-        return new DiscoveredApplianceChannel(compartment.Channel, compartment.Label) { Members = [member] };
+        var members = new List<DiscoveredChannelMember>();
+        if (compartment.HasNumber)
+        {
+            members.Add(new DiscoveredChannelMember(TargetTemperature, Key(compartment, TargetTemperature), "Target temperature", false));
+        }
+
+        if (compartment.Levels.Count > 0)
+        {
+            members.Add(new DiscoveredChannelMember(TemperatureLevel, Key(compartment, TemperatureLevel), "Temperature level", false,
+                AllowedValues: [.. compartment.Levels.Select(ThinQMaps.Open)]));
+        }
+
+        return new DiscoveredApplianceChannel(compartment.Channel, compartment.Label) { Members = members };
     }
 
     private static ApplianceChannel Read(Compartment compartment, JsonNode state)
@@ -78,7 +86,7 @@ internal sealed class KimchiRefrigeratorUnit : ThinQUnit
         var value = (state as JsonObject)?[Temperature].AtLocation(compartment.Location)?[TargetTemperature];
         return new ApplianceChannel(compartment.Channel, compartment.Label)
         {
-            TargetTemperature = compartment.Levels.Count == 0 ? value.Number() : null,
+            TargetTemperature = compartment.HasNumber ? value.Number() : null,
             TemperatureLevel = compartment.Levels.Count > 0 && value.Text() is { } level ? ThinQMaps.Open(level) : null,
         };
     }
@@ -86,5 +94,5 @@ internal sealed class KimchiRefrigeratorUnit : ThinQUnit
     private static string Key(Compartment compartment, string member) =>
         CanonicalPropertyKey.Format(ChannelPath, compartment.Channel, member);
 
-    private sealed record Compartment(string Location, int Channel, string Label, IReadOnlyList<string> Levels);
+    private sealed record Compartment(string Location, int Channel, string Label, bool HasNumber, IReadOnlyList<string> Levels);
 }

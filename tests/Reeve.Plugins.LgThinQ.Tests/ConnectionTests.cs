@@ -44,6 +44,20 @@ public sealed class ConnectionTests
         await rig.UntilStateAsync<ApplianceDevice>(state => state is { Phase: "rinsing", OperationalState: "running", RemainingTime: 3900 }, "rinsing");
     }
 
+    [Theory]
+    [InlineData("WRINKLE_CARE", "running")]
+    [InlineData("FIRMWARE", "stopped")]
+    public async Task A_state_only_lgs_documentation_names_has_an_operational_state(string wire, string expected)
+    {
+        await using var rig = await Rig.StartedAsync("washtower_dryer");
+
+        await rig.Cloud.ReportAsync(rig.Appliance, new JsonObject { ["runState"] = new JsonObject { ["currentState"] = wire } });
+
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.OperationalState == expected && state.Phase == Lower(wire), wire);
+    }
+
+    private static string Lower(string wire) => wire.ToLowerInvariant();
+
     [Fact]
     public async Task An_error_of_a_washer_is_gone_with_the_next_report_without_it()
     {

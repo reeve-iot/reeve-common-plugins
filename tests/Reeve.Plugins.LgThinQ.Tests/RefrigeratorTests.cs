@@ -154,6 +154,63 @@ public sealed class RefrigeratorTests
     }
 
     [Fact]
+    public async Task The_refrigerator_of_lgs_documentation_shows_its_temperatures_even_outside_its_range_and_takes_lgs_example_command()
+    {
+        await using var rig = await Rig.StartedAsync("refrigerator_documented");
+
+        rig.State<ApplianceDevice>().Channels!.Select(channel => (channel.Label, channel.TargetTemperature))
+            .Should().Equal(("Fridge", 8), ("Freezer", -13));
+        rig.Described<DiscoveredApplianceDevice>().Channels!.Select(channel => channel.Members!.Single())
+            .Select(member => (member.IsControllable, member.MinValue, member.MaxValue, member.Step)).Should().Equal((true, 0, 7, 1), (true, -21, -16, 1));
+        rig.State<SensorDevice>(":door").ContactOpen.Should().BeFalse();
+        rig.State<SwitchDevice>(":express").Channels.Select(channel => (channel.Label, channel.IsOn)).Should().Equal(("Express mode", false));
+
+        await rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 0));
+
+        rig.Cloud.Controls().Single().ToJsonString().Should().Be("""{"temperature":{"locationName":"FRIDGE","targetTemperature":0,"unit":"C"}}""");
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.Channels![0].TargetTemperature == 0, "the new temperature");
+    }
+
+    [Fact]
+    public async Task A_refrigerator_that_counts_in_fahrenheit_is_shown_and_set_in_celsius()
+    {
+        await using var rig = new Rig("refrigerator_documented");
+        var profile = rig.Appliance.Profile["property"]!["temperature"]![0]!;
+        profile["unit"] = "F";
+        profile["targetTemperature"]!["value"] = JsonNode.Parse("""{"r":{"min":32,"max":45,"step":1},"w":{"min":32,"max":45,"step":1}}""");
+        var state = rig.Appliance.State["temperature"]![0]!;
+        state["unit"] = "F";
+        state["targetTemperature"] = 41;
+        await rig.StartAsync();
+
+        rig.State<ApplianceDevice>().Channels![0].TargetTemperature.Should().Be(5);
+        var member = rig.Described<DiscoveredApplianceDevice>().Channels![0].Members!.Single();
+        (member.MinValue, member.MaxValue).Should().Be((0, 7.2));
+        await rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 3));
+
+        rig.Cloud.Controls().Single().ToJsonString().Should().Be("""{"temperature":{"locationName":"FRIDGE","targetTemperature":37,"unit":"F"}}""");
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.Channels![0].TargetTemperature == 2.8, "37 °F");
+        var warmest = () => rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 7.2));
+        await warmest.Should().NotThrowAsync();
+        rig.Cloud.Controls()[^1]["temperature"]!["targetTemperature"]!.ToJsonString().Should().Be("45");
+    }
+
+    [Fact]
+    public async Task A_kimchi_compartment_that_takes_a_number_or_a_word_shows_the_one_it_has()
+    {
+        await using var rig = new Rig("kimchi_refrigerator");
+        rig.Appliance.Profile["property"]!["temperature"]![0]!["targetTemperature"]!["value"]!["r"] = new JsonArray("KIMCHI", "TEMPERATURE_NUMBER");
+        rig.Appliance.State["temperature"]![0]!["targetTemperature"] = "KIMCHI";
+        await rig.StartAsync();
+
+        rig.State<ApplianceDevice>().Channels![0].Should().BeEquivalentTo(new { TargetTemperature = (double?)null, TemperatureLevel = "kimchi" });
+        rig.Described<DiscoveredApplianceDevice>().Channels![0].Members!.Select(member => member.Member).Should().Equal("targetTemperature", "temperatureLevel");
+
+        await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"temperature":[{"locationName":"TOP","targetTemperature":3}]}""")!);
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.Channels![0] is { TargetTemperature: 3, TemperatureLevel: null }, "the number");
+    }
+
+    [Fact]
     public async Task An_open_door_alert_is_an_event_of_the_refrigerator()
     {
         await using var rig = await Rig.StartedAsync("refrigerator");

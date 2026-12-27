@@ -97,9 +97,7 @@ public sealed class SimulatedAppliance
 
     private string? Refusal(JsonNode profile, string resource, JsonObject settings)
     {
-        var described = resource == Temperatures
-            ? profile[resource]?.AsArray().FirstOrDefault(entry => IsFor(entry!, settings))
-            : profile[resource];
+        var described = profile[resource] is JsonArray entries ? entries.FirstOrDefault(entry => IsFor(entry!, settings)) : profile[resource];
         foreach (var (name, value) in settings.Where(entry => entry.Key is not ("unit" or CompartmentName)))
         {
             var rule = described?[name];
@@ -161,6 +159,7 @@ public sealed class SimulatedAppliance
             {
                 Temperatures when settings![CompartmentName] is not null => SetCompartment(settings.AsObject()),
                 Temperatures => HeatTo(settings!.AsObject()),
+                _ when State[resource] is JsonArray => SetEntry(resource, settings!.AsObject()),
                 Operation when State[RunState] is not null => null,
                 _ => Store(resource, settings!.AsObject()),
             };
@@ -194,6 +193,17 @@ public sealed class SimulatedAppliance
             _ => Off,
         };
         return State[RunState]!.DeepClone().AsObject();
+    }
+
+    private JsonArray SetEntry(string resource, JsonObject settings)
+    {
+        var entry = State[resource]!.AsArray().Single(entry => IsFor(entry!, settings))!;
+        foreach (var (name, value) in settings)
+        {
+            entry[name] = value!.DeepClone();
+        }
+
+        return [entry.DeepClone()];
     }
 
     private JsonArray SetCompartment(JsonObject settings)

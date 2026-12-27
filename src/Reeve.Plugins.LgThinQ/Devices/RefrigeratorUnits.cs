@@ -6,11 +6,13 @@ namespace Reeve.Plugins.LgThinQ.Devices;
 
 internal sealed class RefrigeratorUnit : ThinQUnit
 {
-    private const string Temperatures = "temperatureInUnits";
-    private const string Celsius = "targetTemperatureC";
-    private const string Fahrenheit = "targetTemperatureF";
     private const string TargetTemperature = "targetTemperature";
+    private const string Unit = "unit";
+    private const string Fahrenheit = "F";
     private const string ChannelPath = "appliance";
+
+    private static readonly Form InUnits = new("temperatureInUnits", "targetTemperatureC", "targetTemperatureF");
+    private static readonly Form InOneUnit = new("temperature", TargetTemperature, TargetTemperature);
 
     private static readonly (string Location, string Label)[] KnownCompartments =
         [("FRIDGE", "Fridge"), ("FREEZER", "Freezer"), ("CONVERTIBLE", "Convertible compartment")];
@@ -31,7 +33,8 @@ internal sealed class RefrigeratorUnit : ThinQUnit
             new ThinQExtra("ecoFriendly", "ecoFriendlyMode", "Eco-friendly mode"),
             new ThinQExtra("powerSave", "powerSaveEnabled", "Energy saving"),
             new ThinQExtra("sabbath", "sabbathMode", "Sabbath mode"))) =>
-        compartments = [.. KnownCompartments.Select((known, index) => Find(profile, known.Location, known.Label, index + 1)).OfType<Compartment>()];
+        compartments = [.. KnownCompartments.Select((known, index) =>
+            Find(profile, InUnits, known.Location, known.Label, index + 1) ?? Find(profile, InOneUnit, known.Location, known.Label, index + 1)).OfType<Compartment>()];
 
     public override TypedDiscoveredDevice Describe(JsonNode state) =>
         new DiscoveredApplianceDevice(SourceId, FriendlyName, null,
@@ -48,35 +51,49 @@ internal sealed class RefrigeratorUnit : ThinQUnit
         {
             Channels = [.. compartments.Select(compartment => new ApplianceChannel(compartment.Channel, compartment.Label)
             {
-                TargetTemperature = InCelsius((state as JsonObject)?[Temperatures].AtLocation(compartment.Location)),
+                TargetTemperature = Read(compartment, state),
             })],
         };
 
     public override IReadOnlyList<ThinQRequest> Translate(DeviceCommand command, JsonNode state) =>
         [.. command.Values.Select(Request)];
 
-    private static Compartment? Find(JsonNode? profile, string location, string label, int channel) =>
-        ThinQProfile.FindIn((profile as JsonObject)?[Temperatures].AtLocation(location), Temperatures, Celsius) is { Readable: true } property
-            ? new Compartment(location, label, channel, CanonicalPropertyKey.Format(ChannelPath, channel, TargetTemperature), property)
+    private static Compartment? Find(JsonNode? profile, Form form, string location, string label, int channel)
+    {
+        var entry = (profile as JsonObject)?[form.Resource].AtLocation(location);
+        return ThinQProfile.FindIn(entry, form.Resource, form.Celsius) is { Readable: true } property
+            ? new Compartment(location, label, channel, CanonicalPropertyKey.Format(ChannelPath, channel, TargetTemperature), form, property)
+            {
+                IsSetInFahrenheit = form == InOneUnit && entry![Unit].Text() == Fahrenheit,
+            }
             : null;
+    }
 
     private static DiscoveredApplianceChannel Describe(Compartment compartment)
     {
-        var (property, range) = (compartment.Property, compartment.Property.WriteRange ?? compartment.Property.ReadRange);
+        var range = compartment.Property.WriteRange ?? compartment.Property.ReadRange;
+        var isFahrenheit = compartment.IsSetInFahrenheit;
         return new DiscoveredApplianceChannel(compartment.Channel, compartment.Label)
         {
             Members =
             [
                 new DiscoveredChannelMember(TargetTemperature, compartment.Key, "Target temperature",
-                    property is { Writable: true, WriteRange: not null }, range?.Min, range?.Max, range?.Step),
+                    compartment.Property is { Writable: true, WriteRange: not null },
+                    isFahrenheit ? ToCelsius(range?.Min) : range?.Min, isFahrenheit ? ToCelsius(range?.Max) : range?.Max, isFahrenheit ? null : range?.Step),
             ],
         };
     }
 
-    private static double? InCelsius(JsonObject? reading) =>
-        reading?["unit"].Text() == "F" && reading[Fahrenheit].Number() is { } fahrenheit
-            ? Math.Round((fahrenheit - 32) * 5 / 9, 1)
-            : reading?[Celsius].Number();
+    private static double? Read(Compartment compartment, JsonNode state)
+    {
+        var (form, reading) = (compartment.Form, (state as JsonObject)?[compartment.Form.Resource].AtLocation(compartment.Location));
+        return reading?[Unit].Text() == Fahrenheit && reading[form.Fahrenheit].Number() is { } fahrenheit
+            ? ToCelsius(fahrenheit)
+            : reading?[form.Celsius].Number();
+    }
+
+    private static double? ToCelsius(double? fahrenheit) =>
+        fahrenheit is { } value ? Math.Round((value - 32) * 5 / 9, 1) : null;
 
     private ThinQRequest Request(DeviceCommandValue value)
     {
@@ -86,13 +103,26 @@ internal sealed class RefrigeratorUnit : ThinQUnit
             throw Unsupported(value);
         }
 
-        var setting = new JsonObject { ["locationName"] = target.Location, [Celsius] = ThinQRange.Wire(Within(range, wanted, "°C")) };
+        var temperature = target.IsSetInFahrenheit
+            ? Within(range, Math.Round((wanted * 9 / 5) + 32), "°F")
+            : Within(range, wanted, "°C");
+        var setting = new JsonObject { ["locationName"] = target.Location, [target.Form.Celsius] = ThinQRange.Wire(temperature) };
+        if (target.Form == InOneUnit)
+        {
+            setting[Unit] = target.IsSetInFahrenheit ? Fahrenheit : "C";
+        }
+
         return new ThinQRequest(
-            new JsonObject { [Temperatures] = setting },
-            new JsonObject { [Temperatures] = new JsonArray(setting.DeepClone()) });
+            new JsonObject { [target.Form.Resource] = setting },
+            new JsonObject { [target.Form.Resource] = new JsonArray(setting.DeepClone()) });
     }
 
-    private sealed record Compartment(string Location, string Label, int Channel, string Key, ThinQProperty Property);
+    private sealed record Form(string Resource, string Celsius, string Fahrenheit);
+
+    private sealed record Compartment(string Location, string Label, int Channel, string Key, Form Form, ThinQProperty Property)
+    {
+        public bool IsSetInFahrenheit { get; init; }
+    }
 }
 
 internal sealed class RefrigeratorDoorUnit(ThinQUnitName name) : ThinQUnit(name, [])

@@ -105,7 +105,7 @@ air conditioner, the reading always follows, because LG reports those under othe
 | `airpurifier.isOn`, `fanMode`, `presetMode` | `operation.airPurifierOperationMode`, `airFlow.windStrength`, `airPurifierJobMode.currentJobMode` |
 | `humidifier.isOn`, `targetHumidity`, `mode` | `operation.dehumidifierOperationMode`, `humidity.targetHumidity`, `dehumidifierJobMode.currentJobMode` |
 | `fan.*`, `light.*` of a hood | `ventilation.fanSpeed` and `lamp.lampBrightness`, always both, the other one as last known |
-| `appliance.channels[n].targetTemperature` of a refrigerator | `temperatureInUnits` with the `locationName` and `targetTemperatureC`, rounded to the profile's step |
+| `appliance.channels[n].targetTemperature` of a refrigerator | `temperatureInUnits` with the `locationName` and `targetTemperatureC`, rounded to the profile's step; when the profile has only `temperature`, that with the `locationName`, `targetTemperature` and the profile's `unit` |
 | `switch.channels[n].isOn` of a refrigerator | `refrigeration.expressMode` (1), `rapidFreeze` (2), `expressFridge` (3) |
 | `appliance.command`, `appliance.isOn` | `operation.washerOperationMode` with the `location`, or `operation.dryerOperationMode` |
 
@@ -125,11 +125,11 @@ nearest speed that is not.
 | Fan mode | `LOW` `low`, `MID` `medium`, `HIGH` `high`, `AUTO` and `NATURE` `auto`; on an air conditioner `TURBO` and `POWER` `turbo`; others have no value |
 | Air quality | `GOOD` `good`, `NORMAL` and `MODERATE` `moderate`, `BAD` and `UNHEALTHY` `poor`, `VERY_BAD` and `POOR` `very_poor` |
 | Hood percentages | the level between the profile's minimum and maximum. Any percentage above 0 is at least the lowest speed. Switching on uses the lowest speed, and the brightest lamp |
-| Operational state | `stopped`: `POWER_OFF`, `INITIAL`, `RESERVED`, `END`, `SLEEP`, `FROZEN_PREVENT_INITIAL`; `paused`: `PAUSE`, `FROZEN_PREVENT_PAUSE`, `RINSE_HOLD`; `error`: `ERROR`; every other known state `running`; an unknown state has no value, and the phase names it |
+| Operational state | `stopped`: `POWER_OFF`, `INITIAL`, `RESERVED`, `END`, `SLEEP`, `FROZEN_PREVENT_INITIAL`, `FIRMWARE`; `paused`: `PAUSE`, `FROZEN_PREVENT_PAUSE`, `RINSE_HOLD`; `error`: `ERROR`; every other known state `running`; an unknown state has no value, and the phase names it |
 | Remaining time | `remainHour` and `remainMinute` in seconds; none when the appliance is off or the time is zero |
-| Compartments of a refrigerator | channels 1 `FRIDGE`, 2 `FREEZER`, 3 `CONVERTIBLE`; `targetTemperatureC`, or `targetTemperatureF` converted while the `unit` is `F` |
+| Compartments of a refrigerator | channels 1 `FRIDGE`, 2 `FREEZER`, 3 `CONVERTIBLE`; from `temperatureInUnits`, or from `temperature` when the profile has only that, converted to Celsius while the `unit` is `F` |
 | Door of a refrigerator | `doorStatus` at `MAIN`: `OPEN` open, `CLOSE` closed, anything else no value |
-| Compartments of a kimchi refrigerator | channels 1 top, 2 middle, 3 bottom, 4 left, 5 right, 6 single; a number is a target temperature, a word a temperature level |
+| Compartments of a kimchi refrigerator | channels 1 top, 2 middle, 3 bottom, 4 left, 5 right, 6 single; a number is a target temperature, a word a temperature level; a compartment can have either |
 
 LG counts energy by the day of the user's own time zone, which the API does not tell. The plugin therefore asks for the
 last day that has ended in every time zone: from 12:00 UTC on that is the day before, earlier the one before that. The
@@ -155,5 +155,5 @@ The devices and values follow the `lg_thinq` integration, except that:
 The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
 the HTTP API and checks its headers, checks commands against the appliance's profile and state, issues the client certificate
 from the plugin's signing request, and pushes over TLS and MQTT to a client that presents it. It is loaded with the
-appliances of Home Assistant's own tests and with a refrigerator composed from LG's documentation and SDK. The expected
+appliances of Home Assistant's own tests and with refrigerators from LG's documentation and SDK. The expected
 values, ranges, modes and command payloads were recorded from the unchanged `thinqconnect` 1.0.14 with the same files.
