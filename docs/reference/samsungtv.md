@@ -21,6 +21,13 @@ for it to end, then closes the WebSocket and releases the lease; commands are re
 A pairing runs on the replica that got the address. A poll that reaches another replica is answered with "not yet", so
 that the next one can reach the right replica.
 
+## Raw commands
+
+`sendKey` is declared as a writable unmapped property without a value, so the host accepts it in
+`POST /api/devices/{id}/raw-properties`, for example `{"properties":{"sendKey":"KEY_HOME"}}`. The plugin receives the
+property name as the command name and the whole `properties` object as the payload. A request with several properties
+arrives as `composite` and is refused.
+
 ## Protocol
 
 The plugin speaks three protocols of a Tizen TV, each written from its description and from what a TV sends; no

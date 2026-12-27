@@ -11,6 +11,7 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAuthoring.TestKit;
+using Reeve.Plugins.UniFiProtect.Protocol;
 using Reeve.Plugins.UniFiProtect.Simulator;
 
 namespace Reeve.Plugins.UniFiProtect.Tests;
@@ -155,11 +156,21 @@ internal sealed class RecordingLogger : ILogger
 
 internal sealed class DirectPlugin : IAsyncDisposable
 {
-    private DirectPlugin(ProtectSimulator simulator, FakePluginHostServices host, Action? onUnavailable)
+    private DirectPlugin(
+        ProtectSimulator simulator, FakePluginHostServices host, Action? onUnavailable, TimeSpan? keepAlive, string? pin)
     {
         (Simulator, Host) = (simulator, host);
-        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(simulator),
-            onUnavailable is null ? host : new InterceptedHost(host, onUnavailable), Clock);
+        var configuration = World.Configuration(simulator, pin: pin);
+        if (pin is "")
+        {
+            configuration.Remove(ProtectConfiguration.PinnedCertKey);
+        }
+
+        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), configuration,
+            onUnavailable is null ? host : new InterceptedHost(host, onUnavailable), Clock)
+        {
+            StreamKeepAlive = keepAlive ?? ProtectSocket.KeepAlive,
+        };
     }
 
     public ProtectSimulator Simulator { get; }
@@ -172,7 +183,7 @@ internal sealed class DirectPlugin : IAsyncDisposable
 
     public static async Task<DirectPlugin> StartAsync(
         IPluginConnectionOwnership? ownership = null, Action<ProtectSimulator>? prepare = null, ILogger? logger = null,
-        Action? onUnavailable = null)
+        Action? onUnavailable = null, TimeSpan? keepAlive = null, string? pin = null)
     {
         var simulator = await ProtectSimulator.StartAsync();
         prepare?.Invoke(simulator);
@@ -182,7 +193,7 @@ internal sealed class DirectPlugin : IAsyncDisposable
             host.With(ownership);
         }
 
-        var direct = new DirectPlugin(simulator, host, onUnavailable);
+        var direct = new DirectPlugin(simulator, host, onUnavailable, keepAlive, pin);
         await direct.Plugin.StartAsync(CancellationToken.None);
         return direct;
     }

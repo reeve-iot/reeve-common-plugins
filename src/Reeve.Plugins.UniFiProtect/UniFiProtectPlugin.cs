@@ -192,9 +192,12 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
                 return false;
             }
 
-            var reason = ex is ProtectApiException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";
+            var reason = ex is ProtectApiException
+                ? ex.Message
+                : $"The connection to the console at {configuration.BaseUri.Authority} was given up after an unexpected "
+                  + "error. The log of the plugin says what it was.";
             _link = new Link(LinkStatus.Failed, reason);
-            LogLinkFailed(_logger, configuration.BaseUri.Authority, reason);
+            LogLinkFailed(_logger, ex, configuration.BaseUri.Authority, reason);
             await MarkUnavailableAsync(held).ConfigureAwait(false);
             return true;
         }
@@ -303,7 +306,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The link to the UniFi Protect console at {Console} failed: {Reason}")]
-    private static partial void LogLinkFailed(ILogger logger, string console, string? reason);
+    private static partial void LogLinkFailed(ILogger logger, Exception exception, string console, string? reason);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "This replica no longer holds the connection to the UniFi Protect console at {Console}.")]
     private static partial void LogLeaseLost(ILogger logger, string console);

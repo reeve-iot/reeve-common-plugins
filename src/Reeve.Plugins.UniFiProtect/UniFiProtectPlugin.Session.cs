@@ -13,6 +13,8 @@ public sealed partial class UniFiProtectPlugin
 {
     private const int InboxCapacity = 4096;
 
+    internal TimeSpan StreamKeepAlive { get; init; } = ProtectSocket.KeepAlive;
+
     private readonly Dictionary<ProtectDeviceRef, DeviceEntry> _devices = [];
     private readonly Dictionary<ProtectDeviceRef, bool> _reportedOnline = [];
     private readonly ProtectEventTracker _events;
@@ -47,9 +49,9 @@ public sealed partial class UniFiProtectPlugin
         var eventsOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var workers = new List<Task>
         {
-            ProtectSocket.RunAsync("devices", configuration, trust, _clock, () => devicesOpen.TrySetResult(),
+            ProtectSocket.RunAsync("devices", configuration, trust, _clock, StreamKeepAlive, () => devicesOpen.TrySetResult(),
                 message => inbox.Writer.WriteAsync(new DeviceMessage(message), live), live),
-            ProtectSocket.RunAsync("events", configuration, trust, _clock, () => eventsOpen.TrySetResult(),
+            ProtectSocket.RunAsync("events", configuration, trust, _clock, StreamKeepAlive, () => eventsOpen.TrySetResult(),
                 message => inbox.Writer.WriteAsync(new EventMessage(message), live), live),
         };
 

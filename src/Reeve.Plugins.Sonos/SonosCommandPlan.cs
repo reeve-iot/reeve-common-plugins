@@ -6,9 +6,11 @@ namespace Reeve.Plugins.Sonos;
 
 internal enum SonosTarget { Speaker, Coordinator }
 
+internal enum SonosIntent { Setup, Play, Pause, Stop, Next, Previous, Seek }
+
 internal sealed record SonosStep(
     SonosTarget Target, SonosService Service, string Action,
-    IReadOnlyList<(string Name, string Value)> Args, bool IgnoreTransitionErrors = false,
+    IReadOnlyList<(string Name, string Value)> Args, SonosIntent Intent = SonosIntent.Setup,
     bool WaitsForMusicService = false);
 
 internal static class SonosCommandPlan
@@ -17,6 +19,28 @@ internal static class SonosCommandPlan
     private static readonly string[] TransitionErrors = ["701", "711", "712"];
 
     public static bool IsTransitionError(string errorCode) => TransitionErrors.Contains(errorCode);
+
+    public static bool HasEndState(SonosIntent intent) =>
+        intent is SonosIntent.Play or SonosIntent.Pause or SonosIntent.Stop;
+
+    public static bool IsAlreadyThere(SonosIntent intent, string? transportState) => intent switch
+    {
+        SonosIntent.Play => transportState is SonosCanonicalMaps.TransportPlaying or SonosCanonicalMaps.TransportTransitioning,
+        SonosIntent.Pause => transportState is SonosCanonicalMaps.TransportPaused or SonosCanonicalMaps.TransportStopped,
+        SonosIntent.Stop => transportState is SonosCanonicalMaps.TransportStopped,
+        _ => false,
+    };
+
+    public static string Refused(SonosStep step) => step.Intent switch
+    {
+        SonosIntent.Play => "refused to play: there may be nothing it can play",
+        SonosIntent.Pause => "refused to pause and is not paused: what is playing may not allow pausing",
+        SonosIntent.Stop => "refused to stop and is not stopped",
+        SonosIntent.Next => "refused to skip to the next track: there is none, or what is playing cannot be skipped",
+        SonosIntent.Previous => "refused to go back to the previous track: there is none, or what is playing cannot be skipped",
+        _ => $"refused to seek to {step.Args.Single(a => a.Name == "Target").Value}: the position is past the end of the track, "
+            + "or what is playing cannot be sought",
+    };
 
     public static IReadOnlyList<SonosStep> Build(
         DeviceCommand command, string coordinatorUid, IReadOnlyList<string> inputs, IReadOnlyList<SonosFavorite> favorites)
@@ -37,7 +61,7 @@ internal static class SonosCommandPlan
 
         if (reader.GetNumber("mediaplayer.position") is { } seconds)
             steps.Add(new(SonosTarget.Coordinator, SonosService.AvTransport, "Seek",
-                [(InstanceId, "0"), ("Unit", "REL_TIME"), ("Target", RelativeTime(seconds))], IgnoreTransitionErrors: true));
+                [(InstanceId, "0"), ("Unit", "REL_TIME"), ("Target", RelativeTime(seconds))], SonosIntent.Seek));
 
         if (reader.GetTokenWire("mediaplayer.command", SonosCanonicalMaps.CommandAction) is { } action)
             steps.Add(Transport(action, action == "Play" ? [(InstanceId, "0"), ("Speed", "1")] : [(InstanceId, "0")]));
@@ -91,7 +115,7 @@ internal static class SonosCommandPlan
             WaitsForMusicService: true);
 
     private static SonosStep Transport(string action, IReadOnlyList<(string, string)> args) =>
-        new(SonosTarget.Coordinator, SonosService.AvTransport, action, args, IgnoreTransitionErrors: true);
+        new(SonosTarget.Coordinator, SonosService.AvTransport, action, args, Enum.Parse<SonosIntent>(action));
 
     private static string Whole(double value) =>
         ((int)Math.Round(value, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture);

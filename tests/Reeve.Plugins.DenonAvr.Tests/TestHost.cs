@@ -23,14 +23,20 @@ internal static class TestHost
         return config;
     }
 
+    public static Task<(DenonAvrPlugin Plugin, FakePluginHostServices Host)> StartAsync(
+        FakeReceiver receiver, params (string Key, string Value)[] settings) =>
+        StartAsync(receiver, TimeSpan.Zero, settings);
+
     public static async Task<(DenonAvrPlugin Plugin, FakePluginHostServices Host)> StartAsync(
-        FakeReceiver receiver, params (string Key, string Value)[] settings)
+        FakeReceiver receiver, TimeSpan window, params (string Key, string Value)[] settings)
     {
         var host = new FakePluginHostServices().With<IHttpEgress>(receiver);
         var plugin = new DenonAvrPlugin(Guid.NewGuid(), Config(settings), host)
         {
             ReadingGap = TimeSpan.Zero,
             ConfirmationLifetime = TimeSpan.Zero,
+            SoundModeRecheck = TimeSpan.Zero,
+            SoundModeWindow = window,
         };
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);

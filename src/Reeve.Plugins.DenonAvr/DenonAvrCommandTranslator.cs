@@ -6,7 +6,10 @@ namespace Reeve.Plugins.DenonAvr;
 
 internal enum DenonAvrPlaybackEffect { None, Resumed, Paused }
 
-internal sealed record DenonAvrCommandPlan(IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback);
+internal sealed record DenonAvrSoundModeCheck(int RequestIndex, string Mode);
+
+internal sealed record DenonAvrCommandPlan(
+    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, DenonAvrSoundModeCheck? SoundMode);
 
 internal static class DenonAvrCommandTranslator
 {
@@ -27,6 +30,7 @@ internal static class DenonAvrCommandTranslator
         var zone = state.Zone.ToString(CultureInfo.InvariantCulture);
         var requests = new List<DenonAvrRequest>();
         var playback = DenonAvrPlaybackEffect.None;
+        DenonAvrSoundModeCheck? check = null;
 
         if (reader.GetToggle("mediaplayer.isOn") is { } on)
             requests.Add(new DenonAvrRequest($"/goform/formiPhoneAppPower.xml?{zone}+{(on ? "PowerOn" : "PowerStandby")}"));
@@ -38,7 +42,11 @@ internal static class DenonAvrCommandTranslator
         }
 
         if (reader.GetOpenEnumText("mediaplayer.soundMode") is { } soundMode)
+        {
             requests.AddRange(SoundMode(soundMode, state));
+            var mode = soundMode.Trim().ToUpperInvariant();
+            if (DenonAvrSoundModes.CanBeVerified(mode)) check = new DenonAvrSoundModeCheck(requests.Count - 1, mode);
+        }
 
         if (reader.GetNumber("mediaplayer.volume") is { } percent)
             requests.Add(new DenonAvrRequest(string.Create(CultureInfo.InvariantCulture,
@@ -55,7 +63,7 @@ internal static class DenonAvrCommandTranslator
 
         if (requests.Count == 0)
             throw new InvalidOperationException("The command carries no value a Denon or Marantz receiver accepts.");
-        return new DenonAvrCommandPlan(requests, playback);
+        return new DenonAvrCommandPlan(requests, playback, check);
     }
 
     private static DenonAvrRequest Source(string requested, DenonAvrZoneState state)

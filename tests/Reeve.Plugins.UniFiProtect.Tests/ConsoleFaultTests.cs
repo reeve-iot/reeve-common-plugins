@@ -23,6 +23,42 @@ public sealed class ConsoleFaultTests
     }
 
     [Fact]
+    public async Task A_certificate_that_does_not_match_the_pin_is_named_in_plain_words()
+    {
+        var pin = new string('B', 64);
+        await using var direct = await DirectPlugin.StartAsync(pin: pin);
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("does not match the pinned SHA-256").And.Contain("Pinned cert SHA-256")
+            .And.NotContain("RemoteCertificate").And.NotContain(pin).And.NotContain(direct.Simulator.CertificateSha256);
+    }
+
+    [Fact]
+    public async Task An_untrusted_certificate_without_a_pin_is_named_in_plain_words()
+    {
+        await using var direct = await DirectPlugin.StartAsync(pin: "");
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("is not trusted").And.Contain("Pinned cert SHA-256").And.NotContain("RemoteCertificate");
+    }
+
+    [Fact]
+    public async Task A_console_that_stops_answering_on_its_streams_is_reported_as_a_lost_connection()
+    {
+        await using var direct = await DirectPlugin.StartAsync(
+            prepare: simulator => simulator.SilentStreams = true, keepAlive: TimeSpan.FromMilliseconds(200));
+
+        await direct.FailedAsync();
+
+        direct.Plugin.GetHealth().Message.Should()
+            .Contain("was lost").And.NotContain("Exception").And.NotContain("Aborted");
+    }
+
+    [Fact]
     public async Task The_api_key_reaches_no_log_line_when_the_console_refuses_it_or_breaks_the_streams()
     {
         var log = new RecordingLogger();

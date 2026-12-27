@@ -32,14 +32,14 @@ public abstract class SamsungTvReplicaScenarios(ISimulatedTv tv)
         var plugin = Plugin(tv, config, host, betweenKeys: Forever);
         await StartAsync(plugin);
         var acquired = replica.AcquireAttempts;
-        var keys = PressAsync(plugin, """{"keys":["KEY_1","KEY_2"]}""");
+        var keys = PressAsync(plugin, """{"sendKey":{"keys":["KEY_1","KEY_2"]}}""");
         await tv.KeysAsync(1);
         var opened = await tv.ConnectionsAsync();
 
         await plugin.DisposeAsync();
 
         await FluentActions.Awaiting(() => keys).Should().ThrowAsync<InvalidOperationException>().WithMessage("*was stopped*");
-        await FluentActions.Awaiting(() => PressAsync(plugin, """{"key":"KEY_3"}""")).Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Awaiting(() => PressAsync(plugin, """{"sendKey":{"key":"KEY_3"}}""")).Should().ThrowAsync<InvalidOperationException>();
         var state = await tv.StateWhenAsync("idle", 0);
         state["clients"]!.AsArray().Should().BeEmpty();
         state["connections"]!.GetValue<int>().Should().Be(opened);
@@ -131,10 +131,10 @@ public abstract class SamsungTvReplicaScenarios(ISimulatedTv tv)
         second.Plugin = winner;
         await StartAsync(loser);
         using var giveUp = new CancellationTokenSource();
-        var running = PressAsync(loser, """{"keys":["KEY_1","KEY_2"]}""", giveUp.Token);
+        var running = PressAsync(loser, """{"sendKey":{"keys":["KEY_1","KEY_2"]}}""", giveUp.Token);
         await tv.KeysAsync(1);
         var probe = loser.RefreshAsync(CancellationToken.None);
-        var waiting = PressAsync(loser, """{"key":"KEY_3"}""");
+        var waiting = PressAsync(loser, """{"sendKey":{"key":"KEY_3"}}""");
         shared.Expire(DeviceId);
         await StartAsync(winner);
 

@@ -69,14 +69,30 @@ tells them: `appletv.app`, `appletv.appId`, `appletv.album`, `appletv.series`, `
 
 ### Raw commands
 
-| Command | Payload | What it does |
+Each is a writable vendor property of the Apple TV: set it under the device's unmapped properties, or through the API,
+one property per request:
+
+```http
+POST /api/devices/{deviceId}/raw-properties
+Content-Type: application/json
+
+{"properties":{"sendKey":"home"}}
+```
+
+| Property | Value | What it does |
 |---|---|---|
-| `sendKey` | `{"key":"menu"}`, optional `"hold":true` | Presses a key, or holds it for a second: `up`, `down`, `left`, `right`, `select`, `menu`, `home`, `playPause`, `volumeUp`, `volumeDown`, `channelUp`, `channelDown`, `guide`, `screensaver`, `controlCenter` |
-| `skip` | `{"direction":"forward"}` or `"backward"` | Skips by the interval the app prefers, or 15 seconds; without Now playing 10 seconds |
-| `launch` | `{"app":"com.apple.TVMusic"}` | Opens an app by its bundle identifier, or a URL that an installed app handles |
-| `setText`, `appendText` | `{"text":"…"}` | Replaces or extends the text of the focused text field; `{"text":""}` with `setText` clears it |
-| `setShuffle` | `{"shuffle":true}` | Needs Now playing |
-| `setRepeat` | `{"repeat":"all"}`: `off`, `track` or `all` | Needs Now playing |
+| `sendKey` | `"menu"`, or `{"key":"menu","hold":true}` | Presses a key, or holds it for a second: `up`, `down`, `left`, `right`, `select`, `menu`, `home`, `playPause`, `volumeUp`, `volumeDown`, `channelUp`, `channelDown`, `guide`, `screensaver`, `controlCenter` |
+| `skip` | `"forward"` or `"backward"` | Skips by the interval the app prefers, or 15 seconds; without Now playing 10 seconds |
+| `launch` | `"com.apple.TVMusic"` | Opens an app by its bundle identifier, or a URL that an installed app handles |
+| `setText`, `appendText` | `"…"` | Replaces or extends the text of the focused text field; `""` with `setText` clears it |
+| `setShuffle` | `true` or `false` | Needs Now playing |
+| `setRepeat` | `"off"`, `"track"` or `"all"` | Needs Now playing |
+
+A value may also be written as an object with the field `key`, `direction`, `app`, `text`, `shuffle` or `repeat`, for
+example `{"properties":{"skip":{"direction":"forward"}}}`.
+
+Reeve keeps every request in the device's command history, so the text sent with `setText` or `appendText` is stored
+there. Do not send passwords this way.
 
 Artwork has no place in Reeve's media player and is left out.
 
