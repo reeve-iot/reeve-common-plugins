@@ -83,7 +83,8 @@ device received.
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main`, on every pull request and once a night. The job
 `build-and-test` builds the selected projects and runs their unit tests one project after the other, aborting a test that
-hangs for more than five minutes. The job `integration-tests` runs the selected Docker suites.
+hangs for more than five minutes. The job `integration-tests` runs the selected Docker suites. In both, a failing
+project does not stop the ones after it, and the job fails at the end.
 
 ### Which tests run
 

@@ -127,11 +127,16 @@ jobs:
           UNIT_TESTS: ${{ needs.changes.outputs.unit-tests }}
         run: |
           set -euo pipefail
+          failed=''
           for project in $UNIT_TESTS; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover"
+            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover" || failed="$failed $project"
             echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
       - if: env.ANALYSE == 'true'
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
@@ -154,8 +159,13 @@ jobs:
           DOCKER_SUITES: ${{ needs.changes.outputs.docker-suites }}
         run: |
           set -euo pipefail
+          failed=''
           for project in $DOCKER_SUITES; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none
+            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none || failed="$failed $project"
             echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
