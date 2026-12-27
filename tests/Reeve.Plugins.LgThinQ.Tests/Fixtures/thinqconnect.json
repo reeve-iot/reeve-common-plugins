@@ -1,0 +1,942 @@
+{
+ "air_conditioner": {
+  "name": "Test air conditioner",
+  "values": {
+   "current_job_mode": {
+    "value": "cool",
+    "options": [
+     "air_clean",
+     "cool",
+     "air_dry"
+    ]
+   },
+   "air_con_operation_mode": {
+    "value": "power_on",
+    "options": [
+     "power_on",
+     "power_off"
+    ]
+   },
+   "current_temperature_f": {
+    "value": 77
+   },
+   "target_temperature_c": {
+    "value": 19
+   },
+   "target_temperature_f": {
+    "value": 66
+   },
+   "temperature_unit": {
+    "value": "c",
+    "options": [
+     "c",
+     "f"
+    ]
+   },
+   "current_temperature_c": {
+    "value": 25
+   },
+   "absolute_minute_to_start": {
+    "value": 14
+   },
+   "absolute_hour_to_start": {
+    "value": 13
+   },
+   "power_save_enabled": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "wind_strength": {
+    "value": "mid",
+    "options": [
+     "low",
+     "mid",
+     "high",
+     "auto"
+    ]
+   },
+   "humidity": {
+    "value": 40
+   },
+   "monitoring_enabled": {
+    "value": "on_working",
+    "options": [
+     "on_working",
+     "always"
+    ]
+   },
+   "total_pollution": {
+    "value": 3
+   },
+   "pm2": {
+    "value": 24
+   },
+   "pm1": {
+    "value": 12
+   },
+   "pm10": {
+    "value": 7
+   },
+   "filter_lifetime": {
+    "value": 540
+   },
+   "used_time": {
+    "value": 180
+   },
+   "wind_rotate_left_right": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "wind_rotate_up_down": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "climate": {
+    "is_on": true,
+    "hvac_mode": "cool",
+    "hvac_modes": [
+     "air_clean",
+     "cool",
+     "air_dry"
+    ],
+    "current": 25,
+    "target": 19,
+    "min": 18,
+    "max": 30,
+    "step": 1,
+    "fan_mode": "mid",
+    "fan_modes": [
+     "low",
+     "mid",
+     "high",
+     "auto"
+    ],
+    "humidity": 40,
+    "swing": "false",
+    "swing_horizontal": "false",
+    "unit": "C"
+   },
+   "target_temperature": {
+    "value": 19
+   },
+   "current_temperature": {
+    "value": 25
+   },
+   "absolute_to_start": {
+    "value": "13:14"
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "on",
+     "X"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "airConOperationMode": "POWER_ON"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "off",
+     "X"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "airConOperationMode": "POWER_OFF"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "hvac",
+     "cool"
+    ],
+    "sent": [
+     {
+      "airConJobMode": {
+       "currentJobMode": "COOL"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "hvac",
+     "air_dry"
+    ],
+    "sent": [
+     {
+      "airConJobMode": {
+       "currentJobMode": "AIR_DRY"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "temp",
+     21
+    ],
+    "sent": [
+     {
+      "temperatureInUnits": {
+       "coolTargetTemperature": 21,
+       "unit": "C"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "fan",
+     "low"
+    ],
+    "sent": [
+     {
+      "airFlow": {
+       "windStrength": "LOW"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "fan",
+     "auto"
+    ],
+    "sent": [
+     {
+      "airFlow": {
+       "windStrength": "AUTO"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "swing",
+     "true"
+    ],
+    "sent": [
+     {
+      "windDirection": {
+       "rotateUpDown": true
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "hswing",
+     "true"
+    ],
+    "sent": [
+     {
+      "windDirection": {
+       "rotateLeftRight": true
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "air_conditioner1": {
+  "name": "Test air conditioner1",
+  "values": {
+   "current_job_mode": {
+    "value": "cool",
+    "options": [
+     "fan",
+     "cool",
+     "air_dry"
+    ]
+   },
+   "air_con_operation_mode": {
+    "value": "power_on",
+    "options": [
+     "power_on",
+     "power_off"
+    ]
+   },
+   "current_temperature_f": {
+    "value": 77
+   },
+   "target_temperature_c": {
+    "value": 19
+   },
+   "target_temperature_f": {
+    "value": 66
+   },
+   "temperature_unit": {
+    "value": "c",
+    "options": [
+     "c",
+     "f"
+    ]
+   },
+   "current_temperature_c": {
+    "value": 25
+   },
+   "wind_strength": {
+    "value": "nature",
+    "options": [
+     "breeze",
+     "nature",
+     "low",
+     "mid",
+     "high"
+    ]
+   },
+   "climate": {
+    "is_on": true,
+    "hvac_mode": "cool",
+    "hvac_modes": [
+     "fan",
+     "cool",
+     "air_dry"
+    ],
+    "current": 25,
+    "target": 19,
+    "min": 18,
+    "max": 30,
+    "step": 1,
+    "fan_mode": "nature",
+    "fan_modes": [
+     "breeze",
+     "nature",
+     "low",
+     "mid",
+     "high"
+    ],
+    "humidity": null,
+    "swing": null,
+    "swing_horizontal": null,
+    "unit": "C"
+   },
+   "target_temperature": {
+    "value": 19
+   },
+   "current_temperature": {
+    "value": 25
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "hvac",
+     "fan"
+    ],
+    "sent": [
+     {
+      "airConJobMode": {
+       "currentJobMode": "FAN"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "temp",
+     30
+    ],
+    "sent": [
+     {
+      "temperatureInUnits": {
+       "coolTargetTemperature": 30,
+       "unit": "C"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "air_conditioner2": {
+  "name": "Test air conditioner2",
+  "values": {
+   "current_job_mode": {
+    "value": "cool",
+    "options": [
+     "fan",
+     "cool",
+     "air_dry"
+    ]
+   },
+   "air_con_operation_mode": {
+    "value": "power_on",
+    "options": [
+     "power_on",
+     "power_off"
+    ]
+   },
+   "current_temperature_f": {
+    "value": 77
+   },
+   "target_temperature_c": {
+    "value": 19
+   },
+   "target_temperature_f": {
+    "value": 66
+   },
+   "temperature_unit": {
+    "value": "c",
+    "options": [
+     "c",
+     "f"
+    ]
+   },
+   "current_temperature_c": {
+    "value": 25
+   },
+   "wind_strength": {
+    "value": "mid_high",
+    "options": [
+     "breeze",
+     "nature",
+     "slow",
+     "slow_low",
+     "low",
+     "low_mid",
+     "mid",
+     "mid_high",
+     "high"
+    ]
+   },
+   "wind_step": {
+    "value": "6",
+    "options": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7"
+    ],
+    "min": 1,
+    "max": 7,
+    "step": 1
+   },
+   "climate": {
+    "is_on": true,
+    "hvac_mode": "cool",
+    "hvac_modes": [
+     "fan",
+     "cool",
+     "air_dry"
+    ],
+    "current": 25,
+    "target": 19,
+    "min": 18,
+    "max": 30,
+    "step": 1,
+    "fan_mode": "mid_high",
+    "fan_modes": [
+     "breeze",
+     "nature",
+     "slow",
+     "slow_low",
+     "low",
+     "low_mid",
+     "mid",
+     "mid_high",
+     "high"
+    ],
+    "humidity": null,
+    "swing": null,
+    "swing_horizontal": null,
+    "unit": "C"
+   },
+   "target_temperature": {
+    "value": 19
+   },
+   "current_temperature": {
+    "value": 25
+   }
+  },
+  "commands": []
+ },
+ "air_purifier": {
+  "name": "Test air purifier",
+  "values": {
+   "air_purifier_operation_mode": {
+    "value": "power_on",
+    "options": [
+     "power_on",
+     "power_off"
+    ]
+   },
+   "sleep_timer_relative_hour_to_stop": {
+    "value": 4
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "air_purifier_operation_mode",
+     "POWER_OFF"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "airPurifierOperationMode": "POWER_OFF"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "dehumidifier": {
+  "name": "Test dehumidifier",
+  "values": {
+   "dehumidifier_operation_mode": {
+    "value": "power_on",
+    "options": [
+     "power_on",
+     "power_off"
+    ]
+   },
+   "current_job_mode": {
+    "value": "smart_humidity",
+    "options": [
+     "smart_humidity",
+     "intensive_dry",
+     "rapid_humidity",
+     "quiet_humidity",
+     "clothes_dry"
+    ]
+   },
+   "current_humidity": {
+    "value": 80,
+    "min": 0,
+    "max": 100,
+    "step": 1
+   },
+   "target_humidity": {
+    "value": 55,
+    "min": 30,
+    "max": 70,
+    "step": 5
+   },
+   "wind_strength": {
+    "value": "high",
+    "options": [
+     "low",
+     "high"
+    ]
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "dehumidifier_operation_mode",
+     "POWER_OFF"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "dehumidifierOperationMode": "POWER_OFF"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "target_humidity",
+     60
+    ],
+    "sent": [
+     {
+      "humidity": {
+       "targetHumidity": 60
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "current_job_mode",
+     "quiet_humidity"
+    ],
+    "sent": [
+     {
+      "dehumidifierJobMode": {
+       "currentJobMode": "QUIET_HUMIDITY"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "hood": {
+  "name": "Test hood",
+  "values": {
+   "fan_speed": {
+    "value": 1,
+    "min": 0,
+    "max": 5,
+    "step": 1
+   },
+   "lamp_brightness": {
+    "value": 2,
+    "min": 0,
+    "max": 2,
+    "step": 1
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "fan_speed",
+     3
+    ],
+    "sent": [
+     {
+      "ventilation": {
+       "fanSpeed": 3
+      },
+      "lamp": {
+       "lampBrightness": 2
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "fan_speed",
+     0
+    ],
+    "sent": [
+     {
+      "ventilation": {
+       "fanSpeed": 0
+      },
+      "lamp": {
+       "lampBrightness": 2
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "lamp_brightness",
+     1
+    ],
+    "sent": [
+     {
+      "ventilation": {
+       "fanSpeed": 1
+      },
+      "lamp": {
+       "lampBrightness": 1
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "kimchi_refrigerator": {
+  "name": "Test kimchi refrigerator",
+  "values": {
+   "top_target_temperature": {
+    "value": 6
+   },
+   "middle_target_temperature": {
+    "value": "kimchi",
+    "options": [
+     "kimchi",
+     "meat_fish",
+     "vegetable_fruit"
+    ]
+   }
+  },
+  "commands": []
+ },
+ "washer": {
+  "name": "Test washer",
+  "values": {
+   "main_current_state": {
+    "value": "power_off",
+    "options": [
+     "dispensing",
+     "end",
+     "running",
+     "frozen_prevent_running",
+     "pause",
+     "prewash",
+     "detecting",
+     "initial",
+     "soaking",
+     "drying",
+     "frozen_prevent_pause",
+     "frozen_prevent_initial",
+     "refreshing",
+     "rinsing",
+     "steam_softening",
+     "detergent_amount",
+     "power_off",
+     "reserved",
+     "rinse_hold",
+     "error",
+     "spinning",
+     "add_drain"
+    ]
+   },
+   "main_remote_control_enabled": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "main_total_minute": {
+    "value": 50,
+    "min": 0,
+    "max": 59,
+    "step": 1
+   },
+   "main_relative_minute_to_start": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "main_remain_hour": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "main_relative_hour_to_start": {
+    "value": 0,
+    "min": 1,
+    "max": 19,
+    "step": 1
+   },
+   "main_remain_minute": {
+    "value": 45,
+    "min": 0,
+    "max": 59,
+    "step": 1
+   },
+   "main_total_hour": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "main_cycle_count": {
+    "value": 10
+   },
+   "main_relative_to_start": {
+    "value": "00:00"
+   },
+   "main_relative_to_start_wm": {
+    "value": "00:00"
+   },
+   "main_remain": {
+    "value": "00:45"
+   },
+   "main_total": {
+    "value": "00:50"
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "main_washer_operation_mode",
+     "START"
+    ],
+    "sent": [
+     {
+      "location": {
+       "locationName": "MAIN"
+      },
+      "operation": {
+       "washerOperationMode": "START"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "main_washer_operation_mode",
+     "stop"
+    ],
+    "sent": [
+     {
+      "location": {
+       "locationName": "MAIN"
+      },
+      "operation": {
+       "washerOperationMode": "STOP"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "main_washer_operation_mode",
+     "POWER_ON"
+    ],
+    "sent": [
+     {
+      "location": {
+       "locationName": "MAIN"
+      },
+      "operation": {
+       "washerOperationMode": "POWER_ON"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "washtower_dryer": {
+  "name": "Test washtower dryer",
+  "values": {
+   "current_state": {
+    "value": "power_off",
+    "options": [
+     "power_off",
+     "initial",
+     "running",
+     "pause",
+     "cooling",
+     "end",
+     "error",
+     "reserved",
+     "sleep"
+    ]
+   },
+   "remote_control_enabled": {
+    "value": "true",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "total_minute": {
+    "value": 41,
+    "min": 0,
+    "max": 59,
+    "step": 1
+   },
+   "relative_minute_to_start": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "relative_minute_to_stop": {
+    "value": 0,
+    "min": 0,
+    "max": 59,
+    "step": 1
+   },
+   "remain_hour": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "relative_hour_to_start": {
+    "value": 0,
+    "min": 1,
+    "max": 19,
+    "step": 1
+   },
+   "remain_minute": {
+    "value": 41,
+    "min": 0,
+    "max": 59,
+    "step": 1
+   },
+   "relative_hour_to_stop": {
+    "value": 0,
+    "min": 1,
+    "max": 19,
+    "step": 1
+   },
+   "total_hour": {
+    "value": 0,
+    "min": 0,
+    "max": 30,
+    "step": 1
+   },
+   "relative_to_start": {
+    "value": "00:00"
+   },
+   "relative_to_start_wm": {
+    "value": "00:00"
+   },
+   "relative_to_stop": {
+    "value": "00:00"
+   },
+   "relative_to_stop_wm": {
+    "value": "00:00"
+   },
+   "remain": {
+    "value": "00:41"
+   },
+   "total": {
+    "value": "00:41"
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "dryer_operation_mode",
+     "start"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "dryerOperationMode": "START"
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "dryer_operation_mode",
+     "POWER_OFF"
+    ],
+    "sent": [
+     {
+      "operation": {
+       "dryerOperationMode": "POWER_OFF"
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

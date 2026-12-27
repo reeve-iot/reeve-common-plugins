@@ -1,0 +1,15 @@
+{
+  "pluginTypeId": "lg-thinq",
+  "displayName": "LG ThinQ",
+  "description": "Watch and control LG ThinQ appliances through LG's official ThinQ Connect cloud API: air conditioners, air purifiers, dehumidifiers, hoods, kimchi refrigerators, washers and dryers.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.LgThinQ.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true },
+    { "code": "settings", "required": true }
+  ],
+  "hosts": [ "api-kic.lgthinq.com", "api-aic.lgthinq.com", "api-eic.lgthinq.com" ]
+}

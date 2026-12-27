@@ -20,6 +20,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Home Assistant MQTT Discovery](ha-mqtt-discovery.md) | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) | `ha-mqtt-discovery` |
 | [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |
 | [Meross](meross.md) | [README](../../src/Reeve.Plugins.Meross/README.md) | `meross` |
+| [LG ThinQ](lg-thinq.md) | [README](../../src/Reeve.Plugins.LgThinQ/README.md) | `lg-thinq` |
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [Broadlink](broadlink.md) | [README](../../src/Reeve.Plugins.Broadlink/README.md) | `broadlink` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
