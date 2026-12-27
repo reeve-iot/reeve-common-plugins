@@ -4,10 +4,13 @@ public sealed class DeviceLog
 {
     private readonly Lock gate = new();
     private readonly List<string> entries = [];
+    private int greetings;
     private int signIns;
     private int refusedSignIns;
 
     public Action<string>? Echo { get; set; }
+
+    public int Greetings => Volatile.Read(ref greetings);
 
     public int SignIns => Volatile.Read(ref signIns);
 
@@ -23,6 +26,8 @@ public sealed class DeviceLog
             }
         }
     }
+
+    internal void Greeted() => Interlocked.Increment(ref greetings);
 
     internal void SignedIn() => Interlocked.Increment(ref signIns);
 

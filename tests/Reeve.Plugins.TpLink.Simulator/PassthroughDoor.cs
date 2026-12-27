@@ -36,6 +36,7 @@ internal sealed class PassthroughDoor(int loginVersion, Func<Account> account, F
 
     private HttpAnswer Greet(JsonObject message)
     {
+        log.Greeted();
         using var rsa = RSA.Create();
         rsa.ImportFromPem((string)message["params"]!["key"]!);
         var visit = new Visit { Key = RandomNumberGenerator.GetBytes(16), Vector = RandomNumberGenerator.GetBytes(16) };

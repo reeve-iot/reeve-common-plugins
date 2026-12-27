@@ -27,8 +27,9 @@ public sealed class FailureTests
 
         await clock.WhenParkedAsync();
 
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("rejected the TP-Link account") == true, "the rejection is named", rig.Describe);
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
-        rig.Plugin.GetHealth().Message.Should().Contain("rejected the TP-Link account");
+        rig.Device.Log.Greetings.Should().Be(1);
         await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true)))
             .Should().ThrowAsync<InvalidOperationException>().WithMessage("*rejected the TP-Link account*not sent*");
         rig.Device.Log.SignIns.Should().Be(0);
@@ -61,7 +62,7 @@ public sealed class FailureTests
 
         await clock.WhenParkedAsync();
 
-        rig.Plugin.GetHealth().Message.Should().Contain("Allow the old Tapo login");
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("Allow the old Tapo login") == true, "the reason is named", rig.Describe);
         (rig.Device.Log.SignIns + rig.Device.Log.RefusedSignIns).Should().Be(0);
     }
 
@@ -79,7 +80,7 @@ public sealed class FailureTests
 
         await clock.WhenParkedAsync();
 
-        rig.Plugin.GetHealth().Message.Should().Contain("Third-Party Compatibility");
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("Third-Party Compatibility") == true, "the reason is named", rig.Describe);
     }
 
     [Fact]

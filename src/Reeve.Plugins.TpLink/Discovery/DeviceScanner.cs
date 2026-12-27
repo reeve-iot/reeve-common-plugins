@@ -18,9 +18,9 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
 
     private readonly string publicKeyPem = CreatePublicKey();
 
-    public async Task<IReadOnlyList<FoundDevice>> ScanAsync(IReadOnlyList<IPAddress> targets, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<FoundAnswers>> ScanAsync(IReadOnlyList<IPAddress> targets, CancellationToken cancellationToken)
     {
-        var found = new ConcurrentDictionary<string, FoundDevice>(StringComparer.Ordinal);
+        var found = new ConcurrentDictionary<string, FoundAnswers>(StringComparer.Ordinal);
         var packet = new DiscoveryPacket(publicKeyPem);
         using var kasa = Open();
         using var tapo = Open();
@@ -113,7 +113,7 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
     }
 
     private static async Task CollectAsync(
-        Socket socket, Func<byte[], IPEndPoint, FoundDevice?> read, ConcurrentDictionary<string, FoundDevice> found, CancellationToken cancellationToken)
+        Socket socket, Func<byte[], IPEndPoint, FoundDevice?> read, ConcurrentDictionary<string, FoundAnswers> found, CancellationToken cancellationToken)
     {
         var buffer = new byte[ushort.MaxValue];
         for (var received = 0; received < MaxReplies; received++)
@@ -123,7 +123,7 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
                 var datagram = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), cancellationToken).ConfigureAwait(false);
                 if (read(buffer[..datagram.ReceivedBytes], (IPEndPoint)datagram.RemoteEndPoint) is { } device)
                 {
-                    found.AddOrUpdate(device.Mac, device, (_, known) => Better(known, device));
+                    found.AddOrUpdate(device.Mac, FoundAnswers.Of(device), (_, known) => known.With(device));
                 }
             }
             catch (OperationCanceledException)
@@ -135,17 +135,6 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
             }
         }
     }
-
-    private static FoundDevice Better(FoundDevice known, FoundDevice other) =>
-        Rank(other.Speech) < Rank(known.Speech) ? other : known;
-
-    private static int Rank(DeviceSpeech speech) => speech switch
-    {
-        DeviceSpeech.Klap => 0,
-        DeviceSpeech.KasaTcp => 1,
-        DeviceSpeech.Passthrough => 2,
-        _ => 3,
-    };
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[tplink] a discovery probe to {Target} could not be sent: {Reason}")]
     private static partial void LogProbeNotSent(ILogger logger, IPEndPoint target, SocketError reason);

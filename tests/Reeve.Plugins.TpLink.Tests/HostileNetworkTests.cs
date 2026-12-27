@@ -111,6 +111,73 @@ public sealed class HostileNetworkTests
     }
 
     [Fact]
+    public async Task An_impostor_that_was_served_first_gives_way_when_the_real_device_answers()
+    {
+        var (real, fake) = (Rig.Simulate("p100"), Rig.Simulate("hs100"));
+        real.PowerOff();
+        await using var rig = new Rig([real, fake], broadcast: true);
+        await rig.StartAsync();
+        await rig.HasStateAsync();
+        fake.Face.On.Should().BeFalse();
+        real.PowerOn();
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await Wait.Until(() => real.Log.SignIns == 1, "the real device is signed in to", rig.Describe);
+        await rig.SendAsync(Rig.Socket(1, true));
+
+        real.Face.On.Should().BeTrue();
+        fake.Face.On.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_false_klap_answer_neither_displaces_an_old_kasa_device_nor_is_asked_again_and_again()
+    {
+        var (real, fake) = (Rig.Simulate("hs100"), Unproven(1));
+        await using var rig = new Rig([real, fake], broadcast: true);
+        await rig.StartAsync();
+        await rig.HasStateAsync();
+
+        await rig.SendAsync(Rig.Socket(1, true));
+        await AwaitSearchesAsync(rig, fake, 3);
+
+        real.Face.On.Should().BeTrue();
+        fake.Log.Greetings.Should().Be(1);
+        rig.LastAvailability().Should().BeNull();
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        rig.Plugin.GetHealth().Message.Should().Contain("served without a login").And.Contain("rejected the TP-Link account");
+    }
+
+    [Fact]
+    public async Task An_old_kasa_device_is_served_after_a_false_klap_answer_came_first()
+    {
+        var (real, fake) = (Rig.Simulate("hs100"), Unproven(1));
+        real.PowerOff();
+        await using var rig = new Rig([real, fake], broadcast: true);
+        await rig.StartAsync();
+        await Wait.Until(() => fake.Log.Greetings == 1, "the false device was tried", rig.Describe);
+        real.PowerOn();
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await rig.HasStateAsync();
+        fake.Log.Greetings.Should().BeLessThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public async Task A_failed_klap_login_never_leads_to_the_login_that_hands_out_the_password()
+    {
+        var (klap, passthrough) = (Unproven(1), Rig.Simulate("p100-passthrough2"));
+        await using var rig = new Rig([klap, passthrough], AllowOldLogin, broadcast: true);
+        await rig.StartAsync();
+        await Wait.Until(() => klap.Log.Greetings >= 1, "the KLAP login was tried", rig.Describe);
+
+        await AwaitSearchesAsync(rig, klap, 3);
+
+        passthrough.Log.Greetings.Should().Be(0);
+        rig.StatesOf().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_follower_that_takes_over_knows_what_the_holder_learned()
     {
         var peers = new SharedOwnership();
@@ -175,6 +242,16 @@ public sealed class HostileNetworkTests
     }
 
     private static void AllowOldLogin(Dictionary<string, string> config) => config[TpLinkConfig.OldTapoLoginKey] = "true";
+
+    private static async Task AwaitSearchesAsync(Rig rig, SimulatedDevice device, int count)
+    {
+        for (var search = 0; search < count; search++)
+        {
+            var seen = device.Searches;
+            await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+            await Wait.Until(() => device.Searches >= seen + 3, "another search reached the device", rig.Describe);
+        }
+    }
 
     private static SimulatedDevice Unproven(byte mac)
     {

@@ -167,7 +167,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
         var known = workers.Values.ToList();
         var problems = (limitProblem is { } limit ? [limit] : Enumerable.Empty<string>())
-            .Concat(known.Where(worker => !worker.Online && worker.Problem is not null).Select(worker => $"{worker.Name}: {worker.Problem}"))
+            .Concat(known.Where(worker => worker.Problem is not null).Select(worker => $"{worker.Name}: {worker.Problem}"))
             .Concat(addressProblems).ToList();
         if (problems.Count == 0)
         {
@@ -205,7 +205,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             {
                 if (config!.Searches || config.Addresses.Contains(device.EndPoint.Address.ToString()))
                 {
-                    Serve(device, remembered: true);
+                    Serve(FoundAnswers.Of(device), remembered: true);
                 }
             }
 
@@ -248,7 +248,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             var found = await scanner!.ScanAsync(targets, cancellationToken).ConfigureAwait(false);
             await AdmitAsync(found, listed.SelectMany(entry => entry.Addresses).ToHashSet()).ConfigureAwait(false);
 
-            var answered = found.Select(device => device.EndPoint.Address).ToHashSet();
+            var answered = found.SelectMany(answers => new[] { answers.Klap, answers.Other }).OfType<FoundDevice>().Select(device => device.EndPoint.Address).ToHashSet();
             problems.AddRange(listed
                 .Where(entry => entry.Addresses.Count > 0 && !entry.Addresses.Any(address => answered.Contains(address) || IsServedAt(address)))
                 .Select(entry => $"{entry.Entry}: no TP-Link device answered."));
@@ -281,27 +281,27 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private async Task AdmitAsync(IReadOnlyList<FoundDevice> found, HashSet<IPAddress> listed)
+    private async Task AdmitAsync(IReadOnlyList<FoundAnswers> found, HashSet<IPAddress> listed)
     {
         scanNumber++;
-        foreach (var gone in replacedInScan.Keys.Except(found.Select(device => device.SourceId)).ToList())
+        foreach (var gone in replacedInScan.Keys.Except(found.Select(answers => answers.Any.SourceId)).ToList())
         {
             replacedInScan.Remove(gone);
         }
 
         var refused = 0;
-        foreach (var device in found
-            .OrderByDescending(device => workers.ContainsKey(device.SourceId))
-            .ThenByDescending(device => listed.Contains(device.EndPoint.Address))
-            .ThenBy(device => replacedInScan.GetValueOrDefault(device.SourceId)))
+        foreach (var answers in found
+            .OrderByDescending(answers => workers.ContainsKey(answers.Any.SourceId))
+            .ThenByDescending(answers => listed.Contains(answers.Any.EndPoint.Address))
+            .ThenBy(answers => replacedInScan.GetValueOrDefault(answers.Any.SourceId)))
         {
-            if (workers.TryGetValue(device.SourceId, out var known))
+            if (workers.TryGetValue(answers.Any.SourceId, out var known))
             {
-                known.Update(device);
+                known.Update(answers);
             }
             else if (workers.Count < MaxDevices || await FreePlaceAsync().ConfigureAwait(false))
             {
-                Serve(device, remembered: false);
+                Serve(answers, remembered: false);
             }
             else
             {
@@ -325,16 +325,18 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         return true;
     }
 
-    private void Serve(FoundDevice device, bool remembered)
+    private void Serve(FoundAnswers answers, bool remembered)
     {
         if (workers.Count >= MaxDevices)
         {
             return;
         }
 
+        var device = answers.Served;
         var worker = new DeviceWorker(
             device, remembered, Connect, host.DeviceEvents, ownership, memory!, RequestScan, Timings, config!.PollInterval, Clock, logger);
         workers[device.SourceId] = worker;
+        worker.Update(answers);
         worker.Start();
         LogFound(logger, device.Model, device.EndPoint, device.Speech);
     }

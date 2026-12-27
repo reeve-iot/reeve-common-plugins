@@ -38,6 +38,8 @@ internal sealed partial class DeviceWorker(
     private volatile bool online;
     private volatile bool announceAgain;
     private volatile bool ignoredImpostor;
+    private volatile FoundDevice? offer;
+    private volatile RefusedOffer? refusedOffer;
     private volatile bool proven = remembered;
     private volatile bool failed;
     private volatile string name = found.Model;
@@ -56,9 +58,17 @@ internal sealed partial class DeviceWorker(
 
     public bool Online => online;
 
-    public string? Problem => ignoredImpostor && problem is { } reason
-        ? $"{reason} An answer without the KLAP login, which this device has used before, was ignored."
-        : problem;
+    public string? Problem
+    {
+        get
+        {
+            var reason = online ? null : problem;
+            var remark = ignoredImpostor && reason is not null
+                ? "An answer without the KLAP login, which this device has used before, was ignored."
+                : leads ? refusedOffer?.Remark : null;
+            return reason is null || remark is null ? reason ?? remark : $"{reason} {remark}";
+        }
+    }
 
     public bool MayBeReplaced => failed && !proven;
 
@@ -70,19 +80,35 @@ internal sealed partial class DeviceWorker(
 
     public void Start() => loop = Task.Run(() => RunAsync(lifetime.Token), CancellationToken.None);
 
-    public void Update(FoundDevice device)
+    public void Update(FoundAnswers answers)
     {
-        if (online)
+        if (memory.KnownOverKlap(answers.Any.Mac) is not null)
         {
+            if (online)
+            {
+                return;
+            }
+
+            if (answers.Klap is null && answers.Any.ProvesNothing)
+            {
+                ignoredImpostor = true;
+                return;
+            }
+
+            MoveTo(answers.Any);
             return;
         }
 
-        if (device.ProvesNothing && memory.KnownOverKlap(device.Mac) is not null)
+        var isServed = online;
+        Consider(isServed ? answers.Klap : answers.Offer);
+        if (!isServed)
         {
-            ignoredImpostor = true;
-            return;
+            MoveTo(answers.Served);
         }
+    }
 
+    private void MoveTo(FoundDevice device)
+    {
         if (device == current)
         {
             return;
@@ -91,6 +117,24 @@ internal sealed partial class DeviceWorker(
         LogMoved(logger, name, device.EndPoint);
         current = device;
         Signal(moved);
+        Signal(wake);
+    }
+
+    private void Consider(FoundDevice? device)
+    {
+        if (device is null)
+        {
+            refusedOffer = refusedOffer is { } last && clock.GetUtcNow() < last.Until ? last with { Remark = null } : null;
+            return;
+        }
+
+        if (refusedOffer is { } refused && refused.Device == device && clock.GetUtcNow() < refused.Until)
+        {
+            refusedOffer = refused with { Remark = refused.Reason };
+            return;
+        }
+
+        offer = device;
         Signal(wake);
     }
 
@@ -286,6 +330,12 @@ internal sealed partial class DeviceWorker(
             current = known;
         }
 
+        if (Interlocked.Exchange(ref offer, null) is { } offered && current.ProvesNothing
+            && await TryOfferAsync(offered, withMeters, cancellationToken).ConfigureAwait(false) is { } confirmed)
+        {
+            return confirmed;
+        }
+
         var target = current;
         if (dialect is null || connectedTo != target)
         {
@@ -296,6 +346,34 @@ internal sealed partial class DeviceWorker(
 
         var reading = await dialect.ReadAsync(withMeters, cancellationToken).ConfigureAwait(false);
         return reading.Mac == target.Mac ? reading : throw new TpLinkOtherDeviceException();
+    }
+
+    private async Task<DeviceReading?> TryOfferAsync(FoundDevice offered, bool withMeters, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var candidate = connect(offered);
+            var reading = await candidate.ReadAsync(withMeters, cancellationToken).ConfigureAwait(false);
+            if (reading.Mac != offered.Mac)
+            {
+                throw new TpLinkOtherDeviceException();
+            }
+
+            LogMoved(logger, name, offered.EndPoint);
+            current = offered;
+            connectedTo = offered;
+            dialect = candidate;
+            refusedOffer = null;
+            return reading;
+        }
+        catch (TpLinkException ex)
+        {
+            var remark = $"It is served without a login, because the KLAP login that is also offered under its MAC address at {offered.EndPoint.Address} failed: {Sentence(ex)}";
+            var pause = ex is TpLinkUnusableException ? timings.UnusableRetry : timings.LongestRetry;
+            refusedOffer = new RefusedOffer(offered, clock.GetUtcNow() + pause, remark, remark);
+            LogOfferRefused(logger, name, offered.EndPoint, Sentence(ex));
+            return null;
+        }
     }
 
     private async Task PublishAsync(DeviceReading reading, CancellationToken cancellationToken)
@@ -551,4 +629,9 @@ internal sealed partial class DeviceWorker(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[tplink] {Name} at {EndPoint}: {Problem} Next attempt in {Pause}.")]
     private static partial void LogMissed(ILogger logger, Exception? exception, string name, IPEndPoint endPoint, string problem, TimeSpan pause);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[tplink] {Name}: the KLAP login offered at {EndPoint} failed, so the device keeps its present protocol. {Problem}")]
+    private static partial void LogOfferRefused(ILogger logger, string name, IPEndPoint endPoint, string problem);
+
+    private sealed record RefusedOffer(FoundDevice Device, DateTimeOffset Until, string Reason, string? Remark);
 }

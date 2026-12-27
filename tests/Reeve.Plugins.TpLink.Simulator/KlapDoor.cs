@@ -39,6 +39,7 @@ internal sealed class KlapDoor(int loginVersion, Func<Account> account, Faults f
 
     private HttpAnswer First(HttpAsk ask)
     {
+        log.Greeted();
         if (faults.NeedsThirdPartyCompatibility)
         {
             return Refuse(403);

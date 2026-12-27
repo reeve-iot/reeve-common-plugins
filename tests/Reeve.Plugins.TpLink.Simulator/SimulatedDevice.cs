@@ -34,6 +34,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     private Ports ports;
     private CancellationTokenSource stop = new();
     private UdpClient? datagrams;
+    private int searches;
     private TcpListener? stream;
     private HttpServer? http;
 
@@ -58,6 +59,8 @@ public sealed class SimulatedDevice : IAsyncDisposable
     public DeviceLog Log { get; } = new();
 
     public Account Account { get; set; } = Account.Example;
+
+    public int Searches => Volatile.Read(ref searches);
 
     public string? AnnouncedEncryption { get; set; }
 
@@ -142,6 +145,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
             return null;
         }
 
+        Interlocked.Increment(ref searches);
         var described = new JsonObject
         {
             ["result"] = new JsonObject

@@ -19,11 +19,14 @@ repeats, and a CRC-32 of the whole packet, computed with the constant `5A6B7C8D`
 with another number or a wrong checksum is ignored. The plugin takes the address from the sender of the answer, never
 from its content.
 
-The MAC address identifies a device. When both probes are answered for one, KLAP is used, because it proves who answers.
-A device that has once been served over KLAP is never moved to a protocol without that proof, also after a restart or on
-another replica when the `storage` permission is granted; such an answer is ignored and named in the health report. A device found
-at another address is moved there only when it does not answer at its old one, so a stray answer cannot divert a
-device that is being served.
+The MAC address identifies a device. When both probes are answered for one, or a KLAP answer arrives for a device that
+is served without a login, the plugin tries the KLAP login first, because it proves who answers, and moves the device
+only when that succeeds. When it fails, a device that was never served over KLAP is served with the old Kasa protocol,
+the health report says so, and the same answer is not tried again for 15 minutes, or 5 when it did not respond
+properly. The old Tapo login is never such a fallback. A device that has once been served over KLAP is never moved to
+a protocol without that proof, also after a restart or on another replica when the `storage` permission is granted;
+such an answer is ignored and named in the health report. A device found at another address is moved there only when
+it does not answer at its old one, so a stray answer cannot divert a device that is being served.
 
 A search runs at the start, every `ScanIntervalMinutes`, after a resync, and when a device goes offline, with at
 least 30 s between two searches. An answer that cannot be read is skipped.
@@ -54,15 +57,15 @@ forwarded to the holder and is not retried. A resync refreshes the devices of th
 **Kasa cipher.** Each byte is combined by XOR with the previous enciphered byte, starting with 171; over TCP a four-byte
 length precedes the message. It has no key and no checksum, so a changed byte is noticed only when it breaks the JSON.
 
-**KLAP.** `H` is SHA-256, `L` and `R` are 16 random bytes from the plugin and the device.
+**KLAP.** `H` is SHA-256, `P` and `D` are 16 random bytes from the plugin and the device.
 
 1. The account secret `A` is `H(SHA1(e-mail) + SHA1(password))`, or on older devices
    `MD5(MD5(e-mail) + MD5(password))`.
-2. `POST /app/handshake1` with `L`. The device answers with `R`, the proof `H(L + R + A)` (older: `H(L + A)`) and the
+2. `POST /app/handshake1` with `P`. The device answers with `D`, the proof `H(P + D + A)` (older: `H(P + A)`) and the
    cookie `TP_SESSIONID`. The plugin compares the proof with both secrets, and with those of the e-mail address in lower
    case. When none fits the account is wrong, and the plugin stops here, before the device sees a failed login.
-3. `POST /app/handshake2` with `H(R + L + A)` (older: `H(R + A)`).
-4. With `K(x) = H(x + L + R + A)`: the key is the first 16 bytes of `K("lsk")`, the signing key the first 28 bytes of
+3. `POST /app/handshake2` with `H(D + P + A)` (older: `H(D + A)`).
+4. With `K(x) = H(x + P + D + A)`: the key is the first 16 bytes of `K("lsk")`, the signing key the first 28 bytes of
    `K("ldk")`, the vector the first 12 bytes of `K("iv")`, and the last 4 bytes of `K("iv")` are a signed starting number.
 5. `POST /app/request?seq=<number>`, the number one higher each time. The body is
    `H(signing key + number + ciphertext)` followed by the ciphertext: AES-128 in CBC mode under the vector and the
