@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Testcontainers" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Reeve.Plugins.Sonos\Reeve.Plugins.Sonos.csproj" />
+    <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Reeve.Plugins.Sonos.Tests\Signal.cs" Link="Shared\Signal.cs" />
+    <Compile Include="..\Reeve.Plugins.Sonos.Tests\SignallingHost.cs" Link="Shared\SignallingHost.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="simulator\sonos_simulator.py;simulator\household.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
