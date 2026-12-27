@@ -24,6 +24,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Reeve.Plugins.SamsungTv\Reeve.Plugins.SamsungTv.csproj" />
     <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
+    <None Include="..\..\src\Reeve.Plugins.SamsungTv\reeve-plugin.json" Link="reeve-plugin.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

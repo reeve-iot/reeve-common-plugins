@@ -28,6 +28,7 @@ DEFAULTS: dict[str, Any] = {
     "wifi_mac": "aa:bb:cc:dd:ee:01",
     "token_auth": True,
     "tls_remote": True,
+    "remote_in_standby": False,
     "reports_power_state": True,
     "frame": False,
     "power": "on",
@@ -64,6 +65,7 @@ class Television:
         self.art_mode = False
         self.held_presses = 0
         self.token_counter = 0
+        self.connections = 0
         self.changed = asyncio.Condition()
         self.reset()
 
@@ -77,6 +79,7 @@ class Television:
         self.subscriptions.clear()
         self.art_mode = False
         self.held_presses = 0
+        self.connections = 0
 
     @property
     def is_on(self) -> bool:
@@ -110,6 +113,7 @@ class Television:
             "soapActions": self.soap_actions,
             "wakePackets": self.wake_packets,
             "artMode": self.art_mode,
+            "connections": self.connections,
         }
 
     def device_info(self, request: web.Request) -> dict[str, Any]:
@@ -255,7 +259,8 @@ async def _admit(request: web.Request, socket: web.WebSocketResponse) -> str | N
 
 
 async def remote_channel(request: web.Request) -> web.StreamResponse:
-    if not TV.is_on or (request.scheme == "https" and not TV.settings["tls_remote"]):
+    TV.connections += 1
+    if not (TV.is_on or TV.settings["remote_in_standby"]) or (request.scheme == "https" and not TV.settings["tls_remote"]):
         if request.transport is not None:
             request.transport.close()
         return web.Response(status=503)

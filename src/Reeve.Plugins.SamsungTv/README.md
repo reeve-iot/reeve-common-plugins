@@ -32,12 +32,11 @@ two minutes for the answer.
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `host` | Text | yes | | The IP address or name of the TV. Give it a fixed one in the router. |
-| `wakeAddress` | Text | no | `255.255.255.255` | Where the Wake-on-LAN packet goes, an IPv4 address. |
+| `host` | Text | yes | | The IP address or name of the TV. Give it a fixed one in the router. An IPv4 address is four plain decimal numbers; `010.0.0.1`, `127.1` or `2130706433` are refused, because they are read as another address than they look like. |
+| `wakeAddress` | Text | no | `255.255.255.255` | Where the Wake-on-LAN packet goes, an IPv4 address written the same way. |
 | `upnpLocation` | Text | no | `http://<host>:9197/dmr` | The UPnP description with the TV's RenderingControl service, an `http` URL on the TV's own address. `none` turns volume and mute off. |
 
-Pairing fills in the rest: `port` (8002 or 8001), `certificate`, `token`, `deviceId`, `name`, `model` and `mac`, which the
-TV tells.
+Pairing fills in the rest: `port` (8002 or 8001), `token`, `deviceId`, `name`, `model` and `mac`, which the TV tells.
 
 Editing the instance pairs the TV again. Do that when the address changes or the TV does not accept Reeve any more.
 
@@ -46,7 +45,7 @@ Editing the instance pairs the TV again. Do that when the address changes or the
 | Permission | Why |
 |---|---|
 | `http.outbound` (required) | to read the device information of the TV and to call its UPnP volume service |
-| `settings` (optional) | to save a new token when the TV gives one after it asked again on its screen |
+| `settings` (optional) | to save a new token when the TV gives one after it asked again on its screen, and to read it on the replica that takes the TV over |
 
 The host list is `*`: the pairing runs before an instance exists, so the address of the TV is not known from a
 configuration field then. The remote control itself is a WebSocket the plugin opens, which needs no permission.
@@ -55,7 +54,7 @@ configuration field then. The remote control itself is a WebSocket the plugin op
 
 | Member of the media player | Samsung TV |
 |---|---|
-| `mediaplayer.isOn` | Off presses the power key. On sends Wake-on-LAN, and is offered only when the TV told its hardware address |
+| `mediaplayer.isOn` | Off presses the power key, and does nothing when the TV is off already. On sends Wake-on-LAN, and fails when the TV is off and told no hardware address |
 | `mediaplayer.state` | `on` or `off`. The TV does not tell whether something plays |
 | `mediaplayer.volume` | 0 to 100, over UPnP RenderingControl, scaled to the maximum the TV declares |
 | `mediaplayer.isMuted` | Over UPnP RenderingControl |
@@ -64,7 +63,10 @@ configuration field then. The remote control itself is a WebSocket the plugin op
 
 Volume and mute are offered only once the TV has answered on its UPnP port, which it does only while it is on. The
 apps are those the TV lists when the plugin connects; a TV that does not answer the request offers `TV` and `HDMI`
-only.
+only. After a start while the TV is off, Reeve keeps what it knew about the TV until the TV is on.
+
+Send a power change on its own: a command that switches the TV on or off together with another value is refused, and
+nothing of it is sent.
 
 The raw command `sendKey` presses any key of the remote control, for everything a media player in Reeve has no
 member for (the menu, the arrows, the digits of a channel, volume steps). Its payload is `{"key":"KEY_HOME"}` or
@@ -81,8 +83,8 @@ A TV that tells its `PowerState` is on when that says `on`. A TV that does not t
 control accepts a connection.
 
 For 15 seconds after switching off, the TV counts as off and takes no key, because a key pressed while it shuts
-down would switch it on again. A Frame TV is switched off by holding the power key for four seconds, because a
-short press only toggles its art mode.
+down would switch it on again. A Frame TV is switched off by 40 presses of the power key within four seconds and one
+release, as Home Assistant does it, because a single press, short or long, may only toggle its art mode.
 
 ## Switching on
 
@@ -97,11 +99,11 @@ succeeds when the packet was sent, also when the TV stays off.
 
 ## Security
 
-The connection on port 8002 is encrypted with a certificate that no authority vouches for. The plugin stores the
-SHA-256 fingerprint of the certificate the TV shows when it is paired, and afterwards connects only to a device that
-shows the same one, so another device that takes the address of the TV does not get the token. The pairing itself
-trusts whatever answers at the address. A TV that shows another certificate, for example after a reset, goes offline
-with a problem that asks to pair it again.
+The connection on port 8002 is encrypted, but the TV shows a certificate that no authority vouches for, and the plugin
+accepts any certificate, as Home Assistant does. Whoever can answer at the address of the TV or change the traffic on
+the way can therefore read the token. The plugin compares the identifier the device at the address tells with the one
+of the paired TV and sends neither the token nor a key to another TV. That catches an address that moved to another
+TV, not somebody who pretends to be the TV. Keep the TV in a network you trust.
 
 A TV on port 8001 has no encryption and no token. The device information and the UPnP volume service are plain
 HTTP, as the TV serves them. The token gives control over the TV and nothing else.
@@ -113,8 +115,12 @@ HTTP, as the TV serves them. The token gives control over the TV and nothing els
 | Setup: "does not answer on port 8001" | Turn the TV on and check the address. A TV from before 2016 is not supported |
 | Setup: "The TV refused Reeve" | On the TV, open Settings, General, External Device Manager, Device Connection Manager, and allow Reeve or set access notification to first time only |
 | Setup: "Nobody accepted" | Accept the question on the screen of the TV with its remote control within two minutes |
+| Setup: the step on the screen never ends | The Reeve backend restarted during the pairing. Go back and enter the address again |
 | Setup: "pairs with a PIN" | The TV is an H or J model from 2014 or 2015, which this plugin does not support |
-| The problem `PAIRING_REFUSED`, the TV is offline | Its message says which: the TV does not accept the token any more, or the device at the address shows another certificate than the TV did when it was paired. Allow Reeve in the Device Connection Manager, or edit the instance to pair again. The plugin does not try again until then or the next start |
+| The problem `PAIRING_REFUSED`, the TV is offline | The TV does not accept Reeve any more. Allow Reeve in the Device Connection Manager of the TV, then edit the instance to pair it again. The plugin does not notice by itself that Reeve is allowed again: it tries again only when the instance is edited or starts |
+| The problem `NOT_LET_IN`, the instance is degraded | The TV is on and asks on its screen whether Reeve may control it, which means it forgot the token. Edit the instance to pair it again and accept on the screen. Until then the TV is asked again every five minutes and whenever a key is sent; power, volume and mute still work where the TV tells its `PowerState` |
+| "Another TV answers" | The address belongs to another TV now. Edit the instance and enter the right one |
+| "The address of the TV is ambiguous" | Write an IPv4 address as four plain decimal numbers without leading zeros |
 | The TV asks on its screen again after a restart | The TV gave a new token that could not be saved. Grant the `settings` permission |
 | No volume or mute | The TV did not answer at `upnpLocation` while it was on. Set the URL of its description, or `none` to stop the attempts |
 | Switching on does nothing | See [Switching on](#switching-on) |

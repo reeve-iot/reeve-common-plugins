@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -45,11 +46,14 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     private volatile string? refusal;
     private volatile bool isOn;
     private volatile string? absence;
+    private volatile string? stranger;
+    private DateTimeOffset askAgainAt;
     private bool onlineReported;
     private bool refusedReported;
-    private bool unansweredReported;
+    private bool? notLetInReported;
     private volatile bool unanswered;
     private volatile bool stopped;
+    private int disposed;
 
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(10);
     internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -57,11 +61,16 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     internal TimeSpan KeyDelay { get; set; } = TimeSpan.FromMilliseconds(300);
     internal TimeSpan FramePowerOffPressInterval { get; set; } = TimeSpan.FromMilliseconds(100);
     internal TimeSpan PowerOffSettleTime { get; set; } = TimeSpan.FromSeconds(15);
+    internal TimeSpan AskAgainInterval { get; set; } = TimeSpan.FromMinutes(5);
+    internal TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(20);
+    internal Func<WebSocket, WebSocket>? WrapSocket { get; init; }
     internal int WakePort { get; set; } = WakeOnLan.DefaultPort;
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
     internal SamsungTvPorts Ports { get; init; } = SamsungTvPorts.Default;
 
     private bool IsRefused => refusal is not null;
+
+    private bool IsSwitchingOff => powerOffUntil is { } until && Clock.GetUtcNow() < until;
 
     public SamsungTvPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
     {
@@ -116,8 +125,24 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
-        http is null || stopped ? Task.CompletedTask : RefreshAsync(cancellationToken);
+    public async Task TriggerResyncAsync(CancellationToken cancellationToken)
+    {
+        if (cts is not { } running || stopped) return;
+        if (IsFollower)
+        {
+            await ownership!.TriggerResyncOnHolderAsync(settings!.DeviceId, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, running.Token);
+        try
+        {
+            await RefreshAsync(linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopped && !cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
 
     internal Task WhenChannelClosedAsync() => channel?.Closed ?? Task.CompletedTask;
 
@@ -146,8 +171,11 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         if (ownership is null) return true;
         if (lease is null)
         {
-            lease = await ownership.TryAcquireAsync(settings!.DeviceId, ct).ConfigureAwait(false);
-            return lease is not null;
+            var acquired = await ownership.TryAcquireAsync(settings!.DeviceId, ct).ConfigureAwait(false);
+            if (acquired is null) return false;
+            lease = acquired;
+            await ReadSavedTokenAsync(ct).ConfigureAwait(false);
+            return true;
         }
 
         bool owned;
@@ -164,16 +192,44 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
         LogLeaseLost(logger, instanceId);
         await CloseChannelAsync().ConfigureAwait(false);
-        await lease.DisposeAsync().ConfigureAwait(false);
+        ForgetTv();
+        var lost = lease;
         lease = null;
+        await lost.DisposeAsync().ConfigureAwait(false);
+        return false;
+    }
+
+    private void ForgetTv()
+    {
         declared = null;
         onlineReported = false;
-        return false;
+        refusal = null;
+        refusedReported = false;
+        notLetInReported = null;
+        unanswered = false;
+        stranger = null;
+        absence = null;
+        isOn = false;
+    }
+
+    private async Task ReadSavedTokenAsync(CancellationToken ct)
+    {
+        if (settingsAccess is null) return;
+        try
+        {
+            var saved = await settingsAccess.WithSettingsStoreAsync(
+                (store, c) => store.GetInstanceConfigAsync(instanceId, c), ct).ConfigureAwait(false);
+            if (saved.TryGetValue(SamsungTvSettings.TokenKey, out var stored) && !string.IsNullOrWhiteSpace(stored)) token = stored.Trim();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogTokenNotRead(logger, ex, instanceId);
+        }
     }
 
     private async Task RefreshHeldAsync(CancellationToken ct)
     {
-        var on = !IsRefused && await ReadPowerAsync(ct).ConfigureAwait(false);
+        var on = !IsRefused && await ReadPowerAsync(askNow: false, ct).ConfigureAwait(false);
         if (IsRefused)
         {
             if (!refusedReported) await ReportRefusedAsync(ct).ConfigureAwait(false);
@@ -197,22 +253,31 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         await PublishAsync(new SamsungTvState(on, volume, muted), ct).ConfigureAwait(false);
     }
 
-    private async Task<bool> ReadPowerAsync(CancellationToken ct)
+    private async Task<bool> ReadPowerAsync(bool askNow, CancellationToken ct)
     {
-        if (powerOffUntil is { } until && Clock.GetUtcNow() < until) return false;
+        if (IsSwitchingOff) return false;
         powerOffUntil = null;
 
         var info = await ReadDeviceInfoAsync(http!, settings!.Host, Ports.Plain, ct).ConfigureAwait(false);
-        if (info is not null) lastInfo = info;
         absence = info is null ? $"The TV at {settings.Host} does not answer." : null;
-
-        if (lastInfo?.PowerState is not null)
+        stranger = info is not null && !settings.IsSameTv(info)
+            ? $"Another TV answers at {settings.Host} than the one that was paired. Correct the address by editing the instance."
+            : null;
+        if (stranger is not null)
         {
-            if (info is not { IsOn: true }) return false;
-            await EnsureChannelAsync(ct).ConfigureAwait(false);
-            return true;
+            unanswered = false;
+            return false;
         }
-        return await EnsureChannelAsync(ct).ConfigureAwait(false);
+
+        if (info is not null) lastInfo = info;
+        if (lastInfo?.PowerState is null) return await EnsureChannelAsync(ct).ConfigureAwait(false);
+        if (info is not { IsOn: true })
+        {
+            unanswered = false;
+            return false;
+        }
+        if (askNow || !unanswered || Clock.GetUtcNow() >= askAgainAt) await EnsureChannelAsync(ct).ConfigureAwait(false);
+        return true;
     }
 
     internal static async Task<SamsungTvDeviceInfo?> ReadDeviceInfoAsync(HttpClient http, string host, int port, CancellationToken ct)
@@ -235,7 +300,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         await CloseChannelAsync().ConfigureAwait(false);
         if (IsRefused) return false;
 
-        var endpoint = new ChannelEndpoint(settings!.Host, Ports.For(settings.Tls), settings.Tls);
+        var endpoint = new ChannelEndpoint(settings!.Host, Ports.For(settings.Tls), settings.Tls, KeepAlive, WrapSocket);
         var opened = await SamsungTvChannel.OpenAsync(endpoint, token, ConnectTimeout, ConnectTimeout, ct).ConfigureAwait(false);
         switch (opened.Status)
         {
@@ -246,13 +311,15 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
                 await ClearIssueAsync(ct).ConfigureAwait(false);
                 return true;
             case ChannelOpenStatus.Unauthorized:
-                refusal = $"The TV at {settings.Host} does not accept Reeve any more. Allow it in the TV's Device Connection Manager or pair it again.";
+                refusal = $"The TV at {settings.Host} does not accept Reeve any more. Allow Reeve in the TV's Device Connection Manager, then edit the instance to pair it again.";
                 return false;
             case ChannelOpenStatus.TimedOut:
                 unanswered = true;
+                askAgainAt = Clock.GetUtcNow() + AskAgainInterval;
                 LogChannelNotOpened(logger, instanceId, settings.Host, opened.Reason ?? "unknown");
                 return false;
             default:
+                unanswered = false;
                 LogChannelNotOpened(logger, instanceId, settings.Host, opened.Reason ?? "unknown");
                 return false;
         }
@@ -294,7 +361,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
             if (!open.AppsRequested)
                 await open.RequestAppsAsync(apps is null ? AppListWait : TimeSpan.Zero, Clock, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {
             LogChannelNotOpened(logger, instanceId, settings!.Host, ex.Message);
         }
@@ -323,7 +390,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         var hasVolume = renderingControl is not null;
         var device = settings!;
         var shape = $"{hasVolume}|{string.Join('\u001f', sources)}";
-        if (shape != declared)
+        if (shape != declared && (declared is not null || state.IsOn))
         {
             await host.DeviceEvents.DeviceDiscoveredAsync(
                 SamsungTvDeviceModel.Discovered(device.DeviceId, device.Name, sources, hasVolume), ct).ConfigureAwait(false);
@@ -348,24 +415,24 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         refusedReported = true;
         await host.IssueRegistry.RaiseIssueAsync(
             PairingRefusedIssue, IssueSeverity.Error, RefusedMessage,
-            fixHint: "Edit the instance to pair the TV again. You need its remote control.", cancellationToken: ct).ConfigureAwait(false);
+            fixHint: "Allow Reeve on the TV, then edit the instance to pair the TV again. You need its remote control.", cancellationToken: ct).ConfigureAwait(false);
     }
 
     private string RefusedMessage => refusal ?? "";
 
     private string NotLetInMessage =>
-        $"The TV at {settings!.Host} is on but does not let Reeve use its remote control. If it asks on its screen, accept.";
+        $"The TV at {settings!.Host} is on but does not let Reeve use its remote control, so only its power, volume and mute are known. Edit the instance to pair it again and accept on its screen.";
 
     private async Task ReportNotLetInAsync(bool notLetIn, CancellationToken ct)
     {
-        if (notLetIn == unansweredReported) return;
+        if (notLetIn == notLetInReported) return;
         if (notLetIn)
             await host.IssueRegistry.RaiseIssueAsync(
                 NotLetInIssue, IssueSeverity.Warning, NotLetInMessage,
-                fixHint: "Accept Reeve on the screen of the TV, or edit the instance to pair it again.", cancellationToken: ct).ConfigureAwait(false);
+                fixHint: "Edit the instance to pair the TV again, and accept Reeve on its screen.", cancellationToken: ct).ConfigureAwait(false);
         else
             await host.IssueRegistry.ClearIssueAsync(NotLetInIssue, ct).ConfigureAwait(false);
-        unansweredReported = notLetIn;
+        notLetInReported = notLetIn;
     }
 
     private async Task ClearIssueAsync(CancellationToken ct)
@@ -384,23 +451,20 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     {
         ArgumentNullException.ThrowIfNull(command);
         EnsureDevice(deviceSourceId);
-        if (IsFollower)
-        {
-            await HolderCommand.SendAsync(
-                ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, command, ct),
-                Subject, "the command", cancellationToken).ConfigureAwait(false);
+        if (!IsFollower && await TryRunHeldAsync(async ct =>
+            {
+                foreach (var step in Plan(command))
+                    await step(ct).ConfigureAwait(false);
+                await RefreshAfterCommandAsync(ct).ConfigureAwait(false);
+            }, cancellationToken).ConfigureAwait(false))
             return;
-        }
 
-        await RunCommandAsync(async ct =>
-        {
-            foreach (var step in Plan(command))
-                await step(ct).ConfigureAwait(false);
-            await RefreshAfterCommandAsync(ct).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        await HolderCommand.SendAsync(
+            ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, command, ct),
+            Subject, "the command", cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task RunCommandAsync(Func<CancellationToken, Task> run, CancellationToken cancellationToken)
+    private async Task<bool> TryRunHeldAsync(Func<CancellationToken, Task> run, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts!.Token);
         try
@@ -408,8 +472,9 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
             await gate.WaitAsync(linked.Token).ConfigureAwait(false);
             try
             {
-                EnsureRunning();
+                if (IsFollower) return false;
                 await run(linked.Token).ConfigureAwait(false);
+                return true;
             }
             finally
             {
@@ -418,14 +483,14 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         }
         catch (OperationCanceledException) when (stopped && !cancellationToken.IsCancellationRequested)
         {
-            EnsureRunning();
+            throw new InvalidOperationException("The Samsung TV plugin was stopped while the command ran. It may have arrived in part.");
         }
     }
 
     private void EnsureRunning()
     {
         if (stopped)
-            throw new InvalidOperationException("The Samsung TV plugin was stopped, so the command was not finished. Send it again.");
+            throw new InvalidOperationException("The Samsung TV plugin was stopped, so the command was not sent.");
     }
 
     private async Task RefreshAfterCommandAsync(CancellationToken ct)
@@ -434,7 +499,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         {
             await RefreshHeldAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             LogRefreshFailed(logger, ex, instanceId);
         }
@@ -446,22 +511,19 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         if (!string.Equals(commandName, SendKeyCommand, StringComparison.Ordinal))
             throw new NotSupportedException($"The Samsung TV plugin takes the raw command '{SendKeyCommand}' only.");
         var keys = ReadKeys(payloadJson);
-        if (IsFollower)
-        {
-            await HolderCommand.SendAsync(
-                ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, commandName, payloadJson, ct),
-                Subject, "the keys", cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await RunCommandAsync(async ct =>
-        {
-            for (var i = 0; i < keys.Count; i++)
+        if (!IsFollower && await TryRunHeldAsync(async ct =>
             {
-                if (i > 0) await Task.Delay(KeyDelay, Clock, ct).ConfigureAwait(false);
-                await SendKeyAsync(SamsungTvProtocol.Click, keys[i], ct).ConfigureAwait(false);
-            }
-        }, cancellationToken).ConfigureAwait(false);
+                for (var i = 0; i < keys.Count; i++)
+                {
+                    if (i > 0) await Task.Delay(KeyDelay, Clock, ct).ConfigureAwait(false);
+                    await SendKeyAsync(SamsungTvProtocol.Click, keys[i], ct).ConfigureAwait(false);
+                }
+            }, cancellationToken).ConfigureAwait(false))
+            return;
+
+        await HolderCommand.SendAsync(
+            ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, commandName, payloadJson, ct),
+            Subject, "the keys", cancellationToken).ConfigureAwait(false);
     }
 
     internal static IReadOnlyList<string> ReadKeys(string payloadJson)
@@ -494,7 +556,8 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         var reader = new DeviceCommandReader(command);
         var steps = new List<Func<CancellationToken, Task>>();
 
-        if (reader.GetToggle(SamsungTvDeviceModel.IsOnKey) is { } on)
+        var power = reader.GetToggle(SamsungTvDeviceModel.IsOnKey);
+        if (power is { } on)
             steps.Add(on ? PlanSwitchOn() : SwitchOffAsync);
 
         if (reader.GetTokenWire(SamsungTvDeviceModel.CommandKey, SamsungTvDeviceModel.CommandKeys) is { } key)
@@ -503,13 +566,13 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         if (reader.GetNumber(SamsungTvDeviceModel.VolumeKey) is { } percent)
         {
             var control = RequireRenderingControl();
-            steps.Add(ct => control.SetVolumeAsync(percent, ct));
+            steps.Add(ct => CallAsync(control.SetVolumeAsync(percent, ct), ct));
         }
 
         if (reader.GetToggle(SamsungTvDeviceModel.IsMutedKey) is { } muted)
         {
             var control = RequireRenderingControl();
-            steps.Add(ct => control.SetMuteAsync(muted, ct));
+            steps.Add(ct => CallAsync(control.SetMuteAsync(muted, ct), ct));
         }
 
         if (reader.GetOpenEnumText(SamsungTvDeviceModel.SourceKey) is { } source)
@@ -517,16 +580,42 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
         if (steps.Count == 0)
             throw new InvalidOperationException("The command carries no value a Samsung TV accepts.");
+        if (steps.Count > 1) RefuseWithPowerChange(power);
         return steps;
+    }
+
+    private void RefuseWithPowerChange(bool? power)
+    {
+        if (power is null || (power.Value && isOn)) return;
+        throw new InvalidOperationException(
+            $"{Subject} takes nothing else while it is being switched on or off, so nothing was sent. Send the power on its own.");
     }
 
     private Func<CancellationToken, Task> PlanSwitchOn()
     {
-        if (!SamsungTvSettings.TryParseMac(settings!.Mac, out var mac))
+        var known = SamsungTvSettings.TryParseMac(settings!.Mac, out var mac);
+        if (!known && isOn) return static _ => Task.CompletedTask;
+        if (!known)
             throw new InvalidOperationException(
                 $"{Subject} told no hardware address when it was paired, so it cannot be switched on over the network.");
         var address = IPAddress.Parse(settings.WakeAddress);
-        return ct => WakeOnLan.SendAsync(mac, address, WakePort, ct);
+        return async ct =>
+        {
+            await WakeOnLan.SendAsync(mac, address, WakePort, ct).ConfigureAwait(false);
+            powerOffUntil = null;
+        };
+    }
+
+    private async Task CallAsync(Task call, CancellationToken ct)
+    {
+        try
+        {
+            await call.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new InvalidOperationException($"The volume service of {Subject} did not confirm the change. It may not have been made.", ex);
+        }
     }
 
     private Func<CancellationToken, Task> PlanSource(string source)
@@ -544,9 +633,13 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     private async Task SwitchOffAsync(CancellationToken ct)
     {
-        if (powerOffUntil is { } until && Clock.GetUtcNow() < until) return;
+        if (IsSwitchingOff) return;
         if (IsRefused) throw new InvalidOperationException(RefusedMessage);
-        if (!await ReadPowerAsync(ct).ConfigureAwait(false)) return;
+        if (!await ReadPowerAsync(askNow: true, ct).ConfigureAwait(false))
+        {
+            if ((refusal ?? stranger) is { } problem) throw new InvalidOperationException(problem);
+            return;
+        }
         if (lastInfo is { FrameTvSupport: true })
         {
             for (var i = 0; i < FramePowerOffPresses; i++)
@@ -570,16 +663,17 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     private async Task SendAsync(string message, CancellationToken ct)
     {
         if (IsRefused) throw new InvalidOperationException(RefusedMessage);
-        if (powerOffUntil is { } until && Clock.GetUtcNow() < until)
+        if (IsSwitchingOff)
             throw new InvalidOperationException($"{Subject} is switching off, so the command was not sent.");
-        if (!await EnsureChannelAsync(ct).ConfigureAwait(false))
+        if (channel is not { IsAlive: true }) await ReadPowerAsync(askNow: true, ct).ConfigureAwait(false);
+        if (channel is not { IsAlive: true } open)
             throw new InvalidOperationException(
-                IsRefused ? RefusedMessage : $"{Subject} does not answer, so the command was not sent. It is probably off.");
+                refusal ?? stranger ?? (unanswered ? NotLetInMessage : $"{Subject} is off or does not answer, so the command was not sent."));
         try
         {
-            await channel!.SendAsync(message, ct).ConfigureAwait(false);
+            await open.SendAsync(message, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {
             await CloseChannelAsync().ConfigureAwait(false);
             throw new InvalidOperationException($"The connection to {Subject} broke while the command was sent. It may not have arrived.", ex);
@@ -609,13 +703,17 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     public PluginHealthReport GetHealth()
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock.GetUtcNow();
         if (settings is null) return new PluginHealthReport(PluginHealthStatus.NotConfigured, configurationError, now);
         if (egress is null) return new PluginHealthReport(PluginHealthStatus.NotConfigured, MissingEgress, now);
         if (IsRefused) return new PluginHealthReport(PluginHealthStatus.Degraded, RefusedMessage, now);
         if (IsFollower) return new PluginHealthReport(PluginHealthStatus.Healthy, "Another replica holds the connection to the TV, or none does yet.", now);
+        if (stranger is { } other) return new PluginHealthReport(PluginHealthStatus.Degraded, other, now);
         if (isOn && unanswered) return new PluginHealthReport(PluginHealthStatus.Degraded, NotLetInMessage, now);
         if (isOn) return new PluginHealthReport(PluginHealthStatus.Healthy, "The TV is on.", now);
+        if (unanswered)
+            return new PluginHealthReport(PluginHealthStatus.Healthy,
+                $"The TV at {settings.Host} is asleep, or it asks on its screen whether Reeve may control it. If it asks, edit the instance to pair it again.", now);
         return new PluginHealthReport(PluginHealthStatus.Healthy,
             $"{absence ?? $"The TV at {settings.Host} is in standby."} That is normal while the TV is off.", now);
     }
@@ -662,6 +760,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         await StopAsync(CancellationToken.None).ConfigureAwait(false);
         cts?.Dispose();
     }
@@ -683,6 +782,9 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[samsungtv:{Id}] volume and mute were not read: {Reason}")]
     private static partial void LogVolumeNotRead(ILogger logger, Guid id, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] the saved token of the TV could not be read; using the one from the start of the plugin.")]
+    private static partial void LogTokenNotRead(ILogger logger, Exception exception, Guid id);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[samsungtv:{Id}] the TV gave a new token, which was saved.")]
     private static partial void LogTokenSaved(ILogger logger, Guid id);

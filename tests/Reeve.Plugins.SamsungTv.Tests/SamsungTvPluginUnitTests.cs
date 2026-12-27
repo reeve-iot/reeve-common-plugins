@@ -14,7 +14,6 @@ public sealed class SamsungTvPluginUnitTests
         ["host"] = "192.0.2.20",
         ["port"] = "8002",
         ["token"] = "12345678",
-        ["certificate"] = "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF",
         ["deviceId"] = "uuid:tv",
         ["mac"] = "aa:bb:cc:dd:ee:ff",
     };
@@ -24,15 +23,20 @@ public sealed class SamsungTvPluginUnitTests
         public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new();
     }
 
-    [Fact]
-    public void The_factory_asks_for_what_the_manifest_grants()
+    [Theory]
+    [InlineData("192.0.2.20")]
+    [InlineData("tv.example")]
+    [InlineData("55tv")]
+    [InlineData("living-room.home.arpa")]
+    [InlineData("2001:db8::20")]
+    [InlineData("2001:0db8:0:0::20")]
+    public void An_address_that_reads_one_way_only_is_taken(string address)
     {
-        var factory = new SamsungTvPluginFactory();
+        var config = Config();
+        config["host"] = address;
 
-        factory.PluginTypeId.Should().Be("samsungtv");
-        factory.RequestedPermissions.Should().Equal("http.outbound", "settings");
-        factory.RequestedHosts.Should().Equal("*");
-        factory.StartStep!.Mode.Should().Be(ConfigFlowStepMode.Form);
+        SamsungTvSettings.TryParse(config, out var settings, out var error).Should().BeTrue(error);
+        settings!.Host.Should().Be(address);
     }
 
     [Theory]
@@ -41,7 +45,15 @@ public sealed class SamsungTvPluginUnitTests
     [InlineData("port", "55000", "port")]
     [InlineData("deviceId", "", "identifier")]
     [InlineData("mac", "aa:bb", "hardware address")]
-    [InlineData("certificate", "", "certificate")]
+    [InlineData("host", "010.0.0.1", "ambiguous")]
+    [InlineData("host", "2130706433", "ambiguous")]
+    [InlineData("host", "0x7f.0.0.1", "ambiguous")]
+    [InlineData("host", "0x7f000001", "ambiguous")]
+    [InlineData("host", "127.1", "ambiguous")]
+    [InlineData("host", "192.0.2.256", "ambiguous")]
+    [InlineData("host", "198.51.100.7.", "ambiguous")]
+    [InlineData("host", "１９２.0.2.20", "address")]
+    [InlineData("wakeAddress", "192.0.2.0255", "IPv4")]
     [InlineData("wakeAddress", "fe80::1", "IPv4")]
     [InlineData("upnpLocation", "http://198.51.100.9:9197/dmr", "own address")]
     public async Task A_wrong_configuration_is_reported_as_not_configured_and_names_the_field(string key, string value, string named)

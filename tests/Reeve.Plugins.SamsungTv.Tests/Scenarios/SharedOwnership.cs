@@ -18,6 +18,24 @@ internal sealed class SharedOwnership
 
     public Exception? HolderFailure { get; set; }
 
+    public Exception? StoreFailure { get; set; }
+
+    public void Expire(string resourceId)
+    {
+        lock (gate)
+        {
+            holders.Remove(resourceId);
+        }
+    }
+
+    public void GiveToAnotherReplica(string resourceId)
+    {
+        lock (gate)
+        {
+            holders[resourceId] = new Lease(this, resourceId, ForReplica());
+        }
+    }
+
     public Replica ForReplica() => new(this);
 
     public bool IsHeld(string resourceId)
@@ -41,6 +59,11 @@ internal sealed class SharedOwnership
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref acquireAttempts);
+            if (owner.StoreFailure is { } failure)
+            {
+                return Task.FromException<IPluginConnectionLease?>(failure);
+            }
+
             lock (owner.gate)
             {
                 if (owner.holders.ContainsKey(resourceId))
@@ -64,6 +87,9 @@ internal sealed class SharedOwnership
             ForwardAsync(resourceId,
                 plugin => plugin.SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken),
                 cancellationToken);
+
+        public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken) =>
+            ForwardAsync(resourceId, plugin => plugin.TriggerResyncAsync(cancellationToken), cancellationToken);
 
         private async Task ForwardAsync(string resourceId, Func<IInputPlugin, Task> call, CancellationToken cancellationToken)
         {
@@ -136,6 +162,11 @@ internal sealed class SharedOwnership
 
         public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default)
         {
+            if (owner.StoreFailure is { } failure)
+            {
+                return Task.FromException<bool>(failure);
+            }
+
             lock (owner.gate)
             {
                 return Task.FromResult(!released && ReferenceEquals(owner.holders.GetValueOrDefault(resourceId), this));

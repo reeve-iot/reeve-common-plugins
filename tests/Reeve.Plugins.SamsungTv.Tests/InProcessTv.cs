@@ -37,6 +37,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     private bool artMode;
     private int heldPresses;
     private int tokenCounter;
+    private int connections;
 
     public string Host => "127.0.0.1";
     public int PlainPort { get; private set; }
@@ -52,6 +53,8 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         ["wifi_mac"] = "aa:bb:cc:dd:ee:01",
         ["token_auth"] = true,
         ["tls_remote"] = true,
+        ["remote_in_standby"] = false,
+        ["deaf"] = false,
         ["reports_power_state"] = true,
         ["frame"] = false,
         ["power"] = "on",
@@ -125,6 +128,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
             wakePackets = [];
             artMode = false;
             heldPresses = 0;
+            connections = 0;
         }
         return Task.CompletedTask;
     }
@@ -157,6 +161,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 ["clients"] = clients.DeepClone(),
                 ["wakePackets"] = wakePackets.DeepClone(),
                 ["artMode"] = artMode,
+                ["connections"] = connections,
             });
         }
     }
@@ -232,7 +237,13 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
     private async Task RemoteControlAsync(HttpContext context)
     {
         bool on;
-        lock (gate) on = IsOn && (!context.Request.IsHttps || Flag("tls_remote"));
+        bool deaf;
+        lock (gate)
+        {
+            connections++;
+            deaf = Flag("deaf");
+            on = (IsOn || Flag("remote_in_standby")) && (!context.Request.IsHttps || Flag("tls_remote"));
+        }
         if (!on || !context.WebSockets.IsWebSocketRequest)
         {
             context.Abort();
@@ -260,6 +271,11 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         try
         {
             await SendAsync(socket, new JsonObject { ["event"] = "ms.channel.connect", ["data"] = data });
+            if (deaf)
+            {
+                using var gone = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stop.Token);
+                await Task.Delay(Timeout.InfiniteTimeSpan, gone.Token);
+            }
             await ReceiveAsync(socket);
         }
         catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)

@@ -12,6 +12,8 @@ internal sealed class SamsungTvPairings
 
     internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
+    internal TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(20);
+
     internal TimeSpan AcceptTimeout { get; set; } = TimeSpan.FromSeconds(120);
 
     public void Start(string flowId, string host, SamsungTvPorts ports)
@@ -28,7 +30,7 @@ internal sealed class SamsungTvPairings
     public PairingOutcome? Result(string flowId)
     {
         if (!sessions.TryGetValue(flowId, out var session))
-            return new PairingOutcome(PairingStatus.Unreachable);
+            return null;
         if (!session.Outcome.IsCompleted) return null;
         sessions.TryRemove(flowId, out _);
         return session.Outcome.IsCompletedSuccessfully ? session.Outcome.Result : new PairingOutcome(PairingStatus.Unreachable);
@@ -46,7 +48,7 @@ internal sealed class SamsungTvPairings
     {
         foreach (var tls in new[] { true, false })
         {
-            var endpoint = new ChannelEndpoint(host, ports.For(tls), tls);
+            var endpoint = new ChannelEndpoint(host, ports.For(tls), tls, KeepAlive);
             var opened = await SamsungTvChannel.OpenAsync(endpoint, token: null, ConnectTimeout, AcceptTimeout, ct).ConfigureAwait(false);
             if (opened.Channel is { } channel) await channel.DisposeAsync().ConfigureAwait(false);
             switch (opened.Status)

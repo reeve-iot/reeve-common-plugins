@@ -10,6 +10,12 @@ namespace Reeve.Plugins.SamsungTv.IntegrationTests;
 public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv) : SamsungTvPairingScenarios(tv);
 
 [Collection(SamsungTvSimulatorCollection.Name)]
+public sealed class SamsungTvPowerTests(SamsungTvSimulatorFixture tv) : SamsungTvPowerScenarios(tv);
+
+[Collection(SamsungTvSimulatorCollection.Name)]
+public sealed class SamsungTvReplicaTests(SamsungTvSimulatorFixture tv) : SamsungTvReplicaScenarios(tv);
+
+[Collection(SamsungTvSimulatorCollection.Name)]
 public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv) : SamsungTvPluginScenarios(tv)
 {
     private readonly SamsungTvSimulatorFixture tv = tv;

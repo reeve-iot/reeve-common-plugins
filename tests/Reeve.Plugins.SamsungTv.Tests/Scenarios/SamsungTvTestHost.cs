@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
@@ -18,6 +19,7 @@ public interface ISimulatedTv
     Task StartTestAsync();
     Task<JsonObject> SetAsync(JsonObject settings);
     Task<JsonObject> StateAsync();
+    Task<JsonObject> StateWhenAsync(string reached, int count);
 }
 
 internal sealed class DirectHttpEgress : IHttpEgress
@@ -32,7 +34,7 @@ internal sealed class RecordingSettingsStore : ISettingsStoreAccess
 
     public RecordingSettingsStore(IReadOnlyDictionary<string, string> stored)
     {
-        store.GetInstanceConfigAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(stored);
+        store.GetInstanceConfigAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(_ => Saved ?? stored);
         store.SaveInstanceConfigAsync(
                 Arg.Any<Guid>(), Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<IEnumerable<string>?>(),
                 Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
@@ -55,6 +57,15 @@ internal sealed class RecordingSettingsStore : ISettingsStoreAccess
         action(store, ct);
 }
 
+internal sealed class SteppedClock : TimeProvider
+{
+    private long steps;
+
+    public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + TimeSpan.FromTicks(Volatile.Read(ref steps));
+
+    public void Advance(TimeSpan step) => Interlocked.Add(ref steps, step.Ticks);
+}
+
 internal static class SamsungTvTestHost
 {
     public static FakePluginHostServices Host(IPluginConnectionOwnership? ownership = null, ISettingsStoreAccess? settings = null)
@@ -69,36 +80,14 @@ internal static class SamsungTvTestHost
 
     public static SamsungTvPluginFactory Factory(ISimulatedTv tv) => new() { Ports = Ports(tv) };
 
-    public static async Task<JsonObject> StateWhenAsync(this ISimulatedTv tv, Func<JsonObject, bool> reached)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var state = await tv.StateAsync();
-        while (!reached(state) && !deadline.IsCancellationRequested)
-        {
-            await Task.Delay(10, CancellationToken.None);
-            state = await tv.StateAsync();
-        }
-        return state;
-    }
-
     public static async Task<IReadOnlyList<string>> KeysAsync(this ISimulatedTv tv, int expected)
     {
-        var state = await tv.StateWhenAsync(s => s["keys"]!.AsArray().Count >= expected);
+        var state = await tv.StateWhenAsync("keys", expected);
         return [.. state["keys"]!.AsArray().Select(k => $"{k!["cmd"]}:{k["key"]}")];
     }
 
-    public static async Task<MediaPlayerDevice> ResyncUntilAsync(
-        SamsungTvPlugin plugin, FakePluginHostServices host, Func<MediaPlayerDevice, bool> reached)
-    {
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await plugin.TriggerResyncAsync(CancellationToken.None);
-        while (!reached(LastState(host)) && !deadline.IsCancellationRequested)
-        {
-            await Task.Delay(10, CancellationToken.None);
-            await plugin.TriggerResyncAsync(CancellationToken.None);
-        }
-        return LastState(host);
-    }
+    public static async Task<int> ConnectionsAsync(this ISimulatedTv tv) =>
+        (await tv.StateAsync())["connections"]!.GetValue<int>();
 
     public static async Task<Dictionary<string, string>> PairAsync(ISimulatedTv tv, string? wakeAddress = null)
     {
@@ -135,12 +124,13 @@ internal static class SamsungTvTestHost
             result = await factory.SubmitAsync(
                 SamsungTvPluginFactory.ScreenStepId, new Dictionary<string, object?>(), Context(true), deadline.Token);
             if (result is not ConfigFlowResult.Poll) return result;
-            await Task.Delay(20, deadline.Token);
+            await SamsungTvPluginFactory.Pairings.WhenDecidedAsync(flowId).WaitAsync(deadline.Token);
         }
     }
 
     public static SamsungTvPlugin Plugin(
-        ISimulatedTv tv, IReadOnlyDictionary<string, string> config, FakePluginHostServices host, TimeSpan? appListWait = null) =>
+        ISimulatedTv tv, IReadOnlyDictionary<string, string> config, FakePluginHostServices host, TimeSpan? appListWait = null,
+        TimeProvider? clock = null, TimeSpan? betweenKeys = null, TimeSpan? keepAlive = null, Func<WebSocket, WebSocket>? wrapSocket = null) =>
         new(Guid.NewGuid(), config, host)
         {
             Ports = Ports(tv),
@@ -148,8 +138,11 @@ internal static class SamsungTvTestHost
             PollInterval = TimeSpan.FromHours(1),
             ConnectTimeout = TimeSpan.FromSeconds(3),
             AppListWait = appListWait ?? TimeSpan.FromSeconds(3),
-            KeyDelay = TimeSpan.FromMilliseconds(1),
-            FramePowerOffPressInterval = TimeSpan.FromMilliseconds(1),
+            KeyDelay = betweenKeys ?? TimeSpan.FromMilliseconds(1),
+            FramePowerOffPressInterval = betweenKeys ?? TimeSpan.FromMilliseconds(1),
+            KeepAlive = keepAlive ?? TimeSpan.FromSeconds(20),
+            Clock = clock ?? TimeProvider.System,
+            WrapSocket = wrapSocket,
         };
 
     public static DeviceCommand Command(params DeviceCommandValue[] values) =>

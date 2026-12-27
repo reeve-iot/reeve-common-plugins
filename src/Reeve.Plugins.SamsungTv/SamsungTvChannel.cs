@@ -8,15 +8,13 @@ internal enum ChannelOpenStatus { Connected, Unauthorized, TimedOut, Unreachable
 internal sealed record ChannelOpenResult(
     ChannelOpenStatus Status, SamsungTvChannel? Channel = null, string? Token = null, string? Reason = null);
 
-internal sealed record ChannelEndpoint(string Host, int Port, bool Tls);
+internal sealed record ChannelEndpoint(string Host, int Port, bool Tls, TimeSpan KeepAlive, Func<WebSocket, WebSocket>? Wrap = null);
 
 internal sealed class SamsungTvChannel : IAsyncDisposable
 {
     private const int MaxMessageBytes = 1024 * 1024;
 
-    internal static TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(20);
-
-    private readonly ClientWebSocket socket;
+    private readonly WebSocket socket;
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim sendGate = new(1, 1);
     private readonly TaskCompletionSource appsArrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -25,7 +23,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
     private volatile string? lastError;
     private int disposed;
 
-    private SamsungTvChannel(ClientWebSocket socket) => this.socket = socket;
+    private SamsungTvChannel(WebSocket socket) => this.socket = socket;
 
     public bool IsAlive => disposed == 0 && socket.State is WebSocketState.Open;
 
@@ -41,12 +39,12 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         ChannelEndpoint endpoint, string? token, TimeSpan connectTimeout, TimeSpan answerTimeout, CancellationToken ct)
     {
         var socket = new ClientWebSocket();
-        socket.Options.KeepAliveInterval = KeepAlive;
-        socket.Options.KeepAliveTimeout = KeepAlive;
+        socket.Options.KeepAliveInterval = endpoint.KeepAlive;
+        socket.Options.KeepAliveTimeout = endpoint.KeepAlive;
         if (endpoint.Tls)
             socket.Options.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
 
-        var channel = new SamsungTvChannel(socket);
+        var channel = new SamsungTvChannel(endpoint.Wrap?.Invoke(socket) ?? socket);
         var upgraded = false;
         try
         {

@@ -27,6 +27,10 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
     private static Task SendAsync(SamsungTvPlugin plugin, params DeviceCommandValue[] values) =>
         plugin.SendDeviceCommandAsync(DeviceId, Command(values), CancellationToken.None);
 
+    private static Task PressAsync(SamsungTvPlugin plugin, params string[] keys) =>
+        plugin.SendDeviceCommandAsync(
+            DeviceId, "sendKey", $$"""{"keys":[{{string.Join(',', keys.Select(k => $"\"{k}\""))}}]}""", CancellationToken.None);
+
     [Fact]
     public async Task A_TV_that_is_on_is_reported_with_its_power_volume_and_sources()
     {
@@ -119,7 +123,8 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         await SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "Internet"));
         await SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "HDMI"));
 
-        var state = await tv.StateWhenAsync(s => s["launched"]!.AsArray().Count >= 2 && s["keys"]!.AsArray().Count >= 1);
+        await tv.KeysAsync(1);
+        var state = await tv.StateWhenAsync("launched", 2);
         var launched = state["launched"]!.AsArray();
         launched.Select(l => $"{l!["action_type"]}:{l["appId"]}").Should().Equal(
             "DEEP_LINK:3201907018807", "NATIVE_LAUNCH:org.tizen.browser");
@@ -142,7 +147,8 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
             DeviceCommandValue.OpenEnum("mediaplayer.source", "Teletext"));
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        (await tv.KeysAsync(0)).Should().BeEmpty();
+        await PressAsync(plugin, "KEY_HOME");
+        (await tv.KeysAsync(1)).Should().Equal("Click:KEY_HOME");
     }
 
     [Fact]
@@ -193,13 +199,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
 
         await SendAsync(plugin, DeviceCommandValue.Toggle("mediaplayer.isOn", true));
 
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var packets = (await tv.StateAsync())["wakePackets"]!.AsArray();
-        while (packets.Count == 0)
-        {
-            await Task.Delay(20, deadline.Token);
-            packets = (await tv.StateAsync())["wakePackets"]!.AsArray();
-        }
+        var packets = (await tv.StateWhenAsync("wakePackets", 1))["wakePackets"]!.AsArray();
         packets[0]!.GetValue<string>().Should().Be("aa:bb:cc:dd:ee:01");
     }
 
@@ -247,14 +247,17 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         LastState(host).IsOn.Should().BeTrue();
 
         await tv.SetAsync(Settings(("power", "standby")));
-        (await ResyncUntilAsync(plugin, host, s => s.IsOn == false)).IsOn.Should().BeFalse();
+        await plugin.WhenChannelClosedAsync();
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        LastState(host).IsOn.Should().BeFalse();
 
         await tv.SetAsync(Settings(("power", "on")));
-        (await ResyncUntilAsync(plugin, host, s => s.IsOn == true)).IsOn.Should().BeTrue();
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        LastState(host).IsOn.Should().BeTrue();
     }
 
     [Fact]
-    public async Task A_Frame_TV_is_switched_off_by_holding_power()
+    public async Task A_Frame_TV_is_switched_off_by_pressing_power_many_times_before_letting_go()
     {
         await tv.StartTestAsync();
         await tv.SetAsync(Settings(("frame", true)));
@@ -268,7 +271,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         keys.Should().HaveCount(41);
         keys.Take(40).Should().AllBe("Press:KEY_POWER");
         keys[40].Should().Be("Release:KEY_POWER");
-        var state = await tv.StateWhenAsync(s => s["settings"]!["power"]!.GetValue<string>() == "standby");
+        var state = await tv.StateAsync();
         state["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
         state["artMode"]!.GetValue<bool>().Should().BeFalse();
     }
@@ -291,24 +294,6 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         var key = () => plugin.SendDeviceCommandAsync(
             DeviceId, Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play)), CancellationToken.None);
         await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not accept Reeve*");
-    }
-
-    [Fact]
-    public async Task A_device_that_shows_another_certificate_than_the_paired_TV_gets_no_token()
-    {
-        await tv.StartTestAsync();
-        var config = await PairAsync(tv);
-        config["certificate"] = new string('A', 64);
-        using var host = Host();
-        await using var plugin = Plugin(tv, config, host);
-
-        await plugin.StartAsync(CancellationToken.None);
-        await plugin.TriggerResyncAsync(CancellationToken.None);
-
-        (await tv.StateAsync())["settings"]!["tokens"]!.AsArray().Should().ContainSingle();
-        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
-        host.InMemoryIssueRegistry.AssertIssueRaised(SamsungTvPlugin.PairingRefusedIssue).Message.Should().Contain("another certificate");
-        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
     }
 
     [Fact]
@@ -413,9 +398,9 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         followerReplica.Plugin = follower;
 
         await holder.StartAsync(CancellationToken.None);
-        await holder.TriggerResyncAsync(CancellationToken.None);
+        await holder.RefreshAsync(CancellationToken.None);
         await follower.StartAsync(CancellationToken.None);
-        await follower.TriggerResyncAsync(CancellationToken.None);
+        await follower.RefreshAsync(CancellationToken.None);
 
         followerHost.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
         follower.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
@@ -430,7 +415,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
 
         await holder.StopAsync(CancellationToken.None);
         shared.IsHeld(DeviceId).Should().BeFalse();
-        await follower.TriggerResyncAsync(CancellationToken.None);
+        await follower.RefreshAsync(CancellationToken.None);
         LastState(followerHost).IsOn.Should().BeTrue();
     }
 }
