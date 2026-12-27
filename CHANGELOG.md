@@ -16,6 +16,8 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 - Broadlink (`broadlink`): a new plugin for Broadlink devices on the local network. It switches the SP, MP and BG
   plugs and power strips and reports their meters, reads the A1 and A2 sensors, and sends and learns infrared and
   radio codes with the RM universal remotes.
+- Meross: a new plugin that controls a Meross plug, switch, bulb, light strip, garage door opener, roller shutter,
+  thermostat or hub with its valves and sensors over the device's local HTTP interface, without the Meross cloud.
 
 ### Changed
 
