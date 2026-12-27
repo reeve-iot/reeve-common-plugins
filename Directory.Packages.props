@@ -19,6 +19,9 @@
   </ItemGroup>
 
   <ItemGroup Label="Plugin runtime dependencies">
+    <PackageVersion Include="AppleTvControlLibrary" Version="2.2.9" />
+    <PackageVersion Include="AppleTvControlLibrary.Discovery" Version="2.2.9" />
+    <PackageVersion Include="AppleTvControlLibrary.Mrp" Version="2.2.9" />
     <PackageVersion Include="Google.Apis.Auth" Version="1.80.0" />
     <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
     <PackageVersion Include="Grpc.Tools" Version="2.86.0" />

@@ -1,0 +1,11 @@
+{
+  "pluginTypeId": "apple-tv",
+  "displayName": "Apple TV",
+  "description": "Control an Apple TV directly over your home network: power, apps, playback, volume and the keys of the remote, and see what is playing.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.AppleTv.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": []
+}

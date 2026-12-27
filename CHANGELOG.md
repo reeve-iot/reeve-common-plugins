@@ -11,6 +11,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
 
+### Added
+
+- Apple TV (`apple-tv`): a new plugin that controls an Apple TV HD or 4K with tvOS 15 or later over the home network.
+  It pairs with the PINs on the screen and shows the Apple TV as a media player with power, apps, playback, volume and
+  what is playing; raw commands press the keys of the remote and enter text.
+
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.

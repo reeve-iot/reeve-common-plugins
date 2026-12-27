@@ -28,13 +28,17 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
-The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA and ntfy) start real servers in containers with Testcontainers. They
 need a Docker daemon and skip when none is reachable:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker -c Release
 ```
+
+The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
+address, which works on Linux only. `APPLE_TV_SIM_IMAGE` names a prebuilt image to use instead.
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
 
@@ -157,6 +161,9 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Apple TV plugin uses `AppleTvControlLibrary` unmodified. pyatv's RAOP modules are not used: they build on RAOP-Player,
+whose tree carries GPL-2.0 code, so do not port streaming from them.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome
