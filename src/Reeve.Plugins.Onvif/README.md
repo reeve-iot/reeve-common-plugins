@@ -103,8 +103,8 @@ switches it; one that returns by itself reads off again after its delay.
 | `camera.doorbellPressed` | once when a visitor or ring event starts |
 | `raw` with the value `lineCrossed` | on every line crossing, with the name of the camera's rule as the zone |
 
-A detection that is already going on when the plugin starts, or connects again, is not reported. An event that cannot be
-delivered within 15 seconds is logged instead, so a doorbell never rings late.
+A detection that is already going on when the plugin starts, or connects again, is not reported, except a
+ring that was off until at most a minute before. An event that cannot be delivered within 15 seconds is logged instead.
 
 ### Another camera at the same address
 

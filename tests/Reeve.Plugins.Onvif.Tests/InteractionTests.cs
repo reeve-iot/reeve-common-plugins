@@ -63,6 +63,95 @@ public class InteractionTests
         rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("Changed")]
+    public async Task A_first_press_rings_while_the_answer_to_a_question_is_awaited(string operation)
+    {
+        await using var rig = await Rig.StartAsync(c => c.RepeatOperation = operation, timings: Asking);
+        await rig.UntilOnlineAsync();
+        rig.Simulator.Report("motion", Say.Motion(true));
+        await UntilAnsweredAsync(rig, 2);
+
+        rig.Simulator.Report("ring", Say.Ring(true), operation);
+
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the first press");
+    }
+
+    [Fact]
+    public async Task A_first_press_rings_when_only_the_answer_to_a_question_tells_it()
+    {
+        await using var rig = await Rig.StartAsync(timings: Asking);
+        await rig.UntilOnlineAsync();
+        rig.Simulator.Report("motion", Say.Motion(true));
+        rig.Simulator.Report("ring", Say.Ring(false));
+        await UntilAnsweredAsync(rig, 2);
+
+        rig.Simulator.RememberSilently("ring", Say.Ring(true));
+
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the first press");
+        await UntilAnsweredAsync(rig, 2);
+        rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Changed")]
+    public async Task A_ring_the_camera_never_ends_is_over_once_an_answer_leaves_it_out(string operation)
+    {
+        await using var rig = await Rig.StartAsync(c => c.RepeatsStates = false, timings: Asking);
+        await rig.UntilOnlineAsync();
+        rig.Simulator.Signal(Say.Motion(true));
+        await UntilAnsweredAsync(rig, 1);
+        rig.Simulator.Signal(Say.Ring(true), operation);
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the first press");
+        await UntilAnsweredAsync(rig, 3);
+
+        rig.Simulator.Signal(Say.Ring(true), operation);
+
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 2, "the next press");
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("Changed", true)]
+    [InlineData("Initialized", true)]
+    [InlineData("", false)]
+    public async Task A_first_press_rings_while_a_new_subscription_settles(string operation, bool toldOff)
+    {
+        await using var rig = await Rig.StartAsync(c => c.RepeatOperation = operation);
+        await rig.UntilOnlineAsync();
+        if (toldOff)
+        {
+            rig.Simulator.Report("ring", Say.Ring(false));
+        }
+
+        await rig.UntilCalledAsync("PullMessages", rig.Simulator.Count("PullMessages") + 3);
+
+        rig.Simulator.RememberSilently("ring", Say.Ring(true));
+        rig.Simulator.Restart();
+
+        await rig.UntilSubscribedAsync(2);
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the first press");
+    }
+
+    [Fact]
+    public async Task A_ring_found_after_a_long_silence_is_not_taken_for_a_new_press()
+    {
+        await using var rig = await Rig.StartAsync(c => c.RepeatOperation = "", timings: Rig.Fast with { RingMemory = TimeSpan.Zero });
+        await rig.UntilOnlineAsync();
+        rig.Simulator.Report("ring", Say.Ring(false));
+        await rig.UntilCalledAsync("PullMessages", rig.Simulator.Count("PullMessages") + 3);
+
+        rig.Simulator.RememberSilently("ring", Say.Ring(true));
+        rig.Simulator.Restart();
+        await rig.UntilSubscribedAsync(2);
+        rig.Simulator.Signal(Say.Crossing("Gate", 1));
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.Raw).Count == 1, "an event on the new subscription");
+
+        rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task A_storage_that_takes_nothing_leaves_the_memory_alone_and_warns_once()
     {

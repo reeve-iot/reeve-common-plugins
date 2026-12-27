@@ -28,6 +28,8 @@ internal sealed record OnvifTimings
 
     public TimeSpan LongestUnconfirmed { get; init; } = TimeSpan.FromMinutes(5);
 
+    public TimeSpan RingMemory { get; init; } = TimeSpan.FromMinutes(1);
+
     public TimeSpan OldestEvent { get; init; } = TimeSpan.FromSeconds(15);
 
     public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(15);

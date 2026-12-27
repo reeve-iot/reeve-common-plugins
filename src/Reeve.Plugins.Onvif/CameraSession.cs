@@ -384,6 +384,7 @@ internal sealed partial class CameraSession(
         const int FirstPulls = 3;
         var confirmed = clock.GetTimestamp();
         var unanswered = 0;
+        DateTimeOffset? answered = null;
         for (var round = 1; ; round = Math.Min(round + 1, FirstPulls + 1))
         {
             var started = clock.GetTimestamp();
@@ -400,9 +401,17 @@ internal sealed partial class CameraSession(
             if (clock.GetElapsedTime(confirmed) >= timings.Confirm)
             {
                 confirmed = clock.GetTimestamp();
-                if (NeedsConfirmation() && unanswered < MostUnansweredQuestions)
+                if (NeedsConfirmation(answered) && unanswered < MostUnansweredQuestions)
                 {
-                    unanswered = await AskForStatesAsync(subscription, live).ConfigureAwait(false) ? 0 : unanswered + 1;
+                    var asked = clock.GetUtcNow();
+                    if (await AskForStatesAsync(subscription, live).ConfigureAwait(false))
+                    {
+                        (unanswered, answered) = (0, asked);
+                    }
+                    else
+                    {
+                        unanswered++;
+                    }
                 }
             }
 
@@ -415,10 +424,15 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private bool NeedsConfirmation()
+    private bool NeedsConfirmation(DateTimeOffset? answered)
     {
         lock (_gate)
         {
+            if (answered is { } asked)
+            {
+                _board.EndRingsNotRepeatedSince(asked);
+            }
+
             if (_board.ForgetUnconfirmed(clock.GetUtcNow() - timings.LongestUnconfirmed))
             {
                 LogUnconfirmed(logger);
@@ -466,10 +480,16 @@ internal sealed partial class CameraSession(
             foreach (var reading in EventMessages.Read(reply, VideoSources.Of(_camera!.Profiles, _camera.Video)))
             {
                 found++;
-                if (_board.Apply(reading, now, phase) && OnvifCanonical.Event(reading) is var (type, payload))
+                var isNew = phase == ReadingPhase.Settling && _board.WasSilentSince(reading, now - timings.RingMemory);
+                if (_board.Apply(reading, now, phase, isNew) && OnvifCanonical.Event(reading) is var (type, payload))
                 {
                     Enqueue(new DeviceEventOccurredEvent(Guid.Empty, type, payload, now));
                 }
+            }
+
+            if (_settled)
+            {
+                _board.Heard(now);
             }
 
             return found;

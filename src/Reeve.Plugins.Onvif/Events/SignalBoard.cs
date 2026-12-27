@@ -10,9 +10,15 @@ internal sealed class SignalBoard
     private readonly Dictionary<string, Known> _states = new(StringComparer.Ordinal);
     private readonly HashSet<CameraSignal> _offered = [];
 
-    private sealed record Known(CameraSignal Signal, string? Token, bool Active, DateTimeOffset ConfirmedAt, DateTimeOffset? OccurredAt);
+    private sealed record Known(CameraSignal Signal, string? Token, bool Active, DateTimeOffset ConfirmedAt, DateTimeOffset? OccurredAt)
+    {
+        public bool EndIsAssumed { get; init; }
+    }
 
     private readonly List<string> _inputs = [];
+
+    private HashSet<string> _ringsLastHeard = [];
+    private DateTimeOffset? _lastHeard;
 
     public bool IsFull => _states.Count >= MostStates;
 
@@ -39,11 +45,41 @@ internal sealed class SignalBoard
     {
         var stale = _states.Where(state => state.Value is { Active: true } known && known.ConfirmedAt < confirmedBefore
             && known.Signal is not (CameraSignal.DigitalInput or CameraSignal.Relay or CameraSignal.Tamper)).ToList();
-        stale.ForEach(state => _states.Remove(state.Key));
+        foreach (var (key, known) in stale)
+        {
+            if (known.Signal == CameraSignal.Doorbell)
+            {
+                _states[key] = known with { Active = false, EndIsAssumed = true };
+            }
+            else
+            {
+                _states.Remove(key);
+            }
+        }
+
         return stale.Count > 0;
     }
 
-    public bool Apply(CameraReading reading, DateTimeOffset now, ReadingPhase phase = ReadingPhase.Listening)
+    public void EndRingsNotRepeatedSince(DateTimeOffset asked)
+    {
+        foreach (var (key, known) in _states.Where(state =>
+            state.Value is { Signal: CameraSignal.Doorbell, Active: true } ring && ring.ConfirmedAt < asked).ToList())
+        {
+            _states[key] = known with { Active = false, EndIsAssumed = true };
+        }
+    }
+
+    public void Heard(DateTimeOffset now)
+    {
+        _lastHeard = now;
+        _ringsLastHeard = [.. _states.Where(state => state.Value is { Signal: CameraSignal.Doorbell } ring && (ring.Active || ring.EndIsAssumed))
+            .Select(state => state.Key)];
+    }
+
+    public bool WasSilentSince(CameraReading reading, DateTimeOffset since) =>
+        reading.Signal == CameraSignal.Doorbell && _lastHeard >= since && !_ringsLastHeard.Contains(reading.Key);
+
+    public bool Apply(CameraReading reading, DateTimeOffset now, ReadingPhase phase = ReadingPhase.Listening, bool isNew = false)
     {
         _offered.Add(reading.Signal);
         if (reading is { Signal: CameraSignal.DigitalInput, Token: { } input } && !_inputs.Contains(input) && _inputs.Count < MostInputs)
@@ -64,13 +100,12 @@ internal sealed class SignalBoard
         }
 
         _states[reading.Key] = new Known(reading.Signal, reading.Token, active, now, reading.OccurredAt);
-        return active && !IsBaseline(reading, before, phase)
+        return active && (isNew || !IsBaseline(reading, before, phase))
             && (before is not { Active: true } || (phase == ReadingPhase.Listening && IsNextRing(reading, before)));
     }
 
     private static bool IsBaseline(CameraReading reading, Known? before, ReadingPhase phase) =>
-        reading.Operation == PropertyOperation.Initialized
-        || (before is null && phase == ReadingPhase.Settling);
+        before is null && (reading.Operation == PropertyOperation.Initialized || phase == ReadingPhase.Settling);
 
     private static bool IsNextRing(CameraReading reading, Known before) =>
         reading is { Signal: CameraSignal.Doorbell, Operation: PropertyOperation.None }

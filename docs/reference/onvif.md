@@ -136,13 +136,16 @@ keep their state.
 
 A detection is reported when its state turns on. What is already on when a subscription starts is no new detection. A
 ring that the camera sends as a plain event, without a property operation, also counts when its own time is at least
-10 seconds after the last one, except in the 13 seconds after a question for the states, when it is taken for the
-answer. The question waits 3 seconds, and a camera that twice gives no answer is not asked again on that subscription.
-A state that the camera marks as `Initialized`, which is how it repeats one after a subscription, only sets the
-baseline. At most 512 states and 32 inputs are kept, tokens are at most 64 characters, and more is ignored.
+10 seconds after the last one, except in the 13 seconds after a question for the states, when the repeat of a ring that
+is still on is taken for the answer. A ring that an answer leaves out is over by the next question, and the next press
+counts as a new one. The question waits 3 seconds, and a camera that twice gives no answer is not asked again on that
+subscription. A state that the camera marks as `Initialized`, which is how it repeats one after a subscription, sets the
+baseline when nothing was known before. When a subscription is replaced within a minute of the last answer to a pull, a
+ring that was not on before counts as a press. At most 512 states and 32 inputs are kept, tokens are at most 64
+characters, and more is ignored.
 
 While events arrive, a camera that fails to tell its settings stays online with the last known ones, and the health says
-so. An event that could not be delivered within 15 seconds is logged and dropped, so nothing rings late.
+so. An event that could not be delivered within 15 seconds is logged and dropped.
 
 Events carry the time of receipt, which only the holder takes, because camera clocks are often wrong.
 
