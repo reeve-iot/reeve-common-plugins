@@ -13,9 +13,16 @@ Assistant's `home_connect` integration and of its library aiohomeconnect (both A
 - Appliances paired with a Home Connect account in the Home Connect app.
 - An application of your own in the [Home Connect developer portal](https://developer.home-connect.com). Reeve ships
   none, because the [developer agreement](https://developer.home-connect.com/developer_agreement) forbids passing a
-  client ID on to others. Read that agreement before you register.
+  client ID on to others. See [Terms of Home Connect](#terms-of-home-connect).
 - The Reeve backend reaches the API host of the region over HTTPS. Reeve needs no public address.
 - A Reeve host with Reeve SDK 1.16.0 support.
+
+## Terms of Home Connect
+
+Home Connect does not sanction this plugin. You register your own application, so you are the one who concludes the
+developer agreement, and you are responsible for keeping to it. Read it before you register. It says that it applies only
+to business users; Home Connect's page on the [EU Data Act](https://developer.home-connect.com/eu_data_act) mentions an
+individual or open-source type of developer account.
 
 ## Installation
 
