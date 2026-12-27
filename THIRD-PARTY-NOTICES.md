@@ -37,7 +37,13 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
 | [denonavr](https://github.com/ol-iver/denonavr) | the receiver source, sound mode and telnet event tables in `src/Reeve.Plugins.DenonAvr`; the recorded receiver responses in `tests/Reeve.Plugins.DenonAvr.Tests/Recorded`, which no artifact carries | MIT | [denonavr.txt](tools/third-party-notices/licenses/denonavr.txt) |
 | [Home Assistant](https://github.com/home-assistant/core) `denonavr` integration | the media player state and volume mapping in `src/Reeve.Plugins.DenonAvr` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `reolink` integration | the device and capability mapping in `src/Reeve.Plugins.Reolink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [reolink-aio](https://github.com/starkillerOG/reolink_aio), its HTTP API client only | the HTTP commands and replies in `src/Reeve.Plugins.Reolink/Api` | MIT | [reolink-aio.txt](tools/third-party-notices/licenses/reolink-aio.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
+| [Home Assistant Core](https://github.com/home-assistant/core) `samsungtv` integration | the behaviour ported into `src/Reeve.Plugins.SamsungTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 
 The ESPHome licence puts only the project's C and C++ runtime under GPLv3; its protocol definitions are among the
 parts published under MIT.
+
+reolink-aio states that its `baichuan` package is based on neolink, which is AGPL-3.0. Nothing from that package is
+used: the Reolink plugin speaks only the device's HTTP API.

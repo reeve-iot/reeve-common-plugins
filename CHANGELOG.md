@@ -27,9 +27,16 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
   radio codes with the RM universal remotes.
 - Meross: a new plugin that controls a Meross plug, switch, bulb, light strip, garage door opener, roller shutter,
   thermostat or hub with its valves and sensors over the device's local HTTP interface, without the Meross cloud.
+- Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
+  home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
+  playback keys; the raw command `sendKey` presses any key of the remote control.
 - Sonos (`sonos`): a new plugin that finds Sonos speakers over SSDP or from one static address and exposes each room as a
   media player with playback, volume, mute, seek, the line-in and TV inputs and the Sonos favourites as sources. Group,
   shuffle, repeat, album and battery are read-only vendor properties.
+- Reolink (`reolink`): a new plugin for Reolink cameras, doorbells and recorders over their local HTTP API. Every
+  connected channel becomes a Camera device whose picture the media plane pulls over RTSP, with motion, person,
+  vehicle, animal, face and package detections, doorbell presses, night vision, infrared lights, floodlight, status
+  light, zoom and presets. A camera with a siren also gets a Siren device.
 - UniFi Protect: a new plugin, `unifi-protect`, that brings the cameras, doorbells, floodlights and sensors of a UniFi
   Protect console into Reeve through the console's integration API and an API key, with motion, smart
   detections and doorbell rings. Live video and snapshots need a console certificate that Reeve trusts; the default
