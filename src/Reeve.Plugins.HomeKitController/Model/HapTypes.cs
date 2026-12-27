@@ -1,0 +1,91 @@
+namespace Reeve.Plugins.HomeKitController.Model;
+
+internal static class HapServiceType
+{
+    public const string AccessoryInformation = "3E";
+    public const string Fan = "40";
+    public const string GarageDoorOpener = "41";
+    public const string Lightbulb = "43";
+    public const string LockMechanism = "45";
+    public const string Outlet = "47";
+    public const string Switch = "49";
+    public const string Thermostat = "4A";
+    public const string SecuritySystem = "7E";
+    public const string CarbonMonoxideSensor = "7F";
+    public const string ContactSensor = "80";
+    public const string HumiditySensor = "82";
+    public const string LeakSensor = "83";
+    public const string LightSensor = "84";
+    public const string MotionSensor = "85";
+    public const string OccupancySensor = "86";
+    public const string SmokeSensor = "87";
+    public const string TemperatureSensor = "8A";
+    public const string Window = "8B";
+    public const string WindowCovering = "8C";
+    public const string AirQualitySensor = "8D";
+    public const string Battery = "96";
+    public const string CarbonDioxideSensor = "97";
+    public const string FanV2 = "B7";
+    public const string Valve = "D0";
+}
+
+internal static class HapCharacteristicType
+{
+    public const string Brightness = "8";
+    public const string CoolingThresholdTemperature = "D";
+    public const string CurrentDoorState = "E";
+    public const string CurrentHeatingCoolingState = "F";
+    public const string CurrentRelativeHumidity = "10";
+    public const string CurrentTemperature = "11";
+    public const string FirmwareRevision = "52";
+    public const string HeatingThresholdTemperature = "12";
+    public const string Hue = "13";
+    public const string LockCurrentState = "1D";
+    public const string LockTargetState = "1E";
+    public const string Manufacturer = "20";
+    public const string Model = "21";
+    public const string MotionDetected = "22";
+    public const string Name = "23";
+    public const string ObstructionDetected = "24";
+    public const string On = "25";
+    public const string OutletInUse = "26";
+    public const string RotationDirection = "28";
+    public const string RotationSpeed = "29";
+    public const string Saturation = "2F";
+    public const string TargetDoorState = "32";
+    public const string TargetHeatingCoolingState = "33";
+    public const string TargetRelativeHumidity = "34";
+    public const string TargetTemperature = "35";
+    public const string TemperatureDisplayUnits = "36";
+    public const string AirParticulateDensity = "64";
+    public const string SecuritySystemCurrentState = "66";
+    public const string SecuritySystemTargetState = "67";
+    public const string BatteryLevel = "68";
+    public const string CarbonMonoxideDetected = "69";
+    public const string ContactSensorState = "6A";
+    public const string CurrentAmbientLightLevel = "6B";
+    public const string CurrentHorizontalTiltAngle = "6C";
+    public const string CurrentPosition = "6D";
+    public const string CurrentVerticalTiltAngle = "6E";
+    public const string HoldPosition = "6F";
+    public const string LeakDetected = "70";
+    public const string OccupancyDetected = "71";
+    public const string PositionState = "72";
+    public const string SmokeDetected = "76";
+    public const string StatusLowBattery = "79";
+    public const string StatusTampered = "7A";
+    public const string TargetHorizontalTiltAngle = "7B";
+    public const string TargetPosition = "7C";
+    public const string TargetVerticalTiltAngle = "7D";
+    public const string CarbonMonoxideLevel = "90";
+    public const string CarbonDioxideDetected = "92";
+    public const string CarbonDioxideLevel = "93";
+    public const string AirQuality = "95";
+    public const string Active = "B0";
+    public const string SwingMode = "B6";
+    public const string Pm25Density = "C6";
+    public const string Pm10Density = "C7";
+    public const string VocDensity = "C8";
+    public const string ColorTemperature = "CE";
+    public const string InUse = "D2";
+}

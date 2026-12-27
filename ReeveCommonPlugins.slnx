@@ -12,6 +12,7 @@
     <Project Path="src/Reeve.Plugins.Notifications/Reeve.Plugins.Notifications.csproj" />
     <Project Path="src/Reeve.Plugins.Sonos/Reeve.Plugins.Sonos.csproj" />
     <Project Path="src/Reeve.Plugins.UniFi/Reeve.Plugins.UniFi.csproj" />
+    <Project Path="src/Reeve.Plugins.UniFiProtect/Reeve.Plugins.UniFiProtect.csproj" />
     <Project Path="src/Reeve.Plugins.Zigbee2Mqtt/Reeve.Plugins.Zigbee2Mqtt.csproj" />
     <Project Path="src/Reeve.Plugins.HaMqttDiscovery/Reeve.Plugins.HaMqttDiscovery.csproj" />
     <Project Path="src/Reeve.Plugins.MideaAc/Reeve.Plugins.MideaAc.csproj" />
@@ -21,6 +22,8 @@
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
     <Project Path="src/Reeve.Plugins.RtspCamera/Reeve.Plugins.RtspCamera.csproj" />
     <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
+    <Project Path="src/Reeve.Plugins.SamsungTv/Reeve.Plugins.SamsungTv.csproj" />
+    <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
@@ -40,6 +43,8 @@
     <Project Path="tests/Reeve.Plugins.Sonos.IntegrationTests.Docker/Reeve.Plugins.Sonos.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.Sonos.Tests/Reeve.Plugins.Sonos.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.UniFi.Tests/Reeve.Plugins.UniFi.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.UniFiProtect.Simulator/Reeve.Plugins.UniFiProtect.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.UniFiProtect.Tests/Reeve.Plugins.UniFiProtect.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Zigbee2Mqtt.Tests/Reeve.Plugins.Zigbee2Mqtt.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HaMqttDiscovery.Tests/Reeve.Plugins.HaMqttDiscovery.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MideaAc.Tests/Reeve.Plugins.MideaAc.Tests.csproj" />
@@ -52,5 +57,9 @@
     <Project Path="tests/Reeve.Plugins.RtspCamera.Tests/Reeve.Plugins.RtspCamera.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Reolink.Tests/Reeve.Plugins.Reolink.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Reolink.Simulator/Reeve.Plugins.Reolink.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.SamsungTv.Tests/Reeve.Plugins.SamsungTv.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/Reeve.Plugins.SamsungTv.IntegrationTests.Docker.csproj" />
+    <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
   </Folder>
 </Solution>

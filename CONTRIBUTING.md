@@ -31,20 +31,32 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
-The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy and Sonos) start real servers in containers with
-Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices runs in a
-container. They need a Docker daemon and skip when none is reachable:
+The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
+the test process; they need no Docker.
+
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers
+in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices
+runs in a container. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its
+simulated TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its
+CA as `ca.crt` beside the copy of that Dockerfile in the test output:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
 ```
 
 The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
 address, which works on Linux only. `APPLE_TV_SIM_IMAGE` names a prebuilt image to use instead.
+
+The HomeKit suite builds its accessory simulator, a bridge on [HAP-python](https://github.com/ikalchev/HAP-python)
+under `Simulator/`, into an image, which installs HAP-python from PyPI. Two variables replace that build:
+`HOMEKIT_SIM_IMAGE` names an image built ahead of time from the same `Simulator/` directory, and `HOMEKIT_SIM_PYTHON`
+names a Python interpreter that has HAP-python installed, which runs the simulator as a process without Docker.
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
 
@@ -130,6 +142,7 @@ tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
+tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
 Directory.Packages.props              every package version, including the Reeve SDK
@@ -192,6 +205,19 @@ The Reolink plugin implements the device's HTTP API itself. The capability mappi
 package states that it is based on neolink (AGPL-3.0), so nothing in it is read, copied or translated, and the plugin
 does not speak the Baichuan protocol.
 
+The Samsung TV plugin ports the behaviour of Home Assistant's `samsungtv` integration (Apache-2.0) and implements
+the TV's protocol from its description. `samsungtvws` (LGPL-3.0, with an encrypted-pairing module derived from
+SmartCrypto, AGPL-3.0) is a reference only: no code may be copied or translated from it. The plugin is checked
+against a simulated TV that the unchanged library also drives.
+
+The HomeKit plugin's SRP client is rewritten from aiohomekit's `crypto/srp.py` (Apache-2.0) and checked against it.
+The rest of its protocol layer (pairing messages, session encryption, HTTP framing) copies no project's code; its
+behaviour is compared with aiohomekit and HAP-python. Ed25519 and X25519 come from BouncyCastle.Cryptography (MIT).
+Apple's HomeKit Accessory Protocol specification comes under a licence of its own and is not a source for this
+repository. The plugin's mapping of services onto devices is ported from Home Assistant's `homekit_controller`
+integration (Apache-2.0). HAP-python (Apache-2.0) is its test-time simulator and ships in no artifact. HomeKitDotNet
+(AGPL-3.0) must not be read for or copied into the plugin.
+
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome
 Noise transport are written from scratch; the Midea appliance semantics and cloud client are ported from msmart-ng
@@ -213,6 +239,11 @@ The Denon and Marantz plugin implements the receiver's HTTP and telnet protocol 
 telnet event tables are ported from denonavr (MIT) and its state and volume mapping from Home Assistant's `denonavr`
 integration (Apache-2.0); the recorded responses under `tests/Reeve.Plugins.DenonAvr.Tests/Recorded` are denonavr's
 test data.
+
+The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Protect integration API, which is not
+kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
+from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
+integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
 
 ## Proposing a change
 

@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.SamsungTv.Tests" />
+    <InternalsVisibleTo Include="Reeve.Plugins.SamsungTv.IntegrationTests.Docker" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant Core, samsungtv integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the behaviour of the samsungtv integration (key mapping, power handling, sources) ported into Reeve.Plugins.SamsungTv.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/samsungtv" />
+  </ItemGroup>
+</Project>

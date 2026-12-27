@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.HomeKitController.Tests" />
+    <InternalsVisibleTo Include="Reeve.Plugins.HomeKitController.IntegrationTests.Docker" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Zeroconf" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/ColorSpace.cs" Link="Shared/ColorSpace.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant homekit_controller integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright The Home Assistant Authors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the mapping of HomeKit services and values onto devices, ported to C# and changed, in Reeve.Plugins.HomeKitController.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/homekit_controller" />
+    <ReeveThirdPartyWork Include="aiohomekit"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2019 aiohomekit team"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the SRP client of the pairing exchange, rewritten in C# from its crypto/srp.py and changed, in Reeve.Plugins.HomeKitController.dll"
+                         Source="https://github.com/Jc2k/aiohomekit" />
+  </ItemGroup>
+</Project>
