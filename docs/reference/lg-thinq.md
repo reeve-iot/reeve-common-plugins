@@ -93,7 +93,7 @@ A command is translated completely before its first request, so a refused value 
 Requests of one command are 2 s apart. The state that Reeve shows comes only from LG: from its report, and from the reading
 10 s after the command. A further command moves the reading, and a refresh in between waits for it, so that no state is read
 before the appliance has settled. Until then the plugin remembers what LG accepted, only so that the next command starts from
-it. A report that covers every commanded value saves the reading. For a washer or dryer, and for the target temperature of an
+it. Once LG has reported every commanded value, the reading is dropped. For a washer or dryer, and for the target temperature of an
 air conditioner, the reading always follows, because LG reports those under other names than it takes them.
 
 | Canonical key | Request |

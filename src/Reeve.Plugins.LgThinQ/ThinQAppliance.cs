@@ -120,7 +120,7 @@ internal sealed class ThinQAppliance(ThinQListedDevice listed, JsonObject profil
     }
 
     private bool ReportsRequested(JsonNode report) =>
-        requested.Any(entry => entry.Value is { } wanted && ThinQJson.Covers((report as JsonObject)?[entry.Key], wanted));
+        report is JsonObject reported && requested.Any(entry => reported.ContainsKey(entry.Key));
 
     public string Signature(ThinQUnit unit, JsonNode state) => $"{unit.FriendlyName}\n{ReportsEnergy}\n{unit.Domain(state)}\n{profileText}";
 }

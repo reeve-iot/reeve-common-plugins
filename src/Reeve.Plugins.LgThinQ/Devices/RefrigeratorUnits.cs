@@ -78,14 +78,19 @@ internal sealed class RefrigeratorUnit : ThinQUnit
             ? Math.Round((fahrenheit - 32) * 5 / 9, 1)
             : reading?[Celsius].Number();
 
-    private ThinQRequest Request(DeviceCommandValue value) =>
-        compartments.Find(compartment => compartment.Key == value.Key) is { Property: { Writable: true, WriteRange: { } range } } target
-            && value.NumberValue is { } wanted
-            ? ThinQRequest.Setting(new JsonObject
-            {
-                [Temperatures] = new JsonObject { ["locationName"] = target.Location, [Celsius] = ThinQRange.Wire(Within(range, wanted, "°C")) },
-            })
-            : throw Unsupported(value);
+    private ThinQRequest Request(DeviceCommandValue value)
+    {
+        if (compartments.Find(compartment => compartment.Key == value.Key) is not { Property: { Writable: true, WriteRange: { } range } } target
+            || value.NumberValue is not { } wanted)
+        {
+            throw Unsupported(value);
+        }
+
+        var setting = new JsonObject { ["locationName"] = target.Location, [Celsius] = ThinQRange.Wire(Within(range, wanted, "°C")) };
+        return new ThinQRequest(
+            new JsonObject { [Temperatures] = setting },
+            new JsonObject { [Temperatures] = new JsonArray(setting.DeepClone()) });
+    }
 
     private sealed record Compartment(string Location, string Label, int Channel, string Key, ThinQProperty Property);
 }

@@ -56,6 +56,39 @@ public sealed class RefrigeratorTests
         rig.Cloud.Controls().Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task A_report_of_one_of_two_commanded_compartments_does_not_save_the_reading_and_one_of_both_does()
+    {
+        await using var rig = new Rig("refrigerator") { ConfirmationDelay = TimeSpan.FromMinutes(5) };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        var reads = rig.CallsTo("/state");
+        var both = () => rig.SendAsync(DeviceType.Appliance,
+            DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 2),
+            DeviceCommandValue.Number("appliance.channels[2].targetTemperature", -18));
+
+        await both();
+        await ReportAsync(rig, "FREEZER", -18);
+        await rig.PassAsync(TimeSpan.FromMinutes(6), () => rig.CallsTo("/state") == reads + 1, "the reading");
+
+        await rig.SendAsync(DeviceType.Appliance,
+            DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 4),
+            DeviceCommandValue.Number("appliance.channels[2].targetTemperature", -20));
+        await ReportAsync(rig, "FREEZER", -20);
+        await ReportAsync(rig, "FRIDGE", 4);
+        await rig.StepAsync(TimeSpan.FromMinutes(6));
+        rig.CallsTo("/state").Should().Be(reads + 1);
+    }
+
+    private static async Task ReportAsync(Rig rig, string location, int celsius)
+    {
+        await rig.Cloud.ReportAsync(rig.Appliance, new JsonObject
+        {
+            ["temperatureInUnits"] = new JsonArray(new JsonObject { ["locationName"] = location, ["targetTemperatureC"] = celsius, ["unit"] = "C" }),
+        });
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.Channels!.Any(channel => channel.TargetTemperature == celsius), location);
+    }
+
     [Theory]
     [InlineData("appliance.channels[1].targetTemperature", 7, "*from 0 to 6 °C*")]
     [InlineData("appliance.channels[2].targetTemperature", -15, "*from -24 to -16 °C*")]

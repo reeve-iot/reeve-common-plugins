@@ -51,6 +51,7 @@ internal static class ThinQJson
         (reported, wanted) switch
         {
             (JsonObject known, JsonObject settings) => settings.All(entry => Covers(known[entry.Key], entry.Value)),
+            (JsonArray entries, JsonArray several) => several.All(settings => Covers(entries, settings)),
             (JsonArray entries, JsonObject settings) => entries.Any(entry => Covers(entry, settings)),
             _ when wanted.Number() is { } number => reported.Number() == number,
             _ => JsonNode.DeepEquals(reported, wanted),
