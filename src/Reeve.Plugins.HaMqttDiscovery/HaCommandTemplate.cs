@@ -3,13 +3,11 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-public sealed partial class HaCommandTemplate
+public sealed class HaCommandTemplate
 {
     private readonly IReadOnlyList<Part> _parts;
 
     private HaCommandTemplate(IReadOnlyList<Part> parts) => _parts = parts;
-
-    private const int MatchTimeoutMilliseconds = 250;
 
     /// <summary>The variable that holds the code of a lock. Reeve has no code to send, so it renders as nothing.</summary>
     public const string CodeVariable = "code";
@@ -22,30 +20,16 @@ public sealed partial class HaCommandTemplate
         parsed = null;
         if (template.Length > HaValueTemplate.MaxTemplateLength)
             return false;
-        try
-        {
-            return TryParseCore(template, variables, out parsed);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            parsed = null;
-            return false;
-        }
-    }
-
-    private static bool TryParseCore(string template, IReadOnlyCollection<string> variables, out HaCommandTemplate? parsed)
-    {
-        parsed = null;
         if (template.Contains("{%", StringComparison.Ordinal) || template.Contains("{#", StringComparison.Ordinal))
             return false;
 
         var parts = new List<Part>();
         var position = 0;
-        foreach (Match expression in ExpressionPattern().Matches(template))
+        foreach (Match expression in ExpressionPattern.Matches(template))
         {
             if (!TryLiteral(template[position..expression.Index], parts))
                 return false;
-            var placeholder = PlaceholderPattern().Match(expression.Value);
+            var placeholder = PlaceholderPattern.Match(expression.Value);
             var variable = placeholder.Groups["variable"].Value;
             if (!placeholder.Success || !variables.Contains(variable))
                 return false;
@@ -53,7 +37,7 @@ public sealed partial class HaCommandTemplate
             if (variable == CodeVariable)
                 continue;
             HaValueTemplate? filters = null;
-            var numericFilters = DefaultFilterPattern().Replace(placeholder.Groups["filters"].Value, string.Empty).Trim();
+            var numericFilters = DefaultFilterPattern.Replace(placeholder.Groups["filters"].Value, string.Empty).Trim();
             if (numericFilters.Length > 0 && !HaValueTemplate.TryParse($"{{{{ value {numericFilters} }}}}", out filters))
                 return false;
             parts.Add(new Part(null, filters));
@@ -98,12 +82,9 @@ public sealed partial class HaCommandTemplate
 
     private sealed record Part(string? Literal, HaValueTemplate? Filters);
 
-    [GeneratedRegex(@"\{\{.*?\}\}", RegexOptions.Singleline, MatchTimeoutMilliseconds)]
-    private static partial Regex ExpressionPattern();
+    private static readonly Regex ExpressionPattern = new(@"\{\{.*?\}\}", RegexOptions.Singleline | RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?[0-9]+(?:\.[0-9]+)?|None|none)?\s*\)\s*", RegexOptions.None, MatchTimeoutMilliseconds)]
-    private static partial Regex DefaultFilterPattern();
+    private static readonly Regex DefaultFilterPattern = new(@"\|\s*default\s*\(\s*(?:'[^']*'|""[^""]*""|-?[0-9]+(?:\.[0-9]+)?|None|none)?\s*\)\s*", RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$", RegexOptions.None, MatchTimeoutMilliseconds)]
-    private static partial Regex PlaceholderPattern();
+    private static readonly Regex PlaceholderPattern = new(@"^\{\{\s*(?<variable>[a-z_]+)\s*(?<filters>\|[^{}]*)?\}\}$", RegexOptions.NonBacktracking);
 }

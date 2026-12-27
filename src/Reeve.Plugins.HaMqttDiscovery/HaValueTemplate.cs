@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-internal sealed partial class HaValueTemplate
+internal sealed class HaValueTemplate
 {
     private readonly bool _readsJson;
     private readonly IReadOnlyList<PathSegment> _path;
@@ -20,28 +20,12 @@ internal sealed partial class HaValueTemplate
     /// <summary>The longest template, in characters, that is parsed; longer ones are refused unread.</summary>
     public const int MaxTemplateLength = 4096;
 
-    private const int MatchTimeoutMilliseconds = 250;
-
     public static bool TryParse(string template, out HaValueTemplate? parsed)
     {
         parsed = null;
         if (template.Length > MaxTemplateLength)
             return false;
-        try
-        {
-            return TryParseCore(template, out parsed);
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            parsed = null;
-            return false;
-        }
-    }
-
-    private static bool TryParseCore(string template, out HaValueTemplate? parsed)
-    {
-        parsed = null;
-        var match = TemplatePattern().Match(template.Trim());
+        var match = TemplatePattern.Match(template.Trim());
         if (!match.Success)
             return false;
 
@@ -59,7 +43,7 @@ internal sealed partial class HaValueTemplate
 
     private static bool TryParsePath(string pathText, List<PathSegment> path)
     {
-        foreach (Match segment in SegmentPattern().Matches(pathText))
+        foreach (Match segment in SegmentPattern.Matches(pathText))
         {
             if (segment.Groups["name"].Success)
                 path.Add(new PathSegment(segment.Groups["name"].Value, null));
@@ -78,7 +62,7 @@ internal sealed partial class HaValueTemplate
 
     private static bool TryParseFilters(string filtersText, List<Filter> filters)
     {
-        foreach (Match filter in FilterPattern().Matches(filtersText))
+        foreach (Match filter in FilterPattern.Matches(filtersText))
         {
             var name = filter.Groups["filter"].Value;
             var argument = filter.Groups["arg"].Success ? filter.Groups["arg"].Value.Trim() : null;
@@ -225,14 +209,11 @@ internal sealed partial class HaValueTemplate
 
     private sealed record Filter(FilterKind Kind, double? Argument);
 
-    [GeneratedRegex("""^\{\{\s*(?<root>value_json|value)(?<path>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|"[^"]*"|[0-9]+)\s*\])*)\s*(?<filters>(?:\|\s*[a-z_]+(?:\s*\([^()]*\))?\s*)*)\}\}$""", RegexOptions.None, MatchTimeoutMilliseconds)]
-    private static partial Regex TemplatePattern();
+    private static readonly Regex TemplatePattern = new("""^\{\{\s*(?<root>value_json|value)(?<path>(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[^']*'|"[^"]*"|[0-9]+)\s*\])*)\s*(?<filters>(?:\|\s*[a-z_]+(?:\s*\([^()]*\))?\s*)*)\}\}$""", RegexOptions.NonBacktracking);
 
-    [GeneratedRegex("""\.(?<name>[A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'(?<quoted>[^']*)'|"(?<dquoted>[^"]*)"|(?<index>[0-9]+))\s*\]""", RegexOptions.None, MatchTimeoutMilliseconds)]
-    private static partial Regex SegmentPattern();
+    private static readonly Regex SegmentPattern = new("""\.(?<name>[A-Za-z_][A-Za-z0-9_]*)|\[\s*(?:'(?<quoted>[^']*)'|"(?<dquoted>[^"]*)"|(?<index>[0-9]+))\s*\]""", RegexOptions.NonBacktracking);
 
-    [GeneratedRegex("""\|\s*(?<filter>[a-z_]+)\s*(?:\((?<arg>[^()]*)\))?""", RegexOptions.None, MatchTimeoutMilliseconds)]
-    private static partial Regex FilterPattern();
+    private static readonly Regex FilterPattern = new("""\|\s*(?<filter>[a-z_]+)\s*(?:\((?<arg>[^()]*)\))?""", RegexOptions.NonBacktracking);
 }
 
 internal static class HaStateValues
