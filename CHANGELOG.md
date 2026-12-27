@@ -26,6 +26,9 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 - Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
   home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
   playback keys; the raw command `sendKey` presses any key of the remote control.
+- Sonos (`sonos`): a new plugin that finds Sonos speakers over SSDP or from one static address and exposes each room as a
+  media player with playback, volume, mute, seek, the line-in and TV inputs and the Sonos favourites as sources. Group,
+  shuffle, repeat, album and battery are read-only vendor properties.
 
 ### Changed
 
