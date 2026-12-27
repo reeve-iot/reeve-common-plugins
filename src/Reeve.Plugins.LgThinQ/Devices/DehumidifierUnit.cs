@@ -5,7 +5,10 @@ using Reeve.PluginAbstractions;
 namespace Reeve.Plugins.LgThinQ.Devices;
 
 internal sealed class DehumidifierUnit(ThinQUnitName name, JsonNode? profile)
-    : ThinQUnit(name, ThinQExtra.Offered(profile, new ThinQExtra("airFlow", "windStrengthLevel", "Wind strength")))
+    : ThinQUnit(name, ThinQExtra.Offered(
+        profile,
+        new ThinQExtra("airFlow", "windStrengthLevel", "Wind strength"),
+        new ThinQExtra("airFlow", "windStrength", "Wind strength")))
 {
     private const string Humidity = "humidity";
 

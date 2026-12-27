@@ -1,8 +1,9 @@
 using System.Collections.Frozen;
+using System.Text.RegularExpressions;
 
 namespace Reeve.Plugins.LgThinQ.Api;
 
-internal static class ThinQRegions
+internal static partial class ThinQRegions
 {
     public const string AsiaPacificHost = "api-kic.lgthinq.com";
     public const string AmericasHost = "api-aic.lgthinq.com";
@@ -29,6 +30,11 @@ internal static class ThinQRegions
         "UG UZ XK YE ZA ZM";
 
     public static string? HostFor(string country) => HostByCountry.GetValueOrDefault(country);
+
+    public static bool IsPushServer(Uri server) => PushServer().IsMatch(server.Host);
+
+    [GeneratedRegex(@"^([a-z0-9-]+(\.ats)?\.iot\.[a-z0-9-]+\.amazonaws\.com(\.cn)?|([a-z0-9-]+\.)+lgthinq\.com)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PushServer();
 
     private static FrozenDictionary<string, string> Build(params (string Host, string Countries)[] regions) =>
         regions

@@ -82,13 +82,13 @@ internal static class ThinQMaps
 
     private static readonly Dictionary<string, string> OperationalStates = Group(
         (ApplianceOperationalStateTokens.Stopped,
-            ["POWER_OFF", "INITIAL", "RESERVED", "END", "SLEEP", "FROZEN_PREVENT_INITIAL"]),
+            ["POWER_OFF", "INITIAL", "RESERVED", "END", "SLEEP", "FROZEN_PREVENT_INITIAL", "FIRMWARE"]),
         (ApplianceOperationalStateTokens.Paused, ["PAUSE", "FROZEN_PREVENT_PAUSE", "RINSE_HOLD"]),
         (ApplianceOperationalStateTokens.Error, ["ERROR"]),
         (ApplianceOperationalStateTokens.Running,
         [
             "RUNNING", "FROZEN_PREVENT_RUNNING", "DETECTING", "DETERGENT_AMOUNT", "DISPENSING", "ADD_DRAIN", "PREWASH",
-            "SOAKING", "STEAM_SOFTENING", "RINSING", "SPINNING", "REFRESHING", "DRYING", "COOLING",
+            "SOAKING", "STEAM_SOFTENING", "RINSING", "SPINNING", "REFRESHING", "DRYING", "COOLING", "WRINKLE_CARE",
         ]));
 
     public static string? ClimateMode(string? wire) => Token(ClimateModes, wire);
