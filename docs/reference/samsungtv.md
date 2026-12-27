@@ -5,14 +5,21 @@ Configuration, capabilities and troubleshooting are in the [plugin README](../..
 ## Connection model
 
 One instance is one TV. The replica that holds the instance's connection-ownership lease, whose resource id is the
-`deviceId` of the TV, is the only one that talks to it. Every replica asks for the lease in each refresh, every
-10 s; a replica that is refused does nothing else and reports Healthy. The holder probes the lease in each refresh;
-a lost lease, or a probe that throws, closes the WebSocket and releases the lease without marking the TV offline.
+`deviceId` of the TV, is the only one that talks to it. A replica without the lease asks for it every 10 to
+15 s, a random interval, does nothing else and reports Healthy. The holder probes the lease in each refresh, every
+10 s; a lost lease, or a probe that throws, closes the WebSocket and releases the lease without marking the TV
+offline, and the replica forgets what it had learned. A replica that gets the lease reads the token from the settings
+store first, because the last holder may have saved a new one.
 On a single-replica host the plugin always talks to the TV.
 
-A replica without the lease forwards typed commands and `sendKey` to the holder and does not retry them.
+A replica without the lease forwards typed commands, `sendKey` and a resync to the holder and does not retry them. A
+command that waited while the lease was lost is forwarded too. The command path takes and releases no lease.
 
-A refresh, a command and `sendKey` run one after another, never at once.
+A refresh, a command and `sendKey` run one after another, never at once. A stop cancels the one that is running, waits
+for it to end, then closes the WebSocket and releases the lease; commands are refused from then on.
+
+A pairing runs on the replica that got the address. A poll that reaches another replica is answered with "not yet", so
+that the next one can reach the right replica.
 
 ## Protocol
 
@@ -27,8 +34,8 @@ in `modelName` marks a TV that pairs with a PIN.
 `wss` on port 8002 or `ws` on port 8001. The first event decides: `ms.channel.connect` opens the channel and may
 carry a new token in `data.token`, `ms.channel.unauthorized` is a refusal, and `ms.channel.timeOut` means nobody
 accepted on the screen. Pairing tries port 8002 and then 8001 without a token and stores the port that opened. On
-port 8002 pairing accepts any certificate and stores its SHA-256 fingerprint; every later connection accepts that
-certificate only.
+port 8002 the plugin accepts any certificate. The WebSocket is pinged every 20 s and dropped when the TV does not
+answer for 20 s, so a TV that lost its power does not count as on.
 
 | Sent | Message |
 |---|---|
@@ -50,11 +57,12 @@ volume changed with the remote control shows within 10 s.
 
 Each refresh publishes the whole state: `isOn`, `state` (`on` or `off`) and, while the TV is on and the volume
 service answered, `volume` and `isMuted`. A TV that is off publishes neither. The descriptor is published again when
-the list of sources or the presence of the volume service changes.
+the list of sources or the presence of the volume service changes. A replica that has not seen the TV on yet publishes
+no descriptor, because it would replace the complete one with one that lacks the volume and the apps.
 
 A typed command resolves every value before it sends the first: an unknown source, or a volume without the volume
-service, refuses the whole command. The values are then sent in the order power, playback key, volume, mute,
-source, and a refresh follows.
+service, refuses the whole command, and so does a power change together with anything else. The values are then sent
+in the order power, playback key, volume, mute, source, and a refresh follows.
 
 ## Failure handling
 
@@ -62,7 +70,11 @@ source, and a refresh follows.
 |---|---|
 | The device information does not answer | The TV is off. It stays online |
 | The WebSocket does not open while the TV is on | The state is still published; a key fails with "does not answer" |
-| `ms.channel.unauthorized` at runtime, or another certificate than the stored one | The TV goes offline, the problem `PAIRING_REFUSED` is raised with the reason and the health is Degraded. No further attempt until the instance restarts |
+| Nobody accepts on the screen, `ms.channel.timeOut` or no answer, while `PowerState` is `on` | The state is still published, the problem `NOT_LET_IN` is raised and the health is Degraded. The TV is asked again after 5 min, on a command, or once it was off |
+| The same on a TV without `PowerState` | The TV counts as off, as a TV that sleeps answers this way too, and the health says both |
+| The device information tells another `id` and hardware address than the paired TV | The TV counts as off, the health is Degraded, nothing is sent |
+| A key while the WebSocket is closed | `PowerState` is read first. In standby the key fails and no WebSocket is opened, because opening one switches some TVs on |
+| `ms.channel.unauthorized` at runtime | The TV goes offline, the problem `PAIRING_REFUSED` is raised and the health is Degraded. No further attempt until the instance restarts |
 | The TV gives a new token | It is used at once and saved with the `settings` permission; without it a warning is logged |
 | The volume service fails | Volume and mute are absent from that refresh |
 | The WebSocket breaks while a key is sent | The command fails and says that the key may not have arrived; nothing is sent twice |
@@ -74,9 +86,10 @@ code with the plugin. It serves the device information, the remote control on po
 tokens, the UPnP volume service with events, and a Wake-on-LAN listener. A fourth port, 8099, is not part of a TV:
 `GET /state` tells a test what the TV received, `POST /settings` presses what a person would press (accept or
 decline, power, volume) and chooses the kind of TV (with or without tokens, `PowerState`, Frame, app list, UPnP),
-and `POST /reset` starts over.
+and `POST /reset` starts over. `GET /state?wait=keys&count=2` answers once the TV has received that many. The simulated
+Frame TV switches off after 30 presses of power before the release; the real number is not known.
 
 The scenarios in `tests/Reeve.Plugins.SamsungTv.Tests/Scenarios` run every flow and command of the plugin against a
 simulated TV. They run twice: in the Docker suite against the Python simulator, and in the unit tests against
-`InProcessTv`, a second TV written in C# on loopback ports, which needs no Docker. A scenario waits for what it
-asserts on the TV instead of sleeping, because a key the plugin has sent may not have arrived yet.
+`InProcessTv`, a second TV written in C# on loopback ports, which needs no Docker. A scenario waits for the TV
+to tell that it received a key instead of sleeping, because a key the plugin has sent may not have arrived yet.
