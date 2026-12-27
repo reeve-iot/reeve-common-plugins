@@ -16,6 +16,7 @@ public enum Misbehaviour
     Endless,
     Bottomless,
     NoAnswer,
+    HangUp,
     ServerError,
     BareRefusal,
 }

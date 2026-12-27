@@ -248,6 +248,9 @@ public sealed class OnvifSimulator : IAsyncDisposable
                     .CreateLinkedTokenSource(http.RequestAborted, _stopping.Token).Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 http.Abort();
                 return true;
+            case Misbehaviour.HangUp:
+                http.Abort();
+                return true;
             case Misbehaviour.BareRefusal:
                 http.Response.StatusCode = 400;
                 await http.Response.WriteAsync("unsupported operation");
