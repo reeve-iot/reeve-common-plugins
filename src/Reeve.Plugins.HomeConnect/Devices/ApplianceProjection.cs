@@ -18,7 +18,7 @@ internal static class ApplianceProjection
     public const string ModeKey = "appliance.mode";
     public const string PowerKey = "appliance.isOn";
 
-    private const string Present = "BSH.Common.EnumType.EventPresentState.Present";
+    public const string Present = "BSH.Common.EnumType.EventPresentState.Present";
 
     private static readonly string[] OperationalStates =
     [
@@ -240,8 +240,12 @@ internal static class ApplianceProjection
 
     private static string? Error(ApplianceSnapshot snapshot)
     {
-        var faults = Faults.Where(fault => snapshot.Events.GetValueOrDefault(fault.Event)?.Text == Present)
-            .Select(fault => fault.Text).ToList();
+        var faults = Faults.Select(fault => (fault.Text, Event: snapshot.Events.GetValueOrDefault(fault.Event)))
+            .Where(fault => fault.Event?.Text == Present)
+            .Select(fault => fault.Event!.InDoubtSince is { } reported
+                ? string.Create(CultureInfo.InvariantCulture, $"{fault.Text} (reported {reported:yyyy-MM-dd HH:mm} UTC, may have ended)")
+                : fault.Text)
+            .ToList();
         if (faults.Count == 0 && snapshot.OperationState == "Error")
         {
             faults.Add("The appliance reports an error");

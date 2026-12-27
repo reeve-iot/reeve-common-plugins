@@ -52,11 +52,11 @@ never replaces a newer event. For each connected appliance the holder reads:
 | `/programs` | for the types that have programmes |
 | `/programs/available/{key}` | for each programme of an air conditioner, once |
 
-A part Home Connect refuses is left out. When the appliance had answered for that part before, its values are empty for
-now and the appliance is read again, like after a failed read. An appliance that turns out to be offline is marked unavailable. A read that
-fails in another way is tried again after 20 s, then with pauses that double up to an hour, while the stream and the
-other appliances go on. An appliance is read again when it connects or is paired, or reports something while Reeve shows
-it as offline, at most eight times an hour.
+A part Home Connect refuses is left out. When the appliance had answered for that part before, the part alone is asked
+for again after 20, 40 and 80 s, and the health message counts the appliance as long as the part is refused. An
+appliance that turns out to be offline is marked unavailable. A read that fails in another way is tried again after 20
+s, then with pauses that double up to an hour, while the stream and the other appliances go on. An appliance is read
+again when it connects or is paired, or reports something while Reeve shows it as offline, at most eight times an hour.
 
 What is shown until the read is done:
 
@@ -69,23 +69,25 @@ What is shown until the read is done:
 A light without a known power state is unavailable. The health message says how many appliances are being read, and is
 degraded once one has waited five minutes or the limit holds up reads for more than two.
 
-Events (keys with `.Event.`) are not part of this. The API cannot be asked for them, so a read leaves them alone: they
-change only by an event, also `Off` and `Confirmed`, and are kept while the appliance is offline or the stream is down.
+Events (keys with `.Event.`) come only from the stream. The last value of each is kept while the appliance is read again,
+is offline or the stream is down, and changes only by an event, also `Off` and `Confirmed`. After a gap, that is a new
+stream, a new holder or an appliance that was offline, an alarm that is present is marked in `appliance.error` with the
+time of its report until the appliance reports it again.
 
-The last value of each event is saved under the setting `home-connect-events` of the instance, per appliance, when an
-event changes it. A holder of the lease loads them before it opens the stream, so a restarted instance or a new holder
-never publishes an appliance without its alarm. What remains is an event sent while no replica listens: it is lost.
+The plugin saves the last events and the published devices of each appliance under the setting `home-connect-appliances`
+of the instance when they change. A holder of the lease loads them before it opens the stream, so a restarted instance or
+a new holder publishes an appliance with its alarms from the start.
 
 | Case | What happens |
 |---|---|
-| The lease changes | The new holder marks the record as its own when it loads it. A replica writes only while it holds the lease and the record is still its own |
-| An appliance leaves the account | Its saved events are dropped with it. Those of an appliance the instance has not seen since its start, for example after a sign-in with another account, are dropped once the list has lacked it for six hours; they are never shown, because they belong to its `haId` |
+| The lease changes | The new holder marks the record as its own. A replica writes only while it holds the lease, and saves pending changes before it releases it. During its first minute a holder checks that the record is still its own, and writes it again when a late write of the holder before replaced it |
+| An appliance leaves the account | Its record is dropped with it |
 | A save fails | The health is degraded, and it is tried again every 15 s |
 | The setting cannot be read or written at the start | A connection failure like any other: nothing is published, and the plugin tries again |
-| The saved data is damaged | It is dropped with a warning in the log. The appliances work, and the health is degraded until the next restart, because an empty `appliance.error` then proves nothing |
+| The saved data is damaged | It is dropped with a warning in the log, and the health is degraded until the next restart |
 
 A replica that loses the lease forgets all appliances with their values, because the next holder sees the changes. When
-it takes the lease again it loads the saved events and publishes an appliance only after reading it.
+it takes the lease again it loads the record and publishes an appliance only after reading it.
 
 While the programmes of an appliance are unknown, the plugin refuses `appliance.mode`, `selectProgram`, `setOption`, the
 temperature and fan mode of an air conditioner, and a `start` without a programme.
@@ -93,11 +95,10 @@ temperature and fan mode of an air conditioner, and a `start` without a programm
 For the replay the last report of each key is kept, so the memory it takes does not grow with the waiting time.
 
 A `DEPAIRED` message removes an appliance at once. One that is only missing from the list of the account is marked
-unavailable, and the list is asked for again after 10 s, then with pauses that double up to an hour. It is removed when a
-list still lacks it six hours after the first that did. An empty list, or one with an entry the plugin cannot read, never
-counts for a removal. An answer without a list is a failed read. An appliance that reports something meanwhile is there
-again. The plugin knows only the appliances it has seen since the instance started or took the lease, so one that left
-before that stays in Reeve.
+unavailable, and the list is asked for again after 10 s, then with pauses that double up to an hour. It is removed when
+a list still lacks it six hours after the first that did. This holds for every appliance of the record, also when it
+left while the instance was stopped. An empty list, or one with an entry the plugin cannot read, does not count for a
+removal, and an answer without a list is a failed read. An appliance that reports something meanwhile is there again.
 
 Home Connect sends a keep-alive every 55 s. The stream is given up after 120 s of silence. A lost stream is opened again
 after 10 to 15 s and the appliances stay available. When that fails too, they are marked unavailable and the pauses
@@ -125,11 +126,10 @@ do not wait for these. After an HTTP 429 the plugin sends nothing for the time i
 doubling up to an hour while the refusals go on. Reads and a new stream then wait, and commands fail with the remaining
 time.
 
-The count is saved under the setting `home-connect-requests` of the instance: per minute for the last day, with the end of
-a pause Home Connect asked for. It is saved after every tenth read, every 15 s when it changed, and when the instance
-stops. A replica that lost the lease does not write it any more. The replica that takes the lease loads it, so neither a restart nor a takeover starts at zero.
-A process that is killed loses the requests of the last seconds. Two instances with one client ID do not see each other's
-count.
+The count is saved under the setting `home-connect-requests` of the instance: per minute for the last day, with the end
+of a pause Home Connect asked for. It is saved after every tenth read, every 15 s when it changed, and when the instance
+stops. Only the holder of the lease writes it, and the replica that takes the lease loads it, so a restart and a
+takeover continue the count.
 
 ## State
 
