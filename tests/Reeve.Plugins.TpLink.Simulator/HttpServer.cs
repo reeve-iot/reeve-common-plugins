@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Reeve.Plugins.TpLink.Simulator;
 
-internal sealed record HttpAsk(string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, byte[] Body);
+internal sealed record HttpAsk(string Path, IReadOnlyDictionary<string, string> Query, string? Cookie, byte[] Body, object Connection);
 
 internal sealed record HttpAnswer(int Status, byte[] Body, string? SetCookie = null, string ContentType = "application/octet-stream");
 
@@ -93,7 +93,7 @@ internal sealed class HttpServer : IDisposable
         var target = lines[0].Split(' ')[1].Split('?', 2);
         var query = (target.Length == 2 ? target[1] : "").Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(pair => pair.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair.Length == 2 ? pair[1] : "");
-        return new HttpAsk(target[0], query, headers.GetValueOrDefault("cookie"), body);
+        return new HttpAsk(target[0], query, headers.GetValueOrDefault("cookie"), body, stream);
     }
 
     public void Dispose()

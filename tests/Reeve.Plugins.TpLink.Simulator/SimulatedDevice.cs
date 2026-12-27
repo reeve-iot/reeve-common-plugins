@@ -135,7 +135,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     private byte[] AnswerKasaProbe(byte[] probe) => Scramble(Encoding.UTF8.GetBytes(kasa.Handle(Encoding.UTF8.GetString(Unscramble(probe)))));
 
-    private byte[]? AnswerDiscovery(byte[] probe)
+    public byte[]? AnswerDiscovery(byte[] probe)
     {
         if (probe.Length < 16 || !Checksum(probe).AsSpan().SequenceEqual(probe.AsSpan(12, 4)))
         {

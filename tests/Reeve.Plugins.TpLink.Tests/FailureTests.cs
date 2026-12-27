@@ -17,7 +17,7 @@ public sealed class FailureTests
     [InlineData("p100-passthrough2", 1)]
     public async Task A_wrong_password_is_named_and_not_tried_again(string kind, int refusedSignIns)
     {
-        var clock = new ParkingTime(TimeSpan.FromMinutes(10));
+        var clock = new ParkingTime(Rig.Quick.UnusableRetry);
         await using var rig = new Rig([Rig.Simulate(kind)], config =>
         {
             AllowOldLogin(config);
@@ -25,7 +25,7 @@ public sealed class FailureTests
         }, clock: clock);
         await rig.StartAsync();
 
-        await clock.Parked;
+        await clock.WhenParkedAsync();
 
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
         rig.Plugin.GetHealth().Message.Should().Contain("rejected the TP-Link account");
@@ -55,11 +55,11 @@ public sealed class FailureTests
     [Fact]
     public async Task The_old_tapo_login_is_not_used_unless_allowed()
     {
-        var clock = new ParkingTime(TimeSpan.FromMinutes(10));
+        var clock = new ParkingTime(Rig.Quick.UnusableRetry);
         await using var rig = new Rig([Rig.Simulate("p110-passthrough")], clock: clock);
         await rig.StartAsync();
 
-        await clock.Parked;
+        await clock.WhenParkedAsync();
 
         rig.Plugin.GetHealth().Message.Should().Contain("Allow the old Tapo login");
         (rig.Device.Log.SignIns + rig.Device.Log.RefusedSignIns).Should().Be(0);
@@ -70,14 +70,14 @@ public sealed class FailureTests
     [InlineData(true)]
     public async Task A_device_with_third_party_compatibility_off_says_what_to_do(bool announcesTheNewProtocol)
     {
-        var clock = new ParkingTime(TimeSpan.FromMinutes(10));
+        var clock = new ParkingTime(Rig.Quick.UnusableRetry);
         var device = Rig.Simulate("p100");
         device.Faults.NeedsThirdPartyCompatibility = true;
         device.AnnouncedEncryption = announcesTheNewProtocol ? "TPAP" : null;
         await using var rig = new Rig([device], clock: clock);
         await rig.StartAsync();
 
-        await clock.Parked;
+        await clock.WhenParkedAsync();
 
         rig.Plugin.GetHealth().Message.Should().Contain("Third-Party Compatibility");
     }
@@ -135,6 +135,26 @@ public sealed class FailureTests
     }
 
     [Fact]
+    public async Task An_answer_from_elsewhere_does_not_move_a_device_that_is_being_served()
+    {
+        SimulatedDevice[] devices = [Rig.Simulate("p100"), Rig.Simulate("hs100")];
+        devices[1].PowerOff();
+        await using var rig = new Rig(devices, broadcast: true);
+        await rig.StartAsync();
+        await rig.HasStateAsync();
+        devices[1].PowerOn();
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await Wait.Until(() => devices[1].Log.Entries.Count >= 3, "a search reached the other device", rig.Describe);
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await Wait.Until(() => devices[1].Log.Entries.Count >= 6, "a second search reached it", rig.Describe);
+        await rig.SendAsync(Rig.Socket(1, true));
+
+        devices[0].Face.On.Should().BeTrue();
+        devices[1].Face.On.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Another_device_that_takes_over_the_address_gets_neither_the_state_nor_the_command()
     {
         var first = Rig.Simulate("p100", 1);
@@ -146,11 +166,12 @@ public sealed class FailureTests
         await using var second = Showcase.Create("p100", address, new Ports(9999, 20002, first.HttpPort), 2);
 
         await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true)))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*Another device*not sent*");
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
 
-        second.Face.On.Should().BeFalse();
         await Wait.Until(() => rig.LastAvailability() == false, "the first device is offline", rig.Describe);
         await Wait.Until(() => rig.StatesOf(second).Count > 0, "the second device is served as itself", rig.Describe);
+        rig.Log.Lines.Should().Contain(line => line.Contains("Another device answers"));
+        second.Face.On.Should().BeFalse();
     }
 
     [Theory]
@@ -187,13 +208,13 @@ public sealed class FailureTests
     [InlineData("p110-passthrough")]
     public async Task A_device_that_ends_every_session_is_signed_in_to_once_per_attempt(string kind)
     {
-        var clock = new ParkingTime(TimeSpan.FromMinutes(1));
+        var clock = new ParkingTime(TimeSpan.FromMinutes(2));
         var device = Rig.Simulate(kind);
         device.Faults.RejectsEverySession = true;
-        await using var rig = new Rig([device], AllowOldLogin, clock: clock, time: time => time with { FirstRetry = TimeSpan.FromMinutes(2), Poll = TimeSpan.FromMinutes(2) });
+        await using var rig = new Rig([device], AllowOldLogin, clock: clock, time: time => time with { FirstRetry = TimeSpan.FromMinutes(2), LongestRetry = TimeSpan.FromMinutes(2), Poll = TimeSpan.FromMinutes(2) });
         await rig.StartAsync();
 
-        await clock.Parked;
+        await clock.WhenParkedAsync();
 
         device.Log.SignIns.Should().Be(1);
     }

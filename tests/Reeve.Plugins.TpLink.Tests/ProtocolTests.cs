@@ -51,17 +51,19 @@ public sealed class ProtocolTests
         Convert.ToHexStringLower(DiscoveryPacket.KasaProbe).Should().Be("d0f281f88bff9af7d5ef94b6d1b4c09fec95e68fe187e8caf08bf68bf6");
 
     [Fact]
-    public void An_answer_to_another_search_or_with_a_wrong_checksum_is_ignored()
+    public async Task An_answer_to_another_search_or_with_a_wrong_checksum_is_ignored()
     {
+        await using var device = Rig.Simulate("p110");
         var ours = new DiscoveryPacket("key");
-        var other = new DiscoveryPacket("key");
         var sender = new IPEndPoint(IPAddress.Loopback, 20002);
-        var damaged = ours.Probe.ToArray();
+        var answer = device.AnswerDiscovery(ours.Probe)!;
+        var damaged = answer.ToArray();
         damaged[^1] ^= 1;
 
-        ours.ReadReply(other.Probe, sender).Should().BeNull();
+        ours.ReadReply(answer, sender)!.SourceId.Should().Be(Rig.SourceOf(device));
         ours.ReadReply(damaged, sender).Should().BeNull();
         ours.ReadReply([], sender).Should().BeNull();
+        new DiscoveryPacket("key").ReadReply(answer, sender).Should().BeNull();
     }
 
     [Theory]

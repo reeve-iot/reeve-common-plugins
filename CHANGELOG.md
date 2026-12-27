@@ -7,6 +7,14 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Added
+
+- TP-Link Kasa and Tapo (`tplink`): a new plugin that finds TP-Link Kasa and Tapo plugs, power strips, wall switches,
+  dimmers, bulbs and light strips on the local network and controls them directly, with energy metering, without the
+  TP-Link cloud. Tapo and newer Kasa devices need the TP-Link account and Third-Party Compatibility turned on in the app.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.

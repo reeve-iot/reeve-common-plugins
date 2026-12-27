@@ -33,7 +33,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
     private DeviceMemory? memory;
     private DeviceScanner? scanner;
     private Task? scanLoop;
-    private DateTimeOffset? lastScanAt;
+    private long lastScanTicks;
     private bool warnedOfLimit;
     private volatile bool started;
 
@@ -157,7 +157,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             return new PluginHealthReport(PluginHealthStatus.Unknown, "Not started.", now);
         }
 
-        if (lastScanAt is null)
+        if (Volatile.Read(ref lastScanTicks) == 0)
         {
             return new PluginHealthReport(PluginHealthStatus.Unknown, "Looking for devices.", now);
         }
@@ -188,7 +188,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             ["knownDeviceCount"] = workers.Count,
             ["servedDeviceCount"] = workers.Values.Count(worker => worker.Leads),
             ["onlineDeviceCount"] = workers.Values.Count(worker => worker.Online),
-            ["lastScanAt"] = lastScanAt?.ToString("O"),
+            ["lastScanAt"] = Volatile.Read(ref lastScanTicks) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero).ToString("O") : null,
             ["protocols"] = string.Join(", ", workers.Values.GroupBy(worker => worker.Speech).OrderBy(group => group.Key).Select(group => $"{group.Key}: {group.Count()}")),
             ["models"] = string.Join(", ", workers.Values.Select(worker => worker.Model).Order(StringComparer.Ordinal)),
         };
@@ -260,7 +260,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             logger.LogWarning(ex, "[tplink] looking for devices failed; the next search tries again.");
         }
 
-        lastScanAt = Clock.GetUtcNow();
+        Volatile.Write(ref lastScanTicks, Clock.GetUtcNow().UtcTicks);
     }
 
     private bool IsServedAt(IPAddress address) => workers.Values.Any(worker => worker.Online && worker.Address.Equals(address));

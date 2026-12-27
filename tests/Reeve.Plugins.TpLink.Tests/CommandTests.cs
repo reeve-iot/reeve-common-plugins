@@ -144,13 +144,15 @@ public sealed class CommandTests
     }
 
     [Theory]
-    [InlineData("ep25-klap2")]
-    [InlineData("p100")]
-    [InlineData("p110-passthrough")]
-    public async Task A_session_that_ended_is_renewed_once_and_the_command_carried_out(string kind)
+    [InlineData("ep25-klap2", 1)]
+    [InlineData("ep25-klap2", 3)]
+    [InlineData("p100", 1)]
+    [InlineData("p100", 2)]
+    [InlineData("p110-passthrough", 3)]
+    public async Task A_session_that_ends_before_or_at_the_command_is_renewed_once_and_the_command_carried_out(string kind, int atRequest)
     {
         await using var rig = await Rig.ServingAsync(kind, AllowOldLogin, time => time with { Poll = TimeSpan.FromHours(1) });
-        rig.Device.Faults.ExpireSession();
+        rig.Device.Faults.ExpireSession(atRequest);
 
         await rig.SendAsync(Rig.Socket(1, true));
 

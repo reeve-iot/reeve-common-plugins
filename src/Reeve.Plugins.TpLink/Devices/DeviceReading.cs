@@ -31,7 +31,7 @@ internal sealed record MeterReading(double? Watts, double? Volts, double? Ampere
             sum += value;
         }
 
-        return sum;
+        return Math.Round(sum, 6);
     }
 }
 

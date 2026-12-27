@@ -4,7 +4,7 @@ public sealed class Faults
 {
     private int damagedReplies;
     private int badSignatures;
-    private int expiredSessions;
+    private int requestsUntilExpiry;
 
     public bool RefusesCommands { get; set; }
 
@@ -20,13 +20,13 @@ public sealed class Faults
 
     public void SignRepliesWrongly(int count) => Interlocked.Exchange(ref badSignatures, count);
 
-    public void ExpireSession() => Interlocked.Exchange(ref expiredSessions, 1);
+    public void ExpireSession(int atRequest = 1) => Interlocked.Exchange(ref requestsUntilExpiry, atRequest);
 
     internal bool TakeDamage() => Take(ref damagedReplies);
 
     internal bool TakeBadSignature() => Take(ref badSignatures);
 
-    internal bool TakeExpiry() => Take(ref expiredSessions);
+    internal bool TakeExpiry() => Volatile.Read(ref requestsUntilExpiry) > 0 && Interlocked.Decrement(ref requestsUntilExpiry) == 0;
 
     private static bool Take(ref int counter)
     {

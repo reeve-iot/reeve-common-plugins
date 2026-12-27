@@ -176,6 +176,7 @@ public sealed class KasaBrain(DeviceFace face, Faults faults, DeviceLog log)
             if (face.Length > 0)
             {
                 info["length"] = face.Length;
+                info["lighting_effect_state"] = new JsonObject { ["enable"] = 0, ["name"] = "", ["custom"] = 0, ["id"] = "", ["brightness"] = 0 };
             }
 
             return info;

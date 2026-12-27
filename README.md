@@ -25,6 +25,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Meross | `meross` | input | a Meross plug, switch, light, garage door opener, roller shutter, thermostat or hub over its local HTTP interface | [README](src/Reeve.Plugins.Meross/README.md) |
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
+| TP-Link Kasa and Tapo | `tplink` | input | TP-Link Kasa and Tapo plugs, strips, switches, dimmers and lights over their local protocols (TCP, HTTP, found by UDP) | [README](src/Reeve.Plugins.TpLink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |
 | Reolink | `reolink` | input | a Reolink camera, doorbell or recorder over its local HTTP API; the picture through Reeve's media plane | [README](src/Reeve.Plugins.Reolink/README.md) |
 | Samsung Smart TV | `samsungtv` | input | a Samsung TV with Tizen over its local remote-control WebSocket and UPnP | [README](src/Reeve.Plugins.SamsungTv/README.md) |

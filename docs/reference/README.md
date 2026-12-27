@@ -21,6 +21,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Meross](meross.md) | [README](../../src/Reeve.Plugins.Meross/README.md) | `meross` |
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [Broadlink](broadlink.md) | [README](../../src/Reeve.Plugins.Broadlink/README.md) | `broadlink` |
+| [TP-Link Kasa and Tapo](tplink.md) | [README](../../src/Reeve.Plugins.TpLink/README.md) | `tplink` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
 | [Reolink](reolink.md) | [README](../../src/Reeve.Plugins.Reolink/README.md) | `reolink` |
 | [Samsung Smart TV](samsungtv.md) | [README](../../src/Reeve.Plugins.SamsungTv/README.md) | `samsungtv` |

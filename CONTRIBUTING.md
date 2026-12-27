@@ -31,6 +31,9 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
+The TP-Link tests start simulated devices from `tests/Reeve.Plugins.TpLink.Simulator`, each on a loopback address of its
+own, and need nothing else; only Linux answers on every loopback address.
+
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
@@ -142,6 +145,7 @@ tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
+tests/Reeve.Plugins.TpLink.Simulator/ simulated Kasa and Tapo devices, used by the TP-Link tests and runnable on their own
 tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
@@ -244,6 +248,17 @@ The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Pro
 kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
 from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
+
+The TP-Link plugin's protocol layer is written from descriptions: softScheck's analysis of the HS110 and
+tplink-smarthome-crypto (MIT) for the old Kasa protocol, Kacper Serewiś's article on the Tapo login, the papers
+"Smart Bulbs can be Hacked to Hack into your Household" and "The IoT Breaches your Household Again" for that login and
+the discovery packet, and for KLAP the protocol notes of homebridge-tapo-dl100 (its package says MIT, its licence file
+is Apache-2.0) and the documentation of kasa-rs (MIT). The Kasa command semantics and the
+colour temperature table come from tplink-smarthome-api (MIT). What the descriptions leave open was observed in the
+traffic of other clients. Home Assistant's `tplink` integration rests on python-kasa (GPL-3.0-or-later): python-kasa and
+plugp100 (GPL-3.0) must not be read for or copied into the plugin, and neither must projects that name them as their
+origin, among them the `tapo` Rust crate and Smdn.TPSmartHomeDevices.Tapo. They may be run against the simulator under
+`tests/`, which shares no code with the plugin; keep it that way.
 
 ## Proposing a change
 

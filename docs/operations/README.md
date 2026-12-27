@@ -45,6 +45,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Meross | `meross` | [README](../../src/Reeve.Plugins.Meross/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
+| TP-Link Kasa and Tapo | `tplink` | [README](../../src/Reeve.Plugins.TpLink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
 | Reolink | `reolink` | [README](../../src/Reeve.Plugins.Reolink/README.md) |
 | Samsung Smart TV | `samsungtv` | [README](../../src/Reeve.Plugins.SamsungTv/README.md) |

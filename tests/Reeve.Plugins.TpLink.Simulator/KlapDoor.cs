@@ -11,6 +11,7 @@ internal sealed class KlapDoor(int loginVersion, Func<Account> account, Faults f
         public required byte[] ClientSeed { get; init; }
         public required byte[] DeviceSeed { get; init; }
         public required byte[] Secret { get; init; }
+        public required object Connection { get; init; }
         public bool Open { get; set; }
         public int LastNumber { get; set; }
 
@@ -48,7 +49,7 @@ internal sealed class KlapDoor(int loginVersion, Func<Account> account, Faults f
             return Refuse(400);
         }
 
-        var visit = new Visit { ClientSeed = ask.Body, DeviceSeed = RandomNumberGenerator.GetBytes(16), Secret = account().KlapSecret(loginVersion) };
+        var visit = new Visit { ClientSeed = ask.Body, DeviceSeed = RandomNumberGenerator.GetBytes(16), Connection = ask.Connection, Secret = account().KlapSecret(loginVersion) };
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
         visits[id] = visit;
         byte[] proof = loginVersion == 1
@@ -59,7 +60,7 @@ internal sealed class KlapDoor(int loginVersion, Func<Account> account, Faults f
 
     private HttpAnswer Second(HttpAsk ask)
     {
-        if (Find(ask) is not { } visit)
+        if (Find(ask) is not { } visit || !ReferenceEquals(visit.Connection, ask.Connection))
         {
             return Refuse(403);
         }

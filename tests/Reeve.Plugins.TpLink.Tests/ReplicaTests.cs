@@ -95,7 +95,7 @@ public sealed class ReplicaTests
     {
         await using var device = Rig.Simulate("hs100");
         var peers = new SharedOwnership();
-        var clock = new ParkingTime(TimeSpan.FromSeconds(20));
+        var clock = new ParkingTime(TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(90));
         var membership = peers.ForReplica();
         await using var rig = new Rig([device], ownership: membership, ownsDevices: false, clock: clock,
             time: time => time with { Poll = TimeSpan.FromSeconds(10), FollowerRetry = TimeSpan.FromMinutes(1) });
@@ -105,7 +105,7 @@ public sealed class ReplicaTests
 
         peers.SignalLoss(rig.SourceId);
 
-        await clock.Parked;
+        await clock.WhenParkedAsync();
         rig.Plugin.Workers.Single().Leads.Should().BeFalse();
         rig.StatesOf().Should().ContainSingle();
     }
