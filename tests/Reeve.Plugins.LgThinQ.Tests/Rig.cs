@@ -36,6 +36,7 @@ internal sealed class Rig : IAsyncDisposable
     public Dictionary<string, string> Config { get; } = new()
     {
         [LgThinQConfig.AccessTokenKey] = SimulatedThinQCloud.AccessToken,
+        [LgThinQConfig.ApiKeyKey] = SimulatedThinQCloud.ApiKey,
         [LgThinQConfig.CountryKey] = SimulatedThinQCloud.Country,
     };
 

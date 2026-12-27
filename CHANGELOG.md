@@ -12,7 +12,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Added
 
 - LG ThinQ (`lg-thinq`): a new plugin that watches and controls the LG appliances of a ThinQ account through LG's official
-  ThinQ Connect cloud API and a personal access token: air conditioners, air purifiers, dehumidifiers, hoods, kimchi
+  ThinQ Connect cloud API with a personal access token and LG's API key: air conditioners, air purifiers, dehumidifiers, hoods, kimchi
   refrigerators, washers and dryers. Changes arrive over LG's push connection, notifications such as the end of a wash
   as device events, and the energy usage LG keeps once a day.
 

@@ -10,6 +10,7 @@ public sealed record SimulatedCall(string Method, string Path, string? Body, str
 public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 {
     public const string AccessToken = "simulated-access-token";
+    public const string ApiKey = "simulated-api-key";
     public const string Country = "PL";
 
     private readonly Lock gate = new();
@@ -100,13 +101,18 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
             return "1310";
         }
 
+        if (Header(request, "x-api-key") != ApiKey)
+        {
+            return "1301";
+        }
+
         if (request.Headers.Authorization?.ToString() != $"Bearer {AccessToken}")
         {
             return "1103";
         }
 
         return Header(request, "x-message-id").Length != 22 || Header(request, "x-client-id").Length == 0
-            || Header(request, "x-api-key").Length != 40 || Header(request, "x-service-phase") != "OP"
+            || Header(request, "x-service-phase") != "OP"
             ? "1216"
             : null;
     }
@@ -212,5 +218,6 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
     private static (HttpStatusCode, JsonNode) Error(string code) => code == "unreadable"
         ? (HttpStatusCode.BadGateway, JsonValue.Create("bad gateway")!)
+        : code == "forbidden" ? (HttpStatusCode.Forbidden, new JsonObject { ["message"] = "Forbidden" })
         : (HttpStatusCode.BadRequest, new JsonObject { ["error"] = new JsonObject { ["code"] = code, ["message"] = $"Simulated error {code}" } });
 }

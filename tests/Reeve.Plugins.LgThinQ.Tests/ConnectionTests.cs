@@ -95,15 +95,33 @@ public sealed class ConnectionTests
     }
 
     [Fact]
-    public async Task The_token_and_the_client_id_appear_in_no_log_line_and_no_stored_value()
+    public async Task The_token_the_api_key_and_the_client_id_appear_in_no_log_line_and_no_stored_value()
     {
         await using var rig = await Rig.StartedAsync("washer");
         rig.Cloud.ErrorFor = _ => "1103";
         await rig.PassAsync(OneRefresh, () => rig.Health.Status == PluginHealthStatus.Unhealthy, "the refused token");
 
-        var secrets = new[] { SimulatedThinQCloud.AccessToken, rig.Cloud.Calls[0].ClientId, "PRIVATE KEY" };
+        var secrets = new[] { SimulatedThinQCloud.AccessToken, SimulatedThinQCloud.ApiKey, rig.Cloud.Calls[0].ClientId, "PRIVATE KEY" };
         var written = rig.Host.Log.Lines.Concat(rig.Settings.Values.Values.Select(value => $"{value}")).Append(rig.Health.Message!);
         written.Should().NotContain(line => secrets.Any(secret => line.Contains(secret, StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("ApiKey", "", "API key")]
+    [InlineData("AccessToken", "", "access token")]
+    [InlineData("", "forbidden", "points to the API key")]
+    public async Task A_refused_api_key_is_told_apart_from_a_refused_token(string wrongField, string error, string named)
+    {
+        await using var rig = new Rig("hood");
+        rig.Cloud.ErrorFor = _ => error.Length > 0 ? error : null;
+        rig.Config[wrongField] = "wrong-secret";
+        await using var plugin = rig.Create(rig.Host);
+        await plugin.StartAsync(CancellationToken.None);
+
+        await rig.Signal.UntilAsync(() => plugin.GetHealth().Status == PluginHealthStatus.Unhealthy, "the refusal");
+
+        plugin.GetHealth().Message.Should().Contain(named).And.NotContain("wrong-secret");
+        rig.Host.Log.Lines.Should().NotContain(line => line.Contains("wrong-secret", StringComparison.Ordinal));
     }
 
     [Fact]

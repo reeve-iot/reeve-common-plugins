@@ -8,6 +8,8 @@ public sealed class ConfigurationTests
     [Theory]
     [InlineData("AccessToken", "", "AccessToken")]
     [InlineData("AccessToken", "two words", "AccessToken")]
+    [InlineData("ApiKey", "", "ApiKey")]
+    [InlineData("ApiKey", "two words", "ApiKey")]
     [InlineData("Country", "", "Country")]
     [InlineData("Country", "Poland", "Country")]
     [InlineData("Country", "ZZ", "Country")]
@@ -39,7 +41,7 @@ public sealed class ConfigurationTests
     {
         using var services = new FakePluginHostServices();
         var config = LgThinQConfig.Parse(
-            new Dictionary<string, string> { ["AccessToken"] = "t", ["Country"] = country, ["RefreshIntervalMinutes"] = "5" }, services.Logger);
+            new Dictionary<string, string> { ["AccessToken"] = "t", ["ApiKey"] = "k", ["Country"] = country, ["RefreshIntervalMinutes"] = "5" }, services.Logger);
 
         config.ApiHost.Should().Be(host);
         config.RefreshInterval.Should().Be(TimeSpan.FromMinutes(LgThinQConfig.MinRefreshMinutes));

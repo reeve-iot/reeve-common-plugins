@@ -29,10 +29,14 @@ internal static class ThinQErrors
     private const string RenewToken =
         "LG refuses the access token. Create a new one at https://connect-pat.lgthinq.com and set it in AccessToken.";
 
+    private const string CheckApiKey =
+        "LG refuses the API key. Copy it again from LG's ThinQ Connect API documentation and set it in ApiKey.";
+
     private static readonly Dictionary<string, (ThinQErrorKind Kind, string Message)> Known = new(StringComparer.Ordinal)
     {
         ["1103"] = (ThinQErrorKind.AccountRefused, RenewToken),
         ["1218"] = (ThinQErrorKind.AccountRefused, RenewToken),
+        ["1301"] = (ThinQErrorKind.AccountRefused, CheckApiKey),
         ["1302"] = (ThinQErrorKind.AccountRefused, RenewToken),
         ["1303"] = (ThinQErrorKind.AccountRefused, "LG does not know the user of the access token in this country. Check Country and AccessToken."),
         ["1304"] = (ThinQErrorKind.AccountRefused, "LG asks for its terms to be accepted. Open the LG ThinQ app with this account and accept them."),
@@ -64,7 +68,10 @@ internal static class ThinQErrors
 
         return (code, status) switch
         {
-            (null, 401 or 403) => new ThinQApiException("http", $"{RenewToken} (HTTP {status})", ThinQErrorKind.AccountRefused),
+            (null, 403) => new ThinQApiException("http",
+                "LG refuses the request without a reason of its own, which points to the API key. Check ApiKey first, then AccessToken. (HTTP 403)",
+                ThinQErrorKind.AccountRefused),
+            (null, 401) => new ThinQApiException("http", $"{RenewToken} (HTTP {status})", ThinQErrorKind.AccountRefused),
             (null, 429) => new ThinQApiException("http", $"{Known["1306"].Message} (HTTP 429)", ThinQErrorKind.CallLimit),
             (null, >= 500) => new ThinQApiException("http", $"LG's server failed with HTTP status {status}.", ThinQErrorKind.Unconfirmed),
             (null, _) => new ThinQApiException("http", $"LG answered with HTTP status {status}.", ThinQErrorKind.Other),

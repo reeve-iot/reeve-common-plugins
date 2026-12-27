@@ -26,6 +26,10 @@ public sealed class LgThinQPluginFactory : IPluginFactory
             Required: true, Sensitive: true, DefaultValue: null,
             Description: "Create it at https://connect-pat.lgthinq.com with the LG account the appliances are registered to, with every feature selected."),
 
+        new PluginConfigField(LgThinQConfig.ApiKeyKey, "API key", PluginConfigFieldType.Password,
+            Required: true, Sensitive: true, DefaultValue: null,
+            Description: "The x-api-key that LG's ThinQ Connect API expects beside the token. It is not personal: LG gives one fixed value in its API documentation at https://smartsolution.developer.lge.com/en/apiManage/thinq_connect, and LG's official Python SDK (thinqconnect) carries one. The plugin has none built in."),
+
         new PluginConfigField(LgThinQConfig.CountryKey, "Country", PluginConfigFieldType.Text,
             Required: true, Sensitive: false, DefaultValue: null,
             Description: "Two-letter ISO code of the country the LG account is registered in, e.g. PL, DE, US or KR. It selects LG's regional server."),

@@ -28,9 +28,9 @@ An appliance that is missing from two device lists in a row is removed from Reev
 
 Requests go to `https://api-kic.lgthinq.com`, `api-aic` or `api-eic` by country, with the token as bearer and the headers
 `x-country`, `x-message-id` (a random UUID in unpadded base64url), `x-client-id`, `x-api-key` and `x-service-phase: OP`.
-The API key is one constant for every client. LG prints it in its API documentation: "API key for making API calls. Call
-an API with the API key below. The key is a fixed value."
-([LG ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect))
+The API key comes from the instance's configuration, a secret field without a default. LG documents one fixed value for
+every caller ([LG ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect)); the value is not in this
+repository.
 
 The client id is `reeve-` and a random UUID, created at the first start and stored with the instance's data protector
 applied. When it cannot be decrypted the plugin stops instead of creating another, because LG's SDK warns that many
@@ -39,7 +39,8 @@ clients can get the calls blocked.
 | LG's answer | What the plugin does |
 |---|---|
 | 1306, 1305, 1309 or HTTP 429 (call limit) | no call for an hour, Degraded; the push connection stays open |
-| 1103, 1218, 1302 (token), 1303, 1304, 1307, 1310 (account, terms, country), HTTP 401 or 403 | no call for an hour, Unhealthy |
+| 1103, 1218, 1302 or HTTP 401 (token), 1301 (API key), 1303, 1304, 1307, 1310 (account, terms, country) | no call for an hour, Unhealthy, with a message for each |
+| HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. How LG really answers a wrong key was not observed |
 | 1222 | the appliance is offline until its next report or refresh |
 | another code for one appliance | logged; the other appliances go on |
 | no answer, or an unreadable one | Degraded; asked again after 1 min, doubling up to 1 hour |

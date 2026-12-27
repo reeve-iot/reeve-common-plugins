@@ -18,7 +18,6 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
 {
     public const int EventSubscriptionHours = 24;
 
-    private const string PublishedApiKey = "v6GFvkweNo7DK7yD3ylIZ9w52aKBU0eJ7wLXkSR3";
     private const string ServicePhase = "OP";
     private const string ServiceCode = "SVC202";
     private const string DevicePath = "devices/{deviceId}";
@@ -113,7 +112,7 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
         request.Headers.Add("x-country", config.Country);
         request.Headers.Add("x-message-id", Base64Url.EncodeToString(Guid.NewGuid().ToByteArray()));
         request.Headers.Add("x-client-id", clientId);
-        request.Headers.Add("x-api-key", PublishedApiKey);
+        request.Headers.Add("x-api-key", config.ApiKey);
         request.Headers.Add("x-service-phase", ServicePhase);
         if (body is not null)
         {

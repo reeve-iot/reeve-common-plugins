@@ -28,6 +28,7 @@ public sealed class ManifestAgreesWithFactoryTests
     }
 
     [Fact]
-    public void The_access_token_is_a_sensitive_field() =>
-        factory.ConfigurationSchema.Single(field => field.Name == LgThinQConfig.AccessTokenKey).Sensitive.Should().BeTrue();
+    public void The_token_and_the_api_key_are_required_secrets_without_a_default() =>
+        factory.ConfigurationSchema.Where(field => field.Name is LgThinQConfig.AccessTokenKey or LgThinQConfig.ApiKeyKey)
+            .Should().HaveCount(2).And.OnlyContain(field => field.Sensitive && field.Required && field.DefaultValue == null);
 }

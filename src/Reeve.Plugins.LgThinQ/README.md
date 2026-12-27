@@ -11,6 +11,11 @@ One instance is one LG account.
 - The appliances are registered in the LG ThinQ app.
 - A personal access token (PAT). Sign in at <https://connect-pat.lgthinq.com> with the same LG account, choose *Add new
   token*, select every feature, and copy the token.
+- LG's API key for ThinQ Connect, the `x-api-key` that every request carries beside the token. It is not personal and does
+  not identify you. LG gives one fixed value in its
+  [API documentation](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect), under the header `x-api-key` of
+  any call, and LG's official Python SDK (`thinqconnect`) carries one. The plugin has no key built in. LG's documentation
+  tells callers to use the key; no statement by LG about third-party products that use it was found.
 - A Reeve host with Reeve SDK 1.16.0 support, whose backend can reach LG on port 443 (HTTPS) and the AWS IoT server
   that LG names on port 8883 (MQTT over TLS).
 
@@ -27,6 +32,7 @@ Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plugins/lg
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `AccessToken` | Password | yes | | The personal access token. Reeve stores it encrypted. |
+| `ApiKey` | Password | yes | | LG's API key for ThinQ Connect, see [Requirements](#requirements). Reeve stores it encrypted. There is no default. |
 | `Country` | Text | yes | | Two-letter ISO code of the country the LG account is registered in, such as `PL`, `US` or `KR`. It selects LG's server for Asia and the Pacific, the Americas, or Europe, the Middle East and Africa. |
 | `RefreshIntervalMinutes` | Integer | no | `60` | How often the device list and every state are read again, to catch what the push connection missed. A value below 15 is raised to 15 with a warning; one above 1440 (a day) is refused. |
 
@@ -78,7 +84,7 @@ A reading the appliance does not give is left without a value, never zero.
 | Unknown | not started, or waiting for the first answer from LG |
 | Healthy | connected, with the number of appliances and the types that are not supported; or another replica holds the connection |
 | Degraded | LG cannot be reached, the call limit is used up, or the push connection is down |
-| Unhealthy | LG refuses the token, the country or the account, or the stored client id cannot be decrypted |
+| Unhealthy | LG refuses the token, the API key, the country or the account, or the stored client id cannot be decrypted |
 
 An appliance that LG has lost contact with is offline in Reeve. All are offline when LG's API has failed twice in a row
 and the push connection is down too.
@@ -103,6 +109,7 @@ and the push connection is down too.
 | Symptom | Cause and fix |
 |---|---|
 | Unhealthy: `LG refuses the access token …` | The token was deleted or copied incompletely. Create a new one and set it in `AccessToken`. |
+| Unhealthy: `LG refuses the API key …` or `… which points to the API key …` | `ApiKey` is not the value LG gives in its documentation, or LG has changed it. Copy it again. With the second message, check the token too. |
 | Unhealthy: `… in this country …` or `… from another region …` | `Country` is not the country of the LG account. |
 | Unhealthy: `LG asks for its terms to be accepted …` | Open the LG ThinQ app and accept the new terms. |
 | Unhealthy: `The stored client id … cannot be decrypted …` | Reeve's encryption keys were lost or replaced. Restore them, or delete the instance and add it again. |
