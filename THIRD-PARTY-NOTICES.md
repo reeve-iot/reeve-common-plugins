@@ -20,6 +20,11 @@ in `tools/third-party-notices/licenses/`, or states only a licence that needs a 
 The licence or copyright of such a package is declared by hand as a `ReeveThirdPartyPackageLicence` item in
 `Directory.Build.targets`.
 
+A package can carry work of others that its own licence file does not name, as `BouncyCastle.Cryptography` does. Each
+such work is declared as a `ReeveThirdPartyWork` item with `InPackage` and `InPackageVersion` in
+`Directory.Build.targets` and appears in every plugin that ships the package. A build that ships another version of the
+package fails until the new version has been reviewed.
+
 The package list cannot see work copied into this repository. Each such work is declared as a `ReeveThirdPartyWork`
 item in the csproj of the plugin it is compiled into, with its licence text in `tools/third-party-notices/licenses/`:
 
