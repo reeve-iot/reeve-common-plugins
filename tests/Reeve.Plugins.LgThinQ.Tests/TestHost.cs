@@ -96,6 +96,8 @@ internal sealed class StoredSettings : ISettingsStoreAccess, IIntegrationSetting
 
 internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal signal) : IDeviceEventSink
 {
+    public bool Broken { get; set; }
+
     public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken) =>
         After(inner.DeviceDiscoveredAsync(device, cancellationToken));
 
@@ -118,6 +120,11 @@ internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal sign
 
     private async Task After(Task recorded)
     {
+        if (Broken)
+        {
+            throw new InvalidOperationException("The device store is down.");
+        }
+
         await recorded;
         signal.Raise();
     }
@@ -193,7 +200,7 @@ internal sealed class TestHost : IPluginHostServices, IHttpEgress, IHostTlsTrust
     {
         this.cloud = cloud;
         Log = new RecordingLogger(signal);
-        DeviceEvents = new SignallingSink(inner.DeviceEventSink, signal);
+        Events = new SignallingSink(inner.DeviceEventSink, signal);
         inner.With<IHostTlsTrust>(this);
         if (grantHttp)
         {
@@ -217,7 +224,9 @@ internal sealed class TestHost : IPluginHostServices, IHttpEgress, IHostTlsTrust
 
     public ILogger Logger => Log;
 
-    public IDeviceEventSink DeviceEvents { get; }
+    public SignallingSink Events { get; }
+
+    public IDeviceEventSink DeviceEvents => Events;
 
     public IPluginAuditSink AuditSink => inner.AuditSink;
 

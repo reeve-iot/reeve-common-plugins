@@ -21,7 +21,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ReeveThirdPartyWork Include="thinqconnect"
+    <ReeveThirdPartyWork Include="thinqconnect 1.0.14"
                          License="Apache-2.0"
                          Copyright="Copyright 2024 LG Electronics Inc."
                          LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"

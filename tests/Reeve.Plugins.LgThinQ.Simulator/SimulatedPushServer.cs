@@ -43,6 +43,8 @@ public sealed class SimulatedPushServer : IAsyncDisposable
 
     public bool RefuseConnections { get; set; }
 
+    public bool DropAfterSubscribing { get; set; }
+
     public static bool Trusts(X509Certificate? certificate)
     {
         if (certificate is null)
@@ -90,6 +92,7 @@ public sealed class SimulatedPushServer : IAsyncDisposable
             subscriber = null;
             ConnectedClient = null;
             connection?.Close();
+            connection = null;
         }
     }
 
@@ -189,7 +192,12 @@ public sealed class SimulatedPushServer : IAsyncDisposable
                 break;
             case 8:
                 await stream.WriteAsync(new byte[] { 0x90, 3, body[0], body[1], ReadText(body, 2) == Topic ? (byte)1 : (byte)0x80 }, stopping.Token);
-                await StartAsync(stream);
+                if (DropAfterSubscribing)
+                {
+                    throw new EndOfStreamException();
+                }
+
+                await StartAsync(client, stream);
                 break;
             case 4:
                 Acknowledged++;
@@ -222,11 +230,16 @@ public sealed class SimulatedPushServer : IAsyncDisposable
         await stream.WriteAsync(new byte[] { 0x20, 2, resumed ? (byte)1 : (byte)0, RefuseConnections ? (byte)5 : (byte)0 }, stopping.Token);
     }
 
-    private async Task StartAsync(SslStream stream)
+    private async Task StartAsync(TcpClient client, SslStream stream)
     {
         List<string> waiting;
         lock (gate)
         {
+            if (!ReferenceEquals(connection, client))
+            {
+                return;
+            }
+
             waiting = [.. backlog];
             backlog.Clear();
             subscriber = stream;

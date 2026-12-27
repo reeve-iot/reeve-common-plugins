@@ -50,9 +50,11 @@ internal static class ThinQJson
     public static JsonNode Merge(JsonNode state, JsonNode report)
     {
         var merged = Overlay(state, report);
-        if (merged is JsonObject whole && report is JsonObject reported && !reported.ContainsKey(Error))
+        var reports = report is JsonArray several ? several.OfType<JsonObject>() : [.. new[] { report }.OfType<JsonObject>()];
+        foreach (var reported in reports.Where(entry => !entry.ContainsKey(Error)))
         {
-            whole.Remove(Error);
+            (merged is JsonArray parts ? parts.OfType<JsonObject>().FirstOrDefault(part => Identity(part) == Identity(reported)) : merged as JsonObject)
+                ?.Remove(Error);
         }
 
         return merged;

@@ -41,6 +41,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     private volatile ThinQAccount? account;
     private volatile Failure? failure;
     private volatile string? pushProblem;
+    private volatile ThinQSchedule? schedule;
     private volatile bool started;
     private volatile bool following;
     private volatile bool ready;
@@ -74,6 +75,8 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
     internal TimeSpan CommandSpacing { get; init; } = TimeSpan.FromSeconds(2);
 
+    internal TimeSpan ConfirmationDelay { get; init; } = TimeSpan.FromSeconds(10);
+
     internal TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromSeconds(45);
 
     internal TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(15);
@@ -81,6 +84,8 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
     internal Action? StepCompleted { get; init; }
+
+    internal Action? Waiting { get; init; }
 
     internal TimeSpan Tick { get; init; } = TimeSpan.FromMinutes(1);
 
@@ -196,6 +201,11 @@ public sealed partial class LgThinQPlugin : IInputPlugin
             throw new InvalidOperationException("The appliances have not been read from LG yet, so the command was not sent.");
         }
 
+        if (schedule is { } plan && plan.IsAccountBlocked(Clock.GetUtcNow()))
+        {
+            throw new InvalidOperationException($"{failure?.Message ?? "LG refuses the calls of this account."} The command was not sent.");
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         try
         {
@@ -204,6 +214,15 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("The plugin stopped during the command. Check the appliance before you repeat it.", ex);
+        }
+        catch (Exception ex) when (ex.InnerException is ThinQApiException { ConcernsWholeAccount: true } refused && schedule is { } current)
+        {
+            Record(refused, current);
+            throw;
+        }
+        finally
+        {
+            Wake();
         }
     }
 
@@ -214,11 +233,10 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         {
             { problem: { } missing } => new(PluginHealthStatus.NotConfigured, missing, now),
             { started: false } => new(PluginHealthStatus.Unknown, "Not started.", now),
-            { following: true } => new(PluginHealthStatus.Healthy, "follower — another replica holds the LG connection", now),
             { failure: { } failed } => new(failed.NeedsOwner ? PluginHealthStatus.Unhealthy : PluginHealthStatus.Degraded, failed.Message, now),
+            { following: true } => new(PluginHealthStatus.Healthy, "follower — another replica holds the LG connection", now),
             { ready: false } => new(PluginHealthStatus.Unknown, "Waiting for the first answer from LG.", now),
-            { pushProblem: { } push } => new(PluginHealthStatus.Degraded,
-                $"LG's push connection is down, so changes appear only every {config!.RefreshInterval.TotalMinutes:0} min: {push}", now),
+            { pushProblem: { } push } => new(PluginHealthStatus.Degraded, push, now),
             _ => new(PluginHealthStatus.Healthy, account?.Note, now),
         };
     }
@@ -227,8 +245,11 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
     private async Task RunAsync(CancellationToken ct)
     {
+        var restarts = new ThinQBackoff(ThinQSchedule.FirstRetry, ThinQSchedule.LongestRetry);
         while (!ct.IsCancellationRequested)
         {
+            var since = Clock.GetUtcNow();
+            TimeSpan? pause = null;
             try
             {
                 if (await AcquireAsync(ct).ConfigureAwait(false))
@@ -246,15 +267,26 @@ public sealed partial class LgThinQPlugin : IInputPlugin
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "The LG ThinQ connection ended unexpectedly; starting it again.");
+                if (Clock.GetUtcNow() - since >= ThinQBackoff.Lasting)
+                {
+                    restarts.Reset();
+                }
+
+                pause = restarts.Next();
                 failure = new Failure(ex.Message, NeedsOwner: ex is ThinQIdentityException);
-                await WaitAsync(ThinQSchedule.FirstRetry, ct).ConfigureAwait(false);
+                logger.LogError(ex, "The LG ThinQ connection ended unexpectedly; starting it again in {Delay}.", pause);
             }
             finally
             {
                 account = null;
+                schedule = null;
                 ready = false;
                 await ReleaseAsync().ConfigureAwait(false);
+            }
+
+            if (pause is { } delay)
+            {
+                await PauseAsync(delay, ct).ConfigureAwait(false);
             }
         }
     }
@@ -264,64 +296,75 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         var identity = new ThinQClientIdentity(instanceId, host.TryGet<ISettingsStoreAccess>()!, host.DataProtector, Clock);
         var clientId = await identity.GetOrCreateAsync(ct).ConfigureAwait(false);
         var api = new ThinQApi(http!, config!, clientId);
-        var held = new ThinQAccount(api, host.DeviceEvents, Wake, Clock, logger) { CommandSpacing = CommandSpacing };
+        var held = new ThinQAccount(api, host.DeviceEvents, Wake, Clock, logger)
+        {
+            CommandSpacing = CommandSpacing,
+            ConfirmationDelay = ConfirmationDelay,
+        };
         await using var channel = new ThinQPushChannel(
-            api, clientId, host.TryGet<IHostTlsTrust>()!.ValidationCallback, message => TakeMessageAsync(held, message, ct), Wake, Clock)
+            api, clientId, host.TryGet<IHostTlsTrust>()!.ValidationCallback, message => TakeMessageAsync(held, message, ct), Wake, Clock, logger)
         {
             Timeout = RequestTimeout,
         };
-        var schedule = new ThinQSchedule(config!.RefreshInterval);
+        var plan = new ThinQSchedule(config!.RefreshInterval);
+        schedule = plan;
         account = held;
 
         while (await StillOwnsAsync(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
-            var signal = Interlocked.Exchange(ref wake, NewSignal());
-            signal.TrySetResult();
-            await StepAsync(held, channel, schedule, ct).ConfigureAwait(false);
+            RearmWake();
+            await StepAsync(held, channel, plan, ct).ConfigureAwait(false);
             StepCompleted?.Invoke();
-            await WaitAsync(Tick, ct).ConfigureAwait(false);
+            await WaitAsync(held.TimeToNextRead(Clock.GetUtcNow(), Tick), ct).ConfigureAwait(false);
         }
 
         logger.LogWarning("Lost the connection lease; closing the LG connection so a peer can take over.");
     }
 
-    private async Task StepAsync(ThinQAccount held, ThinQPushChannel channel, ThinQSchedule schedule, CancellationToken ct)
+    private async Task StepAsync(ThinQAccount held, ThinQPushChannel channel, ThinQSchedule plan, CancellationToken ct)
     {
         var reconnects = channel.HasCredentials;
         if (reconnects)
         {
-            await KeepPushAsync(held, channel, ct).ConfigureAwait(false);
+            await KeepPushAsync(channel, plan, ct).ConfigureAwait(false);
         }
 
-        if (schedule.IsPaused(Clock.GetUtcNow()))
+        if (plan.IsPaused(Clock.GetUtcNow()))
         {
             return;
         }
 
         try
         {
-            await SynchroniseAsync(held, schedule, ct).ConfigureAwait(false);
+            await SynchroniseAsync(held, plan, ct).ConfigureAwait(false);
             if (!reconnects)
             {
-                await KeepPushAsync(held, channel, ct).ConfigureAwait(false);
+                await KeepPushAsync(channel, plan, ct).ConfigureAwait(false);
+            }
+
+            if (plan.TakeReread(Clock.GetUtcNow()))
+            {
+                held.RequestStates();
             }
 
             await held.ReadStatesAsync(ct).ConfigureAwait(false);
             ready = true;
-            failure = null;
-            if (schedule.TakeRenewal(Clock.GetUtcNow()))
-            {
-                await held.RenewSubscriptionsAsync(ct).ConfigureAwait(false);
-            }
-
+            await held.RenewSubscriptionsAsync(ct).ConfigureAwait(false);
             await held.ReadEnergyAsync(ct).ConfigureAwait(false);
-            schedule.Succeeded();
+            if (plan.TrySucceed(Clock.GetUtcNow()))
+            {
+                failure = null;
+            }
         }
         catch (Exception ex) when (!ct.IsCancellationRequested
             && ex is ThinQApiException or HttpRequestException or OperationCanceledException or InvalidDataException)
         {
-            await RecordAsync(ex, held, channel, schedule, ct).ConfigureAwait(false);
+            Record(ex, plan);
+            if (plan.Failures >= FailuresBeforeOffline && !channel.IsConnected)
+            {
+                await held.MarkUnavailableAsync(ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -337,20 +380,20 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         }
     }
 
-    private async Task KeepPushAsync(ThinQAccount held, ThinQPushChannel channel, CancellationToken ct)
+    private async Task KeepPushAsync(ThinQPushChannel channel, ThinQSchedule plan, CancellationToken ct)
     {
         if (await channel.EnsureAsync(ct).ConfigureAwait(false))
         {
-            held.RequestStates();
+            plan.RequestReread();
         }
 
         pushProblem = channel.Problem;
     }
 
-    private async Task SynchroniseAsync(ThinQAccount held, ThinQSchedule schedule, CancellationToken ct)
+    private async Task SynchroniseAsync(ThinQAccount held, ThinQSchedule plan, CancellationToken ct)
     {
         var resync = resyncRequested;
-        if (!resync && !schedule.IsRefreshDue(Clock.GetUtcNow()))
+        if (!resync && !plan.IsRefreshDue(Clock.GetUtcNow()))
         {
             return;
         }
@@ -358,28 +401,27 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         resyncRequested = false;
         try
         {
-            await held.SynchroniseAsync(resync, ct).ConfigureAwait(false);
+            plan.Refreshed(Clock.GetUtcNow(), await held.SynchroniseAsync(resync, ct).ConfigureAwait(false));
         }
         catch when (resync)
         {
             resyncRequested = true;
             throw;
         }
-
-        schedule.Refreshed(Clock.GetUtcNow());
     }
 
-    private async Task RecordAsync(Exception ex, ThinQAccount held, ThinQPushChannel channel, ThinQSchedule schedule, CancellationToken ct)
+    private void Record(Exception ex, ThinQSchedule plan)
     {
         var kind = (ex as ThinQApiException)?.Kind;
-        var delay = schedule.Failed(Clock.GetUtcNow(), kind is ThinQErrorKind.AccountRefused or ThinQErrorKind.CallLimit);
-        var reason = ex is OperationCanceledException ? "LG did not answer in time." : ex is HttpRequestException ? "LG could not be reached." : ex.Message;
+        var delay = plan.Failed(Clock.GetUtcNow(), ex is ThinQApiException { ConcernsWholeAccount: true });
+        var reason = ex switch
+        {
+            OperationCanceledException => "LG did not answer in time.",
+            HttpRequestException => "LG could not be reached.",
+            _ => ex.Message,
+        };
         failure = new Failure($"{reason} Asking again in {delay.TotalMinutes:0} min.", NeedsOwner: kind == ThinQErrorKind.AccountRefused);
         LogCallFailed(logger, reason, delay);
-        if (schedule.Failures >= FailuresBeforeOffline && !channel.IsConnected)
-        {
-            await held.MarkUnavailableAsync(ct).ConfigureAwait(false);
-        }
     }
 
     private async Task<bool> AcquireAsync(CancellationToken ct)
@@ -391,6 +433,11 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
         lease = await ownership.TryAcquireAsync(LeaseResource, ct).ConfigureAwait(false);
         following = lease is null;
+        if (following)
+        {
+            failure = null;
+        }
+
         return !following;
     }
 
@@ -427,6 +474,25 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Releasing the connection lease failed; it expires on its own.");
+        }
+    }
+
+    private void RearmWake() => Interlocked.Exchange(ref wake, NewSignal()).TrySetResult();
+
+    private async Task PauseAsync(TimeSpan delay, CancellationToken ct)
+    {
+        var until = Clock.GetUtcNow() + delay;
+        while (!ct.IsCancellationRequested)
+        {
+            RearmWake();
+            var left = until - Clock.GetUtcNow();
+            if (left <= TimeSpan.Zero)
+            {
+                return;
+            }
+
+            Waiting?.Invoke();
+            await WaitAsync(left < Tick ? left : Tick, ct).ConfigureAwait(false);
         }
     }
 

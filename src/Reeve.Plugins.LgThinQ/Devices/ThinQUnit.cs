@@ -7,8 +7,12 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.LgThinQ.Devices;
 
-internal sealed record ThinQRequest(JsonObject Payload, JsonObject? Expected = null, string? HarmlessError = null)
+internal sealed record ThinQRequest(JsonObject Payload, JsonObject? Requested = null)
 {
+    public string? MeansDone { get; init; }
+
+    public string? MeansUnclear { get; init; }
+
     public static ThinQRequest Setting(JsonObject payload) => new(payload, payload.DeepClone().AsObject());
 }
 
@@ -46,12 +50,16 @@ internal abstract class ThinQUnit(ThinQUnitName name, IReadOnlyList<ThinQExtra> 
 
     protected double Within(ThinQRange range, double value, string unit) =>
         range.Snap(value) ?? throw new NotSupportedException(string.Create(
-            CultureInfo.InvariantCulture, $"{FriendlyName} accepts values from {range.Min} to {range.Max} {unit}. The command was not sent."));
+            CultureInfo.InvariantCulture, $"{FriendlyName} accepts values from {range.Min} to {range.Max} {unit}{Exceptions(range)}. The command was not sent."));
+
+    private static string Exceptions(ThinQRange range) =>
+        range.Except.Count == 0 ? string.Empty : $", except {string.Join(", ", range.Except.Select(value => value.ToString(CultureInfo.InvariantCulture)))}";
 
     protected static ThinQRequest Power(ThinQProperty property, bool on) =>
         ThinQRequest.Setting(property.Payload(on ? ThinQMaps.PowerOn : ThinQMaps.PowerOff)) with
         {
-            HarmlessError = on ? Api.ThinQErrors.AlreadyInState : Api.ThinQErrors.AlreadyOff,
+            MeansDone = on ? null : Api.ThinQErrors.AlreadyOff,
+            MeansUnclear = on ? Api.ThinQErrors.NotInThisState : null,
         };
 
     protected static bool CanSwitch(ThinQProperty? property) =>

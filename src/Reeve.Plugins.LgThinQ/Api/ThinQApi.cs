@@ -16,8 +16,6 @@ internal sealed record ThinQPushCertificate(string CertificatePem, string Topic)
 
 internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string clientId)
 {
-    public const int EventSubscriptionHours = 24;
-
     private const string ServicePhase = "OP";
     private const string ServiceCode = "SVC202";
     private const string DevicePath = "devices/{deviceId}";
@@ -74,7 +72,7 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
 
     public Task RenewEventsAsync(string deviceId, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "event/{deviceId}/subscribe", deviceId,
-            new JsonObject { ["expire"] = new JsonObject { ["unit"] = "HOUR", ["timer"] = EventSubscriptionHours } }, ct);
+            new JsonObject { ["expire"] = new JsonObject { ["unit"] = "HOUR", ["timer"] = ThinQAppliance.SubscriptionHours } }, ct);
 
     public async Task<Uri> GetPushServerAsync(CancellationToken ct)
     {

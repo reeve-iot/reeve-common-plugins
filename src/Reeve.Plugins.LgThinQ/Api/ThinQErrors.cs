@@ -21,9 +21,10 @@ internal sealed class ThinQApiException(string code, string message, ThinQErrorK
 
 internal static class ThinQErrors
 {
+    public const string WithoutCode = "http";
     public const string AlreadySubscribed = "1207";
     public const string NotConnected = "1222";
-    public const string AlreadyInState = "2302";
+    public const string NotInThisState = "2302";
     public const string AlreadyOff = "2304";
 
     private const string RenewToken =
@@ -53,7 +54,7 @@ internal static class ThinQErrors
         ["2208"] = (ThinQErrorKind.CommandRefused, "The appliance did not carry out the command."),
         ["2209"] = (ThinQErrorKind.Unconfirmed, "The appliance did not answer LG in time."),
         ["2301"] = (ThinQErrorKind.CommandRefused, "Remote control is switched off at the appliance. Switch on remote start there first."),
-        [AlreadyInState] = (ThinQErrorKind.CommandRefused, "The appliance does not take this command in its present state."),
+        [NotInThisState] = (ThinQErrorKind.CommandRefused, "The appliance does not take this command in its present state."),
         ["2303"] = (ThinQErrorKind.CommandRefused, "The appliance reports an error and takes no command."),
         [AlreadyOff] = (ThinQErrorKind.CommandRefused, "The appliance is switched off. Switch it on first."),
         ["2305"] = (ThinQErrorKind.CommandRefused, "The appliance does not take this command in its present mode."),
@@ -68,13 +69,13 @@ internal static class ThinQErrors
 
         return (code, status) switch
         {
-            (null, 403) => new ThinQApiException("http",
+            (null, 403) => new ThinQApiException(WithoutCode,
                 "LG refuses the request without a reason of its own, which points to the API key. Check ApiKey first, then AccessToken. (HTTP 403)",
                 ThinQErrorKind.AccountRefused),
-            (null, 401) => new ThinQApiException("http", $"{RenewToken} (HTTP {status})", ThinQErrorKind.AccountRefused),
-            (null, 429) => new ThinQApiException("http", $"{Known["1306"].Message} (HTTP 429)", ThinQErrorKind.CallLimit),
-            (null, >= 500) => new ThinQApiException("http", $"LG's server failed with HTTP status {status}.", ThinQErrorKind.Unconfirmed),
-            (null, _) => new ThinQApiException("http", $"LG answered with HTTP status {status}.", ThinQErrorKind.Other),
+            (null, 401) => new ThinQApiException(WithoutCode, $"{RenewToken} (HTTP {status})", ThinQErrorKind.AccountRefused),
+            (null, 429) => new ThinQApiException(WithoutCode, $"{Known["1306"].Message} (HTTP 429)", ThinQErrorKind.CallLimit),
+            (null, >= 500) => new ThinQApiException(WithoutCode, $"LG's server failed with HTTP status {status}.", ThinQErrorKind.Unconfirmed),
+            (null, _) => new ThinQApiException(WithoutCode, $"LG answered with HTTP status {status}.", ThinQErrorKind.Other),
             _ => new ThinQApiException(code, $"LG answered with error {code}.", ThinQErrorKind.Other),
         };
     }

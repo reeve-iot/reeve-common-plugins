@@ -251,7 +251,7 @@ from uiprotect (MIT), and the choice of devices and the light behaviour from Hom
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
 
 The LG ThinQ plugin ports the requests, error codes, country table and profile rules of LG's `thinqconnect` SDK
-(Apache-2.0) and the device mapping of Home Assistant's `lg_thinq` integration (Apache-2.0), both rewritten in C#. Its
+1.0.14 (Apache-2.0) and the device mapping of Home Assistant's `lg_thinq` integration (Apache-2.0), both rewritten in C#. Its
 test fixtures are that integration's, and the expected values and command payloads were recorded from the unchanged SDK.
 Projects that emulate LG's cloud on the local network, and the GPL-licensed .NET library, are not sources: do not read
 them for the plugin or copy from them. The simulator under `tests/` shares no code with the plugin.

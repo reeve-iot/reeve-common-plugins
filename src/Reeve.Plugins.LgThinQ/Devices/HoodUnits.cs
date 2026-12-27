@@ -25,8 +25,21 @@ internal sealed class HoodControls(JsonNode? profile)
             return range.Min;
         }
 
-        var level = range.Min + ((range.Max - range.Min) * Math.Min(percent, 100) / 100);
-        return Math.Max(range.Snap(level) ?? range.Max, range.Min + range.Step);
+        var wanted = range.Min + ((range.Max - range.Min) * Math.Min(percent, 100) / 100);
+        return Levels(range).Where(level => level > range.Min).OrderBy(level => Math.Abs(level - wanted)).ThenByDescending(level => level).FirstOrDefault(range.Max);
+    }
+
+    public static double Lowest(ThinQRange range) => Levels(range).FirstOrDefault(level => level > range.Min, range.Max);
+
+    private static IEnumerable<double> Levels(ThinQRange range)
+    {
+        for (var level = range.Min; level <= range.Max; level += range.Step)
+        {
+            if (range.Snap(level) is { } allowed)
+            {
+                yield return allowed;
+            }
+        }
     }
 
     public static double PercentStep(ThinQRange range)
@@ -74,7 +87,7 @@ internal sealed class HoodFanUnit(ThinQUnitName name, HoodControls controls) : T
     }
 
     public override IReadOnlyList<ThinQRequest> Translate(DeviceCommand command, JsonNode state) =>
-        [HoodCommand.Build(command, "fan.isOn", "fan.percent", speed, controls, state, turnOn: level => level.Min + level.Step, Unsupported, NoReading)];
+        [HoodCommand.Build(command, "fan.isOn", "fan.percent", speed, controls, state, turnOn: HoodControls.Lowest, Unsupported, NoReading)];
 }
 
 internal sealed class HoodLampUnit(ThinQUnitName name, HoodControls controls) : ThinQUnit(name, [])

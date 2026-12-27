@@ -9,18 +9,25 @@ retry the acquire every 45 s plus up to 45 s of jitter. The holder probes the le
 holder closes the push connection without marking devices offline. A command or a resync on another replica is forwarded
 to the holder and never retried.
 
-The holder works in steps, one a minute, or at once after a resync or when the push connection closes. A step makes only
+The holder works in steps, one a minute, or at once after a resync, a command or a closed push connection. A step makes only
 the calls that are due:
 
 | Due | Calls |
 |---|---|
 | First step, then every `RefreshIntervalMinutes`, and on a resync | `GET /devices`; for an appliance that is new, and for all on a resync, `GET /devices/{id}/profile` and `GET /devices/energy/{id}/profile`; then `GET /devices/{id}/state` for each |
 | A new appliance | `POST /push/{id}/subscribe` and `POST /event/{id}/subscribe` |
-| Every 12 hours | `POST /event/{id}/subscribe` for each, because the plugin asks for subscriptions of 24 hours, the longest LG documents |
+| Every 12 hours | `POST /event/{id}/subscribe` for each, because the plugin asks for subscriptions of 24 hours, the longest LG documents; after a failure again in an hour |
+| 10 s after a command | `GET /devices/{id}/state` of that appliance; commands in between share it |
 | Once per start | `GET /route`, `POST /client` and `POST /client/certificate` for the push connection |
 | Once a day, for an appliance with an energy meter | three `GET /devices/energy/{id}/usage`; again after 6 hours when LG had no value for the day |
 
 Five supported appliances cost about 6 calls an hour at the default interval. No call is made for an unsupported type.
+
+A failure on LG's side for one appliance (HTTP 5xx, code 2000 or 2209, no answer) leaves the others alone and is tried again
+after 15 minutes. When it hits every appliance, or three in a row, the step ends and counts as a failure of LG.
+
+An unexpected error, such as the device store of Reeve being down, ends the connection. It is started again after 1 min,
+doubling up to 1 hour; the count starts over after a connection that lasted an hour.
 
 An appliance that is missing from two device lists in a row is removed from Reeve.
 
@@ -38,10 +45,10 @@ clients can get the calls blocked.
 
 | LG's answer | What the plugin does |
 |---|---|
-| 1306, 1305, 1309 or HTTP 429 (call limit) | no call for an hour, Degraded; the push connection stays open |
-| 1103, 1218, 1302 or HTTP 401 (token), 1301 (API key), 1303, 1304, 1307, 1310 (account, terms, country) | no call for an hour, Unhealthy, with a message for each |
+| 1306, 1305, 1309 or HTTP 429 (call limit) | no call for an hour, commands included, Degraded; the push connection stays open |
+| 1103, 1218, 1302 or HTTP 401 (token), 1301 (API key), 1303, 1304, 1307, 1310 (account, terms, country) | no call for an hour, commands included, Unhealthy, with a message for each |
 | HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. How LG really answers a wrong key was not observed |
-| 1222 | the appliance is offline until its next report or refresh |
+| 1222, to a reading or a command | the appliance is offline until its state can be read again: after its next report, at most once a minute, or at the refresh |
 | another code for one appliance | logged; the other appliances go on |
 | no answer, or an unreadable one | Degraded; asked again after 1 min, doubling up to 1 hour |
 
@@ -52,10 +59,19 @@ LG's message text is not passed on; each known code has a text of the plugin's o
 LG pushes over MQTT 3.1.1 with TLS on the AWS IoT server that `/route` names. The plugin creates an RSA key, has LG sign a
 certificate for it, and connects with that certificate and the client id. The key and the certificate exist in memory only:
 they are requested at each start and never stored or logged. The session is persistent, so LG delivers what was published
-during a short interruption. When the server no longer knows the session, every state is read again.
+during a short interruption. When the server no longer knows the session, every state is read again, at most once in 15
+minutes.
 
-A closed connection is opened again at once; failed attempts wait 1 min, doubling up to 30 min. Without it the instance is
-Degraded and depends on the refresh.
+A connection that lasted an hour is opened again at once when it closes. One that closed sooner, and one that could not be
+opened, waits 1 min, doubling up to 30 min; the wait starts over only after a connection that lasted an hour. Until then
+the health says that LG closes the connection early and names the likely cause, a second host with the same client id.
+Without a connection the instance is Degraded and depends on the refresh. After five refused attempts in a row a
+certificate older than a day is dropped and a new one requested.
+
+Nothing is released at LG when an instance stops. LG's SDK deletes the client and the subscriptions on every stop; for
+five appliances that is 11 calls, and as many again to set them up at the next start, against a limit LG does not state. A
+plugin cannot tell a restart from the deletion of its instance, because the Reeve SDK has no call for the latter. Event
+subscriptions run out on their own; the client and the push subscriptions stay registered.
 
 | `pushType` | Effect |
 |---|---|
@@ -69,8 +85,8 @@ it. The source time of a state is the time it was received; one replica holds th
 
 A command is translated completely before its first request, so a refused value sends nothing. Each request is a
 `POST /devices/{id}/control` with `x-conditional-control: true`, which has LG check the state of the appliance first.
-Requests of one command are 2 s apart. After LG accepts a setting the plugin lays it over the last state and publishes
-it, so the next command starts from it; LG's own report follows.
+Requests of one command are 2 s apart. The state that Reeve shows comes only from LG: from its report, and from the reading
+10 s after the command. Until then the plugin remembers what LG accepted, only so that the next command starts from it.
 
 | Canonical key | Request |
 |---|---|
@@ -83,9 +99,12 @@ it, so the next command starts from it; LG's own report follows.
 | `fan.*`, `light.*` of a hood | `ventilation.fanSpeed` and `lamp.lampBrightness`, always both, the other one as last known |
 | `appliance.command`, `appliance.isOn` | `operation.washerOperationMode` with the `location`, or `operation.dryerOperationMode` |
 
-`POWER_ON` answered with 2302 and `POWER_OFF` answered with 2304 mean the appliance is already there and count as done. A
-refusal of the first request is reported as not carried out, a later one with the number of parts done. An answer that
-leaves the outcome open (no answer, 2209, 2000, HTTP 5xx) is a timeout.
+`POWER_OFF` answered with 2304, "not supported in power off", counts as done. `POWER_ON` answered with 2302, "not supported
+in state", does not: a mode that follows in the same command is still sent, and otherwise the command is reported as
+unconfirmed. LG's SDK takes both for success. A refusal whose meaning is known is reported as not carried out, or with the
+number of parts LG accepted before. Anything else (no answer, 2209, 2000, HTTP 5xx, a code the plugin does not know) is a
+timeout that says the outcome is not known. A value that the profile lists under `except` is refused; a hood takes the
+nearest speed that is not.
 
 ## State mapping
 
@@ -112,6 +131,8 @@ The devices and values follow the `lg_thinq` integration, except that:
   steps in between Reeve has no words for;
 - air cleaning and similar job modes have no climate mode, where Home Assistant shows fan only with a preset;
 - the power of a washer or dryer is read from its run state, where Home Assistant shows its power switch as off;
+- a command shows its result only once LG reports it, and `POWER_ON` answered with 2302 is no success;
+- nothing is deleted at LG on a stop;
 - event subscriptions are requested for 24 hours and renewed every 12, where LG's SDK asks for 4464 hours.
 
 ## Verification

@@ -19,8 +19,11 @@ One instance is one LG account.
 - A Reeve host with Reeve SDK 1.16.0 support, whose backend can reach LG on port 443 (HTTPS) and the AWS IoT server
   that LG names on port 8883 (MQTT over TLS).
 
-LG's terms for the token: "The Identification tokens can only be used for personal and non-commercial purposes."
-([LG ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect))
+LG's terms for the token: "The Identification tokens can only be used for personal and non-commercial purposes. To develop
+additional services not sanctioned by LG Electronics, the developer must discuss the matter regarding the additional
+services with LG Electronics, and then acquire a written consent from LG Electronics."
+([LG ThinQ API](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect)) LG's
+[overview](https://smartsolution.developer.lge.com/en/apiManage/landing) adds "Call Limit Applies", without a figure.
 
 ## Installation
 
@@ -43,7 +46,7 @@ Invalid configuration makes the instance NotConfigured with a message naming the
 | Permission | Why |
 |---|---|
 | `http.outbound` to `api-kic.lgthinq.com`, `api-aic.lgthinq.com` and `api-eic.lgthinq.com`, required | LG's three regional API servers. An instance uses the one of its country. |
-| `settings`, required | Keeps the client id by which LG knows this instance, encrypted. LG blocks accounts that create many clients, so the id is created once and used from then on. |
+| `settings`, required | Keeps the client id by which LG knows this instance, encrypted. LG warns that creating many clients can get the calls blocked, so the id is created once and used from then on. |
 
 The push connection is a socket of the plugin's own and needs no permission. Its certificate is checked against the
 backend's trust.
@@ -83,8 +86,10 @@ A reading the appliance does not give is left without a value, never zero.
 | NotConfigured | invalid configuration, or a permission is not granted |
 | Unknown | not started, or waiting for the first answer from LG |
 | Healthy | connected, with the number of appliances and the types that are not supported; or another replica holds the connection |
-| Degraded | LG cannot be reached, the call limit is used up, or the push connection is down |
+| Degraded | LG cannot be reached, the call limit is used up, or the push connection is down or keeps being closed |
 | Unhealthy | LG refuses the token, the API key, the country or the account, or the stored client id cannot be decrypted |
+
+Appliances that LG could not deliver a profile for are counted in the Healthy message; the others work meanwhile.
 
 An appliance that LG has lost contact with is offline in Reeve. All are offline when LG's API has failed twice in a row
 and the push connection is down too.
@@ -102,7 +107,15 @@ and the push connection is down too.
   saving, the display light, and the wind directions other than the two swings.
 - Not supported on the others: timers and delayed start, the wind strength of a dehumidifier, and the choice of a washing
   or drying programme, which LG's API does not offer.
+- LG also offers values that Reeve neither shows nor sets: the total pollution figure, odour and the levels of single
+  particle sizes, the numbered wind steps, the time a cycle takes in total, the detergent setting, and every timer.
 - Temperatures are read and set in Celsius.
+- After a command Reeve shows the old state until LG reports the new one, which takes up to about 10 seconds.
+- Stopping or deleting an instance releases nothing at LG. The event subscriptions run out within 24 hours; the
+  registered client and the notification subscriptions stay. LG's documentation names no maximum number of clients. Add
+  an account once and keep the instance; every deleted and newly added instance leaves one more client behind.
+- Only one Reeve may run an instance. A restored backup running beside the original uses the same client id, and LG
+  closes the push connection of one whenever the other connects.
 
 ## Troubleshooting
 
@@ -112,12 +125,13 @@ and the push connection is down too.
 | Unhealthy: `LG refuses the API key …` or `… which points to the API key …` | `ApiKey` is not the value LG gives in its documentation, or LG has changed it. Copy it again. With the second message, check the token too. |
 | Unhealthy: `… in this country …` or `… from another region …` | `Country` is not the country of the LG account. |
 | Unhealthy: `LG asks for its terms to be accepted …` | Open the LG ThinQ app and accept the new terms. |
-| Unhealthy: `The stored client id … cannot be decrypted …` | Reeve's encryption keys were lost or replaced. Restore them, or delete the instance and add it again. |
-| Degraded: `The account has used up the number of API calls LG allows …` or `LG does not allow this API call at the moment …` | The plugin makes no call for an hour and then tries again; pushed changes still arrive. Raise `RefreshIntervalMinutes`, and check what else uses the same account. |
-| Degraded: `LG's push connection is down …` | The backend cannot reach LG's AWS IoT server on port 8883, or that server refused the certificate. Check the firewall. A restart of the instance requests a new certificate. |
+| Unhealthy: `The stored client id … cannot be decrypted …` | Reeve's encryption keys were lost or replaced. Restore them. Only if that is impossible, delete the instance and add it again: that registers one more client at LG, and LG warns that many clients can get the calls blocked, so do not repeat it. |
+| Degraded: `The account has used up the number of API calls LG allows …` or `LG does not allow this API call at the moment …` | The plugin makes no call for an hour, commands included, and then tries again; pushed changes still arrive. Raise `RefreshIntervalMinutes`, and check what else uses the same account. |
+| Degraded: `LG's push connection is down …` | The backend cannot reach LG's AWS IoT server on port 8883, or that server refused the certificate. Check the firewall. A certificate that is refused for a day is replaced, at most once a day; a restart of the instance does it at once. |
+| Degraded: `LG's push server closed the connection …` | Most likely another Reeve host runs the same instance, for example a restored backup. Stop one of them. The message goes away once a connection has lasted an hour. |
 | A command fails with `Remote control is switched off at the appliance …` | Switch on remote start at the washer or dryer. |
 | A command fails with `… does not include control of appliances …` | Create a token with every feature selected. |
-| A command fails with `LG did not confirm the command …` | It may have been carried out. Look at the appliance before you repeat it. |
+| A command fails with `LG did not confirm the command …` or `It is not known whether …` | It may have been carried out. Look at the appliance before you repeat it. |
 | An appliance is missing | Its type is not supported (see the health message), or it is not in the LG ThinQ app of this account. A new appliance appears at the next refresh, or at once with Resync. |
 
 ## How it works

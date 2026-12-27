@@ -41,8 +41,8 @@ internal sealed class ThinQClientIdentity(Guid instanceId, ISettingsStoreAccess 
 }
 
 internal sealed class ThinQIdentityException(Exception inner) : Exception(
-    "The stored client id of this instance cannot be decrypted. LG blocks accounts that create many clients, so none is " +
-    "created in its place. Restore the encryption keys of Reeve, or delete this instance and add it again.", inner);
+    "The stored client id of this instance cannot be decrypted. LG warns that many clients can get the calls blocked, " +
+    "so none is created in its place. Restore the encryption keys of Reeve; the plugin's README says what else is possible.", inner);
 
 [JsonSerializable(typeof(string))]
 internal sealed partial class ThinQJsonContext : JsonSerializerContext;

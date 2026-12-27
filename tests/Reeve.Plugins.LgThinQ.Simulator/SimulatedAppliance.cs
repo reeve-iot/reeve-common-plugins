@@ -54,6 +54,8 @@ public sealed class SimulatedAppliance
 
     public bool Connected { get; set; } = true;
 
+    public bool IgnoresCommands { get; set; }
+
     public bool RemoteStartOff { get; set; }
 
     internal JsonNode Listing => listing.DeepClone();
@@ -87,7 +89,7 @@ public sealed class SimulatedAppliance
             }
         }
 
-        return (null, Apply(payload, location));
+        return (null, IgnoresCommands ? [] : Apply(payload, location));
     }
 
     private static JsonNode Load(string folder, string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(folder, file)))!;

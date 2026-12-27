@@ -61,7 +61,7 @@ internal sealed class LaundryUnit(ThinQUnitName name, LaundryKind kind, JsonNode
     private ThinQRequest Request(DeviceCommandValue value) => value.Key switch
     {
         "appliance.isOn" when CanSwitch(operation) && value.BoolValue is { } on =>
-            Power(operation!, on) with { Payload = Payload(on ? ThinQMaps.PowerOn : ThinQMaps.PowerOff), Expected = null },
+            Power(operation!, on) with { Payload = Payload(on ? ThinQMaps.PowerOn : ThinQMaps.PowerOff), Requested = null },
         "appliance.command" when value.TokenValue is { } token && CommandWires.TryGetValue(token, out var wire)
             && operation?.WriteValues.Contains(wire) == true => new ThinQRequest(Payload(wire)),
         _ => throw Unsupported(value),

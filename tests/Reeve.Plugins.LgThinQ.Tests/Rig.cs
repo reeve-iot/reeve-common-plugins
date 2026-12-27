@@ -20,6 +20,7 @@ internal sealed class Rig : IAsyncDisposable
     }
 
     private int steps;
+    private int waits;
 
     public SimulatedThinQCloud Cloud { get; }
 
@@ -48,6 +49,10 @@ internal sealed class Rig : IAsyncDisposable
 
     public string Source => $"lg-thinq:{Appliance.Id}";
 
+    public int Waits => Volatile.Read(ref waits);
+
+    public int Restarts => Host.Log.Lines.Count(line => line.Contains("ended unexpectedly", StringComparison.Ordinal));
+
     public RecordingDeviceEventSink Sink => Host.Recorded;
 
     public PluginHealthReport Health => Plugin.GetHealth();
@@ -65,8 +70,10 @@ internal sealed class Rig : IAsyncDisposable
     {
         Clock = Clock,
         CommandSpacing = TimeSpan.Zero,
+        ConfirmationDelay = TimeSpan.Zero,
         FollowerRetryInterval = TimeSpan.FromMilliseconds(5),
         StepCompleted = CountStep,
+        Waiting = CountWait,
         RequestTimeout = TimeSpan.FromSeconds(10),
     };
 
@@ -90,15 +97,27 @@ internal sealed class Rig : IAsyncDisposable
 
     public async Task StepAsync(TimeSpan time)
     {
-        var before = Volatile.Read(ref steps);
         Clock.Advance(time);
-        Plugin.Wake();
-        await Signal.UntilAsync(() => Volatile.Read(ref steps) > before, "the next step of the worker");
+        for (var round = 0; round < 2; round++)
+        {
+            var before = Volatile.Read(ref steps);
+            Plugin.Wake();
+            await Signal.UntilAsync(() => Volatile.Read(ref steps) > before, "a step that began after the clock moved");
+        }
     }
+
+    public Task UntilLoggedAsync(string text) =>
+        Signal.UntilAsync(() => Host.Log.Lines.Any(line => line.Contains(text, StringComparison.Ordinal)), text);
 
     private void CountStep()
     {
         Interlocked.Increment(ref steps);
+        Signal.Raise();
+    }
+
+    private void CountWait()
+    {
+        Interlocked.Increment(ref waits);
         Signal.Raise();
     }
 

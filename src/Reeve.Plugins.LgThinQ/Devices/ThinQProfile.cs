@@ -4,6 +4,8 @@ namespace Reeve.Plugins.LgThinQ.Devices;
 
 internal sealed record ThinQRange(double Min, double Max, double Step)
 {
+    public IReadOnlyList<double> Except { get; init; } = [];
+
     public double? Snap(double value)
     {
         if (!double.IsFinite(value) || value < Min || value > Max)
@@ -12,7 +14,8 @@ internal sealed record ThinQRange(double Min, double Max, double Step)
         }
 
         var snapped = Min + (Math.Round((value - Min) / Step, MidpointRounding.AwayFromZero) * Step);
-        return snapped > Max ? snapped - Step : snapped;
+        snapped = snapped > Max ? snapped - Step : snapped;
+        return Except.Contains(snapped) ? null : snapped;
     }
 
     public static JsonNode Wire(double value) =>
@@ -66,6 +69,9 @@ internal static class ThinQProfile
         var range = values.Child(mode);
         return range?["min"].Number() is { } min && range["max"].Number() is { } max && min < max
             ? new ThinQRange(min, max, range["step"].Number() is { } step and > 0 ? step : 1)
+            {
+                Except = (range["except"] as JsonArray)?.Select(value => value.Number()).OfType<double>().ToList() ?? [],
+            }
             : null;
     }
 }

@@ -86,8 +86,8 @@ public sealed class CommandTests
         await rig.SendAsync(DeviceType.Light, ":lamp", DeviceCommandValue.Toggle("light.isOn", false));
 
         rig.Appliance.State.ToJsonString().Should().Be("""{"ventilation":{"fanSpeed":5},"lamp":{"lampBrightness":0}}""");
-        rig.State<FanDevice>().Percent.Should().Be(100);
-        rig.State<LightDevice>(":lamp").IsOn.Should().BeFalse();
+        await rig.UntilStateAsync<FanDevice>(state => state.Percent == 100, "the fan as LG reads it");
+        await rig.UntilStateAsync<LightDevice>(state => !state.IsOn, "the lamp as LG reads it", ":lamp");
     }
 
     [Theory]
@@ -124,7 +124,7 @@ public sealed class CommandTests
 
         var start = () => rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Enum("appliance.command", "start"));
 
-        await start.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
+        await start.Should().ThrowAsync<TimeoutException>().WithMessage("*not known whether*");
     }
 
     [Fact]
@@ -137,7 +137,112 @@ public sealed class CommandTests
             DeviceCommandValue.Enum("climate.mode", "dry"), DeviceCommandValue.Enum("climate.fanMode", "low"));
 
         await command.Should().ThrowAsync<TimeoutException>().WithMessage("*1 of 2 parts*");
-        rig.State<ClimateDevice>().Mode.Should().Be("dry");
+        await rig.UntilStateAsync<ClimateDevice>(state => state.Mode == "dry", "the part that was carried out");
+    }
+
+    [Fact]
+    public async Task A_command_the_appliance_ignores_leaves_its_real_state()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Appliance.IgnoresCommands = true;
+        var published = rig.Sink.CanonicalStateChanges.Count;
+        var reads = rig.CallsTo("/state");
+
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+
+        await rig.Signal.UntilAsync(() => rig.CallsTo("/state") > reads && rig.Sink.CanonicalStateChanges.Count >= published + 2, "the state read after the command");
+        rig.Sink.CanonicalStateChanges.Select(change => change.State).OfType<FanDevice>().Should().OnlyContain(fan => fan.Percent == 20);
+    }
+
+    [Fact]
+    public async Task A_refused_command_publishes_nothing_of_its_own()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Cloud.ErrorFor = call => call.Method == "POST" ? "2208" : call.Path.EndsWith("/state", StringComparison.Ordinal) ? "2000" : null;
+        var published = rig.Sink.CanonicalStateChanges.Count;
+
+        var command = () => rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+
+        await command.Should().ThrowAsync<InvalidOperationException>().WithMessage("*was not carried out*");
+        await rig.StepAsync(TimeSpan.Zero);
+        rig.Sink.CanonicalStateChanges.Should().HaveCount(published);
+    }
+
+    [Fact]
+    public async Task Power_on_answered_with_not_in_this_state_is_not_reported_as_done()
+    {
+        await using var rig = await Rig.StartedAsync("washer");
+        rig.Cloud.ErrorFor = call => call.Method == "POST" ? "2302" : null;
+
+        var on = () => rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Toggle("appliance.isOn", true));
+
+        await on.Should().ThrowAsync<TimeoutException>().WithMessage("*2302*not known whether*");
+        rig.State<ApplianceDevice>().IsOn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_command_for_an_appliance_lg_has_lost_marks_it_offline()
+    {
+        await using var rig = await Rig.StartedAsync("washer");
+        rig.Appliance.Connected = false;
+        var published = rig.Sink.CanonicalStateChanges.Count;
+
+        var start = () => rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Enum("appliance.command", "start"));
+
+        await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*1222*was not carried out*");
+        rig.Sink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
+        rig.Sink.CanonicalStateChanges.Should().HaveCount(published);
+    }
+
+    [Theory]
+    [InlineData("2210")]
+    [InlineData("2214")]
+    public async Task An_error_the_plugin_does_not_know_claims_no_outcome(string code)
+    {
+        await using var rig = await Rig.StartedAsync("washer");
+        rig.Cloud.ErrorFor = call => call.Method == "POST" ? code : null;
+
+        var start = () => rig.SendAsync(DeviceType.Appliance, DeviceCommandValue.Enum("appliance.command", "start"));
+
+        await start.Should().ThrowAsync<TimeoutException>().WithMessage($"*{code}*not known whether*");
+    }
+
+    [Fact]
+    public async Task A_command_refused_for_the_account_shows_in_the_health_and_stops_the_next_one()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Cloud.ErrorFor = call => call.Method == "POST" ? "1306" : null;
+        var command = () => rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+
+        await command.Should().ThrowAsync<InvalidOperationException>().WithMessage("*1306*");
+        rig.Health.Should().BeEquivalentTo(new { Status = PluginHealthStatus.Degraded });
+        await rig.StepAsync(TimeSpan.Zero);
+        await rig.StepAsync(TimeSpan.Zero);
+        rig.Health.Message.Should().Contain("1306");
+        var calls = rig.Cloud.Calls().Count;
+
+        await command.Should().ThrowAsync<InvalidOperationException>().WithMessage("*1306*was not sent*");
+        rig.Cloud.Calls().Should().HaveCount(calls);
+
+        rig.Cloud.ErrorFor = _ => null;
+        await rig.PassAsync(TimeSpan.FromMinutes(61), () => rig.Health.Status == PluginHealthStatus.Healthy, "the account again");
+        await command.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_value_the_profile_excepts_is_refused_and_a_hood_uses_the_nearest_other_speed()
+    {
+        await using var rig = new Rig("dehumidifier", "hood");
+        rig.Appliance.Profile["property"]!["humidity"]!["targetHumidity"]!["value"]!["w"]!["except"] = new JsonArray(50);
+        rig.Cloud.Appliances[1].Profile["property"]!["ventilation"]!["fanSpeed"]!["value"]!["w"]!["except"] = new JsonArray(1, 3);
+        await rig.StartAsync();
+
+        var excepted = () => rig.SendAsync(DeviceType.Humidifier, DeviceCommandValue.Number("humidifier.targetHumidity", 50));
+        await excepted.Should().ThrowAsync<NotSupportedException>().WithMessage("*except 50*");
+
+        await rig.Plugin.SendDeviceCommandAsync($"lg-thinq:{rig.Cloud.Appliances[1].Id}",
+            DeviceCommand.Single(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 60)), CancellationToken.None);
+        rig.Cloud.Controls().Single()["ventilation"]!["fanSpeed"]!.ToJsonString().Should().Be("4");
     }
 
     [Fact]
@@ -171,6 +276,6 @@ public sealed class CommandTests
             DeviceCommandValue.Enum("climate.mode", "heat"), DeviceCommandValue.Number("climate.targetTemperature", 16));
 
         rig.Cloud.Controls()[^1]["temperatureInUnits"]!["heatTargetTemperature"]!.ToJsonString().Should().Be("16");
-        rig.Described<DiscoveredClimateDevice>().TargetTemperature!.Should().BeEquivalentTo(new { MinValue = 16, MaxValue = 28 });
+        await rig.Signal.UntilAsync(() => rig.Described<DiscoveredClimateDevice>().TargetTemperature is { MinValue: 16, MaxValue: 28 }, "the heating range");
     }
 }

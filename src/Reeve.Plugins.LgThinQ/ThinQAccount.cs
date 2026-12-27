@@ -13,6 +13,10 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
     private const int ListsBeforeRemoval = 2;
 
     private static readonly TimeSpan EnergyRetry = TimeSpan.FromHours(6);
+    private static readonly TimeSpan RenewalInterval = TimeSpan.FromHours(ThinQAppliance.SubscriptionHours / 2.0);
+    private static readonly TimeSpan RenewalRetry = TimeSpan.FromHours(1);
+    private static readonly TimeSpan TransientRetry = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan ReadSpacing = TimeSpan.FromMinutes(1);
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<string, ThinQAppliance> appliances = new(StringComparer.Ordinal);
@@ -22,42 +26,70 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
 
     public TimeSpan CommandSpacing { get; init; } = TimeSpan.FromSeconds(2);
 
-    public async Task SynchroniseAsync(bool rereadProfiles, CancellationToken ct)
+    public TimeSpan ConfirmationDelay { get; init; } = TimeSpan.FromSeconds(10);
+
+    public async Task<bool> SynchroniseAsync(bool rereadProfiles, CancellationToken ct)
     {
         var listed = await api.GetDevicesAsync(ct).ConfigureAwait(false);
         var supported = listed.Where(device => ThinQUnits.Supports(device.Type)).ToList();
-        note = Describe(supported.Count, listed.Where(device => !ThinQUnits.Supports(device.Type)));
-
+        var attempts = new ThinQAttempts();
         foreach (var device in supported)
         {
-            await SynchroniseAsync(device, rereadProfiles, ct).ConfigureAwait(false);
+            await SynchroniseAsync(device, rereadProfiles, attempts, ct).ConfigureAwait(false);
         }
 
+        attempts.ThrowIfNothingWorked();
         await RemoveMissingAsync(supported.Select(device => device.Id).ToHashSet(StringComparer.Ordinal), ct).ConfigureAwait(false);
+        note = Describe(supported.Count, supported.Count(device => Find(device.Id) is null), listed.Where(device => !ThinQUnits.Supports(device.Type)));
+        return !attempts.AnyFailed;
     }
 
     public void RequestStates()
     {
         foreach (var appliance in Snapshot())
         {
-            appliance.StateDue = true;
+            appliance.ReadBefore(clock.GetUtcNow());
         }
+    }
+
+    public TimeSpan TimeToNextRead(DateTimeOffset now, TimeSpan longest)
+    {
+        var waits = Snapshot().Select(appliance => appliance.ReadAt - now).Where(wait => wait > TimeSpan.Zero && wait < longest);
+        return waits.Min() ?? longest;
     }
 
     public async Task ReadStatesAsync(CancellationToken ct)
     {
-        foreach (var appliance in Snapshot().Where(appliance => appliance.StateDue))
+        var now = clock.GetUtcNow();
+        var attempts = new ThinQAttempts();
+        var postponed = new List<ThinQAppliance>();
+        foreach (var appliance in Snapshot().Where(appliance => appliance.ReadAt <= now))
         {
-            await ExclusiveAsync(() => ReadStateAsync(appliance, ct), ct).ConfigureAwait(false);
+            var failures = attempts.Failures;
+            await ExclusiveAsync(() => ForApplianceAsync(appliance.Listed, "reading its state", () => ReadStateAsync(appliance, ct), attempts, ct), ct)
+                .ConfigureAwait(false);
+            if (attempts.Failures > failures)
+            {
+                postponed.Add(appliance);
+            }
+            else
+            {
+                appliance.ReadAt = null;
+            }
         }
+
+        attempts.ThrowIfNothingWorked();
+        postponed.ForEach(appliance => appliance.ReadAt = now + TransientRetry);
     }
 
     public async Task RenewSubscriptionsAsync(CancellationToken ct)
     {
-        foreach (var appliance in Snapshot().Where(appliance => appliance.Subscribed))
+        var now = clock.GetUtcNow();
+        foreach (var appliance in Snapshot().Where(appliance => appliance.RenewAt <= now))
         {
-            await ForApplianceAsync(appliance, "renewing its event subscription", () => api.RenewEventsAsync(appliance.Listed.Id, ct))
-                .ConfigureAwait(false);
+            var renewed = await ForApplianceAsync(
+                appliance.Listed, "renewing its event subscription", () => api.RenewEventsAsync(appliance.Listed.Id, ct), null, ct).ConfigureAwait(false);
+            appliance.RenewAt = now + (renewed ? RenewalInterval : RenewalRetry);
         }
     }
 
@@ -68,7 +100,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         foreach (var appliance in Snapshot().Where(appliance =>
                      appliance.ReportsEnergy && now >= appliance.NextEnergyRead && (appliance.Energy?.Day != day || appliance.Energy.OnDay is null)))
         {
-            await ForApplianceAsync(appliance, "reading its energy usage", async () =>
+            await ForApplianceAsync(appliance.Listed, "reading its energy usage", async () =>
             {
                 var id = appliance.Listed.Id;
                 var energy = new ThinQEnergy(day,
@@ -80,7 +112,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
                     appliance.Energy = energy;
                     return PublishAsync(appliance, ct);
                 }, ct).ConfigureAwait(false);
-            }).ConfigureAwait(false);
+            }, null, ct).ConfigureAwait(false);
             appliance.NextEnergyRead = now + EnergyRetry;
         }
     }
@@ -97,7 +129,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
     {
         foreach (var appliance in Snapshot())
         {
-            appliance.StateDue = true;
+            appliance.ReadBefore(clock.GetUtcNow());
             await ExclusiveAsync(() => ReportOfflineAsync(appliance, ct), ct).ConfigureAwait(false);
         }
     }
@@ -105,12 +137,12 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
     public Task ExecuteAsync(string sourceId, DeviceCommand command, CancellationToken ct) =>
         ExclusiveAsync(() => ExecuteExclusiveAsync(sourceId, command, ct), ct);
 
-    private async Task SynchroniseAsync(ThinQListedDevice device, bool rereadProfile, CancellationToken ct)
+    private async Task SynchroniseAsync(ThinQListedDevice device, bool rereadProfile, ThinQAttempts attempts, CancellationToken ct)
     {
         var known = Find(device.Id);
         if (known is null || rereadProfile || known.Listed.Type != device.Type)
         {
-            await ForApplianceAsync(device, "reading its profile", () => LoadAsync(device, known, ct)).ConfigureAwait(false);
+            await ForApplianceAsync(device, "reading its profile", () => LoadAsync(device, known, ct), attempts, ct).ConfigureAwait(false);
         }
         else
         {
@@ -126,15 +158,15 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
             return;
         }
 
-        appliance.StateDue = true;
+        appliance.ReadBefore(clock.GetUtcNow());
         appliance.TimesMissing = 0;
-        if (!appliance.Subscribed)
+        if (appliance.RenewAt is null)
         {
             await ForApplianceAsync(device, "subscribing to its events", async () =>
             {
                 await api.SubscribeAsync(device.Id, ct).ConfigureAwait(false);
-                appliance.Subscribed = true;
-            }).ConfigureAwait(false);
+                appliance.RenewAt = clock.GetUtcNow() + RenewalInterval;
+            }, attempts, ct).ConfigureAwait(false);
         }
     }
 
@@ -143,7 +175,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         var profile = await api.GetProfileAsync(device.Id, ct).ConfigureAwait(false);
         var reportsEnergy = false;
         await ForApplianceAsync(device, "reading its energy profile", async () =>
-            reportsEnergy = await api.OffersEnergyUsageAsync(device.Id, ct).ConfigureAwait(false)).ConfigureAwait(false);
+            reportsEnergy = await api.OffersEnergyUsageAsync(device.Id, ct).ConfigureAwait(false), null, ct).ConfigureAwait(false);
 
         var loaded = new ThinQAppliance(device, profile, reportsEnergy);
         if (loaded.Units.Count == 0)
@@ -153,9 +185,11 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
 
         await ExclusiveAsync(() =>
         {
-            loaded.State = known?.State;
-            loaded.Energy = known?.Energy;
-            loaded.Subscribed = known?.Subscribed ?? false;
+            if (known is not null)
+            {
+                loaded.Inherit(known);
+            }
+
             lock (appliances)
             {
                 appliances[device.Id] = loaded;
@@ -183,27 +217,23 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
 
     private async Task ReadStateAsync(ThinQAppliance appliance, CancellationToken ct)
     {
+        appliance.LastRead = clock.GetUtcNow();
         try
         {
-            appliance.State = await api.GetStateAsync(appliance.Listed.Id, ct).ConfigureAwait(false);
-            appliance.StateDue = false;
-            await PublishAsync(appliance, ct).ConfigureAwait(false);
+            appliance.TakeState(await api.GetStateAsync(appliance.Listed.Id, ct).ConfigureAwait(false));
         }
         catch (ThinQApiException ex) when (ex.Kind == ThinQErrorKind.DeviceOffline)
         {
-            appliance.StateDue = false;
-            appliance.State = null;
             await ReportOfflineAsync(appliance, ct).ConfigureAwait(false);
+            return;
         }
-        catch (Exception ex) when (ConcernsOneAppliance(ex))
-        {
-            appliance.StateDue = false;
-            LogApplianceFailed(logger, "reading its state", appliance.Listed.Type, ex.Message);
-        }
+
+        await PublishAsync(appliance, ct).ConfigureAwait(false);
     }
 
     private async Task ReportOfflineAsync(ThinQAppliance appliance, CancellationToken ct)
     {
+        appliance.Offline = true;
         foreach (var unit in appliance.Units)
         {
             await AnnounceAsync(appliance, unit, appliance.State ?? new JsonObject(), ct).ConfigureAwait(false);
@@ -223,21 +253,21 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         }
         else if (body["pushType"].Text() == "DEVICE_STATUS" && body["report"] is { } report)
         {
-            if (appliance.State is not { } state)
+            if (appliance.State is null || appliance.Offline)
             {
-                appliance.StateDue = true;
+                appliance.ReadBefore(Later(clock.GetUtcNow(), appliance.LastRead + ReadSpacing));
                 onStateDue();
                 return;
             }
 
-            appliance.State = ThinQJson.Merge(state, report);
+            appliance.TakeReport(report);
             await PublishAsync(appliance, ct).ConfigureAwait(false);
         }
     }
 
     private async Task PublishAsync(ThinQAppliance appliance, CancellationToken ct)
     {
-        if (appliance.State is not { } state)
+        if (appliance.State is not { } state || appliance.Offline)
         {
             return;
         }
@@ -267,7 +297,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         var (appliance, unit) = Snapshot()
             .SelectMany(candidate => candidate.Units.Select(unit => (Appliance: candidate, Unit: unit)))
             .FirstOrDefault(entry => entry.Unit.SourceId == sourceId);
-        if (unit is null || appliance.State is not { } state)
+        if (unit is null || appliance.StateAsRequested is not { } state)
         {
             throw new InvalidOperationException("The appliance is offline or has not been read from LG yet, so the command was not sent.");
         }
@@ -278,81 +308,105 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
             throw new NotSupportedException($"The command for {unit.FriendlyName} carries no value.");
         }
 
+        var confirmed = 0;
         try
         {
-            for (var done = 0; done < requests.Count; done++)
+            for (var next = 0; next < requests.Count; next++)
             {
-                if (done > 0)
+                if (next > 0)
                 {
                     await Task.Delay(CommandSpacing, clock, ct).ConfigureAwait(false);
                 }
 
-                await SendAsync(appliance, requests[done], done, requests.Count, ct).ConfigureAwait(false);
+                confirmed += await SendAsync(appliance, requests[next], isLast: next == requests.Count - 1, ct).ConfigureAwait(false) ? 1 : 0;
             }
+        }
+        catch (ThinQApiException ex)
+        {
+            if (ex.Kind == ThinQErrorKind.DeviceOffline)
+            {
+                await ReportOfflineAsync(appliance, ct).ConfigureAwait(false);
+            }
+
+            throw Failure(ex, confirmed, requests.Count);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidDataException)
+        {
+            throw new TimeoutException("LG did not confirm the command. It may have been carried out; check the appliance before you repeat it.", ex);
         }
         finally
         {
-            await PublishAfterCommandAsync(appliance).ConfigureAwait(false);
+            if (!appliance.Offline || confirmed > 0)
+            {
+                appliance.ReadBefore(clock.GetUtcNow() + ConfirmationDelay);
+            }
         }
     }
 
-    private async Task PublishAfterCommandAsync(ThinQAppliance appliance)
+    private static Exception Failure(ThinQApiException ex, int confirmed, int total)
     {
-        try
+        var refused = ex.Kind is ThinQErrorKind.CommandRefused or ThinQErrorKind.DeviceOffline || ex.ConcernsWholeAccount;
+        return (refused, confirmed) switch
         {
-            await PublishAsync(appliance, CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Publishing the state after a command failed; the next update publishes it.");
-        }
+            (true, 0) => new InvalidOperationException($"{ex.Message} The command was not carried out.", ex),
+            (true, _) => new TimeoutException($"{ex.Message} LG accepted {confirmed} of {total} parts of the command before.", ex),
+            _ => new TimeoutException($"{ex.Message} It is not known whether the command was carried out; check the appliance before you repeat it.", ex),
+        };
     }
 
-    private async Task SendAsync(ThinQAppliance appliance, ThinQRequest request, int done, int total, CancellationToken ct)
+    private async Task<bool> SendAsync(ThinQAppliance appliance, ThinQRequest request, bool isLast, CancellationToken ct)
     {
         try
         {
             await api.ControlAsync(appliance.Listed.Id, request.Payload, ct).ConfigureAwait(false);
         }
-        catch (ThinQApiException ex) when (ex.Code == request.HarmlessError)
+        catch (ThinQApiException ex) when (ex.Code == request.MeansDone)
         {
-            LogAlreadyThere(logger, appliance.Listed.Type, ex.Code);
+            return true;
         }
-        catch (ThinQApiException ex) when (ex.Kind != ThinQErrorKind.Unconfirmed && done == 0)
+        catch (ThinQApiException ex) when (ex.Code == request.MeansUnclear && !isLast)
         {
-            throw new InvalidOperationException($"{ex.Message} The command was not carried out.", ex);
+            LogUnclear(logger, appliance.Listed.Type, ex.Code);
+            return false;
         }
-        catch (ThinQApiException ex) when (ex.Kind != ThinQErrorKind.Unconfirmed)
+        catch (ThinQApiException ex) when (ex.Code == request.MeansUnclear)
         {
-            throw new TimeoutException($"{ex.Message} {done} of {total} parts of the command were carried out before.", ex);
-        }
-        catch (Exception ex) when (ex is ThinQApiException or HttpRequestException or OperationCanceledException or InvalidDataException)
-        {
-            throw new TimeoutException("LG did not confirm the command. It may have been carried out; check the appliance before you repeat it.", ex);
+            throw new ThinQApiException(ex.Code, ex.Message, ThinQErrorKind.Unconfirmed);
         }
 
-        if (request.Expected is { } expected)
+        if (request.Requested is { } settings)
         {
-            appliance.State = ThinQJson.Merge(appliance.State!, expected);
+            appliance.Remember(settings);
         }
+
+        return true;
     }
 
-    private Task ForApplianceAsync(ThinQAppliance appliance, string what, Func<Task> action) => ForApplianceAsync(appliance.Listed, what, action);
-
-    private async Task ForApplianceAsync(ThinQListedDevice device, string what, Func<Task> action)
+    private async Task<bool> ForApplianceAsync(
+        ThinQListedDevice device, string what, Func<Task> action, ThinQAttempts? attempts, CancellationToken ct)
     {
         try
         {
             await action().ConfigureAwait(false);
+            attempts?.Succeeded();
+            return true;
         }
-        catch (Exception ex) when (ConcernsOneAppliance(ex))
+        catch (Exception ex) when (!ct.IsCancellationRequested && ConcernsOneAppliance(ex))
         {
-            LogApplianceFailed(logger, what, device.Type, ex.Message);
+            LogApplianceFailed(logger, what, device.Type, ex is OperationCanceledException ? "LG did not answer in time." : ex.Message);
+            if (ThinQAttempts.IsTransient(ex))
+            {
+                attempts?.Failed(ex);
+            }
+
+            return false;
         }
     }
 
     private static bool ConcernsOneAppliance(Exception ex) =>
-        ex is InvalidDataException || (ex is ThinQApiException { ConcernsWholeAccount: false } refused && refused.Code != "http");
+        ex is InvalidDataException or OperationCanceledException or ThinQApiException { ConcernsWholeAccount: false };
+
+    private static DateTimeOffset Later(DateTimeOffset one, DateTimeOffset other) => one > other ? one : other;
 
     private ThinQAppliance? Find(string id)
     {
@@ -383,10 +437,11 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         }
     }
 
-    private static string Describe(int supported, IEnumerable<ThinQListedDevice> unsupported)
+    private static string Describe(int supported, int unread, IEnumerable<ThinQListedDevice> unsupported)
     {
         var types = string.Join(", ", unsupported.Select(device => device.Type).Distinct().Order(StringComparer.Ordinal));
         var count = supported == 0 ? "The account has no appliance this plugin supports." : $"{supported} appliance(s).";
+        count = unread == 0 ? count : $"{count} {unread} could not be read from LG, see the log.";
         return types.Length == 0 ? count : $"{count} Not supported: {types}.";
     }
 
@@ -396,6 +451,6 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
     [LoggerMessage(Level = LogLevel.Warning, Message = "LG ThinQ: the profile of a {Type} ({Model}) offers nothing this plugin supports.")]
     private static partial void LogNothingOffered(ILogger logger, string type, string? model);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "LG ThinQ: a {Type} was already in the requested state (LG error {Code}).")]
-    private static partial void LogAlreadyThere(ILogger logger, string type, string code);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "LG ThinQ: a {Type} answered the power command with {Code}; going on with the rest of the command.")]
+    private static partial void LogUnclear(ILogger logger, string type, string code);
 }

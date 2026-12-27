@@ -154,7 +154,8 @@ public sealed class ConnectionTests
 
         rig.Appliance.Connected = true;
         await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"timer":{"remainMinute":44}}""")!);
-        await rig.Signal.UntilAsync(() => rig.Sink.CanonicalStateChanges.Any(change => change.DeviceSourceId == rig.Source), "the washer again");
+        await rig.Signal.UntilAsync(() => rig.Cloud.Push.Acknowledged == 1, "the report taken");
+        await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.Sink.CanonicalStateChanges.Any(change => change.DeviceSourceId == rig.Source), "the washer again");
         rig.State<ApplianceDevice>().Online.Should().BeTrue();
     }
 
@@ -168,7 +169,7 @@ public sealed class ConnectionTests
 
         rig.Cloud.Push.RefuseConnections = true;
         rig.Cloud.Push.DropConnection();
-        await rig.Signal.UntilAsync(() => rig.Cloud.Push.Connections == 2, "the refused reconnect");
+        await rig.UntilLoggedAsync("the push connection could not be opened");
         await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.Sink.AvailabilityChanges.Count == 2, "both devices offline");
 
         rig.Cloud.Unreachable = false;
@@ -178,28 +179,86 @@ public sealed class ConnectionTests
     }
 
     [Fact]
-    public async Task A_dropped_push_connection_is_opened_again_and_delivers_what_was_missed_without_new_calls()
+    public async Task A_connection_that_lasted_is_opened_again_at_once_and_delivers_what_was_missed_without_new_calls()
     {
         await using var rig = await Rig.StartedAsync("hood");
+        await rig.StepAsync(TimeSpan.FromMinutes(59));
+        await rig.StepAsync(TimeSpan.FromMinutes(2));
+        await rig.StepAsync(TimeSpan.Zero);
         var calls = rig.Cloud.Calls().Count;
         rig.Cloud.Push.DropConnection();
         await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"ventilation":{"fanSpeed":4}}""")!);
 
         await rig.UntilStateAsync<FanDevice>(state => state.Percent == 80, "the missed report");
         rig.Cloud.Calls().Should().HaveCount(calls);
+        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Healthy, "a healthy instance");
     }
+
 
     [Fact]
     public async Task A_push_session_lg_has_forgotten_makes_the_plugin_read_every_state_again()
     {
         await using var rig = await Rig.StartedAsync("hood");
+        await rig.StepAsync(TimeSpan.FromMinutes(61));
+        await rig.StepAsync(TimeSpan.Zero);
         rig.Cloud.Push.ForgetSessions();
         rig.Appliance.State["ventilation"]!["fanSpeed"] = 3;
         rig.Cloud.Push.DropConnection();
+        await rig.Signal.UntilAsync(() => rig.Cloud.Push.Connections == 2, "the second connection");
 
-        await rig.UntilStateAsync<FanDevice>(state => state.Percent == 60, "the state read again");
+        await rig.PassAsync(TimeSpan.FromMinutes(16), () => rig.State<FanDevice>().Percent == 60, "the state read again");
         rig.CallsTo("/certificate").Should().Be(1);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_server_that_accepts_and_drops_is_asked_ever_less_often_and_named_in_the_health(bool forgetsSessions)
+    {
+        await using var rig = new Rig("hood");
+        rig.Cloud.Push.DropAfterSubscribing = true;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.Health.Message?.Contains("same client id", StringComparison.Ordinal) == true, "the reason in the health");
+        rig.Health.Status.Should().Be(PluginHealthStatus.Degraded);
+
+        for (var minute = 0; minute < 120; minute++)
+        {
+            if (forgetsSessions)
+            {
+                rig.Cloud.Push.ForgetSessions();
+            }
+
+            await rig.StepAsync(TimeSpan.FromMinutes(1));
+        }
+
+        rig.Cloud.Push.Connections.Should().BeInRange(2, 12);
+        rig.CallsTo("/state").Should().BeLessThan(16);
+        rig.Host.Log.Lines.Should().Contain(line => line.Contains("same client id", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_certificate_refused_for_a_day_is_replaced_once()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Cloud.Push.RefuseConnections = true;
+        rig.Cloud.Push.DropConnection();
+        await rig.UntilLoggedAsync("the push connection was closed");
+        for (var hour = 0; hour < 23; hour++)
+        {
+            await rig.StepAsync(TimeSpan.FromHours(1));
+        }
+
+        await rig.StepAsync(TimeSpan.Zero);
+        rig.CallsTo("/certificate").Should().Be(1);
+        for (var hour = 0; hour < 10; hour++)
+        {
+            await rig.StepAsync(TimeSpan.FromHours(1));
+        }
+
+        await rig.StepAsync(TimeSpan.Zero);
+        rig.CallsTo("/certificate").Should().Be(2);
+    }
+
 
     [Fact]
     public async Task Without_the_push_connection_the_instance_is_degraded_and_still_reads_on_schedule()
@@ -207,22 +266,86 @@ public sealed class ConnectionTests
         await using var rig = new Rig("hood");
         rig.Cloud.Push.RefuseConnections = true;
         await rig.Plugin.StartAsync(CancellationToken.None);
-        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Degraded, "the missing push connection");
-        rig.Health.Message.Should().Contain("every 60 min");
+        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Degraded && rig.Sink.CanonicalStateChanges.Count > 0, "the missing push connection");
+        rig.Health.Message.Should().Contain("only at each refresh");
 
         rig.Appliance.State["ventilation"]!["fanSpeed"] = 2;
         await rig.PassAsync(OneRefresh, () => rig.State<FanDevice>().Percent == 40, "the state at the next refresh");
     }
 
+
     [Fact]
-    public async Task Event_subscriptions_are_renewed_before_they_run_out()
+    public async Task Event_subscriptions_are_renewed_before_they_run_out_and_a_failed_renewal_is_tried_again_within_the_hour()
     {
         await using var rig = await Rig.StartedAsync("hood");
         rig.CallsTo("/event/").Should().Be(1);
+        rig.Cloud.ErrorFor = call => call.Path.StartsWith("/event/", StringComparison.Ordinal) ? "2214" : null;
 
-        await rig.PassAsync(TimeSpan.FromHours(12.1), () => rig.CallsTo("/event/") == 2, "the renewal");
+        await rig.PassAsync(TimeSpan.FromHours(12.1), () => rig.CallsTo("/event/") == 2, "the failed renewal");
+        rig.Cloud.ErrorFor = _ => null;
+        await rig.PassAsync(TimeSpan.FromHours(1.1), () => rig.CallsTo("/event/") == 3, "the next try");
         rig.CallsTo("/push/").Should().Be(1);
     }
+
+    [Theory]
+    [InlineData("unreadable")]
+    [InlineData("2000")]
+    public async Task One_appliance_whose_profile_fails_on_lgs_side_does_not_hold_up_the_others(string error)
+    {
+        await using var rig = new Rig("washer", "hood");
+        rig.Cloud.ErrorFor = call => call.Path == $"/devices/{rig.Appliance.Id}/profile" ? error : null;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        await rig.Signal.UntilAsync(() => rig.Sink.CanonicalStateChanges.Any(change => change.State is FanDevice)
+            && rig.Health.Message?.Contains("1 could not be read", StringComparison.Ordinal) == true, "the hood and the note");
+        rig.Cloud.ErrorFor = _ => null;
+        await rig.PassAsync(TimeSpan.FromMinutes(16), () => rig.Sink.CanonicalStateChanges.Any(change => change.State is ApplianceDevice), "the washer soon after");
+    }
+
+    [Fact]
+    public async Task An_unexpected_failure_starts_the_connection_again_ever_less_often()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Host.Events.Broken = true;
+        rig.Appliance.State["ventilation"]!["fanSpeed"] = 2;
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.Restarts == 1, "the first failure");
+
+        for (var minute = 0; minute < 60; minute++)
+        {
+            var before = rig.Waits;
+            rig.Clock.Advance(TimeSpan.FromMinutes(1));
+            rig.Plugin.Wake();
+            await rig.Signal.UntilAsync(() => rig.Waits > before, "the worker waiting again");
+        }
+
+        rig.Restarts.Should().BeInRange(4, 7);
+        rig.Host.Events.Broken = false;
+        await rig.PassAsync(TimeSpan.FromHours(1.1), () => rig.State<FanDevice>().Percent == 40, "the state once the host takes it");
+    }
+
+    [Fact]
+    public async Task An_error_of_one_drum_is_gone_with_its_next_report_and_stays_on_the_other()
+    {
+        await using var rig = new Rig("washer");
+        rig.Appliance.Profile["error"] = new JsonArray("WATER_DRAIN_ERROR");
+        var mini = rig.Appliance.Profile["property"]![0]!.DeepClone();
+        mini["location"]!["locationName"] = "MINI";
+        rig.Appliance.Profile["property"]!.AsArray().Add(mini);
+        rig.Appliance.State = JsonNode.Parse(
+            """
+            [{"location":{"locationName":"MAIN"},"runState":{"currentState":"ERROR"},"error":"WATER_DRAIN_ERROR"},
+             {"location":{"locationName":"MINI"},"runState":{"currentState":"ERROR"},"error":"WATER_DRAIN_ERROR"}]
+            """)!;
+        await rig.StartAsync();
+        rig.State<ApplianceDevice>().Error.Should().Be("water_drain_error");
+
+        await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""[{"location":{"locationName":"MAIN"},"runState":{"currentState":"RUNNING"}}]""")!);
+
+        await rig.UntilStateAsync<ApplianceDevice>(state => state is { OperationalState: "running", Error: null }, "the main drum running");
+        await rig.UntilStateAsync<ApplianceDevice>(state => state.Error == "water_drain_error", "the mini drum still in error", ":mini");
+    }
+
 
     [Fact]
     public async Task A_removed_appliance_is_removed_after_two_lists_without_it_and_a_new_name_is_taken_over()
