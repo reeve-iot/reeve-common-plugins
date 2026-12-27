@@ -4,7 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '23 2 * * *'
   workflow_call:
+    inputs:
+      plugin:
+        description: The pluginTypeId of the only plugin to test; empty tests every plugin
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -20,89 +27,90 @@ env:
 
 jobs:
   changes:
-    name: Detect changed areas
+    name: Select the tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
       actions: read
-    env:
-      ALL: ${{ (github.event_name != 'push' && github.event_name != 'pull_request') || github.ref_type == 'tag' }}
     outputs:
-      build-and-test: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.build-and-test == 'true' }}
-      integration-tests: ${{ env.ALL == 'true' || steps.base.outputs.all == 'true' || steps.filter.outputs.integration-tests == 'true' }}
+      everything: ${{ steps.select.outputs.everything }}
+      projects: ${{ steps.select.outputs.projects }}
+      unit-tests: ${{ steps.select.outputs.unit-tests }}
+      docker-suites: ${{ steps.select.outputs.docker-suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: env.ALL != 'true'
         with:
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
-      - name: Find the last green run on main
-        id: base
-        if: env.ALL != 'true' && github.event_name == 'push'
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 11.0.x
+      - name: Select the projects the change touches
+        id: select
         env:
           GH_TOKEN: ${{ github.token }}
+          PLUGIN: ${{ inputs.plugin }}
         run: |
           set -euo pipefail
-          sha="$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')"
-          if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" HEAD; then
-            echo "sha=$sha" >> "$GITHUB_OUTPUT"
-            echo "all=false" >> "$GITHUB_OUTPUT"
-            echo "Comparing with the last green run on main: $sha"
+          last_green() {
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=$1&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty'
+          }
+          base=''
+          everything=''
+          if [ -n "$PLUGIN" ]; then
+            select=(plugin "$PLUGIN")
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            base=HEAD^1
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            base="$(last_green push)"
+            if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD; then
+              everything="No usable green run on main (found: '$base')"
+            fi
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] && sha="$(last_green schedule)" && [ "$sha" = "$GITHUB_SHA" ]; then
+            base=HEAD
           else
-            echo "all=true" >> "$GITHUB_OUTPUT"
-            echo "No usable green run on main (found: '${sha}'); every job runs"
+            everything="Run started by $GITHUB_EVENT_NAME on $GITHUB_REF_NAME"
           fi
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        if: env.ALL != 'true' && steps.base.outputs.all != 'true'
-        with:
-          base: ${{ steps.base.outputs.sha }}
-          filters: |
-            workflows: &workflows
-              - '.github/workflows/ci.yml'
-            dotnet: &dotnet
-              - 'Directory.Build.props'
-              - 'Directory.Build.targets'
-              - 'Directory.Packages.props'
-              - 'ReeveCommonPlugins.slnx'
-              - 'nuget.config'
-              - '.config/**'
-              - '.editorconfig'
-              - 'tools/**'
-              - 'src/**'
-            build-and-test:
-              - *workflows
-              - *dotnet
-              - '.github/**'
-              - 'tests/**'
-            integration-tests:
-              - *workflows
-              - *dotnet
-              - 'tests/*.IntegrationTests.Docker/**'
+          if [ -n "$base" ] && [ -z "$everything" ]; then
+            select=(changed "$base")
+            if ! git diff --quiet "$base" HEAD -- tools .github; then
+              everything="tools/ or .github/ changed since $base"
+            fi
+          fi
+          if [ -n "$everything" ]; then
+            echo "everything=true" >> "$GITHUB_OUTPUT"
+            printf '### Every test runs\n\n%s.\n' "$everything" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            dotnet run --project tools/test-selection -c Release -- "${select[@]}"
+          fi
 
   build-and-test:
     needs: changes
-    if: needs.changes.outputs.build-and-test == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.everything == 'true' || needs.changes.outputs.projects != '[]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      ANALYSE: ${{ secrets.SONAR_TOKEN != '' && github.ref_type != 'tag' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && needs.changes.outputs.everything == 'true')) }}
     steps:
+      - if: needs.changes.result != 'success'
+        run: |
+          echo "::error::The selection of the tests did not succeed, so nothing is known to be tested."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
-      - if: ${{ env.SONAR_TOKEN != '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
+      - if: env.ANALYSE == 'true'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 25
-      - if: ${{ env.SONAR_TOKEN != '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
+      - if: env.ANALYSE == 'true'
         run: dotnet tool restore
-      - if: ${{ env.SONAR_TOKEN != '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
+      - if: env.ANALYSE == 'true'
         run: >
           dotnet sonarscanner begin
           /k:"reeve-iot_reeve-common-plugins"
@@ -110,33 +118,74 @@ jobs:
           /d:sonar.host.url="https://sonarcloud.io"
           /d:sonar.token="$SONAR_TOKEN"
           /s:"$GITHUB_WORKSPACE/.github/sonarqube/SonarQube.Analysis.xml"
-      - run: dotnet build ReeveCommonPlugins.slnx -c Release
-      - name: Unit tests
+      - name: Build
+        env:
+          EVERYTHING: ${{ needs.changes.outputs.everything }}
+          PROJECTS: ${{ needs.changes.outputs.projects }}
         run: |
           set -euo pipefail
-          for project in tests/*.Tests/*.Tests.csproj; do
+          if [ "$EVERYTHING" = true ]; then
+            found="$(find src tests tools -name '*.csproj' | sort)"
+            if ! diff <(echo "$found") <(dotnet sln ReeveCommonPlugins.slnx list | grep 'csproj$' | sort); then
+              echo "::error::The project files (<) and ReeveCommonPlugins.slnx (>) differ. Correct the solution."
+              exit 1
+            fi
+            PROJECTS="$(jq -nR '[inputs]' <<< "$found")"
+          fi
+          jq -n --argjson projects "$PROJECTS" '{solution: {path: "ReeveCommonPlugins.slnx", projects: $projects}}' > selected.slnf
+          dotnet build selected.slnf -c Release
+      - name: Unit tests
+        env:
+          EVERYTHING: ${{ needs.changes.outputs.everything }}
+          UNIT_TESTS: ${{ needs.changes.outputs.unit-tests }}
+        run: |
+          set -euo pipefail
+          if [ "$EVERYTHING" = true ]; then
+            UNIT_TESTS="$(ls tests/*.Tests/*.Tests.csproj)"
+          fi
+          failed=''
+          for project in $UNIT_TESTS; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover"
+            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover" -- RunConfiguration.TreatNoTestsAsError=true || failed="$failed $project"
             echo "::endgroup::"
           done
-      - if: ${{ success() && env.SONAR_TOKEN != '' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && !startsWith(github.ref, 'refs/tags/') }}
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
+      - if: env.ANALYSE == 'true'
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
   integration-tests:
     needs: changes
-    if: needs.changes.outputs.integration-tests == 'true'
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.everything == 'true' || needs.changes.outputs.docker-suites != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      - if: needs.changes.result != 'success'
+        run: |
+          echo "::error::The selection of the tests did not succeed, so nothing is known to be tested."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: 11.0.x
       - name: Docker integration tests
+        env:
+          EVERYTHING: ${{ needs.changes.outputs.everything }}
+          DOCKER_SUITES: ${{ needs.changes.outputs.docker-suites }}
         run: |
           set -euo pipefail
-          for project in tests/*.IntegrationTests.Docker/*.csproj; do
+          if [ "$EVERYTHING" = true ]; then
+            DOCKER_SUITES="$(ls tests/*.IntegrationTests.Docker/*.csproj)"
+          fi
+          failed=''
+          for project in $DOCKER_SUITES; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none
+            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true || failed="$failed $project"
             echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then
+            echo "::error::Failed:$failed"
+            exit 1
+          fi
