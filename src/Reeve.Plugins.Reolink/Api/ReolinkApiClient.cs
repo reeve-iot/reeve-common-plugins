@@ -88,6 +88,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
     public void Dispose()
     {
         _gate.Dispose();
+        _abort.Dispose();
         http.Dispose();
     }
 

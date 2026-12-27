@@ -149,8 +149,8 @@ internal static class ReolinkReader
         var source = Source(answers);
         var channel = new ReolinkChannel(index, name, Online: true, source, ReportsAi: answers.Has(AiCommand))
         {
-            Answered = answers.Answered,
-            Kept = answers.Kept,
+            Answered = answers.AnsweredCommands(),
+            Kept = answers.KeptCommands(),
             Pending = answers.Pending(command => offers.GetValueOrDefault(command, true)),
             HasSiren = Advertises(ability, "supportAudioAlarm") || Advertises(ability, "alarmAudio"),
         };
@@ -224,9 +224,9 @@ internal static class ReolinkReader
     {
         public ReolinkReply this[string command] => replies[command];
 
-        public IReadOnlyList<string> Kept => [.. replies.Keys.Where(IsKept)];
+        public IReadOnlyList<string> KeptCommands() => [.. replies.Keys.Where(IsKept)];
 
-        public IReadOnlySet<string> Answered => replies.Keys.Where(Has).ToHashSet(StringComparer.Ordinal);
+        public IReadOnlySet<string> AnsweredCommands() => replies.Keys.Where(Has).ToHashSet(StringComparer.Ordinal);
 
         public bool Has(string command) =>
             replies.TryGetValue(command, out var reply) && (reply.Succeeded || IsKept(command));

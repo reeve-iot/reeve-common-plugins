@@ -109,7 +109,7 @@ public class DiscoveryTests
     {
         await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10));
         await rig.UntilOnlineAsync(Rig.Camera());
-        var declared = rig.Host.Recorded.Discovered.Count();
+        var declared = rig.Host.Recorded.Discovered.Count;
         var before = rig.State<CameraDevice>(Rig.Camera());
 
         foreach (var command in new[]
