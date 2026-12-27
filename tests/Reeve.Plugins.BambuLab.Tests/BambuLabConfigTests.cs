@@ -42,6 +42,14 @@ public sealed class BambuLabConfigTests
     [InlineData(BambuLabConfigKeys.Host, "mqtts://192.0.2.10")]
     [InlineData(BambuLabConfigKeys.Host, "192.0.2.10:8883")]
     [InlineData(BambuLabConfigKeys.Host, "192.0.2.010")]
+    [InlineData(BambuLabConfigKeys.Host, "192.0.522")]
+    [InlineData(BambuLabConfigKeys.Host, "3221225994")]
+    [InlineData(BambuLabConfigKeys.Host, "0xC0.0.2.10")]
+    [InlineData(BambuLabConfigKeys.Host, "0xC000020A")]
+    [InlineData(BambuLabConfigKeys.Host, "192.0.2.300")]
+    [InlineData(BambuLabConfigKeys.Host, "192.0.2.10.")]
+    [InlineData(BambuLabConfigKeys.Host, "[2001:db8::10]:8883")]
+    [InlineData(BambuLabConfigKeys.Host, "fe80::1%eth0")]
     [InlineData(BambuLabConfigKeys.Serial, "")]
     [InlineData(BambuLabConfigKeys.Serial, "00M-00A")]
     [InlineData(BambuLabConfigKeys.AccessCode, " ")]
@@ -56,6 +64,29 @@ public sealed class BambuLabConfigTests
         var parse = () => BambuLabConfig.Parse(values);
 
         parse.Should().Throw<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("printer.example.test", "printer.example.test:8883")]
+    [InlineData("3dprinter", "3dprinter:8883")]
+    [InlineData("192.0.2.10", "192.0.2.10:8883")]
+    [InlineData("2001:db8::10", "[2001:db8::10]:8883")]
+    [InlineData("[2001:DB8:0::10]", "[2001:db8::10]:8883")]
+    public void A_host_name_and_a_plain_address_are_accepted(string host, string endpoint)
+    {
+        var values = Valid();
+        values[BambuLabConfigKeys.Host] = host;
+
+        BambuLabConfig.Parse(values).Endpoint.Should().Be(endpoint);
+    }
+
+    [Fact]
+    public void A_configuration_written_as_text_hides_the_access_code()
+    {
+        var values = Valid();
+        values[BambuLabConfigKeys.AccessCode] = "s3cr3t-code";
+
+        BambuLabConfig.Parse(values).ToString().Should().NotContain("s3cr3t-code").And.Contain("192.0.2.10");
     }
 
     [Fact]

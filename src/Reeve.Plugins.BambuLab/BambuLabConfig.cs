@@ -20,7 +20,10 @@ internal sealed record BambuLabConfig(
 
     public string LeaseResourceId => $"bambu:{Serial}";
 
-    public string Endpoint => $"{Host}:{Port.ToString(CultureInfo.InvariantCulture)}";
+    public string Endpoint =>
+        $"{(Host.Contains(':') ? $"[{Host}]" : Host)}:{Port.ToString(CultureInfo.InvariantCulture)}";
+
+    public override string ToString() => $"{nameof(BambuLabConfig)} {{ {Serial} at {Endpoint} }}";
 
     public static BambuLabConfig Parse(IReadOnlyDictionary<string, string> values)
     {
@@ -54,20 +57,38 @@ internal sealed record BambuLabConfig(
             throw new ArgumentException("Set the printer's address.");
         }
 
-        var kind = Uri.CheckHostName(value);
-        if (kind == UriHostNameType.Unknown)
+        if (value.Contains(':'))
+        {
+            return ParseIpv6(value);
+        }
+
+        if (Uri.CheckHostName(value) == UriHostNameType.Unknown)
         {
             throw new ArgumentException(
                 "The printer's address must be a host name or an IP address, without a scheme, a port or a path.");
         }
 
-        if (kind == UriHostNameType.IPv4 && IPAddress.Parse(value).ToString() != value)
+        if (IPAddress.TryParse(value, out var address)
+                ? address.ToString() != value
+                : value.TrimEnd('.').Split('.')[^1].All(char.IsAsciiDigit))
         {
             throw new ArgumentException(
                 "The printer's IPv4 address must be written as four plain decimal numbers, such as 192.0.2.10.");
         }
 
         return value;
+    }
+
+    private static string ParseIpv6(string value)
+    {
+        var bare = value.StartsWith('[') && value.EndsWith(']') ? value[1..^1] : value;
+        if (bare.AsSpan().IndexOfAny("[]%") >= 0 || !IPAddress.TryParse(bare, out var address))
+        {
+            throw new ArgumentException(
+                "The printer's address must be a host name or an IP address, without a scheme, a port, a path or a zone.");
+        }
+
+        return address.ToString();
     }
 
     private static int ParsePort(string? value)
