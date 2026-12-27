@@ -28,6 +28,9 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
+The Android TV tests start `tests/Reeve.Plugins.AndroidTvRemote.Simulator`, a simulated TV on loopback ports, in the test
+process; they need no Docker.
+
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
@@ -169,6 +172,7 @@ src/Reeve.Plugins.<Name>/             one plugin: its project, reeve-plugin.json
 src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
+tests/Reeve.Plugins.AndroidTvRemote.Simulator/  a simulated Android TV, used by its tests and runnable on its own
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
 tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
@@ -225,6 +229,14 @@ CI finds every test project under `tests/`, and the release workflow finds every
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Android TV plugin implements the Android TV Remote protocol itself, from its description in prose, Google's
+published pairing definition (Apache-2.0) and the behaviour of an independent client against the plugin's simulator.
+`androidtvremote2` states that parts of it are copied from and based on
+`farshid616/Android-TV-Remote-Controller-Python`, which is GPL. So neither of them, nor any other implementation of
+the protocol, may be read for or copied into the plugin or its simulator; running one as a separate program to check
+interoperability is fine. The simulator under `tests/` shares no code with the plugin, so the two check each other;
+keep it that way.
 
 The Apple TV plugin uses `AppleTvControlLibrary` unmodified. pyatv's RAOP modules are not used: they build on RAOP-Player,
 whose tree carries GPL-2.0 code, so do not port streaming from them.

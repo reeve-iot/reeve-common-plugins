@@ -30,6 +30,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 | Plugin | `pluginTypeId` | Configuration |
 |---|---|---|
+| Android TV and Google TV | `androidtv-remote` | [README](../../src/Reeve.Plugins.AndroidTvRemote/README.md) |
 | Apple TV | `apple-tv` | [README](../../src/Reeve.Plugins.AppleTv/README.md) |
 | Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |

@@ -1,0 +1,48 @@
+syntax = "proto3";
+
+package reeve.androidtv.pairing;
+
+option csharp_namespace = "Reeve.Plugins.AndroidTvRemote.Protocol.Pairing";
+
+message PairingMessage {
+  uint32 version = 1;
+  uint32 status = 2;
+  Introduction introduction = 10;
+  IntroductionAnswer introduction_answer = 11;
+  CodeOffer offer = 20;
+  CodeChoice choice = 30;
+  CodeChoiceAnswer choice_answer = 31;
+  Proof proof = 40;
+  Proof proof_answer = 41;
+}
+
+message Introduction {
+  string service = 1;
+  string client = 2;
+}
+
+message IntroductionAnswer {
+  string server = 1;
+}
+
+message CodeFormat {
+  uint32 kind = 1;
+  uint32 length = 2;
+}
+
+message CodeOffer {
+  repeated CodeFormat entered = 1;
+  repeated CodeFormat shown = 2;
+  uint32 role = 3;
+}
+
+message CodeChoice {
+  CodeFormat format = 1;
+  uint32 client_role = 2;
+}
+
+message CodeChoiceAnswer {}
+
+message Proof {
+  bytes digest = 1;
+}

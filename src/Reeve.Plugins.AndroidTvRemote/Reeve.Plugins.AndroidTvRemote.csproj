@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.AndroidTvRemote.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Tools">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos\pairing.proto;Protos\remote.proto" GrpcServices="None" ProtoRoot="Protos" Access="Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Google TV Pairing Protocol"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2009 Google Inc."
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the pairing messages and status codes of polo.proto, rewritten as pairing.proto and compiled into Reeve.Plugins.AndroidTvRemote.dll"
+                         Source="https://android.googlesource.com/platform/external/google-tv-pairing-protocol" />
+    <ReeveThirdPartyWork Include="Home Assistant Core, androidtv_remote integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the behaviour of the androidtv_remote integration (power, volume, mute, named apps, pairing again) rewritten in Reeve.Plugins.AndroidTvRemote.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/androidtv_remote" />
+  </ItemGroup>
+</Project>

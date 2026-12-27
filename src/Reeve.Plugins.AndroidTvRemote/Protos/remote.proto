@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package reeve.androidtv.remote;
+
+option csharp_namespace = "Reeve.Plugins.AndroidTvRemote.Protocol.Remote";
+
+message RemoteMessage {
+  Greeting greeting = 1;
+  Activation activation = 2;
+  Refusal refusal = 3;
+  Ping ping = 8;
+  Ping pong = 9;
+  KeyPress key = 10;
+  TextInput text_input = 20;
+  Power power = 40;
+  Volume volume = 50;
+  AppLink link = 90;
+}
+
+message Greeting {
+  uint32 features = 1;
+  Peer peer = 2;
+}
+
+message Peer {
+  string model = 1;
+  string vendor = 2;
+  uint32 kind = 3;
+  string system_version = 4;
+  string package = 5;
+  string version = 6;
+}
+
+message Activation {
+  uint32 features = 1;
+}
+
+message Refusal {
+  bool refused = 1;
+}
+
+message Ping {
+  optional uint32 value = 1;
+}
+
+message KeyPress {
+  uint32 key = 1;
+  uint32 action = 2;
+}
+
+message TextInput {
+  FocusedApp app = 1;
+}
+
+message FocusedApp {
+  string package = 12;
+}
+
+message Power {
+  bool on = 1;
+}
+
+message Volume {
+  uint32 max = 6;
+  uint32 level = 7;
+  bool muted = 8;
+}
+
+message AppLink {
+  string link = 1;
+}
