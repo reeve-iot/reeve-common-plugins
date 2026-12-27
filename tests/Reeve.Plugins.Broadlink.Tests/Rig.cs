@@ -86,20 +86,23 @@ internal sealed class Rig : IAsyncDisposable
         await Wait.Until(() => Events.CanonicalStateChanges.Count > seen, "another state is published");
     }
 
-    public async Task ReplaceDeviceAsync(byte lastMacByte, DeviceBehaviour behaviour)
+    public async Task ReplaceDeviceAsync(byte lastMacByte, DeviceBehaviour behaviour, bool keepsSession = false)
     {
         var gone = Simulated;
         await gone.DisposeAsync();
         Simulated = new SimulatedDevice(
-            IPAddress.Loopback, gone.EndPoint.Port, gone.ProductId, [.. gone.Mac[..5], lastMacByte], "Another device", behaviour);
+            IPAddress.Loopback, gone.EndPoint.Port, gone.ProductId, [.. gone.Mac[..5], lastMacByte], "Another device", behaviour,
+            keepsSession ? gone : null);
     }
 
     public Task WriteAsync(string key, string value) =>
         Plugin.SendDeviceCommandAsync(SourceId, key, $$"""{"{{key}}":"{{value}}"}""", CancellationToken.None);
 
-    public Task SwitchAsync(int socket, bool on) =>
+    public Task SwitchAsync(int socket, bool on) => WriteSwitchAsync(SourceId, on, socket);
+
+    public Task WriteSwitchAsync(string sourceId, bool on, int socket = 1) =>
         Plugin.SendDeviceCommandAsync(
-            SourceId,
+            sourceId,
             DeviceCommand.Single(DeviceType.Outlet, DeviceCommandValue.Toggle($"outlet.channels[{socket}].isOn", on)),
             CancellationToken.None);
 

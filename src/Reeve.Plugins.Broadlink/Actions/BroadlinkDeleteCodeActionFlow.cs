@@ -41,16 +41,13 @@ internal sealed class BroadlinkDeleteCodeActionFlow(BroadlinkPlugin plugin) : II
 
         try
         {
-            await plugin.RunInternalAsync(BroadlinkRawCommand.DeleteCode(name!), cancellationToken).ConfigureAwait(false);
+            await plugin.RunInternalAsync(BroadlinkRawCommand.DeleteCode(name!, context.UserId), cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return new ConfigFlowResult.Retry(ex.Message);
         }
 
-        await context.HostServices.AuditSink.WriteAsync(
-            "BroadlinkCodeDeleted", "PluginInstance", actorUserId: context.UserId, metadata: new CodeAudit(name!),
-            cancellationToken: cancellationToken).ConfigureAwait(false);
         return new ConfigFlowResult.Finish(new Dictionary<string, object?>
         {
             ["Success"] = true,
@@ -63,6 +60,11 @@ internal sealed class BroadlinkDeleteCodeActionFlow(BroadlinkPlugin plugin) : II
         if (plugin.IsFollower)
         {
             return "The names are listed as the allowed values of 'Send learned code' on the device's page.";
+        }
+
+        if (!plugin.KnowsCodes)
+        {
+            return "The learned codes are read when the remote connects, which it has not done yet. Check the plugin's health.";
         }
 
         var names = plugin.GetCodeNames();

@@ -18,7 +18,8 @@ A command that reaches a follower is forwarded to the holder and is not retried.
 actions run on whichever replica serves the request and reach the device the same way, so the holder alone listens,
 stores the code and announces the changed device. The backend passes only a reason code from the holder back, and the
 follower turns it into the instruction for the step. The commands behind these actions are refused when they arrive as
-a device command, so a code is never learned or deleted without an audit entry. A resync takes the same path: the holder reads the device and
+a device command. The holder writes the audit entry where it changes the codes, so the entry exists even when its
+confirmation to the follower is lost. A resync takes the same path: the holder reads the device and
 announces it again without waiting for the next poll.
 
 ## Protocol
@@ -43,7 +44,8 @@ connects afresh.
 At least every two minutes the plugin also sends the protocol's ping packet. Some firmware restarts the device when it
 cannot reach the manufacturer's cloud, and the ping feeds that watchdog. The packet goes out before a poll when the
 next poll would come too late, which is why the poll interval is limited to 120 s. It uses a socket of its own, so
-an answer to it is never taken for the reply to a request.
+an answer to it is never taken for the reply to a request. With the packet the plugin says hello again and checks that
+the same device still answers, and reports the device online again in case something else marked it offline.
 
 The payload differs by family: a fixed 16-byte layout for the SP2, SP3 and MP1 families, a framed JSON document for
 the SP4 and BG1 families, and a command number with data for the remotes. The MP1S and SP3S report their meter as
@@ -94,7 +96,9 @@ only, so after a change of holder the flow must be started again.
 | Unknown or unsupported product id | NotConfigured naming the product id or model; nothing is announced |
 | Device off while a replica starts or takes over | The device served last, kept under `device/<instance id>`, is marked offline; without the `storage` permission it keeps its last state |
 | Session no longer valid | Say hello and authenticate again and repeat the request once; the device stays online |
-| Another device answers at the address | The first device goes offline, a command under way is refused, and the other device is announced as itself |
+| Another device answers at the address | The first device goes offline, a command under way is refused, and the other device is announced as itself at once. A device that accepts the session of the first one is noticed only with the next watchdog packet, within two minutes; until then commands reach it and its readings appear under the first device |
+| Two instances whose addresses were swapped while Reeve was stopped | Each marks the device it served last offline; the instance that serves it now reports it online again within two minutes |
+| Command for several sockets that fails halfway | The message says how many sockets had already switched |
 | Lease lost | Socket closed, no offline event, the replica follows |
 | Command while disconnected | Refused: nothing was sent |
 | Command the device does not confirm, or one cut off by a stop or a lost lease | `TimeoutException`: it may have been executed |

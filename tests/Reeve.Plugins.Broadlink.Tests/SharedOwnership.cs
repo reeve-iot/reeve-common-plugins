@@ -12,7 +12,17 @@ internal sealed class SharedOwnership
 
     public int HolderCalls => Volatile.Read(ref holderCalls);
 
+    public bool LosesConfirmations { get; set; }
+
     public Replica ForReplica() => new(this);
+
+    public void ReleaseByAnotherHost(string resourceId)
+    {
+        lock (gate)
+        {
+            holders.Remove(resourceId);
+        }
+    }
 
     public void TakeOverByAnotherHost(string resourceId)
     {
@@ -72,6 +82,11 @@ internal sealed class SharedOwnership
                     TimeoutException => "timeout",
                     _ => "error",
                 });
+            }
+
+            if (owner.LosesConfirmations)
+            {
+                throw new PluginHolderCallUnconfirmedException(resourceId);
             }
         }
 

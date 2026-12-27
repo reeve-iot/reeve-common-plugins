@@ -314,12 +314,24 @@ public sealed class RemoteTests
         await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
         rig.Behaviour<RemoteBehaviour>().HearsOnNextLearn = Convert.FromBase64String(Code);
         await LearnAsync(rig, Form("tv.power"), BroadlinkLearnActionFlow.StepPress);
-        var delete = BroadlinkRawCommand.DeleteCode("tv.power");
+        var delete = BroadlinkRawCommand.DeleteCode("tv.power", null);
 
         var act = () => rig.Plugin.SendDeviceCommandAsync(
             rig.SourceId, delete.CommandName, delete.PayloadJson, CancellationToken.None);
 
         (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*only through the actions*");
         CodeNames(rig).Should().Equal("tv.power");
+    }
+
+    [Fact]
+    public async Task The_delete_form_does_not_deny_codes_it_has_not_read_yet()
+    {
+        await using var rig = await Rig.StartAsync("rm4mini", simulated => simulated.Silent = true);
+
+        rig.Flow("delete-code").StartStep.Fields!.Single().Description.Should().Contain("has not done yet");
+
+        rig.Simulated.Silent = false;
+        await rig.ConnectedAsync();
+        rig.Flow("delete-code").StartStep.Fields!.Single().Description.Should().Contain("no learned code");
     }
 }

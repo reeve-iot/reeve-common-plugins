@@ -30,17 +30,20 @@ internal sealed record BroadlinkRawCommand(BroadlinkRawOperation Operation, stri
 
     public double? Megahertz { get; init; }
 
+    public Guid? ActorUserId { get; init; }
+
     public static BroadlinkRawCommand LearnStart(string name, bool radio, double? megahertz) =>
         Internal(BroadlinkRawOperation.LearnStart, name, radio, megahertz);
 
     public static BroadlinkRawCommand LearnSweepCheck() => Internal(BroadlinkRawOperation.LearnSweepCheck, null, true, null);
 
-    public static BroadlinkRawCommand LearnCapture(string name, bool radio) =>
-        Internal(BroadlinkRawOperation.LearnCapture, name, radio, null);
+    public static BroadlinkRawCommand LearnCapture(string name, bool radio, Guid? actorUserId) =>
+        Internal(BroadlinkRawOperation.LearnCapture, name, radio, null, actorUserId);
 
     public static BroadlinkRawCommand LearnCancel() => Internal(BroadlinkRawOperation.LearnCancel, null, false, null);
 
-    public static BroadlinkRawCommand DeleteCode(string name) => Internal(BroadlinkRawOperation.DeleteCode, name, false, null);
+    public static BroadlinkRawCommand DeleteCode(string name, Guid? actorUserId) =>
+        Internal(BroadlinkRawOperation.DeleteCode, name, false, null, actorUserId);
 
     public static BroadlinkRawCommand Parse(string commandName, string payloadJson)
     {
@@ -127,10 +130,11 @@ internal sealed record BroadlinkRawCommand(BroadlinkRawOperation Operation, stri
             Name = name,
             Radio = payload["radio"]?.GetValue<bool>() ?? false,
             Megahertz = payload["megahertz"]?.GetValue<double>(),
+            ActorUserId = payload["user"]?.GetValue<Guid>(),
         };
     }
 
-    private static BroadlinkRawCommand Internal(BroadlinkRawOperation operation, string? name, bool radio, double? megahertz)
+    private static BroadlinkRawCommand Internal(BroadlinkRawOperation operation, string? name, bool radio, double? megahertz, Guid? actorUserId = null)
     {
         var payload = new JsonObject { ["radio"] = radio };
         if (name is not null)
@@ -143,11 +147,17 @@ internal sealed record BroadlinkRawCommand(BroadlinkRawOperation Operation, stri
             payload["megahertz"] = value;
         }
 
+        if (actorUserId is { } user)
+        {
+            payload["user"] = user;
+        }
+
         return new BroadlinkRawCommand(operation, InternalPrefix + operation, payload.ToJsonString())
         {
             Name = name,
             Radio = radio,
             Megahertz = megahertz,
+            ActorUserId = actorUserId,
         };
     }
 }

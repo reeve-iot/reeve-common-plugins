@@ -23,12 +23,7 @@ public sealed class IdentityTests
         var other = new PlugBehaviour(PlugGeneration.Plain) { On = true };
         await rig.ReplaceDeviceAsync(0xee, other);
 
-        var act = () => rig.Plugin.SendDeviceCommandAsync(
-            FirstPlug,
-            Reeve.Contracts.Devices.Canonical.DeviceCommand.Single(
-                Reeve.Contracts.Devices.Canonical.DeviceType.Outlet,
-                Reeve.Contracts.Devices.Canonical.DeviceCommandValue.Toggle("outlet.channels[1].isOn", false)),
-            CancellationToken.None);
+        var act = () => rig.WriteSwitchAsync(FirstPlug, false);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*different Broadlink device*");
         other.Switched.Should().BeEmpty();
@@ -121,6 +116,66 @@ public sealed class IdentityTests
         await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the refusal is reported");
 
         plugin.GetHealth().Message.Should().Contain("broadcast address");
+    }
+
+    [Fact]
+    public async Task A_swap_noticed_by_a_command_is_published_without_waiting_for_the_next_poll()
+    {
+        await using var rig = await (await Rig.StartAsync("sp2", configure: PollRarely)).ConnectedAsync();
+        await rig.ReplaceDeviceAsync(0xee, new PlugBehaviour(PlugGeneration.Plain));
+
+        var act = () => rig.WriteSwitchAsync(FirstPlug, false);
+        await act.Should().ThrowAsync<InvalidOperationException>();
+
+        await Wait.Until(() => rig.Events.CanonicalStateChanges.Last().DeviceSourceId == OtherPlug, "the other plug is published");
+        rig.Events.AvailabilityChanges.Should().Contain(new DeviceAvailabilityChange(FirstPlug, false));
+    }
+
+    [Fact]
+    public async Task A_device_that_accepts_the_session_of_the_first_one_is_found_out_with_the_watchdog_packet()
+    {
+        await using var rig = await (await Rig.StartAsync(
+            "sp2", configure: plugin => plugin.HeartbeatInterval = TimeSpan.Zero)).ConnectedAsync();
+        await rig.ReplaceDeviceAsync(0xee, new PlugBehaviour(PlugGeneration.Plain), keepsSession: true);
+
+        await Wait.Until(() => rig.Events.CanonicalStateChanges.Last().DeviceSourceId == OtherPlug, "the other plug is published");
+
+        rig.Events.AvailabilityChanges.Should().Contain(new DeviceAvailabilityChange(FirstPlug, false));
+    }
+
+    [Fact]
+    public async Task A_served_device_that_something_else_marked_offline_is_reported_online_again()
+    {
+        await using var rig = await (await Rig.StartAsync(
+            "sp2", configure: plugin => plugin.HeartbeatInterval = TimeSpan.Zero)).ConnectedAsync();
+
+        await Wait.Until(
+            () => rig.Events.AvailabilityChanges.Count(c => c == new DeviceAvailabilityChange(FirstPlug, true)) > 1,
+            "the plug is reported online again");
+    }
+
+    [Fact]
+    public async Task A_replica_that_takes_over_again_marks_the_device_offline_that_was_served_last()
+    {
+        await using var simulated = Rig.Simulate("sp2");
+        var shared = new SharedOwnership();
+        var replica = shared.ForReplica();
+        using var host = Rig.NewHost().With<Reeve.PluginAbstractions.Cluster.IPluginConnectionOwnership>(replica);
+        await using var plugin = Rig.NewPlugin(simulated, host);
+        plugin.RequestTimeout = TimeSpan.FromMilliseconds(100);
+        replica.Plugin = plugin;
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => host.DeviceEventSink.CanonicalStateChanges.Count > 0, "the first plug is served");
+        var resource = "127.0.0.1:" + simulated.EndPoint.Port;
+
+        shared.TakeOverByAnotherHost(resource);
+        await Wait.Until(() => plugin.IsFollower, "the replica follows");
+        await new Codes.BroadlinkCodeStore(host.InMemoryObjectStorage, Rig.InstanceId).SaveSourceIdAsync(OtherPlug, CancellationToken.None);
+        simulated.Silent = true;
+        shared.ReleaseByAnotherHost(resource);
+
+        await Wait.Until(() => host.DeviceEventSink.AvailabilityChanges.Any(c => !c.Online), "a device is marked offline");
+        host.DeviceEventSink.AvailabilityChanges.First(c => !c.Online).DeviceSourceId.Should().Be(OtherPlug);
     }
 
     private sealed class ForbiddenTransport : IBroadlinkTransport

@@ -113,15 +113,12 @@ internal sealed class BroadlinkLearnActionFlow(BroadlinkPlugin plugin) : IInstan
             return new ConfigFlowResult.Error("The code name of this flow is no longer known. Start the action again.");
         }
 
-        var failure = await TryAsync(BroadlinkRawCommand.LearnCapture(request.Name, request.Radio), ct).ConfigureAwait(false);
+        var failure = await TryAsync(BroadlinkRawCommand.LearnCapture(request.Name, request.Radio, context.UserId), ct).ConfigureAwait(false);
         if (failure is not null)
         {
             return new ConfigFlowResult.Retry(failure);
         }
 
-        await context.HostServices.AuditSink.WriteAsync(
-            "BroadlinkCodeLearned", "PluginInstance", actorUserId: context.UserId, metadata: new CodeAudit(request.Name),
-            cancellationToken: ct).ConfigureAwait(false);
         return new ConfigFlowResult.Finish(new Dictionary<string, object?>
         {
             ["Success"] = true,
