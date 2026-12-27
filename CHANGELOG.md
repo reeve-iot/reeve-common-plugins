@@ -25,6 +25,10 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 
 - Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
 
+### Changed
+
+- Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
+
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
