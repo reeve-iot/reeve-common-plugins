@@ -324,4 +324,18 @@ public sealed class HubTests
 
         await act.Should().ThrowAsync<TimeoutException>().WithMessage("*. 1 of 2 parts*, and the next one may have been*");
     }
+
+    [Fact]
+    public async Task A_target_temperature_is_refused_while_the_range_of_the_valve_is_unknown()
+    {
+        var rig = new Rig("msh300");
+        await using var _ = rig;
+        rig.Device.Change((_, replies) => replies["Appliance.Hub.Mts100.All"]["all"]!.AsArray().RemoveAt(0));
+        await rig.StartAsync();
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 99), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*range*not sent*");
+        rig.Device.Sets.Should().BeEmpty();
+    }
 }

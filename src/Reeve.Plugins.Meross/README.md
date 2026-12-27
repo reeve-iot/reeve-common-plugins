@@ -65,9 +65,10 @@ exposed; Reeve's channels 1 to n are the device's sockets 1 to n. A garage door 
 created. A subdevice that leaves the hub is removed from Reeve, and one that joins is announced on the next poll. A
 subdevice the hub has lost contact with is offline in Reeve and keeps its last values.
 
-A target temperature outside the range the device reports is refused. Setting one moves a thermostat or a valve to its
-manual mode, as the Meross app does. A thermostat or valve that follows its weekly schedule reports no preset. The
-energy reading is the device's counter for the current day and is 0 again from midnight on the device's clock.
+A target temperature outside the range the device reports is refused, and so is any while the device has not
+reported its range yet. Setting one moves a thermostat or a valve to its manual mode, as the Meross app does. A
+thermostat or valve that follows its weekly schedule reports no preset. The energy reading is the device's counter
+for the current day and is 0 again from midnight on the device's clock.
 
 A reading the device does not give is left without a value, never zero.
 

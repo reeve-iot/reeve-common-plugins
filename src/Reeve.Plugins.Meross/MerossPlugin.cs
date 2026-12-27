@@ -294,27 +294,32 @@ public sealed partial class MerossPlugin : IInputPlugin
             }
             catch (Exception ex)
             {
-                if (!isLeader)
-                {
-                    CountMiss(ex);
-                }
-
-                var misses = Volatile.Read(ref failedAttempts);
-                var delay = RetryBaseDelay * Math.Pow(2, Math.Clamp(misses - 1, 0, 6));
-                logger.LogWarning(ex,
-                    "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, misses, delay);
-                if (misses < FailuresBeforeOffline)
-                {
-                    await DelayAsync(delay, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                }
-                else
-                {
-                    await GiveUpAsync(ex.Message, delay, cancellationToken).ConfigureAwait(false);
-                }
+                await RecoverFromMissAsync(ex, cancellationToken).ConfigureAwait(false);
             }
         }
 
         await ReleaseLeaseAsync().ConfigureAwait(false);
+    }
+
+    private async Task RecoverFromMissAsync(Exception ex, CancellationToken cancellationToken)
+    {
+        if (!isLeader)
+        {
+            CountMiss(ex);
+        }
+
+        var misses = Volatile.Read(ref failedAttempts);
+        var delay = RetryBaseDelay * Math.Pow(2, Math.Clamp(misses - 1, 0, 6));
+        logger.LogWarning(ex,
+            "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, misses, delay);
+        if (misses < FailuresBeforeOffline)
+        {
+            await DelayAsync(delay, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+        else
+        {
+            await GiveUpAsync(ex.Message, delay, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task GiveUpAsync(string reason, TimeSpan delay, CancellationToken cancellationToken)
@@ -590,21 +595,29 @@ public sealed partial class MerossPlugin : IInputPlugin
             catch (Exception ex) when (ex is MerossDeviceErrorException or MerossKeyException)
             {
                 Wake();
-                throw done == 0
-                    ? new InvalidOperationException($"{Sentence(ex)} The command was not carried out.", ex)
-                    : new TimeoutException($"{Sentence(ex)} {done} of {requests.Count} parts of the command were carried out before.", ex);
+                throw Refused(ex, done, requests.Count);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || lifetimeToken.IsCancellationRequested)
             {
                 Wake();
-                var reason = ex is OperationCanceledException ? "The plugin stopped during the command." : Sentence(ex);
-                throw new TimeoutException(
-                    done == 0
-                        ? $"{reason} The command may have been carried out."
-                        : $"{reason} {done} of {requests.Count} parts of the command were carried out before, and the next one may have been.",
-                    ex);
+                throw Unconfirmed(ex, done, requests.Count);
             }
         }
+    }
+
+    private static Exception Refused(Exception ex, int done, int total) =>
+        done == 0
+            ? new InvalidOperationException($"{Sentence(ex)} The command was not carried out.", ex)
+            : new TimeoutException($"{Sentence(ex)} {done} of {total} parts of the command were carried out before.", ex);
+
+    private static TimeoutException Unconfirmed(Exception ex, int done, int total)
+    {
+        var reason = ex is OperationCanceledException ? "The plugin stopped during the command." : Sentence(ex);
+        return new TimeoutException(
+            done == 0
+                ? $"{reason} The command may have been carried out."
+                : $"{reason} {done} of {total} parts of the command were carried out before, and the next one may have been.",
+            ex);
     }
 
     private static string Sentence(Exception ex) =>

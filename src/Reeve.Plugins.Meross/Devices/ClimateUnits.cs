@@ -45,6 +45,12 @@ internal static class ClimateKeys
 
     public static int SetpointCommand(string friendlyName, double celsius, double? min, double? max)
     {
+        if (min is null || max is null)
+        {
+            throw new InvalidOperationException(
+                $"The temperature range of {friendlyName} is not known yet, so the target temperature was not sent.");
+        }
+
         if (!double.IsFinite(celsius) || celsius < min || celsius > max)
         {
             throw new NotSupportedException(
