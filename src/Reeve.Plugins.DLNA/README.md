@@ -91,7 +91,8 @@ Each replica counts only the renderers whose lease it holds.
 - A renderer is marked offline by a failed poll, the first one included. Stopping the instance does not mark its
   renderers offline.
 - A renderer that has not answered for 24 hours is dropped at the next scan and no longer counts towards the
-  instance's health. It connects again once a scan finds it or its static URL answers.
+  instance's health. Another replica waiting for it polls it for its own 24 hours, so with two replicas this can take
+  up to 48 hours. Once the renderer answers again, the next scan connects it, within `ScanIntervalMinutes`.
 
 ## Troubleshooting
 
@@ -101,7 +102,7 @@ Each replica counts only the renderers whose lease it holds.
 | A static renderer never appears | Its description could not be fetched (the backend log has a `failed to resolve` warning from the first attempt), or it is not valid XML or lacks a UDN, a `friendlyName` or an `AVTransport:1` service, which is skipped without a log line. Fix the URL or the renderer; the next attempt follows within `ScanIntervalMinutes`. |
 | `play` fails with a SOAP fault | Many renderers answer `Play` with a SOAP fault when no media is loaded. Set `mediaplayer.source` to a media URL first. |
 | A renderer goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log) and the next successful one brings it back; check the renderer's network connection. |
-| Degraded after a renderer was unplugged or retired | The plugin polls a silent renderer for 24 hours before it drops it. Restart the instance to drop it at once. |
+| Degraded after a renderer was unplugged or retired | The plugin polls a silent renderer for 24 hours on each replica before it drops it. Restart the instance to drop it at once. |
 
 ## How it works
 
