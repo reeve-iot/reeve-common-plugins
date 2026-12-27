@@ -43,7 +43,7 @@ public sealed class CastDeviceAuthTests
 
         await client.StartAsync(CancellationToken.None);
         await ReceivedAsync(receiver, DeviceAuthNamespace);
-        if (deviceAuth == MockDeviceAuth.Silent) clock.Advance(ConnectTimeout);
+        if (deviceAuth == MockDeviceAuth.Silent) await LetTheDeadlinePassAsync();
         await LoggedAsync("Rejected", reason);
         await clock.WhenArmedAtAsync(clock.GetUtcNow() + FirstRetryDelay);
         clock.Advance(FirstRetryDelay);
@@ -80,7 +80,7 @@ public sealed class CastDeviceAuthTests
 
         await client.StartAsync(CancellationToken.None);
         await ReceivedAsync(receiver, ConnectionNamespace);
-        if (deviceAuth == MockDeviceAuth.Silent) clock.Advance(ConnectTimeout);
+        if (deviceAuth == MockDeviceAuth.Silent) await LetTheDeadlinePassAsync();
 
         await LoggedAsync("Accepted unverified", reason);
     }
@@ -110,6 +110,14 @@ public sealed class CastDeviceAuthTests
             ConnectTimeout = ConnectTimeout,
             Clock = clock,
         };
+
+    private async Task LetTheDeadlinePassAsync()
+    {
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + ConnectTimeout);
+        clock.Advance(ConnectTimeout - TimeSpan.FromMilliseconds(1));
+        logger.Warnings.Should().BeEmpty("the device may still answer");
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+    }
 
     private static Task ReceivedAsync(MockCastReceiver receiver, string messageNamespace, int times = 1) =>
         receiver.Received.WhenAsync(() => receiver.ReceivedMessages.Count(m => m.Namespace == messageNamespace) >= times);
