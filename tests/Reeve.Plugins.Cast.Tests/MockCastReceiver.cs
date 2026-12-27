@@ -80,6 +80,7 @@ public sealed class MockCastReceiver : IAsyncDisposable
     private long lastSetVolumeLevelBits = -1L;
 
     public int Port { get; }
+    internal Signal Received { get; } = new();
     public IReadOnlyCollection<CastMessage> ReceivedMessages => receivedMessages;
     public double? LastSetVolumeLevel
     {
@@ -195,6 +196,7 @@ public sealed class MockCastReceiver : IAsyncDisposable
                 }
 
                 receivedMessages.Add(msg);
+                Received.Raise();
                 Console.WriteLine($"[MockCastReceiver] Got ns={msg.Namespace} src={msg.SourceId} dst={msg.DestinationId} payload={msg.PayloadUtf8[..Math.Min(120, msg.PayloadUtf8.Length)]}");
 
                 await HandleMessageAsync(ssl, msg, ct);

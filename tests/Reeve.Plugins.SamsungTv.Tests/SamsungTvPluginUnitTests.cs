@@ -132,14 +132,15 @@ public sealed class SamsungTvPluginUnitTests
         await using var plugin = new SamsungTvPlugin(Guid.NewGuid(), Config(), host) { PollInterval = TimeSpan.FromHours(1) };
         await plugin.StartAsync(CancellationToken.None);
 
-        var act = () => plugin.SendDeviceCommandAsync("uuid:other", "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        var act = () => plugin.SendDeviceCommandAsync("uuid:other", "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*uuid:other*");
     }
 
     [Theory]
-    [InlineData("""{"key":"KEY_HOME"}""", "KEY_HOME")]
-    [InlineData("""{"keys":["KEY_1","KEY_ENTER"]}""", "KEY_1,KEY_ENTER")]
+    [InlineData("""{"sendKey":"KEY_HOME"}""", "KEY_HOME")]
+    [InlineData("""{"sendKey":{"key":"KEY_HOME"}}""", "KEY_HOME")]
+    [InlineData("""{"sendKey":{"keys":["KEY_1","KEY_ENTER"]}}""", "KEY_1,KEY_ENTER")]
     public void The_sendKey_payload_names_one_key_or_several(string payload, string keys)
     {
         SamsungTvPlugin.ReadKeys(payload).Should().Equal(keys.Split(','));
@@ -148,15 +149,43 @@ public sealed class SamsungTvPluginUnitTests
     [Theory]
     [InlineData("{}")]
     [InlineData("not json")]
-    [InlineData("""{"keys":[]}""")]
-    [InlineData("""{"key":"HOME"}""")]
-    [InlineData("""{"keys":["KEY_1",null]}""")]
-    [InlineData("""{"key":"KEY_1","key":"KEY_2"}""")]
+    [InlineData("""{"key":"KEY_HOME"}""")]
+    [InlineData("""{"sendKey":{}}""")]
+    [InlineData("""{"sendKey":7}""")]
+    [InlineData("""{"sendKey":""}""")]
+    [InlineData("""{"sendKey":{"keys":[]}}""")]
+    [InlineData("""{"sendKey":"HOME"}""")]
+    [InlineData("""{"sendKey":{"keys":["KEY_1",null]}}""")]
+    [InlineData("""{"sendKey":{"key":"KEY_1","key":"KEY_2"}}""")]
     public void A_sendKey_payload_without_valid_keys_is_refused(string payload)
     {
         var act = () => SamsungTvPlugin.ReadKeys(payload);
 
         act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Several_raw_properties_in_one_request_are_refused()
+    {
+        using var host = new FakePluginHostServices().With<IHttpEgress>(new UnusedEgress());
+        await using var plugin = new SamsungTvPlugin(Guid.NewGuid(), Config(), host) { PollInterval = TimeSpan.FromHours(1) };
+        await plugin.StartAsync(CancellationToken.None);
+
+        var act = () => plugin.SendDeviceCommandAsync(
+            Config()["deviceId"], "composite", """{"sendKey":"KEY_HOME","other":1}""", CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*one raw property at a time*sendKey*");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_TV_declares_sendKey_as_a_writable_property_on_or_off(bool on)
+    {
+        var device = SamsungTvDeviceModel.Canonical("uuid:x", "TV", new SamsungTvState(on, null, null));
+
+        device.UnmappedProperties.Should().ContainSingle(p => p.Key == "sendKey")
+            .Which.Should().Match<CanonicalUnmappedProperty>(p => p.Writable && p.CurrentValue == null);
     }
 
     [Fact]

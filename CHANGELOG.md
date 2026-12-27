@@ -9,19 +9,55 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
-### Added
+### Fixed
 
-- ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
-  itself and reports motion, person, vehicle, animal, face and package detections, doorbell rings, line crossings,
-  tampering and digital inputs, and controls pan, tilt, zoom, presets and relay outputs. Cameras on the local network
-  are offered under discovered devices once one instance exists. The camera is called over HTTP, with a digest in place
-  of the password.
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
 
-### Changed
+## sonos 1.7.1 - 2026-12-27
 
-- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
-  refused, so a faulty device cannot keep the backend busy. A redirect to another
-  host is refused, and so is a camera clock that is more than 150 years off.
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A seek, `next` or `previous` that the speaker refuses fails with the reason instead of being reported as done.
+- A refused `play`, `pause` or `stop` counts as done only when the speaker is already in that state.
+- A refusal after earlier steps of a command says how far the command got.
+
+## denonavr 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A sound mode that the receiver ignores fails and names the mode instead of being reported as set. Some modes cannot be
+  checked; the README lists them.
+
+## unifi-protect 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A console certificate that does not match the pinned SHA-256, or is not trusted, is named in plain words.
+- A lost connection to the console is named instead of showing an internal error text.
+
+## samsungtv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw command `sendKey` can be sent: it is a writable vendor property, such as
+  `{"properties":{"sendKey":"KEY_HOME"}}`.
+
+## apple-tv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw commands can be sent: they are writable vendor properties, such as `{"properties":{"sendKey":"home"}}`.
+  `setShuffle` takes `on` and `off`.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

@@ -91,8 +91,9 @@ The plugin connects only to the address in `Host`. From the addresses the camera
 takes the port and the path.
 
 A state the camera has not told is shown as unknown, never as "no motion" or "off". That holds after a start, after the
-camera restarts, and while its events do not work. Motion that the camera has not confirmed for 5 minutes becomes unknown. A relay output has no state until the camera reports one or Reeve
-switches it; one that returns by itself reads off again after its delay.
+camera restarts, and while its events do not work. Motion that the camera has not confirmed for 5 minutes becomes
+unknown. A relay output has no state until the camera reports one or Reeve switches it; one that returns by itself reads
+off again after its delay.
 
 ### Events
 
@@ -103,8 +104,8 @@ switches it; one that returns by itself reads off again after its delay.
 | `camera.doorbellPressed` | once when a visitor or ring event starts |
 | `raw` with the value `lineCrossed` | on every line crossing, with the name of the camera's rule as the zone |
 
-A detection that is already going on when the plugin starts, or connects again, is not reported, except a
-ring that was off until at most a minute before. An event that cannot be delivered within 15 seconds is logged instead.
+A detection that is already going on when the plugin starts, or connects again, is not reported, except a ring that was
+off until at most a minute before. An event that cannot be delivered within 15 seconds is logged instead.
 
 ### Another camera at the same address
 
