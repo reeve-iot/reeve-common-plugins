@@ -79,6 +79,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
         datagrams?.Dispose();
         stream?.Stop();
         http?.Dispose();
+        http = null;
     }
 
     public void PowerOn(IPAddress? newAddress = null, bool onNewHttpPort = false)
@@ -158,8 +159,8 @@ public sealed class SimulatedDevice : IAsyncDisposable
         {
             ["result"] = new JsonObject
             {
-                ["device_id"] = Convert.ToHexStringLower(MD5.HashData(Face.Mac)),
-                ["owner"] = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(Account.Email))),
+                ["device_id"] = Convert.ToHexStringLower(SHA256.HashData(Face.Mac).AsSpan(0, 16)),
+                ["owner"] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Account.Email)).AsSpan(0, 16)),
                 ["device_type"] = Speech == Speech.KlapWithKasa ? (Face.IsLight && !Face.IsDimmer ? "IOT.SMARTBULB" : "IOT.SMARTPLUGSWITCH") : Face.SmartType,
                 ["device_model"] = Face.Model,
                 ["ip"] = address.ToString(),

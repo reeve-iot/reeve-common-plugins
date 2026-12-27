@@ -97,7 +97,7 @@ internal sealed class KasaDialect(IDeviceLink link) : IDeviceDialect
         }
     }
 
-    private LightReading ReadBulb(JsonObject info, string model)
+    private static LightReading ReadBulb(JsonObject info, string model)
     {
         var state = info.Child("light_state")
             ?? throw new TpLinkDamagedReplyException("The lamp's description carries no light state.");

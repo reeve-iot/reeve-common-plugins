@@ -13,10 +13,12 @@ internal sealed class HttpServer : IDisposable
     private readonly TcpListener listener;
     private readonly Func<HttpAsk, HttpAnswer?> answer;
     private readonly CancellationTokenSource stop = new();
+    private readonly CancellationToken stopped;
 
     public HttpServer(IPEndPoint endPoint, Func<HttpAsk, HttpAnswer?> answer)
     {
         this.answer = answer;
+        stopped = stop.Token;
         listener = new TcpListener(endPoint);
         listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
         listener.Start();
@@ -27,11 +29,11 @@ internal sealed class HttpServer : IDisposable
 
     private async Task AcceptAsync()
     {
-        while (!stop.IsCancellationRequested)
+        while (!stopped.IsCancellationRequested)
         {
             try
             {
-                _ = ServeAsync(await listener.AcceptTcpClientAsync(stop.Token));
+                _ = ServeAsync(await listener.AcceptTcpClientAsync(stopped));
             }
             catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException)
             {
@@ -50,7 +52,7 @@ internal sealed class HttpServer : IDisposable
             {
                 if (answer(ask) is not { } reply)
                 {
-                    await Task.Delay(Timeout.Infinite, stop.Token);
+                    await Task.Delay(Timeout.Infinite, stopped);
                     return;
                 }
 
@@ -61,7 +63,7 @@ internal sealed class HttpServer : IDisposable
                     head.Append($"Set-Cookie: {cookie}\r\n");
                 }
 
-                await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes(head.Append("\r\n").ToString()), .. reply.Body], stop.Token);
+                await stream.WriteAsync((byte[])[.. Encoding.ASCII.GetBytes(head.Append("\r\n").ToString()), .. reply.Body], stopped);
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
@@ -75,7 +77,7 @@ internal sealed class HttpServer : IDisposable
         var one = new byte[1];
         while (head.Count < 4 || !(head[^4] == '\r' && head[^3] == '\n' && head[^2] == '\r' && head[^1] == '\n'))
         {
-            if (await stream.ReadAsync(one, stop.Token) == 0 || head.Count > 16_384)
+            if (await stream.ReadAsync(one, stopped) == 0 || head.Count > 16_384)
             {
                 return null;
             }
@@ -88,7 +90,7 @@ internal sealed class HttpServer : IDisposable
             .GroupBy(parts => parts[0].Trim().ToLowerInvariant())
             .ToDictionary(group => group.Key, group => string.Join("; ", group.Select(parts => parts[1].Trim())));
         var body = new byte[headers.TryGetValue("content-length", out var length) ? int.Parse(length) : 0];
-        await stream.ReadExactlyAsync(body, stop.Token);
+        await stream.ReadExactlyAsync(body, stopped);
 
         var target = lines[0].Split(' ')[1].Split('?', 2);
         var query = (target.Length == 2 ? target[1] : "").Split('&', StringSplitOptions.RemoveEmptyEntries)
@@ -100,5 +102,6 @@ internal sealed class HttpServer : IDisposable
     {
         stop.Cancel();
         listener.Stop();
+        stop.Dispose();
     }
 }

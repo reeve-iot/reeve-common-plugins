@@ -67,7 +67,7 @@ internal static class TpLinkJson
             : null;
 
     public static int? Integer(this JsonObject? from, string name) =>
-        from.Number(name) is >= int.MinValue and <= int.MaxValue and var number && number == Math.Truncate(number) ? (int)number : null;
+        from.Number(name) is >= int.MinValue and <= int.MaxValue and var number && double.IsInteger(number) ? (int)number : null;
 
     public static string? Text(this JsonObject? from, string name) =>
         from?[name] is JsonValue value && value.TryGetValue<string>(out var text) && !string.IsNullOrWhiteSpace(text) ? text : null;

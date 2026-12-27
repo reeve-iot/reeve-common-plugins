@@ -27,6 +27,8 @@ internal sealed partial class DeviceWorker(
     private readonly SemaphoreSlim wake = new(0, 1);
     private readonly SemaphoreSlim moved = new(0, 1);
     private readonly CancellationTokenSource lifetime = new();
+    private CancellationToken lifetimeToken;
+    private int disposed;
 
     private volatile FoundDevice current = found;
     private volatile FoundDevice? connectedTo;
@@ -72,7 +74,11 @@ internal sealed partial class DeviceWorker(
 
     public DeviceSpeech Speech => current.Speech;
 
-    public void Start() => loop = Task.Run(() => RunAsync(lifetime.Token), CancellationToken.None);
+    public void Start()
+    {
+        lifetimeToken = lifetime.Token;
+        loop = Task.Run(() => RunAsync(lifetimeToken), CancellationToken.None);
+    }
 
     public void Update(FoundAnswers answers)
     {
@@ -143,7 +149,7 @@ internal sealed partial class DeviceWorker(
             return;
         }
 
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetimeToken);
         try
         {
             await deviceGate.WaitAsync(linked.Token).ConfigureAwait(false);
@@ -183,12 +189,17 @@ internal sealed partial class DeviceWorker(
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+
         await lifetime.CancelAsync().ConfigureAwait(false);
         if (loop is not null)
         {
             try
             {
-                await loop.WaitAsync(timings.Stop, clock).ConfigureAwait(false);
+                await loop.WaitAsync(timings.Stop, clock, CancellationToken.None).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {
@@ -197,6 +208,7 @@ internal sealed partial class DeviceWorker(
         }
 
         await ReleaseLeaseAsync().ConfigureAwait(false);
+        lifetime.Dispose();
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -325,8 +337,8 @@ internal sealed partial class DeviceWorker(
         {
             dialect = connect(target);
             connectedTo = target;
-            moved.Wait(0, CancellationToken.None);
-            wake.Wait(0, CancellationToken.None);
+            await moved.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
+            await wake.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
         }
 
         return await ReadFromAsync(dialect, target, withMeters, cancellationToken).ConfigureAwait(false);
@@ -341,8 +353,8 @@ internal sealed partial class DeviceWorker(
     private async Task<DeviceReading> ConnectOverKlapAsync(bool withMeters, CancellationToken cancellationToken)
     {
         dialect = null;
-        moved.Wait(0, CancellationToken.None);
-        wake.Wait(0, CancellationToken.None);
+        await moved.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
+        await wake.WaitAsync(0, CancellationToken.None).ConfigureAwait(false);
         var (due, refusal) = claim.Next(memory.KnownOverKlap(current.Mac));
         if (refusal is not null)
         {

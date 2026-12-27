@@ -109,8 +109,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
         await Task.WhenAll(workers.Values.Select(worker => worker.DisposeAsync().AsTask())).ConfigureAwait(false);
         workers.Clear();
-        lifetime = null;
-        running.Dispose();
+        Interlocked.Exchange(ref lifetime, null)?.Dispose();
         Interlocked.Exchange(ref http, null)?.Dispose();
     }
 

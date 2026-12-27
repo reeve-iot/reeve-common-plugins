@@ -163,25 +163,30 @@ public sealed class KasaBrain(DeviceFace face, Faults faults, DeviceLog log)
             ["err_code"] = 0,
         };
 
-        if (face is { IsLight: true, IsDimmer: false })
-        {
-            info["mic_type"] = "IOT.SMARTBULB";
-            info["mic_mac"] = face.MacText("");
-            info["is_dimmable"] = face.Dims ? 1 : 0;
-            info["is_color"] = face.Colours ? 1 : 0;
-            info["is_variable_color_temp"] = face.Whites ? 1 : 0;
-            info["light_state"] = LightState();
-            info["preferred_state"] = new JsonArray();
-            info["ctrl_protocols"] = new JsonObject { ["name"] = "Linkie", ["version"] = "1.0" };
-            if (face.Length > 0)
-            {
-                info["length"] = face.Length;
-                info["lighting_effect_state"] = new JsonObject { ["enable"] = 0, ["name"] = "", ["custom"] = 0, ["id"] = "", ["brightness"] = 0 };
-            }
+        return face is { IsLight: true, IsDimmer: false } ? DescribeLamp(info) : DescribePlug(info);
+    }
 
-            return info;
+    private JsonObject DescribeLamp(JsonObject info)
+    {
+        info["mic_type"] = "IOT.SMARTBULB";
+        info["mic_mac"] = face.MacText("");
+        info["is_dimmable"] = face.Dims ? 1 : 0;
+        info["is_color"] = face.Colours ? 1 : 0;
+        info["is_variable_color_temp"] = face.Whites ? 1 : 0;
+        info["light_state"] = LightState();
+        info["preferred_state"] = new JsonArray();
+        info["ctrl_protocols"] = new JsonObject { ["name"] = "Linkie", ["version"] = "1.0" };
+        if (face.Length > 0)
+        {
+            info["length"] = face.Length;
+            info["lighting_effect_state"] = new JsonObject { ["enable"] = 0, ["name"] = "", ["custom"] = 0, ["id"] = "", ["brightness"] = 0 };
         }
 
+        return info;
+    }
+
+    private JsonObject DescribePlug(JsonObject info)
+    {
         info["type"] = "IOT.SMARTPLUGSWITCH";
         info["mac"] = face.MacText(":");
         info["dev_name"] = face.DeviceName;
