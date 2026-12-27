@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Headers;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,6 +15,10 @@ internal sealed record ReolinkReply(string Command, int Code, JsonObject? Value,
 }
 
 internal class ReolinkApiException(string message, Exception? inner = null) : Exception(message, inner);
+
+internal sealed class ReolinkUnansweredException(string message, Exception? inner = null) : ReolinkApiException(message, inner);
+
+internal sealed class ReolinkDescriptionException(string message) : ReolinkApiException(message);
 
 internal sealed class ReolinkLoginException(string message, bool accountRefused) : ReolinkApiException(message)
 {
@@ -33,6 +38,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly CancellationTokenSource _abort = new();
     private string? _token;
     private DateTimeOffset _tokenExpires;
 
@@ -45,23 +51,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
             var replies = new List<ReolinkReply>(requests.Count);
             foreach (var chunk in requests.Chunk(MaxCommandsPerRequest))
             {
-                var token = await TokenAsync(cancellationToken).ConfigureAwait(false);
-                var answered = await PostAsync($"?cmd={chunk[0].Command}&token={token}", chunk, cancellationToken)
-                    .ConfigureAwait(false);
-                if (answered.Any(reply => reply.ResponseCode == NotLoggedIn))
-                {
-                    _token = null;
-                    throw new ReolinkApiException(
-                        "the device no longer knows this session, which happens after it restarts; the next request logs in again");
-                }
-
-                if (answered.Count != chunk.Length)
-                {
-                    throw new ReolinkApiException(
-                        $"the device answered {answered.Count} of {chunk.Length} commands in one request");
-                }
-
-                replies.AddRange(answered);
+                replies.AddRange(await ExchangeAsync(chunk, cancellationToken).ConfigureAwait(false));
             }
 
             return replies;
@@ -71,6 +61,8 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
             _gate.Release();
         }
     }
+
+    public void Abort() => _abort.Cancel();
 
     public async Task LogoutAsync(CancellationToken cancellationToken)
     {
@@ -89,6 +81,81 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
     {
         _gate.Dispose();
         http.Dispose();
+    }
+
+    private async Task<IReadOnlyList<ReolinkReply>> ExchangeAsync(
+        ReolinkRequest[] requests, CancellationToken cancellationToken)
+    {
+        var answered = await DeliverAsync(requests, cancellationToken).ConfigureAwait(false);
+        if (answered.Count > 0 && answered.All(IsSessionUnknown))
+        {
+            _token = null;
+            answered = await DeliverAsync(requests, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (answered.Any(IsSessionUnknown))
+        {
+            _token = null;
+            throw new ReolinkApiException("the device does not accept the session it has just opened");
+        }
+
+        return answered.Count == requests.Length
+            ? answered
+            : throw new ReolinkUnansweredException(
+                $"the device answered {answered.Count} of {requests.Length} commands in one request");
+    }
+
+    private static bool IsSessionUnknown(ReolinkReply reply) => reply.ResponseCode == NotLoggedIn;
+
+    private async Task<IReadOnlyList<ReolinkReply>> DeliverAsync(
+        ReolinkRequest[] requests, CancellationToken cancellationToken)
+    {
+        string token;
+        try
+        {
+            token = await TokenAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsTransportFault(ex, cancellationToken))
+        {
+            throw new ReolinkApiException(Reason(ex), ex);
+        }
+
+        try
+        {
+            return await PostAsync($"?cmd={requests[0].Command}&token={token}", requests, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (NeverConnected(ex))
+        {
+            throw new ReolinkApiException(Reason(ex), ex);
+        }
+        catch (Exception ex) when (ex is ReolinkApiException || IsTransportFault(ex, cancellationToken))
+        {
+            throw new ReolinkUnansweredException(Reason(ex), ex);
+        }
+    }
+
+    private static bool IsTransportFault(Exception ex, CancellationToken cancellationToken) =>
+        ex is HttpRequestException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested);
+
+    private static bool NeverConnected(HttpRequestException ex) =>
+        ex.HttpRequestError is HttpRequestError.ConnectionError or HttpRequestError.NameResolutionError
+        || IsTlsRefusal(ex);
+
+    private static bool IsTlsRefusal(Exception ex) =>
+        ex is HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError }
+        || ex.InnerException is AuthenticationException;
+
+    private static string Reason(Exception ex)
+    {
+        if (ex is ReolinkApiException)
+        {
+            return ex.Message;
+        }
+
+        return IsTlsRefusal(ex)
+            ? "its HTTPS connection was refused; check that the port is the HTTPS port of the device and that "
+              + "CertificateSha256 is the fingerprint of the certificate the device has now"
+            : $"it did not answer ({ex.GetType().Name})";
     }
 
     private async Task LogoutCoreAsync(CancellationToken cancellationToken)
@@ -116,7 +183,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
         {
             ["User"] = new JsonObject { ["userName"] = username, ["password"] = password },
         });
-        var replies = await PostAsync("?cmd=Login", [login], cancellationToken).ConfigureAwait(false);
+        var replies = await PostAsync("?cmd=Login", [login], CancellationToken.None).ConfigureAwait(false);
         var reply = replies.Count > 0 ? replies[0] : null;
         if (reply is not { Succeeded: true })
         {
@@ -141,6 +208,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
         _token = token;
         _tokenExpires = clock.GetUtcNow() + TimeSpan.FromSeconds(lease);
+        cancellationToken.ThrowIfCancellationRequested();
         return token;
     }
 
@@ -160,7 +228,8 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
         using var content = new StringContent(body.ToJsonString(), Encoding.UTF8);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        return await http.PostAsync(new Uri(endpoint + query), content, cancellationToken).ConfigureAwait(false);
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _abort.Token);
+        return await http.PostAsync(new Uri(endpoint + query), content, bounded.Token).ConfigureAwait(false);
     }
 
     private async Task<IReadOnlyList<ReolinkReply>> PostAsync(

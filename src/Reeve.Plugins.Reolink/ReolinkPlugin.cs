@@ -30,6 +30,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     private volatile bool _started;
     private volatile bool _leader;
     private volatile bool _following;
+    private volatile bool _described;
     private volatile bool _describeNow;
     private volatile string? _unavailable;
     private volatile string? _problem;
@@ -60,6 +61,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     public TimeSpan RefusedLoginRetryInterval { get; init; } = TimeSpan.FromMinutes(5);
 
     public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromSeconds(15);
+
+    public TimeSpan StopLimit { get; init; } = TimeSpan.FromSeconds(4);
 
     public TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -119,19 +122,23 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
 
         await lifetime.CancelAsync().ConfigureAwait(false);
-        if (worker is not null)
+        if (worker is not null && api is not null)
         {
-            await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-
-        if (api is not null)
-        {
-            await LeaveDeviceAsync(api).ConfigureAwait(false);
+            await StopWithinLimitAsync(worker, api, cancellationToken).ConfigureAwait(false);
             api.Dispose();
         }
 
         await ReleaseLeaseAsync().ConfigureAwait(false);
         lifetime.Dispose();
+    }
+
+    private async Task StopWithinLimitAsync(Task worker, ReolinkApiClient api, CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(StopLimit);
+        await using var abort = limit.Token.Register(api.Abort).ConfigureAwait(false);
+        await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await LeaveDeviceAsync(api).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
@@ -164,6 +171,11 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         if (_problem is { } problem)
         {
             return new PluginHealthReport(PluginHealthStatus.Degraded, problem, now);
+        }
+
+        if (!_described)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unknown, "Connecting to the device.", now);
         }
 
         return _notice is { } notice
@@ -289,15 +301,14 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
 
             return DetectionInterval;
         }
-        catch (Exception ex) when (IsDeviceFault(ex, ct))
+        catch (ReolinkApiException ex)
         {
-            var reason = ex is ReolinkApiException ? ex.Message : $"it did not answer ({ex.GetType().Name})";
-            var problem = $"The device is not reachable: {reason}.";
+            var problem = $"The device is not reachable: {ex.Message}.";
             var known = _problem;
             _problem = problem;
             if (known != problem)
             {
-                _logger.LogWarning("The Reolink device at {Host} is not reachable: {Reason}.", _config!.Host, reason);
+                _logger.LogWarning("The Reolink device at {Host} is not reachable: {Reason}.", _config!.Host, ex.Message);
             }
 
             _hostState = null;
@@ -310,10 +321,6 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
             return RetryInterval;
         }
     }
-
-    private static bool IsDeviceFault(Exception ex, CancellationToken ct) =>
-        ex is ReolinkApiException or HttpRequestException
-        || (ex is OperationCanceledException && !ct.IsCancellationRequested);
 
     private async Task<bool> TryPromoteAsync(CancellationToken ct)
     {

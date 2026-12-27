@@ -11,8 +11,12 @@ public sealed partial class ReolinkPlugin
     private readonly Dictionary<string, bool> _availability = new(StringComparer.Ordinal);
     private readonly Dictionary<int, ReolinkDetections> _detections = [];
     private readonly Dictionary<int, bool> _sirens = [];
+    private readonly Dictionary<int, ReolinkChannel> _known = [];
+
+    private const int FirstReadings = 3;
 
     private ReolinkHost? _hostState;
+    private int _firstReadings;
     private DateTimeOffset _describeDue;
     private DateTimeOffset _loginNotBefore;
 
@@ -22,36 +26,95 @@ public sealed partial class ReolinkPlugin
         _availability.Clear();
         _detections.Clear();
         _sirens.Clear();
+        _known.Clear();
         _hostState = null;
+        _firstReadings = 0;
+        _described = false;
     }
 
     private async Task DescribeAsync(ReolinkApiClient api, CancellationToken ct)
     {
         _describeNow = false;
-        var host = await ReolinkReader.DescribeAsync(api, _config!.Username, ct).ConfigureAwait(false);
-        _hostState = host;
-        _describeDue = Clock.GetUtcNow() + DescribeInterval;
-        _notice = !host.RtspEnabled
-            ? "RTSP is turned off on the device, so the media plane cannot pull the picture; turn it on under Network, Advanced, Port settings."
-            : host.RtspPort != _config.RtspPort
-                ? $"The device serves RTSP on port {host.RtspPort} and this instance is configured for {_config.RtspPort}, so the media plane cannot pull the picture."
-                : null;
+        ReolinkHost host;
+        try
+        {
+            host = await ReolinkReader.DescribeAsync(api, _config!.Username, _known, ct).ConfigureAwait(false);
+        }
+        catch (ReolinkDescriptionException ex) when (_hostState is not null)
+        {
+            _notice = $"The settings of the device could not be read: {ex.Message}. Reeve keeps the last known ones.";
+            _describeDue = Clock.GetUtcNow() + RetryInterval;
+            await PollDetectionsAsync(api, ct).ConfigureAwait(false);
+            return;
+        }
 
+        var kept = host.Channels.Where(c => c.Kept.Count > 0).ToList();
+        _hostState = host;
+        _describeDue = Clock.GetUtcNow() + (kept.Count > 0 ? RetryInterval : DescribeInterval);
+        _notice = RtspNotice(host) ?? KeptNotice(kept);
+
+        foreach (var gone in _known.Values.Where(known => host.Channels.All(c => c.Index != known.Index)).ToList())
+        {
+            await LoseAsync(gone, ct).ConfigureAwait(false);
+        }
+
+        var waiting = host.Channels.Any(IsWaiting) && ++_firstReadings < FirstReadings;
         foreach (var channel in host.Channels)
         {
-            var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
-            if (!channel.Online)
-            {
-                _detections.Remove(channel.Index);
-                await PublishAvailabilityAsync(channel, online: false, ct).ConfigureAwait(false);
-                continue;
-            }
-
-            await AnnounceAsync(sourceId, channel, ct).ConfigureAwait(false);
-            await ReportAsync(sourceId, channel.Index, channel.Detections, ct).ConfigureAwait(false);
-            await PublishStateAsync(channel, ct).ConfigureAwait(false);
+            await PublishReadingAsync(channel, waiting, ct).ConfigureAwait(false);
         }
+
+        _describeNow |= waiting;
+        _described |= !waiting;
     }
+
+    private bool IsWaiting(ReolinkChannel channel) =>
+        channel is { Online: true, Pending: true } && !_announced.ContainsKey(ReolinkCanonical.CameraSourceId(_instanceId, channel.Index));
+
+    private async Task PublishReadingAsync(ReolinkChannel channel, bool waiting, CancellationToken ct)
+    {
+        if (!channel.Online)
+        {
+            await LoseAsync(channel, ct).ConfigureAwait(false);
+            return;
+        }
+
+        _known[channel.Index] = channel;
+        if (waiting && IsWaiting(channel))
+        {
+            return;
+        }
+
+        var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
+        await AnnounceAsync(sourceId, channel, ct).ConfigureAwait(false);
+        await ReportAsync(sourceId, channel.Index, channel.Detections, ct).ConfigureAwait(false);
+        await PublishStateAsync(channel, ct).ConfigureAwait(false);
+    }
+
+    private async Task LoseAsync(ReolinkChannel channel, CancellationToken ct)
+    {
+        _detections.Remove(channel.Index);
+        await PublishAvailabilityAsync(channel, online: false, ct).ConfigureAwait(false);
+        _known.Remove(channel.Index);
+    }
+
+    private string? RtspNotice(ReolinkHost host)
+    {
+        if (!host.RtspEnabled)
+        {
+            return "RTSP is turned off on the device, so the media plane cannot pull the picture; turn it on under Network, Advanced, Port settings.";
+        }
+
+        return host.RtspPort is { } port && port != _config!.RtspPort
+            ? $"The device serves RTSP on port {port} and this instance is configured for {_config.RtspPort}, so the media plane cannot pull the picture."
+            : null;
+    }
+
+    private static string? KeptNotice(List<ReolinkChannel> kept) =>
+        kept.Count == 0
+            ? null
+            : "The device failed to read some settings, and Reeve keeps the last known ones: "
+              + string.Join("; ", kept.Select(c => $"{c.Name}: {string.Join(", ", c.Kept)}")) + ".";
 
     private async Task PollDetectionsAsync(ReolinkApiClient api, CancellationToken ct)
     {
@@ -88,6 +151,7 @@ public sealed partial class ReolinkPlugin
     {
         if (_hostState is { } host)
         {
+            _known[channel.Index] = channel;
             _hostState = host with { Channels = [.. host.Channels.Select(c => c.Index == channel.Index ? channel : c)] };
         }
 
@@ -173,7 +237,6 @@ public sealed partial class ReolinkPlugin
     {
         if (now is null)
         {
-            _detections.Remove(channel);
             return;
         }
 

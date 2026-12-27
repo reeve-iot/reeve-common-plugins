@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 
 namespace Reeve.Plugins.Reolink;
 
@@ -108,7 +109,26 @@ internal sealed record ReolinkConfig(
             return null;
         }
 
-        return host;
+        if (!IPAddress.TryParse(host, out var literal))
+        {
+            return host;
+        }
+
+        if (!NamesOneDevice(literal))
+        {
+            problems.Add($"{HostKey}: enter the address of the device itself, not a multicast, broadcast or unspecified address.");
+            return null;
+        }
+
+        return literal.ToString();
+    }
+
+    private static bool NamesOneDevice(IPAddress literal)
+    {
+        var address = literal.IsIPv4MappedToIPv6 ? literal.MapToIPv4() : literal;
+        return address.AddressFamily == AddressFamily.InterNetworkV6
+            ? !address.IsIPv6Multicast && !address.Equals(IPAddress.IPv6Any)
+            : address.GetAddressBytes()[0] is > 0 and < 224;
     }
 
     private static bool EndsInNumber(string host)

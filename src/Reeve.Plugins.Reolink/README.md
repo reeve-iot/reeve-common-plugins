@@ -33,7 +33,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | — | The address of the device: a host name or IP address only, no `http://`, port or path. An IPv4 address is four numbers without leading zeros; short, octal and hexadecimal forms are refused. An IPv6 literal may be bracketed; a zone id (`%eth0`) is refused. |
+| `Host` | Text | yes | — | The address of the device: a host name or IP address only, no `http://`, port or path. An IPv4 address is four numbers without leading zeros; short, octal and hexadecimal forms are refused, and so are multicast, broadcast and unspecified addresses. An IPv6 literal may be bracketed; a zone id (`%eth0`) is refused. |
 | `Username` | Text | yes | `admin` | An account on the device. |
 | `Password` | Password | yes | — | The password of that account, used exactly as typed. |
 | `UseHttps` | Boolean | no | `false` | Talk to the device over HTTPS instead of HTTP. |
@@ -79,7 +79,8 @@ connected gets no device until one connects.
 A camera that advertises a siren also gets a Siren device, `reolink-<instanceId>-ch<channel>-siren`, named
 `<channel name> siren`, with `siren.isOn`. Turning it on sounds the siren until it is turned off. The device does not
 report whether its siren sounds, so the state is the last command this plugin sent. After a restart, or when another
-replica takes the device over, the plugin publishes no siren state until the next command.
+replica takes the device over, the plugin publishes no siren state until the next command. The same holds after a
+command the device did not confirm: Reeve then still shows the state from before it, although the siren may sound.
 
 Settings are read once a minute. A setting changed in the Reolink app shows in Reeve within a minute, as does a new
 preset, a renamed channel or a camera connected to a recorder. A value the device does not report is shown as
@@ -97,7 +98,7 @@ The plugin asks the device for its detections every 2 seconds.
 
 A detection that is already going on when the plugin starts, or when a replica takes the device over, is not
 reported. A detection shorter than 2 seconds can be missed. A reading the device fails for one camera makes that
-camera's motion unknown until the next one, and a detection that starts in between is not reported.
+camera's motion unknown until the next one; a detection that starts in between and still lasts is reported then.
 
 ## Health
 
@@ -107,6 +108,8 @@ camera's motion unknown until the next one, and a detection that starts in betwe
 | Degraded | the device does not answer, refuses the login, or does not list its channels (`The device is not reachable: …`) |
 | Degraded | an unexpected failure, such as Reeve refusing a device (`The plugin failed unexpectedly …`); the log has the reason |
 | Degraded | RTSP is off on the device, or the device serves RTSP on another port than `RtspPort` |
+| Degraded | the device fails to read settings it has answered before (`… keeps the last known ones`); the cameras stay online with those values and the plugin asks again after 10 seconds |
+| Unknown | the plugin has started and the device has not answered yet |
 | Healthy | otherwise, including a replica that does not hold the device (`follower: …`) |
 
 While the device does not answer, its cameras and sirens read offline, and the plugin tries again every 10 seconds. A
@@ -135,7 +138,8 @@ instance is Degraded then, and the cameras keep the state they had until the dev
 | Degraded with "has no free session" | too many clients are logged in to the device | close other clients of the device; the plugin tries again every 10 seconds |
 | Degraded with "did not answer with JSON" | the address points at something that is not a Reolink web interface | check `Host` and `Port` |
 | Healthy, the camera is online and the tile stays dark | RTSP is off, or the media plane cannot reach the device | enable RTSP on the device; check the address from the media plane's network |
-| HTTPS is on and the device does not answer | the certificate is self-signed and no fingerprint is set | set `CertificateSha256` |
+| Degraded with "its HTTPS connection was refused" | the certificate is self-signed and no fingerprint is set, the device has a new certificate, or `Port` is not its HTTPS port | set `CertificateSha256` to the fingerprint the device has now; check `Port` |
+| A command fails with "may have been executed" | the answer of the device was lost or came too late | look at the device before sending it again; the plugin reads its settings at once |
 | A control is missing | the device does not advertise it to this account | log in with an administrator account; update the firmware |
 | A command fails with "refused … with response code" | the device rejected the value | the message carries the device's response code |
 

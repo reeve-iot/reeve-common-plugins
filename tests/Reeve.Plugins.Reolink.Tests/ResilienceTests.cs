@@ -54,10 +54,98 @@ public class ResilienceTests
 
         rig.Simulator.ExpireSessions();
 
-        await rig.UntilAsync(
-            () => rig.Host.Recorded.AvailabilityChanges.Count(a => a.DeviceSourceId == Rig.Camera() && a.Online) >= 2,
-            "online again after the session was lost");
+        await rig.UntilAsync(() => rig.Simulator.LoginCount == 2, "a new session");
+        await rig.AfterPollsAsync(2);
+        rig.Host.Recorded.AvailabilityChanges.Should().NotContain(change => !change.Online);
         rig.Simulator.LoginCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_login_is_answered_leaves_no_session_on_the_device()
+    {
+        var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), prepare: simulator =>
+            simulator.BeforeAnswer = command =>
+            {
+                if (command != "Login")
+                {
+                    return Task.CompletedTask;
+                }
+
+                granted.TrySetResult();
+                return released.Task;
+            });
+        await granted.Task;
+
+        var stopping = rig.Plugin.StopAsync(CancellationToken.None);
+        released.SetResult();
+        await stopping;
+
+        (rig.Simulator.LoginCount, rig.Simulator.OpenSessions).Should().Be((1, 0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stop_does_not_wait_for_a_device_that_no_longer_answers(bool hostGivesUp)
+    {
+        var host = new TestHost();
+        host.Egress.Timeout = Timeout.InfiniteTimeSpan;
+        var silent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Camera(), host, describeInterval: TimeSpan.FromMinutes(10),
+            stopLimit: hostGivesUp ? Timeout.InfiniteTimeSpan : TimeSpan.FromMilliseconds(100));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.BeforeChange = () =>
+        {
+            reached.TrySetResult();
+            return silent.Task;
+        };
+        var running = rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.light", true));
+
+        try
+        {
+            await reached.Task;
+            rig.Simulator.BeforeAnswer = _ => silent.Task;
+            await rig.Plugin.StopAsync(new CancellationToken(hostGivesUp)).WaitAsync(TimeSpan.FromSeconds(20));
+
+            await FluentActions.Awaiting(() => running).Should().ThrowAsync<TimeoutException>();
+        }
+        finally
+        {
+            silent.SetResult();
+        }
+    }
+
+    [Fact]
+    public async Task A_device_that_has_not_answered_yet_is_not_reported_healthy()
+    {
+        var silent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), prepare: simulator =>
+            simulator.BeforeAnswer = _ =>
+            {
+                reached.TrySetResult();
+                return silent.Task;
+            });
+        await reached.Task;
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
+
+        silent.SetResult();
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_refused_https_connection_names_the_certificate()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), configure: c => c[ReolinkConfig.UseHttpsKey] = "true");
+
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+
+        rig.Plugin.GetHealth().Message.Should().Contain("HTTPS").And.Contain(ReolinkConfig.CertificateSha256Key);
     }
 
     [Fact]

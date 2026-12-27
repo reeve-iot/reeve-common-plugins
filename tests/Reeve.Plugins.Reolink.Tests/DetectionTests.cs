@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 using Reeve.Plugins.Reolink.Simulator;
 using Xunit;
 
@@ -140,13 +141,46 @@ public class DetectionTests
         await rig.UntilAsync(
             () => rig.Events(Rig.Camera(channel), DeviceEventTypeTokens.CameraObjectDetected).Count == 1, "the detection");
 
-        rig.Simulator.FailingCommand = command;
+        rig.Simulator.FailingCommands[command] = -17;
         await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera(channel)).Motion is null, "motion unknown");
-        rig.Simulator.FailingCommand = null;
+        rig.Simulator.FailingCommands.Clear();
         await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera(channel)).Motion is false, "motion known again");
         await rig.AfterPollsAsync(3, command);
 
         rig.Events(Rig.Camera(channel), DeviceEventTypeTokens.CameraObjectDetected).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_press_that_starts_while_a_poll_fails_is_reported_by_the_next_one()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Doorbell(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        await rig.AfterPollsAsync(1);
+        rig.Simulator.FailingCommands["GetEvents"] = -12;
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Motion is null, "motion unknown");
+
+        rig.Simulator.Change(device => device.Channels[0].VisitorPressed = true);
+        rig.Simulator.FailingCommands.Clear();
+
+        await rig.UntilAsync(
+            () => rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the press");
+    }
+
+    [Fact]
+    public async Task A_doorbell_whose_events_fail_during_the_full_reading_keeps_reporting_presses()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Doorbell(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.FailingCommands["GetEvents"] = -12;
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+        rig.Simulator.FailingCommands.Clear();
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Motion is false, "motion known again");
+
+        rig.Simulator.Change(device => device.Channels[0].VisitorPressed = true);
+
+        await rig.UntilAsync(
+            () => rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the press");
     }
 
     [Fact]

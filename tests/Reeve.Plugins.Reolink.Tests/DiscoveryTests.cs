@@ -101,6 +101,114 @@ public class DiscoveryTests
         rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Light.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(-12)]
+    [InlineData(-17)]
+    [InlineData(-1)]
+    public async Task Settings_the_device_fails_to_read_keep_their_capabilities_and_last_values(int code)
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        var declared = rig.Host.Recorded.Discovered.Count();
+        var before = rig.State<CameraDevice>(Rig.Camera());
+
+        foreach (var command in new[]
+                 {
+                     "GetIsp", "GetIrLights", "GetWhiteLed", "GetPowerLed", "GetZoomFocus", "GetPtzPreset",
+                     "GetEvents", "GetMdState", "GetAiState",
+                 })
+        {
+            rig.Simulator.FailingCommands[command] = code;
+        }
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+
+        rig.Plugin.GetHealth().Message.Should().Contain("GetIsp").And.Contain("last known");
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Motion is null, "the state after the failed reading");
+        rig.State<CameraDevice>(Rig.Camera()).Should().BeEquivalentTo(
+            before, options => options.Excluding(state => state.LastUpdateUtc).Excluding(state => state.Motion));
+        rig.Host.Recorded.Discovered.Should().HaveCount(declared);
+    }
+
+    [Theory]
+    [InlineData("GetAbility")]
+    [InlineData("GetChannelstatus")]
+    [InlineData("GetDevInfo")]
+    public async Task A_device_that_fails_to_describe_itself_once_stays_online(string command)
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.FailingCommands[command] = -12;
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+        rig.Simulator.FailingCommands.Clear();
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+
+        rig.Host.Recorded.AvailabilityChanges.Should().NotContain(change => !change.Online);
+    }
+
+    [Theory]
+    [InlineData(-9)]
+    [InlineData(-26)]
+    public async Task A_setting_the_device_no_longer_supports_loses_its_capability(int code)
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.FailingCommands["GetZoomFocus"] = code;
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await rig.UntilAsync(() => rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Zoom is null, "no zoom any more");
+    }
+
+    [Fact]
+    public async Task A_camera_whose_first_reading_fails_in_part_is_declared_once_it_is_complete()
+    {
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10),
+            prepare: simulator =>
+            {
+                simulator.FailingCommands["GetIsp"] = -12;
+                simulator.CommandReceived += received =>
+                {
+                    if (received.Command == "Logout" || simulator.Received.Count(r => r.Command == "GetIsp") == 2)
+                    {
+                        simulator.FailingCommands.Clear();
+                    }
+                };
+            });
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        rig.Host.Recorded.Discovered.OfType<DiscoveredCameraDevice>().Should().ContainSingle().Which.NightVision.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_camera_that_keeps_failing_one_setting_is_declared_without_it()
+    {
+        await using var rig = await Rig.StartAsync(
+            SimulatedDevice.Camera(), describeInterval: TimeSpan.FromMinutes(10),
+            prepare: simulator => simulator.FailingCommands["GetIsp"] = -12);
+        await rig.UntilOnlineAsync(Rig.Camera());
+
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).NightVision.Should().BeNull();
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Light.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_channel_the_device_stops_listing_is_reported_unavailable()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Nvr());
+        await rig.UntilOnlineAsync(Rig.Camera(1));
+
+        rig.Simulator.Change(device => device.Channels.RemoveAt(1));
+
+        await rig.UntilAsync(
+            () => rig.Host.Recorded.AvailabilityChanges.Last(a => a.DeviceSourceId == Rig.Camera(1)) is { Online: false },
+            "channel 1 unavailable");
+    }
+
     private static SimulatedDevice Single(SimulatedChannel channel) =>
         new() { Name = channel.Name, Model = channel.Model, Type = "IPC", Channels = [channel] };
 

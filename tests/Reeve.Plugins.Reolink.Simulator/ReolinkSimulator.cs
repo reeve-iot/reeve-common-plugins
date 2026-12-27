@@ -28,7 +28,24 @@ public sealed class ReolinkSimulator : IAsyncDisposable
 
     public bool AnswersLogoutWithText { get; set; }
 
-    public string? FailingCommand { get; set; }
+    public ConcurrentDictionary<string, int> FailingCommands { get; } = new();
+
+    public string? LosesTheAnswerTo { get; set; }
+
+    public bool AnswersThroughABrokenGateway { get; set; }
+
+    public Func<string, Task>? BeforeAnswer { get; set; }
+
+    public int OpenSessions
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _tokens.Count;
+            }
+        }
+    }
 
     public string? MalformedCommand { get; set; }
 
@@ -126,6 +143,24 @@ public sealed class ReolinkSimulator : IAsyncDisposable
             }
         }
 
+        var first = context.Request.Query["cmd"].ToString();
+        if (first == LosesTheAnswerTo)
+        {
+            if (AnswersThroughABrokenGateway)
+            {
+                context.Response.StatusCode = StatusCodes.Status502BadGateway;
+                return;
+            }
+
+            context.Abort();
+            return;
+        }
+
+        if (BeforeAnswer is { } beforeAnswer)
+        {
+            await beforeAnswer(first).ConfigureAwait(false);
+        }
+
         context.Response.ContentType = "text/html";
         if (AnswersLogoutWithText && context.Request.Query["cmd"] == "Logout")
         {
@@ -162,9 +197,9 @@ public sealed class ReolinkSimulator : IAsyncDisposable
             return Done(name);
         }
 
-        if (name == FailingCommand)
+        if (FailingCommands.TryGetValue(name, out var code))
         {
-            return Failure(name, -8, "timeout");
+            return Failure(name, code, "failed");
         }
 
         if (name == MalformedCommand)

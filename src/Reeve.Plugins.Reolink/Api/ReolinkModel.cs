@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Reeve.Plugins.Reolink.Api;
 
-internal sealed record ReolinkHost(string Name, string Model, int RtspPort, bool RtspEnabled, IReadOnlyList<ReolinkChannel> Channels);
+internal sealed record ReolinkHost(int? RtspPort, bool RtspEnabled, IReadOnlyList<ReolinkChannel> Channels);
 
 internal enum ReolinkEventSource
 {
@@ -32,10 +32,17 @@ internal sealed record ReolinkChannel(
     ReolinkZoomRange? ZoomRange = null,
     int? ZoomPosition = null,
     IReadOnlyList<ReolinkPreset>? Presets = null,
-    ReolinkDetections? Detections = null);
+    ReolinkDetections? Detections = null)
+{
+    public IReadOnlySet<string> Answered { get; init; } = new HashSet<string>();
 
-internal sealed record ReolinkDetections(bool? Motion, IReadOnlySet<string> SupportedAi, IReadOnlySet<string> ActiveAi, bool Visitor)
+    public IReadOnlyList<string> Kept { get; init; } = [];
+
+    public bool Pending { get; init; }
+}
+
+internal sealed record ReolinkDetections(bool? Motion, IReadOnlySet<string> ActiveAi, bool Visitor)
 {
     public static ReolinkDetections Nothing { get; } =
-        new(null, new HashSet<string>(), new HashSet<string>(), Visitor: false);
+        new(null, new HashSet<string>(), Visitor: false);
 }

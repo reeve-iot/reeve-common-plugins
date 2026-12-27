@@ -25,9 +25,11 @@ The picture needs no lease: `GetPlaneIngestAsync` answers on every replica from 
 `Login` returns a token and its lease time, and every later request carries the token in its query string. The
 client logs in again five minutes before the lease ends, after logging the old session out; what the device answers to
 the logout is not read, because some firmware answers with text that is not JSON. A reply with response
-code −6 means the device no longer knows the session, which happens when it restarts: that request fails, the token
-is dropped and the next request logs in. Stopping the instance and losing the lease log out, because a device allows only
-a few sessions. A login refused for the account is not repeated for five minutes.
+code −6 means the device no longer knows the session, which happens when it restarts: the plugin logs in and sends the
+request once more, because the device ran none of it. Stopping the instance and losing the lease log out, because a
+device allows only a few sessions. A login that is under way when the instance stops is allowed to finish, so that its
+session can be closed. A stop takes at most 4 seconds, or less when the host gives up earlier; what the device has not
+answered by then is abandoned. A login refused for the account is not repeated for five minutes.
 
 Requests are serialised, time out after 10 seconds, and carry at most 30 commands; a longer list is sent as several
 requests. A reply list with another length than the request list is refused.
@@ -45,10 +47,16 @@ Once a minute, and on a resync, the holder reads the whole device:
 
 and, for each connected channel, `GetIsp`, `GetIrLights`, `GetWhiteLed`, `GetPowerLed`, `GetZoomFocus` with its
 range, `GetPtzPreset`, `GetEvents`, `GetMdState` and `GetAiState`. A command the channel does not know answers with
-an error, which reads as "not there". A channel whose ability `battery` is above 0 is not asked for `GetWhiteLed`,
-`GetZoomFocus` and `GetPtzPreset`, which can wake its camera.
+response code −9 or −26, which reads as "not there". Any other error is not an absence: a setting the device has
+answered before keeps its capability and its last value, the health names it, and the device is read again after 10
+seconds. The same holds when one of the commands about the whole device fails. When the first reading of a channel fails
+with −8, −12, −13 or −17, the camera is declared once a later reading is complete, or after the third without what is
+missing. A channel the device no longer lists reads offline.
 
-A device that does not answer `GetChannelstatus` is refused with a message asking for a firmware update.
+A channel whose ability `battery` is above 0 is not asked for `GetWhiteLed`, `GetZoomFocus` and `GetPtzPreset`, which
+can wake its camera.
+
+A device that does not answer `GetChannelstatus` from the start is refused with a message asking for a firmware update.
 
 | Capability | Declared when |
 |---|---|
@@ -83,7 +91,8 @@ maximum; a target outside 0–100 is clamped.
 Every 2 seconds the holder asks each connected channel for `GetEvents`, or for `GetMdState` and `GetAiState` when the
 channel does not know `GetEvents`. Two seconds is the interval at which Reeve expects `camera.motionDetected` to
 repeat. An object detection and a doorbell press are reported on the reading in which their flag first reads 1; the
-first reading after a start, a takeover, an outage or a reading the device failed only sets the baseline. A detection
+first reading after a start, a takeover or an outage only sets the baseline. A reading the device failed is skipped: the
+next one is compared with the last that succeeded. A detection
 class the device marks as unsupported is ignored. Older firmware answers `GetAiState` with a plain 0 or 1 for each
 class. When `md` is marked unsupported, motion is read from the `other` class, the infrared sensor of a battery camera.
 Every event carries the time of the reading, which only the holder takes.
@@ -105,10 +114,11 @@ refused whole.
 | `siren.isOn` | `AudioAlarmPlay` with `alarm_mode` `manul` and `manual_switch` 1 or 0 |
 
 The requests of one command travel in one HTTP request. A reply that is an error, or whose response code is not 200,
-fails the command with the command name and the code, and the device is read again at once. A command the device does
-not answer in time fails as possibly executed. After a command the device accepted, the plugin publishes the state it
-asked for; the next reading of the device replaces it. A command waits for a running poll to finish, so the two never
-interleave.
+fails the command with the command name and the code, and the device is read again at once. A command that was sent
+and whose answer is late, lost or unreadable fails as possibly executed, and the device is read again; the state of
+the siren, which the device does not report, is then unknown and not published. A command that never reached the
+device says so. After a command the device accepted, the plugin publishes the state it asked for; the next reading of
+the device replaces it. A command waits for a running poll to finish, so the two never interleave.
 
 ## Failures
 

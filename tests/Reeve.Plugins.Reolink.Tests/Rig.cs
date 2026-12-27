@@ -38,7 +38,7 @@ internal sealed class Rig : IAsyncDisposable
     public static async Task<Rig> StartAsync(
         SimulatedDevice device, TestHost? host = null, Action<Dictionary<string, string>>? configure = null,
         TimeSpan? describeInterval = null, TimeProvider? clock = null,
-        Action<ReolinkSimulator>? prepare = null)
+        Action<ReolinkSimulator>? prepare = null, TimeSpan? stopLimit = null)
     {
         var simulator = await ReolinkSimulator.StartAsync(device);
         prepare?.Invoke(simulator);
@@ -54,6 +54,7 @@ internal sealed class Rig : IAsyncDisposable
         var plugin = new ReolinkPlugin(InstanceId, config, host)
         {
             Clock = clock ?? TimeProvider.System,
+            StopLimit = stopLimit ?? TimeSpan.FromSeconds(15),
             DetectionInterval = TimeSpan.FromMilliseconds(20),
             DescribeInterval = describeInterval ?? TimeSpan.FromMilliseconds(200),
             RetryInterval = TimeSpan.FromMilliseconds(30),

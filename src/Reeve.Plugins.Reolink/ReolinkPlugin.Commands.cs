@@ -68,7 +68,7 @@ public sealed partial class ReolinkPlugin
                 $"Channel {index} of the Reolink device is not reachable right now, so nothing was sent.");
         if (channel.DayNight is not null && command.Values.Any(value => value.Key == ReolinkCanonical.NightVisionKey))
         {
-            channel = await WithinTimeAsync(ReolinkReader.WithCurrentIspAsync(api, channel, cancellationToken), cancellationToken).ConfigureAwait(false);
+            channel = await WithCurrentIspAsync(api, channel, cancellationToken).ConfigureAwait(false);
         }
 
         var translation = siren
@@ -79,7 +79,7 @@ public sealed partial class ReolinkPlugin
             return;
         }
 
-        var replies = await WithinTimeAsync(api.SendAsync(translation.Requests, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var replies = await DeliverAsync(api, translation, index, cancellationToken).ConfigureAwait(false);
         if (replies.FirstOrDefault(reply => !reply.Succeeded || reply.ResponseCode != Accepted) is { } refused)
         {
             _describeNow = true;
@@ -94,18 +94,54 @@ public sealed partial class ReolinkPlugin
         await PublishStateAsync(Replace(translation.Expected), cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<T> WithinTimeAsync<T>(Task<T> exchange, CancellationToken cancellationToken)
+    private static async Task<ReolinkChannel> WithCurrentIspAsync(
+        ReolinkApiClient api, ReolinkChannel channel, CancellationToken cancellationToken)
     {
         try
         {
-            return await exchange.ConfigureAwait(false);
+            return await ReolinkReader.WithCurrentIspAsync(api, channel, cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (ReolinkApiException ex)
         {
-            _describeNow = true;
-            throw new TimeoutException("The Reolink device did not confirm the command in time. It may have been executed.", ex);
+            throw NothingSent(ex);
         }
     }
+
+    private async Task<IReadOnlyList<ReolinkReply>> DeliverAsync(
+        ReolinkApiClient api, ReolinkTranslation translation, int index, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await api.SendAsync(translation.Requests, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ReolinkUnansweredException ex)
+        {
+            ForgetOutcome(translation, index);
+            throw new TimeoutException(
+                $"The Reolink device did not confirm the command: {ex.Message}. It may have been executed.", ex);
+        }
+        catch (OperationCanceledException)
+        {
+            ForgetOutcome(translation, index);
+            throw;
+        }
+        catch (ReolinkApiException ex)
+        {
+            throw NothingSent(ex);
+        }
+    }
+
+    private void ForgetOutcome(ReolinkTranslation translation, int index)
+    {
+        _describeNow = true;
+        if (translation.Siren is not null)
+        {
+            _sirens.Remove(index);
+        }
+    }
+
+    private static InvalidOperationException NothingSent(ReolinkApiException ex) =>
+        new($"The command was not sent to the Reolink device: {ex.Message}.", ex);
 
     private static string Refusal(ReolinkReply refused)
     {

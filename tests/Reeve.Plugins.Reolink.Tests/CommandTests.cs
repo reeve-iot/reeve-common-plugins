@@ -104,6 +104,50 @@ public class CommandTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_siren_command_whose_answer_is_lost_may_have_run_and_its_old_state_is_not_published_again(bool gateway)
+    {
+        await using var rig = await ReadyCameraAsync();
+        await rig.SendAsync(Rig.Siren(), DeviceType.Siren, DeviceCommandValue.Toggle("siren.isOn", false));
+        rig.Simulator.AnswersThroughABrokenGateway = gateway;
+        rig.Simulator.LosesTheAnswerTo = "AudioAlarmPlay";
+        var readings = rig.Simulator.Received.Count(r => r.Command == "GetAbility");
+        var published = rig.Host.Recorded.CanonicalStateChanges.Count(change => change.DeviceSourceId == Rig.Siren());
+
+        var send = () => rig.SendAsync(Rig.Siren(), DeviceType.Siren, DeviceCommandValue.Toggle("siren.isOn", true));
+
+        (await send.Should().ThrowAsync<TimeoutException>()).WithMessage("*may have been executed*");
+        rig.Simulator.Read(d => d.Channels[0].SirenSounding).Should().BeTrue();
+        await rig.UntilAsync(() => rig.Simulator.Received.Count(r => r.Command == "GetAbility") > readings, "the device read again");
+        await rig.AfterPollsAsync(1);
+        rig.Host.Recorded.CanonicalStateChanges.Count(change => change.DeviceSourceId == Rig.Siren()).Should().Be(published);
+    }
+
+    [Fact]
+    public async Task A_command_whose_answer_is_lost_makes_the_plugin_read_what_the_device_did()
+    {
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.LosesTheAnswerTo = "SetWhiteLed";
+
+        var send = () => rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.light", true));
+
+        await send.Should().ThrowAsync<TimeoutException>();
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Light is true, "the light the device switched on");
+    }
+
+    [Fact]
+    public async Task A_command_after_the_device_forgot_the_session_logs_in_and_runs()
+    {
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.ExpireSessions();
+
+        await rig.SendAsync(Rig.Camera(), DeviceType.Camera, DeviceCommandValue.Toggle("camera.light", true));
+
+        rig.Simulator.Read(d => d.Channels[0].FloodlightState).Should().Be(1);
+    }
+
     [Fact]
     public async Task A_command_waiting_while_the_plugin_stops_is_refused_and_leaves_no_session_behind()
     {
