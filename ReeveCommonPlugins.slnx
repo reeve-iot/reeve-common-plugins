@@ -14,6 +14,7 @@
     <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
     <Project Path="src/Reeve.Plugins.RtspCamera/Reeve.Plugins.RtspCamera.csproj" />
+    <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.Cast.Tests/Reeve.Plugins.Cast.Tests.csproj" />
@@ -33,5 +34,7 @@
     <Project Path="tests/Reeve.Plugins.Ntfy.Tests/Reeve.Plugins.Ntfy.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Nut.Tests/Reeve.Plugins.Nut.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.RtspCamera.Tests/Reeve.Plugins.RtspCamera.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
   </Folder>
 </Solution>

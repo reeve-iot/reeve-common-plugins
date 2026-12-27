@@ -1,0 +1,13 @@
+{
+  "pluginTypeId": "homekit-controller",
+  "displayName": "HomeKit Device",
+  "description": "Pair HomeKit accessories and bridges with Reeve directly over your home network, without an Apple home hub.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.HomeKitController.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.15.0",
+  "permissions": [
+    { "code": "storage", "required": true }
+  ]
+}

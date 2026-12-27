@@ -1,0 +1,392 @@
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Actions;
+using Reeve.PluginAbstractions.Configuration;
+using Reeve.Plugins.HomeKitController.Model;
+using Reeve.Plugins.HomeKitController.Protocol;
+using static Reeve.Plugins.HomeKitController.Model.HapCharacteristicType;
+
+namespace Reeve.Plugins.HomeKitController.Tests;
+
+public sealed class HomeKitControllerPluginTests : IAsyncDisposable
+{
+    private const string LampId = "homekit:aabbccddeeff:2:10";
+    private const string MotionId = "homekit:aabbccddeeff:3:sensor";
+    private static readonly HapCharacteristicId LampOn = new(2, 11);
+    private static readonly HapCharacteristicId Motion = new(3, 11);
+
+    private readonly List<HomeKitControllerPlugin> plugins = [];
+    private readonly List<TestHost> hosts = [];
+    private readonly FakeConnector connector = new();
+
+    private static HapAccessory Lamp() => Hap.Accessory(2, "Lamp", Hap.Service(2, 10, HapServiceType.Lightbulb,
+        Hap.Char(2, 11, On, false, "bool"),
+        Hap.Char(2, 12, Brightness, 40, "int", "pr,pw,ev", 0, 100, 1)));
+
+    private static HapAccessory MotionSensor() => Hap.Accessory(3, "Hall", Hap.Service(3, 10, HapServiceType.MotionSensor,
+        Hap.Char(3, 11, MotionDetected, false, "bool", "pr,ev")));
+
+    private static FakeSession Bridge() => new([Lamp(), MotionSensor()]);
+
+    private TestHost Host(bool grantStorage = true, FakeOwnership? ownership = null)
+    {
+        var host = new TestHost(grantStorage, ownership);
+        hosts.Add(host);
+        return host;
+    }
+
+    private HomeKitControllerPlugin Plugin(TestHost host, string address = "192.0.2.40")
+    {
+        var plugin = new HomeKitControllerPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["Host"] = address, ["Port"] = "51826" }, host)
+        {
+            Connector = connector,
+            EndpointResolver = new FakeResolver(),
+            FollowerRetryInterval = TimeSpan.FromMilliseconds(5),
+            UnpairedRetryInterval = TimeSpan.FromMilliseconds(5),
+            RejectedRetryInterval = TimeSpan.FromMilliseconds(5),
+            PollIntervalOverride = TimeSpan.FromMilliseconds(20),
+            Backoff = _ => TimeSpan.FromMilliseconds(5),
+        };
+        plugins.Add(plugin);
+        return plugin;
+    }
+
+    private static Task PairedAsync(TestHost host) =>
+        new HomeKitPairingStore(host.Storage).SaveAsync(FakeConnector.Pairing, CancellationToken.None);
+
+    private async Task<(HomeKitControllerPlugin Plugin, FakeSession Session)> ConnectedAsync(TestHost host)
+    {
+        await PairedAsync(host);
+        var session = Bridge();
+        connector.Sessions.Enqueue(() => session);
+        var plugin = Plugin(host);
+        await plugin.StartAsync(CancellationToken.None);
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count >= 2, "The first state of both devices");
+        return (plugin, session);
+    }
+
+    private static Task<ConfigFlowResult> RunAsync(HomeKitControllerPlugin plugin, TestHost host, string actionId, Dictionary<string, object?> answers)
+    {
+        var flow = plugin.InstanceActionFlows.Single(candidate => candidate.ActionId == actionId);
+        return flow.SubmitAsync(flow.StartStep.Id, answers, new InstanceActionContext
+        {
+            FlowId = "flow",
+            UserId = Guid.NewGuid(),
+            PluginInstanceId = Guid.NewGuid(),
+            ActionId = actionId,
+            PriorStepAnswers = new Dictionary<string, IReadOnlyDictionary<string, object?>>(),
+            HostServices = host,
+        }, CancellationToken.None);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var plugin in plugins)
+        {
+            await plugin.StopAsync(CancellationToken.None);
+            await plugin.DisposeAsync();
+        }
+
+        foreach (var host in hosts)
+        {
+            host.Dispose();
+        }
+    }
+
+    [Theory]
+    [InlineData("http://192.0.2.40")]
+    [InlineData("192.168.01.5")]
+    [InlineData("")]
+    public async Task An_unusable_address_is_reported_as_not_configured_and_nothing_starts(string address)
+    {
+        var host = Host();
+        var plugin = Plugin(host, address);
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
+        connector.Connects.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Without_the_storage_permission_the_plugin_names_it_and_refuses_to_pair()
+    {
+        var host = Host(grantStorage: false);
+        var plugin = Plugin(host);
+        await plugin.StartAsync(CancellationToken.None);
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
+        plugin.GetHealth().Message.Should().Contain("storage permission");
+        result.Should().BeOfType<ConfigFlowResult.Error>();
+        connector.SetupCodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Pairing_with_the_setup_code_stores_the_keys_and_brings_the_devices_in()
+    {
+        var host = Host();
+        var session = Bridge();
+        connector.Sessions.Enqueue(() => session);
+        var plugin = Plugin(host);
+        await plugin.StartAsync(CancellationToken.None);
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "03145154" });
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count >= 2, "The first state of both devices");
+
+        result.Should().BeOfType<ConfigFlowResult.Finish>();
+        connector.SetupCodes.Should().Equal("031-45-154");
+        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
+        host.Sink.Discovered.Select(device => device.SourceId).Should().BeEquivalentTo(LampId, MotionId);
+        session.Subscribed.Should().Contain([LampOn, Motion]);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        host.Audit.AssertEntry("HomeKitAccessoryPaired");
+    }
+
+    [Theory]
+    [InlineData("1234")]
+    [InlineData("031-45-15a")]
+    [InlineData("")]
+    public async Task A_setup_code_of_the_wrong_shape_is_asked_for_again_without_contacting_the_accessory(string code)
+    {
+        var host = Host();
+        var plugin = Plugin(host);
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = code });
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>();
+        connector.SetupCodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_setup_code_the_accessory_rejects_is_asked_for_again_and_nothing_is_stored()
+    {
+        var host = Host();
+        var plugin = Plugin(host);
+        connector.PairFailure = new HapPairingException(HapPairingError.Authentication, "rejected");
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>();
+        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_accessory_that_is_paired_elsewhere_ends_the_flow_with_what_to_do()
+    {
+        var host = Host();
+        var plugin = Plugin(host);
+        connector.PairFailure = new HapPairingException(HapPairingError.Unavailable, "The accessory is already paired with another controller.");
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("already paired with another controller");
+    }
+
+    [Fact]
+    public async Task An_instance_that_is_already_paired_refuses_to_pair_again()
+    {
+        var host = Host();
+        await PairedAsync(host);
+        var plugin = Plugin(host);
+
+        var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        result.Should().BeOfType<ConfigFlowResult.Error>();
+        connector.SetupCodes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pushed_change_publishes_only_the_device_it_belongs_to()
+    {
+        var host = Host();
+        var (_, session) = await ConnectedAsync(host);
+        host.Sink.Reset();
+
+        session.Push(Motion, HapValue.Of(true));
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count > 0, "The state after the event");
+
+        host.Sink.CanonicalStateChanges.Should().ContainSingle()
+            .Which.State.Should().BeOfType<SensorDevice>().Which.MotionDetected.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_poll_publishes_a_change_that_no_event_announced_and_stays_silent_otherwise()
+    {
+        var host = Host();
+        var (_, session) = await ConnectedAsync(host);
+        host.Sink.Reset();
+        var reads = session.Reads.Count;
+
+        await session.Reads.CountAsync(reads + 2, "Two polls");
+        host.Sink.CanonicalStateChanges.Should().BeEmpty();
+
+        session.Values[new HapCharacteristicId(2, 12)] = HapValue.Of(90d);
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count > 0, "The state after the poll");
+
+        host.Sink.CanonicalStateChanges.Should().ContainSingle()
+            .Which.State.Should().BeOfType<LightDevice>().Which.Brightness.Should().Be(90);
+    }
+
+    [Fact]
+    public async Task A_command_is_written_to_the_accessory_and_published_as_the_new_state()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+
+        await plugin.SendDeviceCommandAsync(LampId, DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true)), CancellationToken.None);
+
+        session.Writes.Should().Equal(new HapWrite(LampOn, HapValue.Of(true)));
+        host.States<LightDevice>().Last().IsOn.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_write_the_accessory_refuses_fails_the_command_and_leaves_the_state_alone()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+        session.WriteFailure = new HapCharacteristicException(-70402, "The accessory could not reach the device behind it.");
+        host.Sink.Reset();
+
+        var act = () => plugin.SendDeviceCommandAsync(LampId, DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true)), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HapCharacteristicException>();
+        host.Sink.CanonicalStateChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_command_for_a_device_the_accessory_does_not_have_is_refused()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+
+        var act = () => plugin.SendDeviceCommandAsync("homekit:aabbccddeeff:9:10", DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true)), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        session.Writes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_broken_connection_marks_every_device_unavailable_and_a_reconnect_publishes_them_again()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+        var second = Bridge();
+        second.Values[LampOn] = HapValue.Of(true);
+        connector.Sessions.Enqueue(() => second);
+        host.Sink.Reset();
+
+        session.Break();
+        await host.Changed.UntilAsync(() => host.States<LightDevice>().Any(), "The state after the reconnect");
+
+        host.Sink.AvailabilityChanges.Select(change => (change.DeviceSourceId, change.Online)).Should().BeEquivalentTo(new[]
+        {
+            (LampId, false),
+            (MotionId, false),
+        });
+        host.States<LightDevice>().Last().Should().Match<LightDevice>(light => light.IsOn && light.Online);
+        host.Sink.Discovered.Should().BeEmpty();
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_device_that_left_the_bridge_is_removed_after_the_reconnect()
+    {
+        var host = Host();
+        var (_, session) = await ConnectedAsync(host);
+        connector.Sessions.Enqueue(() => new FakeSession([Lamp()]));
+
+        session.Break();
+        await host.Changed.UntilAsync(() => host.Sink.Removed.Count > 0, "The removal");
+
+        host.Sink.Removed.Should().Equal(MotionId);
+    }
+
+    [Fact]
+    public async Task An_accessory_that_rejects_the_stored_pairing_is_unhealthy_and_the_keys_stay()
+    {
+        var host = Host();
+        await PairedAsync(host);
+        connector.Always = () => throw new HapPairingException(HapPairingError.Authentication, "rejected");
+        var plugin = Plugin(host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await connector.Connects.CountAsync(2, "A second connection attempt");
+
+        var health = plugin.GetHealth();
+        health.Status.Should().Be(PluginHealthStatus.Unhealthy);
+        health.Message.Should().Contain("Unpair");
+        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_replica_without_the_lease_stays_healthy_and_hands_commands_to_the_holder()
+    {
+        var ownership = new FakeOwnership { Grant = false };
+        var host = Host(ownership: ownership);
+        await PairedAsync(host);
+        var plugin = Plugin(host);
+        var command = DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true));
+
+        await plugin.StartAsync(CancellationToken.None);
+        await ownership.Attempts.CountAsync(2, "A second lease attempt");
+        await plugin.SendDeviceCommandAsync(LampId, command, CancellationToken.None);
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        connector.Connects.Count.Should().Be(0);
+        ownership.Forwarded.Should().Equal(("192.0.2.40", LampId, command));
+    }
+
+    [Fact]
+    public async Task Losing_the_lease_closes_the_connection_without_marking_the_devices_offline()
+    {
+        var ownership = new FakeOwnership();
+        var host = Host(ownership: ownership);
+        var (_, session) = await ConnectedAsync(host);
+        ownership.Grant = false;
+
+        ownership.Owned = false;
+        await session.Disposed.CountAsync(1, "The closing of the connection");
+        await ownership.Attempts.CountAsync(ownership.Attempts.Count + 1, "The next lease attempt");
+
+        host.Sink.AvailabilityChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Unpairing_tells_the_accessory_deletes_the_keys_and_removes_the_devices()
+    {
+        var host = Host();
+        var (plugin, _) = await ConnectedAsync(host);
+        var removal = Bridge();
+        connector.Sessions.Enqueue(() => removal);
+
+        var result = await RunAsync(plugin, host, "unpair", []);
+        await host.Changed.UntilAsync(() => host.Sink.Removed.Count == 2, "The removal of both devices");
+
+        result.Should().BeOfType<ConfigFlowResult.Finish>();
+        removal.RemovedPairings.Should().Equal(FakeConnector.Pairing.ControllerPairingId);
+        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeNull();
+        host.Sink.Removed.Should().BeEquivalentTo(LampId, MotionId);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
+    }
+
+    [Fact]
+    public async Task Unpairing_an_unreachable_accessory_changes_nothing_unless_forget_is_ticked()
+    {
+        var host = Host();
+        await PairedAsync(host);
+        var plugin = Plugin(host);
+        var store = new HomeKitPairingStore(host.Storage);
+
+        var refused = await RunAsync(plugin, host, "unpair", []);
+        var kept = await store.LoadAsync(CancellationToken.None);
+        var forgotten = await RunAsync(plugin, host, "unpair", new() { ["Forget"] = "true" });
+
+        refused.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("Forget");
+        kept.Should().NotBeNull();
+        forgotten.Should().BeOfType<ConfigFlowResult.Finish>();
+        (await store.LoadAsync(CancellationToken.None)).Should().BeNull();
+    }
+}

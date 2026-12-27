@@ -1,0 +1,693 @@
+using System.Runtime.Loader;
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Actions;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.Plugins.HomeKitController.Canonical;
+using Reeve.Plugins.HomeKitController.Model;
+using Reeve.Plugins.HomeKitController.Protocol;
+using Reeve.Plugins.Shared;
+
+namespace Reeve.Plugins.HomeKitController;
+
+public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceActionFlowProvider
+{
+    private const string NotPairedMessage =
+        "Not paired yet. Run the \"Pair accessory\" action with the accessory's setup code.";
+
+    private const string StorageMissingMessage =
+        "The storage permission is not granted, so the pairing keys cannot be kept. Grant it and reload the plugin.";
+
+    private readonly Guid instanceId;
+    private readonly IPluginHostServices hostServices;
+    private readonly ILogger logger;
+    private readonly IPluginConnectionOwnership? ownership;
+    private readonly HomeKitConfig? config;
+    private readonly string? configError;
+    private readonly HomeKitPairingStore? store;
+    private readonly IReadOnlyCollection<IInstanceActionFlow> actionFlows;
+
+    private readonly SemaphoreSlim stateLock = new(1, 1);
+    private readonly Dictionary<HapCharacteristicId, HapValue> values = [];
+    private readonly Dictionary<string, string> announced = new(StringComparer.Ordinal);
+    private IReadOnlyList<HomeKitDevice> devices = [];
+
+    private CancellationTokenSource? lifetimeCts;
+    private CancellationTokenSource pairingChanged = new();
+    private Task? workerTask;
+    private Action<AssemblyLoadContext>? unloadHandler;
+    private IPluginConnectionLease? lease;
+    private IHapSession? session;
+    private volatile bool started;
+    private volatile bool isLeader;
+    private volatile bool paired;
+    private volatile bool pairingRejected;
+    private volatile bool pairingKnown;
+    private volatile bool failing;
+    private volatile string? lastError;
+    private DateTimeOffset? lastSuccessfulRead;
+    private bool reportedUnavailable;
+    private int failedAttempts;
+
+    public HomeKitControllerPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
+    {
+        this.instanceId = instanceId;
+        this.hostServices = hostServices ?? throw new ArgumentNullException(nameof(hostServices));
+        logger = hostServices.Logger;
+        ownership = hostServices.TryGet<IPluginConnectionOwnership>();
+
+        try
+        {
+            this.config = HomeKitConfig.Parse(config, logger);
+        }
+        catch (ArgumentException ex)
+        {
+            configError = ex.Message;
+        }
+
+        if (hostServices.TryGet<IObjectStorageAccess>()?.Storage is { } storage)
+        {
+            store = new HomeKitPairingStore(storage);
+        }
+
+        actionFlows =
+        [
+            new HomeKitPairActionFlow(this),
+            new HomeKitUnpairActionFlow(this),
+        ];
+    }
+
+    public bool SupportsTypedCommands => true;
+
+    public IReadOnlyCollection<IInstanceActionFlow> InstanceActionFlows => actionFlows;
+
+    internal HomeKitConfig? Config => config;
+
+    internal string? ConfigError => configError ?? (store is null ? StorageMissingMessage : null);
+
+    internal HomeKitPairingStore? Store => store;
+
+    internal IHapConnector Connector { get; set; } = new HapConnector(TimeSpan.FromSeconds(10));
+
+    internal IHapEndpointResolver EndpointResolver { get; set; } = new MdnsHapEndpointResolver();
+
+    internal TimeSpan FollowerRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal TimeSpan UnpairedRetryInterval { get; set; } = TimeSpan.FromSeconds(15);
+
+    internal TimeSpan RejectedRetryInterval { get; set; } = TimeSpan.FromMinutes(2);
+
+    internal TimeSpan? PollIntervalOverride { get; set; }
+
+    internal Func<int, TimeSpan> Backoff { get; set; } = attempt =>
+        TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(2, Math.Min(attempt - 1, 6))));
+
+    internal bool IsLeader => isLeader;
+
+    internal bool IsConnected => session is not null;
+
+    internal void NotifyPairingChanged()
+    {
+        var previous = Interlocked.Exchange(ref pairingChanged, new CancellationTokenSource());
+        previous.Cancel();
+    }
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (config is null || store is null)
+        {
+            LogNotConfigured(logger, instanceId, ConfigError);
+            return Task.CompletedTask;
+        }
+
+        lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        started = true;
+
+        var context = AssemblyLoadContext.GetLoadContext(typeof(HomeKitControllerPlugin).Assembly);
+        if (context is not null)
+        {
+            unloadHandler = _ => lifetimeCts?.Cancel();
+            context.Unloading += unloadHandler;
+        }
+
+        workerTask = Task.Run(() => RunAsync(lifetimeCts.Token), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        started = false;
+        if (lifetimeCts is not null)
+        {
+            await lifetimeCts.CancelAsync().ConfigureAwait(false);
+        }
+
+        if (workerTask is not null)
+        {
+            try
+            {
+                await workerTask.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+            {
+                logger.LogWarning("The HomeKit plugin worker did not finish within the timeout; releasing resources anyway.");
+            }
+
+            workerTask = null;
+        }
+
+        await TeardownAsync().ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        started = false;
+        if (lifetimeCts is not null)
+        {
+            await lifetimeCts.CancelAsync().ConfigureAwait(false);
+        }
+
+        await TeardownAsync().ConfigureAwait(false);
+        lifetimeCts?.Dispose();
+        lifetimeCts = null;
+    }
+
+    public PluginHealthReport GetHealth()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (config is null || store is null)
+        {
+            return new PluginHealthReport(PluginHealthStatus.NotConfigured, ConfigError, now);
+        }
+
+        if (!started)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unknown, "Not started.", now);
+        }
+
+        if (pairingRejected)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unhealthy, lastError, now);
+        }
+
+        if (failing)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Degraded, lastError, now);
+        }
+
+        if (ownership is not null && !isLeader)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Healthy, "follower — another replica holds the accessory connection", now);
+        }
+
+        if (!pairingKnown)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unknown, "Starting.", now);
+        }
+
+        if (!paired)
+        {
+            return new PluginHealthReport(PluginHealthStatus.NotConfigured, lastError ?? NotPairedMessage, now);
+        }
+
+        if (session is null || lastSuccessfulRead is not { } read)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Degraded, lastError ?? "Connecting to the accessory.", now);
+        }
+
+        var age = now - read;
+        var interval = PollIntervalOverride ?? config.PollInterval;
+        return age > interval * 3
+            ? new PluginHealthReport(PluginHealthStatus.Degraded, $"Last successful read {age.TotalSeconds:0} s ago. {lastError}", now)
+            : new PluginHealthReport(PluginHealthStatus.Healthy, null, now);
+    }
+
+    public async Task TriggerResyncAsync(CancellationToken cancellationToken)
+    {
+        if (config is null || store is null || !started)
+        {
+            return;
+        }
+
+        if (ownership is not null && !isLeader)
+        {
+            await HolderCommand.SendAsync(
+                ct => ownership.TriggerResyncOnHolderAsync(config.Host, ct),
+                "the accessory connection", "the resync", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        if (session is { } current)
+        {
+            await RefreshAsync(current, publishAll: true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("The HomeKit plugin accepts typed canonical commands only.");
+
+    public async Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        if (config is null || store is null)
+        {
+            throw new InvalidOperationException($"The plugin is not configured: {ConfigError}");
+        }
+
+        if (ownership is not null && !isLeader)
+        {
+            await HolderCommand.SendAsync(
+                ct => ownership.SendDeviceCommandToHolderAsync(config.Host, deviceSourceId, command, ct),
+                "the accessory connection", "the command", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var current = session ?? throw new InvalidOperationException(
+            "The accessory connection is not open (starting up, not paired or reconnecting); the command was not sent.");
+        var device = devices.FirstOrDefault(candidate => candidate.SourceId == deviceSourceId)
+            ?? throw new InvalidOperationException($"The accessory has no device '{deviceSourceId}'; the command was not sent.");
+
+        var writes = device.Translate(command);
+        if (writes.Count == 0)
+        {
+            return;
+        }
+
+        await current.WriteAsync(writes, cancellationToken).ConfigureAwait(false);
+        await ApplyAsync(writes.ToDictionary(write => write.Id, write => write.Value), publishAll: false, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task RunAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                if (!await TryAcquireLeaseAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    failing = false;
+                    pairingRejected = false;
+                    await DelayAsync(Jitter(FollowerRetryInterval), cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var changed = pairingChanged.Token;
+                var pairing = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
+                pairingKnown = true;
+                if (pairing is null)
+                {
+                    paired = false;
+                    failing = false;
+                    pairingRejected = false;
+                    lastError = null;
+                    await ForgetDevicesAsync(cancellationToken).ConfigureAwait(false);
+                    await WaitAsync(UnpairedRetryInterval, changed, cancellationToken).ConfigureAwait(false);
+                    if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        await ReleaseAsync().ConfigureAwait(false);
+                    }
+
+                    continue;
+                }
+
+                paired = true;
+                await ServeAsync(pairing, cancellationToken).ConfigureAwait(false);
+                failedAttempts = 0;
+                await ReleaseAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (HapPairingException ex) when (ex.Error == HapPairingError.Authentication)
+            {
+                failing = false;
+                pairingRejected = true;
+                lastError = "The accessory no longer accepts the stored pairing. If it was reset or the pairing was removed elsewhere, " +
+                    "run the Unpair action with Forget ticked and pair again.";
+                LogPairingRejected(logger, config!.Host);
+                await FailAsync(RejectedRetryInterval, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                pairingRejected = false;
+                failing = true;
+                lastError = ex.Message;
+                failedAttempts++;
+                var delay = Backoff(failedAttempts);
+                logger.LogWarning(ex, "The accessory connection failed (attempt {Attempt}); retrying in {Delay}.", failedAttempts, delay);
+                await FailAsync(delay, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await TeardownAsync().ConfigureAwait(false);
+    }
+
+    private async Task FailAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        await ReportUnavailableAsync().ConfigureAwait(false);
+        await ReleaseAsync().ConfigureAwait(false);
+        try
+        {
+            await WaitAsync(delay, pairingChanged.Token, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task ServeAsync(HapPairing pairing, CancellationToken cancellationToken)
+    {
+        var endpoint = await EndpointResolver.ResolveAsync(config!, pairing.AccessoryPairingId, cancellationToken).ConfigureAwait(false);
+        var opened = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+        pairingRejected = false;
+
+        using var serving = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            var accessories = await opened.GetAccessoriesAsync(serving.Token).ConfigureAwait(false);
+            await AdoptAsync(pairing, accessories, serving.Token).ConfigureAwait(false);
+            session = opened;
+
+            var notifying = devices.SelectMany(device => device.Watched).Where(characteristic => characteristic.Notifies)
+                .Select(characteristic => characteristic.Id).Distinct().ToList();
+            if (notifying.Count > 0)
+            {
+                await opened.SubscribeAsync(notifying, serving.Token).ConfigureAwait(false);
+            }
+
+            await RefreshAsync(opened, publishAll: true, serving.Token).ConfigureAwait(false);
+            LogConnected(logger, endpoint.Host, endpoint.Port, devices.Count);
+
+            Task[] loops =
+            [
+                PumpEventsAsync(opened, serving.Token),
+                PollLoopAsync(opened, serving.Token),
+                WatchPairingAsync(pairing, serving.Token),
+            ];
+            var first = await Task.WhenAny(loops).ConfigureAwait(false);
+            await serving.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(loops).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            cancellationToken.ThrowIfCancellationRequested();
+            if (first.IsFaulted)
+            {
+                await first.ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            session = null;
+            await opened.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task WatchPairingAsync(HapPairing pairing, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            var changed = pairingChanged.Token;
+            var stored = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (stored?.ControllerPairingId != pairing.ControllerPairingId || stored.AccessoryPairingId != pairing.AccessoryPairingId)
+            {
+                return;
+            }
+
+            await WaitAsync(Timeout.InfiniteTimeSpan, changed, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
+    private async Task PumpEventsAsync(IHapSession current, CancellationToken cancellationToken)
+    {
+        await foreach (var changes in current.Events.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await ApplyAsync(changes, publishAll: false, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw new HapProtocolException("The accessory closed the connection.");
+    }
+
+    private async Task PollLoopAsync(IHapSession current, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            await Task.Delay(PollIntervalOverride ?? config!.PollInterval, cancellationToken).ConfigureAwait(false);
+            if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
+            {
+                logger.LogWarning("Lost the connection lease; closing the accessory connection so a peer can take over.");
+                return;
+            }
+
+            await RefreshAsync(current, publishAll: false, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RefreshAsync(IHapSession current, bool publishAll, CancellationToken cancellationToken)
+    {
+        var ids = devices.SelectMany(device => device.Watched).Select(characteristic => characteristic.Id).Distinct().ToList();
+        var read = await current.ReadAsync(ids, cancellationToken).ConfigureAwait(false);
+        lastSuccessfulRead = DateTimeOffset.UtcNow;
+        lastError = null;
+        failing = false;
+        failedAttempts = 0;
+        await ApplyAsync(read, publishAll, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task AdoptAsync(HapPairing pairing, IReadOnlyList<HapAccessory> accessories, CancellationToken cancellationToken)
+    {
+        await stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var mapped = HomeKitDeviceMapper.Map(pairing.AccessoryPairingId, accessories);
+            values.Clear();
+            foreach (var characteristic in accessories.SelectMany(accessory => accessory.Services).SelectMany(service => service.Characteristics))
+            {
+                if (characteristic.Readable && characteristic.InitialValue.Kind != HapValueKind.Null)
+                {
+                    values[characteristic.Id] = characteristic.InitialValue;
+                }
+            }
+
+            var snapshot = new HapValues(values);
+            foreach (var gone in announced.Keys.Where(sourceId => mapped.All(device => device.SourceId != sourceId)).ToList())
+            {
+                await hostServices.DeviceEvents.DeviceRemovedAsync(gone, cancellationToken).ConfigureAwait(false);
+                announced.Remove(gone);
+            }
+
+            foreach (var device in mapped)
+            {
+                var fingerprint = Fingerprint(device);
+                if (!announced.TryGetValue(device.SourceId, out var known) || known != fingerprint)
+                {
+                    await hostServices.DeviceEvents.DeviceDiscoveredAsync(device.Describe(snapshot), cancellationToken).ConfigureAwait(false);
+                    announced[device.SourceId] = fingerprint;
+                }
+            }
+
+            devices = mapped;
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+    }
+
+    private static string Fingerprint(HomeKitDevice device) =>
+        device.Name + "|" + string.Join(';', device.Watched.Select(characteristic =>
+            FormattableString.Invariant(
+                $"{characteristic.Id}:{characteristic.Type}:{characteristic.Writable}:{characteristic.MinValue}:{characteristic.MaxValue}:{characteristic.MinStep}:{(characteristic.ValidValues is null ? "" : string.Join(',', characteristic.ValidValues))}")));
+
+    private async Task ApplyAsync(IReadOnlyDictionary<HapCharacteristicId, HapValue> changes, bool publishAll, CancellationToken cancellationToken)
+    {
+        await stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var changedIds = new HashSet<HapCharacteristicId>();
+            foreach (var (id, value) in changes)
+            {
+                if (!values.TryGetValue(id, out var known) || known != value)
+                {
+                    values[id] = value;
+                    changedIds.Add(id);
+                }
+            }
+
+            var snapshot = new HapValues(values);
+            var observedAt = DateTimeOffset.UtcNow;
+            foreach (var device in devices)
+            {
+                if (!publishAll && !device.Watched.Any(characteristic => changedIds.Contains(characteristic.Id)))
+                {
+                    continue;
+                }
+
+                if (device.BuildState(snapshot, online: true, observedAt) is { } state)
+                {
+                    await hostServices.DeviceEvents.DeviceStateChangedAsync(device.SourceId, state, rawVendorPayload: null, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+
+            if (publishAll)
+            {
+                reportedUnavailable = false;
+            }
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+    }
+
+    private async Task ForgetDevicesAsync(CancellationToken cancellationToken)
+    {
+        await stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var sourceId in announced.Keys.ToList())
+            {
+                await hostServices.DeviceEvents.DeviceRemovedAsync(sourceId, cancellationToken).ConfigureAwait(false);
+                announced.Remove(sourceId);
+            }
+
+            devices = [];
+            values.Clear();
+        }
+        finally
+        {
+            stateLock.Release();
+        }
+    }
+
+    private async Task ReportUnavailableAsync()
+    {
+        if (!isLeader || reportedUnavailable)
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (var device in devices)
+            {
+                await hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, false, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+
+            reportedUnavailable = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Could not report the accessory's devices unavailable.");
+        }
+    }
+
+    private async Task<bool> TryAcquireLeaseAsync(CancellationToken cancellationToken)
+    {
+        if (isLeader)
+        {
+            return true;
+        }
+
+        if (ownership is null)
+        {
+            isLeader = true;
+            return true;
+        }
+
+        lease = await ownership.TryAcquireAsync(config!.Host, cancellationToken).ConfigureAwait(false);
+        isLeader = lease is not null;
+        return isLeader;
+    }
+
+    private async Task<bool> StillOwnsLeaseAsync(CancellationToken cancellationToken)
+    {
+        if (lease is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await lease.IsStillOwnedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The lease probe threw; treating that as a lost lease.");
+            return false;
+        }
+    }
+
+    private async Task ReleaseAsync()
+    {
+        var current = Interlocked.Exchange(ref session, null);
+        if (current is not null)
+        {
+            await current.DisposeAsync().ConfigureAwait(false);
+        }
+
+        var currentLease = Interlocked.Exchange(ref lease, null);
+        if (currentLease is not null)
+        {
+            try
+            {
+                await currentLease.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Releasing the connection lease failed.");
+            }
+        }
+
+        isLeader = false;
+    }
+
+    private async Task TeardownAsync()
+    {
+        var context = AssemblyLoadContext.GetLoadContext(typeof(HomeKitControllerPlugin).Assembly);
+        if (context is not null && unloadHandler is not null)
+        {
+            context.Unloading -= unloadHandler;
+            unloadHandler = null;
+        }
+
+        await ReleaseAsync().ConfigureAwait(false);
+    }
+
+    private static async Task WaitAsync(TimeSpan delay, CancellationToken wake, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(wake, cancellationToken);
+        try
+        {
+            await Task.Delay(delay, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    private static TimeSpan Jitter(TimeSpan interval) =>
+        interval + TimeSpan.FromMilliseconds(
+            System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, (int)interval.TotalMilliseconds + 1));
+
+    private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
+        delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "HomeKit plugin instance {InstanceId} is not configured: {Problem}")]
+    private static partial void LogNotConfigured(ILogger logger, Guid instanceId, string? problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Connected to the HomeKit accessory at {Host}:{Port} with {Devices} devices.")]
+    private static partial void LogConnected(ILogger logger, string host, int port, int devices);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The HomeKit accessory at {Host} rejected the stored pairing.")]
+    private static partial void LogPairingRejected(ILogger logger, string host);
+}

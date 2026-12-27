@@ -1,0 +1,318 @@
+using System.Threading.Channels;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginAuthoring.TestKit;
+using Reeve.Plugins.HomeKitController.Model;
+using Reeve.Plugins.HomeKitController.Protocol;
+
+namespace Reeve.Plugins.HomeKitController.Tests;
+
+internal sealed class Signal
+{
+    private readonly object gate = new();
+    private TaskCompletionSource next = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int count;
+
+    public int Count => Volatile.Read(ref count);
+
+    public void Raise()
+    {
+        TaskCompletionSource previous;
+        lock (gate)
+        {
+            count++;
+            previous = next;
+            next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        previous.TrySetResult();
+    }
+
+    public async Task UntilAsync(Func<bool> condition, string what)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (true)
+        {
+            Task waiting;
+            lock (gate)
+            {
+                waiting = next.Task;
+            }
+
+            if (condition())
+            {
+                return;
+            }
+
+            try
+            {
+                await waiting.WaitAsync(limit.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new TimeoutException($"{what} did not happen within 10 s.");
+            }
+        }
+    }
+
+    public Task CountAsync(int expected, string what) => UntilAsync(() => Count >= expected, what);
+}
+
+internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHapSession
+{
+    private readonly Channel<IReadOnlyDictionary<HapCharacteristicId, HapValue>> events =
+        Channel.CreateUnbounded<IReadOnlyDictionary<HapCharacteristicId, HapValue>>();
+    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Dictionary<HapCharacteristicId, HapValue> Values { get; } = accessories
+        .SelectMany(accessory => accessory.Services).SelectMany(service => service.Characteristics)
+        .Where(characteristic => characteristic.InitialValue.Kind != HapValueKind.Null)
+        .ToDictionary(characteristic => characteristic.Id, characteristic => characteristic.InitialValue);
+
+    public List<HapWrite> Writes { get; } = [];
+
+    public List<HapCharacteristicId> Subscribed { get; } = [];
+
+    public List<string> RemovedPairings { get; } = [];
+
+    public Signal Reads { get; } = new();
+
+    public Signal Disposed { get; } = new();
+
+    public Exception? WriteFailure { get; set; }
+
+    public Task Closed => closed.Task;
+
+    public ChannelReader<IReadOnlyDictionary<HapCharacteristicId, HapValue>> Events => events.Reader;
+
+    public Task<IReadOnlyList<HapAccessory>> GetAccessoriesAsync(CancellationToken cancellationToken) => Task.FromResult(accessories);
+
+    public Task<IReadOnlyDictionary<HapCharacteristicId, HapValue>> ReadAsync(
+        IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
+    {
+        IReadOnlyDictionary<HapCharacteristicId, HapValue> result = ids.Where(Values.ContainsKey).ToDictionary(id => id, id => Values[id]);
+        Reads.Raise();
+        return Task.FromResult(result);
+    }
+
+    public Task WriteAsync(IReadOnlyCollection<HapWrite> writes, CancellationToken cancellationToken)
+    {
+        if (WriteFailure is not null)
+        {
+            throw WriteFailure;
+        }
+
+        Writes.AddRange(writes);
+        foreach (var write in writes)
+        {
+            Values[write.Id] = write.Value;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task SubscribeAsync(IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
+    {
+        Subscribed.AddRange(ids);
+        return Task.CompletedTask;
+    }
+
+    public Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken)
+    {
+        RemovedPairings.Add(controllerPairingId);
+        return Task.CompletedTask;
+    }
+
+    public void Push(HapCharacteristicId id, HapValue value)
+    {
+        Values[id] = value;
+        events.Writer.TryWrite(new Dictionary<HapCharacteristicId, HapValue> { [id] = value });
+    }
+
+    public void Break()
+    {
+        events.Writer.TryComplete();
+        closed.TrySetResult();
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Break();
+        Disposed.Raise();
+        return ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class FakeConnector : IHapConnector
+{
+    public static readonly HapPairing Pairing = new(Hap.PairingId, [1, 2, 3], "controller-1", [4, 5, 6], [7, 8, 9]);
+
+    public Queue<Func<IHapSession>> Sessions { get; } = new();
+
+    public Func<IHapSession>? Always { get; set; }
+
+    public Exception? PairFailure { get; set; }
+
+    public List<string> SetupCodes { get; } = [];
+
+    public Signal Connects { get; } = new();
+
+    public Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
+    {
+        SetupCodes.Add(setupCode);
+        return PairFailure is null ? Task.FromResult(Pairing) : Task.FromException<HapPairing>(PairFailure);
+    }
+
+    public Task<IHapSession> ConnectAsync(HapEndpoint endpoint, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var factory = Sessions.Count > 0 ? Sessions.Dequeue() : Always ?? throw new HapProtocolException("No accessory answers.");
+            return Task.FromResult(factory());
+        }
+        catch (Exception ex)
+        {
+            return Task.FromException<IHapSession>(ex);
+        }
+        finally
+        {
+            Connects.Raise();
+        }
+    }
+}
+
+internal sealed class FakeResolver : IHapEndpointResolver
+{
+    public Task<HapEndpoint> ResolveAsync(HomeKitConfig config, string? accessoryPairingId, CancellationToken cancellationToken) =>
+        Task.FromResult(new HapEndpoint(config.Host, config.Port ?? 51826));
+}
+
+internal sealed class FakeOwnership : IPluginConnectionOwnership
+{
+    public bool Grant { get; set; } = true;
+
+    public bool Owned { get; set; } = true;
+
+    public Signal Attempts { get; } = new();
+
+    public List<(string Resource, string Device, DeviceCommand Command)> Forwarded { get; } = [];
+
+    public bool IsMultiReplica => true;
+
+    public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
+    {
+        IPluginConnectionLease? lease = Grant ? new Lease(this, resourceId) : null;
+        Attempts.Raise();
+        return Task.FromResult(lease);
+    }
+
+    public Task SendDeviceCommandToHolderAsync(string resourceId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        Forwarded.Add((resourceId, deviceSourceId, command));
+        return Task.CompletedTask;
+    }
+
+    private sealed class Lease(FakeOwnership owner, string resourceId) : IPluginConnectionLease
+    {
+        public string ResourceId { get; } = resourceId;
+
+        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(owner.Owned);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+internal sealed class TestHost : IPluginHostServices, IDeviceEventSink, IObjectStorageAccess, IDisposable
+{
+    private readonly FakePluginHostServices inner = new();
+    private readonly bool grantStorage;
+
+    public TestHost(bool grantStorage = true, FakeOwnership? ownership = null)
+    {
+        this.grantStorage = grantStorage;
+        Ownership = ownership;
+    }
+
+    public FakeOwnership? Ownership { get; }
+
+    public Signal Changed { get; } = new();
+
+    public RecordingDeviceEventSink Sink => inner.DeviceEventSink;
+
+    public RecordingAuditWriter Audit => inner.AuditWriter;
+
+    public IObjectStorage Storage => inner.InMemoryObjectStorage;
+
+    public IPluginAuditSink AuditSink => inner.AuditSink;
+
+    public IDeviceEventSink DeviceEvents => this;
+
+    public IMemoryCache Cache => inner.Cache;
+
+    public ILogger Logger => inner.Logger;
+
+    public IPluginIssueRegistry IssueRegistry => inner.IssueRegistry;
+
+    public IPluginDataProtector DataProtector => inner.DataProtector;
+
+    public string ReplicaId => inner.ReplicaId;
+
+    public IReadOnlyCollection<string> GrantedPermissions => grantStorage ? [PluginPermissions.Storage] : [];
+
+    public PluginDeviceTypeScope GrantedDeviceTypes => inner.GrantedDeviceTypes;
+
+    public T? TryGet<T>() where T : class
+    {
+        if (typeof(T) == typeof(IObjectStorageAccess))
+        {
+            return grantStorage ? this as T : null;
+        }
+
+        return typeof(T) == typeof(IPluginConnectionOwnership) ? Ownership as T : inner.TryGet<T>();
+    }
+
+    public IEnumerable<T> States<T>() where T : CanonicalDevice =>
+        Sink.CanonicalStateChanges.Select(change => change.State).OfType<T>();
+
+    public async Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken)
+    {
+        await Sink.DeviceDiscoveredAsync(device, cancellationToken);
+        Changed.Raise();
+    }
+
+    public async Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken)
+    {
+        await Sink.DeviceRemovedAsync(deviceSourceId, cancellationToken);
+        Changed.Raise();
+    }
+
+    public async Task DeviceStateChangedAsync(string deviceSourceId, string stateJson, CancellationToken cancellationToken)
+    {
+        await Sink.DeviceStateChangedAsync(deviceSourceId, stateJson, cancellationToken);
+        Changed.Raise();
+    }
+
+    public async Task DeviceStateChangedAsync(string deviceSourceId, CanonicalDevice state, string? rawVendorPayload, CancellationToken cancellationToken)
+    {
+        await Sink.DeviceStateChangedAsync(deviceSourceId, state, rawVendorPayload, cancellationToken);
+        Changed.Raise();
+    }
+
+    public async Task DeviceAvailabilityChangedAsync(string deviceSourceId, bool online, CancellationToken cancellationToken)
+    {
+        await Sink.DeviceAvailabilityChangedAsync(deviceSourceId, online, cancellationToken);
+        Changed.Raise();
+    }
+
+    public Task DeviceEventOccurredAsync(string deviceSourceId, DeviceEventOccurredEvent @event, string? rawPayload = null,
+        DateTimeOffset? observedAtUtc = null, CancellationToken cancellationToken = default) =>
+        Sink.DeviceEventOccurredAsync(deviceSourceId, @event, rawPayload, observedAtUtc, cancellationToken);
+
+    public void Dispose() => inner.Dispose();
+}
