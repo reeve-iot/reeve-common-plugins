@@ -116,11 +116,18 @@ The selection refuses two things with an error: an `Include` that starts with an
 `$(MSBuildThisFileDirectory)` or `$(MSBuildProjectDirectory)`, and a `.props` or `.targets` file under `src/` or `tests/`.
 Write the path relative to the project, and keep shared build files in the root or under `tools/`.
 
-A pull request is compared with its base. A push to `main` is compared with the last green run on `main`, so a plugin whose
-tests failed stays selected until a run is green; with no usable green run every test runs. The nightly run and a run
-started by hand run every test; the nightly run is empty when `main` has not changed since the last green one. The tag of a single plugin runs the tests that reference that plugin, and a `vX.Y.Z` tag
-runs every test. A job with nothing selected is skipped, which counts as a success; when the selection itself fails, both
-jobs fail.
+A pull request is compared with its base. A push to `main` is compared with the last green run on `main`, so a plugin
+whose tests failed stays selected until a run is green; with no usable green run every test runs. The workflow itself
+decides that a change of `tools/` or `.github/` runs every test, so a fault in the selection cannot deselect its own
+tests.
+
+The nightly run and a run started by hand run every test; the nightly run is empty when `main` has not changed since the
+last green one. The tag of a single plugin runs the tests that reference that plugin and is refused when the plugin has no
+unit test project. A `vX.Y.Z` tag runs every test.
+
+A job with nothing selected is skipped, which counts as a success; when the selection itself fails, both jobs fail. A
+selected project that is missing from `ReeveCommonPlugins.slnx`, a test project that holds no test, and, when every test
+runs, a solution entry without a project fail the job.
 
 ### SonarQube Cloud
 

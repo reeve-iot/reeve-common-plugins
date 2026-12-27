@@ -7,10 +7,9 @@ try
     var repository = new Repository(Directory.GetCurrentDirectory());
     var selection = args switch
     {
-        ["all", var reason] => repository.All(reason),
         ["plugin", var pluginTypeId] => repository.Plugin(pluginTypeId),
         ["changed", var commit] => repository.Changed(ChangedSince(commit)),
-        _ => throw new SelectionException("Usage: all <reason> | plugin <pluginTypeId> | changed <commit>"),
+        _ => throw new SelectionException("Usage: plugin <pluginTypeId> | changed <commit>"),
     };
 
     Append("GITHUB_OUTPUT",

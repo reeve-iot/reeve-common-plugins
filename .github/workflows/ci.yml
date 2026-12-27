@@ -55,30 +55,38 @@ jobs:
           last_green() {
             gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=$1&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty'
           }
-          select=(all "Run started by $GITHUB_EVENT_NAME on $GITHUB_REF_NAME")
+          base=''
+          everything=''
           if [ -n "$PLUGIN" ]; then
             select=(plugin "$PLUGIN")
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            select=(changed HEAD^1)
+            base=HEAD^1
           elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
-            sha="$(last_green push)"
-            if [ -n "$sha" ] && git merge-base --is-ancestor "$sha" HEAD; then
-              echo "Comparing with the last green run on main: $sha"
-              select=(changed "$sha")
-            else
-              select=(all "No usable green run on main (found: '$sha')")
+            base="$(last_green push)"
+            if [ -z "$base" ] || ! git merge-base --is-ancestor "$base" HEAD; then
+              everything="No usable green run on main (found: '$base')"
             fi
-          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            sha="$(last_green schedule)"
-            if [ "$sha" = "$GITHUB_SHA" ]; then
-              select=(changed HEAD)
+          elif [ "$GITHUB_EVENT_NAME" = schedule ] && sha="$(last_green schedule)" && [ "$sha" = "$GITHUB_SHA" ]; then
+            base=HEAD
+          else
+            everything="Run started by $GITHUB_EVENT_NAME on $GITHUB_REF_NAME"
+          fi
+          if [ -n "$base" ] && [ -z "$everything" ]; then
+            select=(changed "$base")
+            if ! git diff --quiet "$base" HEAD -- tools .github; then
+              everything="tools/ or .github/ changed since $base"
             fi
           fi
-          dotnet run --project tools/test-selection -c Release -- "${select[@]}"
+          if [ -n "$everything" ]; then
+            echo "everything=true" >> "$GITHUB_OUTPUT"
+            printf '### Every test runs\n\n%s.\n' "$everything" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            dotnet run --project tools/test-selection -c Release -- "${select[@]}"
+          fi
 
   build-and-test:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.projects != '[]') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.everything == 'true' || needs.changes.outputs.projects != '[]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -116,21 +124,29 @@ jobs:
           PROJECTS: ${{ needs.changes.outputs.projects }}
         run: |
           set -euo pipefail
-          solution=ReeveCommonPlugins.slnx
-          if [ "$EVERYTHING" != true ]; then
-            jq -n --arg path "$solution" --argjson projects "$PROJECTS" '{solution: {path: $path, projects: $projects}}' > selected.slnf
-            solution=selected.slnf
+          if [ "$EVERYTHING" = true ]; then
+            found="$(find src tests tools -name '*.csproj' | sort)"
+            if ! diff <(echo "$found") <(dotnet sln ReeveCommonPlugins.slnx list | grep 'csproj$' | sort); then
+              echo "::error::The project files (<) and ReeveCommonPlugins.slnx (>) differ. Correct the solution."
+              exit 1
+            fi
+            PROJECTS="$(jq -nR '[inputs]' <<< "$found")"
           fi
-          dotnet build "$solution" -c Release
+          jq -n --argjson projects "$PROJECTS" '{solution: {path: "ReeveCommonPlugins.slnx", projects: $projects}}' > selected.slnf
+          dotnet build selected.slnf -c Release
       - name: Unit tests
         env:
+          EVERYTHING: ${{ needs.changes.outputs.everything }}
           UNIT_TESTS: ${{ needs.changes.outputs.unit-tests }}
         run: |
           set -euo pipefail
+          if [ "$EVERYTHING" = true ]; then
+            UNIT_TESTS="$(ls tests/*.Tests/*.Tests.csproj)"
+          fi
           failed=''
           for project in $UNIT_TESTS; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover" || failed="$failed $project"
+            dotnet test "$project" -c Release --no-build --blame-hang --blame-hang-timeout 5m --blame-hang-dump-type none --collect "XPlat Code Coverage;Format=opencover" -- RunConfiguration.TreatNoTestsAsError=true || failed="$failed $project"
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then
@@ -142,7 +158,7 @@ jobs:
 
   integration-tests:
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.docker-suites != '') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.everything == 'true' || needs.changes.outputs.docker-suites != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -156,13 +172,17 @@ jobs:
           dotnet-version: 11.0.x
       - name: Docker integration tests
         env:
+          EVERYTHING: ${{ needs.changes.outputs.everything }}
           DOCKER_SUITES: ${{ needs.changes.outputs.docker-suites }}
         run: |
           set -euo pipefail
+          if [ "$EVERYTHING" = true ]; then
+            DOCKER_SUITES="$(ls tests/*.IntegrationTests.Docker/*.csproj)"
+          fi
           failed=''
           for project in $DOCKER_SUITES; do
             echo "::group::$project"
-            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none || failed="$failed $project"
+            dotnet test "$project" -c Release --blame-hang --blame-hang-timeout 10m --blame-hang-dump-type none -- RunConfiguration.TreatNoTestsAsError=true || failed="$failed $project"
             echo "::endgroup::"
           done
           if [ -n "$failed" ]; then

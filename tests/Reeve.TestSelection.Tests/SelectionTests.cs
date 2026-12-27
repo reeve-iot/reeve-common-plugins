@@ -43,8 +43,6 @@ public sealed class SelectionTests : IDisposable
         var selection = _repository.Open().Changed(["src/Lamp/Lamp.cs", file]);
 
         selection.Everything.Should().Contain(file);
-        Names(selection.UnitTests).Should().Be("Lamp.Tests Lock.Tests LockPro.Tests");
-        Names(selection.DockerSuites).Should().Be("Both.IntegrationTests.Docker Lock.IntegrationTests.Docker");
     }
 
     [Fact]
@@ -68,8 +66,7 @@ public sealed class SelectionTests : IDisposable
 
         var selection = _repository.Open().Changed(["src/LockPro/LockPro.csproj", "tests/LockPro.Tests/LockPro.Tests.csproj"]);
 
-        selection.Everything.Should().NotBeNull();
-        Names(selection.UnitTests).Should().Be("Lamp.Tests Lock.Tests");
+        selection.Everything.Should().Contain("src/LockPro/LockPro.csproj");
     }
 
     [Fact]
@@ -99,6 +96,15 @@ public sealed class SelectionTests : IDisposable
     public void An_unknown_plugin_is_refused() =>
         _repository.Open().Invoking(repository => repository.Plugin("kettle"))
             .Should().Throw<SelectionException>().WithMessage("*kettle*");
+
+    [Fact]
+    public void A_released_plugin_without_unit_tests_is_refused()
+    {
+        _repository.Delete("tests/Lock.Tests");
+
+        _repository.Open().Invoking(repository => repository.Plugin("lock"))
+            .Should().Throw<SelectionException>().WithMessage("*'lock'*");
+    }
 
     [Fact]
     public void A_path_only_MSBuild_can_resolve_is_refused()

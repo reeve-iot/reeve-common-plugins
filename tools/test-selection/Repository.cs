@@ -23,9 +23,6 @@ public sealed class Repository
         _projects = [.. Files("*.csproj").Select(path => ProjectFile.Read(root, path))];
     }
 
-    public Selection All(string reason) => new(reason, new SortedDictionary<string, string>(
-        _projects.ToDictionary(project => project.Path, _ => reason), StringComparer.Ordinal));
-
     public Selection Changed(IEnumerable<string> files)
     {
         var seeds = new List<(ProjectFile Project, string Reason)>();
@@ -34,7 +31,7 @@ public sealed class Repository
             var users = IsInProjectFolder(file) ? _projects.Where(project => project.Uses(file)).ToList() : [];
             if (users.Count == 0)
             {
-                return All($"{file} belongs to no project");
+                return new Selection($"{file} belongs to no project", new Dictionary<string, string>());
             }
 
             seeds.AddRange(users.Select(project => (project, $"{file} changed")));
@@ -48,7 +45,10 @@ public sealed class Repository
         var manifest = Files("reeve-plugin.json").FirstOrDefault(path => PluginTypeId(path) == pluginTypeId)
             ?? throw new SelectionException($"No plugin has the pluginTypeId '{pluginTypeId}'.");
         var plugin = _projects.Where(project => project.Uses(manifest) && project.Path.StartsWith("src/", StringComparison.Ordinal));
-        return WithDependents(plugin.Select(project => (project, $"{pluginTypeId} is released")));
+        var selection = WithDependents(plugin.Select(project => (project, $"{pluginTypeId} is released")));
+        return selection.UnitTests.Any()
+            ? selection
+            : throw new SelectionException($"No unit test project references the plugin '{pluginTypeId}'. Add one under tests/.");
     }
 
     private static bool IsAboutNoTest(string file) =>
