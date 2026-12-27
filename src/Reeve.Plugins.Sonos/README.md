@@ -132,13 +132,16 @@ does not poll the speaker is run by the replica that does; what each outcome mea
 
 - State comes from polling; the plugin does not subscribe to speaker events, so a change made in the Sonos app shows
   up within `PollIntervalSeconds`. A command through Reeve is followed by an immediate read.
-- A poll of a speaker is six requests: its zone groups, volume and mute and three for the group's playback, plus
-  its favourites or battery when they are due. A speaker that refuses to return its zone groups, which Sonos does
-  in very large households, stays offline.
-- When the household reports a speaker at another address than the one in use, or two speakers at one address, nothing
-  is sent to it: the speaker goes offline, a command fails and says so, and the plugin looks for the speaker at its
-  reported address at once.
-- At most 64 speakers are kept for an instance until it restarts; more are ignored, with a warning in the log.
+- A poll of a speaker is seven requests: its description, its zone groups, volume and mute and three for the group's
+  playback, plus the coordinator's description for a group member, and its favourites or battery when they are due. A
+  speaker that refuses to return its zone groups, which Sonos does in very large households, stays offline.
+- Before every poll and every step of a command the plugin asks the device at the address which speaker it is. When
+  another one answers, for the speaker or for its group's coordinator, nothing is sent there: the speaker goes offline
+  and the command fails and says so. The plugin then looks for the speaker at once and up to five times more, after 5,
+  10, 20, 40 and 80 s; after that the next regular discovery finds it. An address that changes hands between that
+  question and the request that follows is not noticed.
+- At most 64 speakers are kept for an instance until it restarts; more are ignored, with a warning in the log. The first
+  64 found count, so a device that makes up speakers can keep real ones out until then.
 - A speaker that leaves the household or is bonded into another room goes offline and is never dropped; it stays in
   the count, and the instance Degraded, until the instance restarts.
 - Requests time out after 10 s, and after 30 s where the speaker first has to reach a music service to load or start a

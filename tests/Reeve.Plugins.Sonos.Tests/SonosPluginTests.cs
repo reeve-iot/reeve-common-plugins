@@ -406,7 +406,7 @@ public sealed class SonosPluginTests
         (living.Host, kitchen.Host) = (kitchen.Host, living.Host);
         var send = () => plugin.SendDeviceCommandAsync(Kitchen, Volume(90), default);
 
-        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("moved").And.Contain("Nothing was sent");
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("not sent").And.Contain("another device answers");
         household.Commands.Should().BeEmpty();
 
         await host.WhenAsync(sink => sink.CanonicalStateChanges.Count(c => c.DeviceSourceId == Kitchen) > published);
@@ -528,5 +528,32 @@ public sealed class SonosPluginTests
 
         var failure = () => send;
         (await failure.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("plugin stopped").And.Contain("may still carry it out");
+    }
+
+    [Fact]
+    public async Task A_moved_speaker_that_is_not_reachable_yet_is_looked_for_again_soon()
+    {
+        var household = TwoRooms();
+        var (living, kitchen) = (household.Rooms[0], household.Rooms[1]);
+        using var host = new SignallingHost();
+        var clock = new ManualTimeProvider();
+        var config = StaticConfig(household);
+        config["ScanIntervalMinutes"] = "1440";
+        config["PollIntervalSeconds"] = "3600";
+        await using var plugin = new SonosPlugin(Guid.NewGuid(), config, host.With<IHttpEgress>(household)) { Clock = clock };
+        await plugin.StartAsync(default);
+        await host.WhenPublishedAsync(LivingRoom, Kitchen);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromDays(1));
+        var published = host.DeviceEventSink.CanonicalStateChanges.Count(c => c.DeviceSourceId == Kitchen);
+
+        var stranger = household.Add("RINCON_NEW", "Hall");
+        (stranger.Host, kitchen.Host) = (kitchen.Host, "192.0.2.99");
+        kitchen.Unreachable = true;
+        await plugin.TriggerResyncAsync(default);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + SonosPlugin.FirstMoveRetry);
+        kitchen.Unreachable = false;
+        clock.Advance(SonosPlugin.FirstMoveRetry);
+
+        await host.WhenAsync(sink => sink.CanonicalStateChanges.Count(c => c.DeviceSourceId == Kitchen) > published);
     }
 }

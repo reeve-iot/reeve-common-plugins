@@ -19,9 +19,12 @@ only the members of its own group: a member waits for its coordinator's descript
 decides the inputs on offer. A speaker found again at another address has its poll loop and lease replaced. A description
 or zone group state that cannot be read skips only that speaker or household.
 
-Any speaker of a household returns the same zone group state, so an answer does not prove which speaker gave it. Before
-every poll and command the plugin compares the address it uses with the one the state gives for that speaker, and checks
-that no other speaker is reported there. On a mismatch it sends nothing and starts a discovery at the reported address.
+Any speaker of a household returns the same zone group state, and that state can be out of date, so it does not prove
+which speaker is at an address. Before every poll and before every step of a command the plugin therefore reads the
+description at the address it is about to use, the speaker's or its coordinator's, and compares the id. On a mismatch it
+sends nothing, asks the device that answered where the speaker is, and starts a discovery there; it repeats that after 5,
+10, 20, 40 and 80 s until the speaker is found at another address. What remains is the moment between reading the
+description and the next request: one request for a command step, the rest of the poll for a reading.
 
 A group member reads the playback of its group from the coordinator's address, whichever replica polls the
 coordinator, and sends transport commands there. Requests are stateless HTTP, so the lease decides only who

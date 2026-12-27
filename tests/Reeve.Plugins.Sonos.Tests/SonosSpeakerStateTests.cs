@@ -443,25 +443,66 @@ public sealed class SonosSpeakerStateTests
 
         test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
         test.Host.DeviceEventSink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
-        test.MovedTo.Should().ContainSingle("one move asks for one discovery").Which.Host.Should().Be(kitchen.Host);
+        test.Moves.Should().ContainSingle("one move asks for one discovery").Which.Should().Be(
+            new SonosMove(Kitchen, new Uri($"http://{living.Host}:1400"), new Uri($"http://{kitchen.Host}:1400")));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task An_address_the_household_gives_to_two_speakers_is_not_used(bool ofTheCoordinator)
+    [Fact]
+    public async Task A_satellite_that_took_over_the_address_of_a_speaker_gets_none_of_its_commands()
     {
         await using var test = new SonosTestHost();
-        var coordinator = PlayingTrack(test.Household);
-        var member = test.Household.Add(Kitchen, "Kitchen");
-        var other = test.Household.Add("RINCON_C", "Office");
-        test.Household.Group(coordinator, member);
-        other.ReportedLocation = ofTheCoordinator ? coordinator.Location : member.Location;
+        var living = PlayingTrack(test.Household);
+        var office = test.Household.Add(Kitchen, "Office");
+        var speaker = test.Speaker(office);
+        var sub = test.Household.Add("RINCON_SUB", "Living Room", "Sonos Sub");
+        test.Household.Bond(living, sub);
+        sub.Host = office.Host;
+        office.ReportedLocation = office.Location;
+        office.Host = "192.0.2.99";
+        office.Unreachable = true;
 
-        await test.Speaker(member).PollOnceAsync(forceFavorites: false, default);
+        var send = () => speaker.SendTypedCommandAsync(
+            DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.volume", 88)), default);
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("not sent").And.Contain("another device answers");
+        await speaker.PollOnceAsync(forceFavorites: false, default);
 
+        test.Household.Commands.Should().BeEmpty();
         test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
-        test.Household.Received.Should().NotContain(a => a.Uid == coordinator.Uid);
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_coordinator_that_moved_while_the_members_view_is_outdated_is_not_mixed_up_with_who_answers_there()
+    {
+        await using var test = new SonosTestHost();
+        var living = PlayingTrack(test.Household);
+        var kitchen = test.Household.Add(Kitchen, "Kitchen");
+        var office = PlayingTrack(test.Household, "RINCON_C", "Office");
+        test.Household.Group(living, kitchen);
+        kitchen.OutdatedView = test.Household.ZoneGroupState();
+        (living.Host, office.Host) = (office.Host, living.Host);
+        var speaker = test.Speaker(kitchen);
+
+        var send = () => speaker.SendTypedCommandAsync(
+            DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), default);
+        await send.Should().ThrowAsync<InvalidOperationException>();
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Household.Commands.Should().BeEmpty();
+        test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
+        test.Moves.Should().ContainSingle().Which.Should().Match<SonosMove>(m => m.Uid == LivingRoom && m.To!.Host == living.Host);
+    }
+
+    [Fact]
+    public async Task An_outdated_entry_at_the_same_address_does_not_block_the_speaker_that_answers_there()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var gone = test.Household.Add(Kitchen, "Kitchen");
+        gone.Unreachable = true;
+        gone.ReportedLocation = room.Location;
+
+        (await test.PollAsync(room)).State.Should().Be(MediaPlayerStateTokens.Playing);
     }
 
     [Fact]

@@ -2,6 +2,8 @@ using System.Net.Http;
 
 namespace Reeve.Plugins.Sonos;
 
+internal sealed record SonosMove(string Uid, Uri From, Uri? To);
+
 internal sealed class SonosMovedException(string message) : InvalidOperationException(message);
 
 internal static class SonosFailure

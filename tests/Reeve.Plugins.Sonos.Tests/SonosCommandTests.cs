@@ -280,4 +280,22 @@ public sealed class SonosCommandTests
         var failure = () => send;
         (await failure.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("Pause").And.Contain("may still carry it out");
     }
+
+    [Fact]
+    public async Task A_command_stops_when_the_address_changes_hands_between_its_steps()
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, member) = Grouped(test.Household);
+        test.Household.Favorites.Add(new("Evening Jazz", "x-rincon-cpcontainer:1", "object.container.playlistContainer"));
+        var queued = test.Household.Held["AddURIToQueue"] = new TaskCompletionSource();
+        var send = test.Speaker(coordinator).SendTypedCommandAsync(Source("Evening Jazz"), default);
+        await test.Household.WhenReceivedAsync("AddURIToQueue");
+
+        (coordinator.Host, member.Host) = (member.Host, coordinator.Host);
+        queued.SetResult();
+
+        var failure = () => send;
+        (await failure.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("stopped after 2 of 5 steps");
+        test.Household.Commands.Should().OnlyContain(a => a.Uid == coordinator.Uid);
+    }
 }

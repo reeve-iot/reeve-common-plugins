@@ -230,6 +230,8 @@ public sealed class SonosProtocolTests
     [InlineData("[::]", "an unspecified address")]
     [InlineData("127.0.0.1", "a loopback address")]
     [InlineData("[::1]", "a loopback address")]
+    [InlineData("localhost", "a loopback address")]
+    [InlineData("Speaker.LocalHost.", "a loopback address")]
     [InlineData("169.254.10.1", "a link-local address")]
     public void A_static_speaker_at_an_address_no_speaker_has_is_refused_by_name(string entry, string kind)
     {

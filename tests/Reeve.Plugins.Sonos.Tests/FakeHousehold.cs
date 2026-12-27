@@ -13,6 +13,8 @@ internal sealed class FakeRoom(string uid, string name, string model, string hos
     public string Model { get; } = model;
     public string Host { get; set; } = host;
     public string? ReportedLocation { get; set; }
+    public string? OutdatedView { get; set; }
+    public List<FakeRoom> Satellites { get; } = [];
     public string Location => ReportedLocation ?? $"http://{Host}:1400/xml/device_description.xml";
     public Uri BaseUrl => new($"http://{Host}:1400/");
     public int Volume { get; set; } = 20;
@@ -71,6 +73,12 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     {
         Groups.RemoveAll(g => g.Intersect(coordinatorFirst.Select(r => r.Uid)).Any());
         Groups.Add(coordinatorFirst.Select(r => r.Uid).ToArray());
+    }
+
+    public void Bond(FakeRoom room, FakeRoom satellite)
+    {
+        Groups.RemoveAll(g => g.Contains(satellite.Uid));
+        room.Satellites.Add(satellite);
     }
 
     public IEnumerable<ReceivedAction> Commands =>
@@ -135,7 +143,7 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     {
         switch (action)
         {
-            case "GetZoneGroupState": return [("ZoneGroupState", ZoneGroupState())];
+            case "GetZoneGroupState": return [("ZoneGroupState", room.OutdatedView ?? ZoneGroupState())];
             case "GetVolume": return [("CurrentVolume", room.Volume.ToString())];
             case "GetMute": return [("CurrentMute", room.Mute ? "1" : "0")];
             case "GetTransportInfo": return [("CurrentTransportState", room.TransportState)];
@@ -156,14 +164,17 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
         }
     }
 
-    private string ZoneGroupState() => new XElement("ZoneGroupState",
+    public string ZoneGroupState() => new XElement("ZoneGroupState",
         new XElement("ZoneGroups", Groups.Select(group => new XElement("ZoneGroup",
             new XAttribute("Coordinator", group[0]), new XAttribute("ID", group[0] + ":1"),
             (ListCoordinatorLast ? group.Reverse() : group).Select(uid => Rooms.Single(r => r.Uid == uid)).Select(room => new XElement("ZoneGroupMember",
                 new XAttribute("UUID", room.Uid),
                 new XAttribute("Location", room.Location),
                 new XAttribute("ZoneName", room.Name),
-                room.Invisible ? new XAttribute("Invisible", "1") : null))))),
+                room.Invisible ? new XAttribute("Invisible", "1") : null,
+                room.Satellites.Select(s => new XElement("Satellite",
+                    new XAttribute("UUID", s.Uid), new XAttribute("Location", s.Location),
+                    new XAttribute("ZoneName", room.Name), new XAttribute("Invisible", "1")))))))),
         new XElement("VanishedDevices")).ToString(SaveOptions.DisableFormatting);
 
     private static string MetadataOf(FakeRoom room)

@@ -46,6 +46,7 @@ internal sealed partial class SonosDiscovery(
         var typedHost = entry.StartsWith('[') ? entry[..(entry.IndexOf(']') + 1)] : entry.Split(':')[0];
         if (!string.Equals(uri.Host, typedHost, StringComparison.OrdinalIgnoreCase)) return (null, notPlain);
         if (uri.HostNameType == UriHostNameType.Basic) return (null, notPlain);
+        if (IsLocalhost(typedHost)) return (null, "a loopback address");
         if (uri.HostNameType == UriHostNameType.Dns && EndsLikeAnIPv4Address(typedHost)) return (null, notPlain);
 
         if (entry.Length > typedHost.Length && uri.Port != SonosAddress.Port)
@@ -53,6 +54,9 @@ internal sealed partial class SonosDiscovery(
         if (IPAddress.TryParse(uri.IdnHost, out var ip) && SonosAddress.KindNoSpeakerHas(ip) is { } kind) return (null, kind);
         return (DescriptionOf(new UriBuilder(Uri.UriSchemeHttp, uri.Host, SonosAddress.Port).Uri), null);
     }
+
+    private static bool IsLocalhost(string host) =>
+        string.Equals(host.TrimEnd('.').Split('.')[^1], "localhost", StringComparison.OrdinalIgnoreCase);
 
     private static bool EndsLikeAnIPv4Address(string host)
     {

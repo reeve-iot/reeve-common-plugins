@@ -29,7 +29,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private readonly TimeProvider timeProvider;
     private readonly Func<string, string?> modelOf;
     private readonly Func<SonosSpeaker, Task> onLeaseLost;
-    private readonly Action<Uri> onMoved;
+    private readonly Action<SonosMove> onMoved;
     private readonly SemaphoreSlim pollGate = new(1, 1);
 
     private IReadOnlyList<SonosFavorite> favorites = [];
@@ -49,7 +49,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private int disposed;
     private volatile bool online;
     private volatile string problem = "it has not been read yet";
-    private Uri? movedTo;
+    private SonosMove? reportedMove;
 
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -61,7 +61,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     public SonosSpeaker(
         SonosSpeakerDescription description, SonosSoapClient soap, IPluginHostServices host, IPluginConnectionLease? lease,
-        ILogger logger, TimeProvider timeProvider, Func<string, string?> modelOf, Func<SonosSpeaker, Task> onLeaseLost, Action<Uri> onMoved)
+        ILogger logger, TimeProvider timeProvider, Func<string, string?> modelOf, Func<SonosSpeaker, Task> onLeaseLost, Action<SonosMove> onMoved)
     {
         this.description = description;
         this.soap = soap;
@@ -79,21 +79,42 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     {
         var view = await PrepareAsync(command, ct);
         var steps = SonosCommandPlan.Build(command, view.Group.CoordinatorUid, InputsOf(view), favorites);
-        foreach (var step in steps)
+        for (var index = 0; index < steps.Count; index++)
         {
-            var target = step.Target == SonosTarget.Coordinator ? view.CoordinatorUrl : description.BaseUrl;
-            try
-            {
-                var timeout = step.WaitsForMusicService ? SonosSoapClient.MusicServiceTimeout : SonosSoapClient.RequestTimeout;
-                await soap.InvokeAsync(target, step.Service, step.Action, timeout, ct, step.Args.ToArray());
-            }
-            catch (SonosUpnpException ex) when (step.IgnoreTransitionErrors && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
-            {
-                LogTransitionRefused(logger, description.Uid, step.Action, ex.ErrorCode);
-            }
+            var (target, uid) = steps[index].Target == SonosTarget.Coordinator
+                ? (view.CoordinatorUrl, view.Group.CoordinatorUid)
+                : (description.BaseUrl, description.Uid);
+            if (index > 0) await EnsureStillAnswersAsync(uid, target, index, steps.Count, ct);
+            await SendStepAsync(steps[index], target, ct);
         }
 
         await PollOnceAsync(forceFavorites: false, ct);
+    }
+
+    private async Task EnsureStillAnswersAsync(string uid, Uri target, int sent, int total, CancellationToken ct)
+    {
+        try
+        {
+            await EnsureAnswersAsync(uid, target, ct);
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or SonosMovedException)
+        {
+            throw new InvalidOperationException(
+                $"The command to '{description.RoomName}' stopped after {sent} of {total} steps: {SonosFailure.Describe(ex)}.", ex);
+        }
+    }
+
+    private async Task SendStepAsync(SonosStep step, Uri target, CancellationToken ct)
+    {
+        try
+        {
+            var timeout = step.WaitsForMusicService ? SonosSoapClient.MusicServiceTimeout : SonosSoapClient.RequestTimeout;
+            await soap.InvokeAsync(target, step.Service, step.Action, timeout, ct, step.Args.ToArray());
+        }
+        catch (SonosUpnpException ex) when (step.IgnoreTransitionErrors && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
+        {
+            LogTransitionRefused(logger, description.Uid, step.Action, ex.ErrorCode);
+        }
     }
 
     private async Task<GroupView> PrepareAsync(DeviceCommand command, CancellationToken ct)
@@ -105,7 +126,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 await RefreshFavoritesAsync(force: true, ct);
             return view;
         }
-        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException)
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException or SonosMovedException)
         {
             throw new InvalidOperationException(
                 $"The command was not sent to '{description.RoomName}': {SonosFailure.Describe(ex)}. It is safe to send it again.", ex);
@@ -191,6 +212,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     private async Task<GroupView> ReadGroupAsync(CancellationToken ct)
     {
+        await EnsureAnswersAsync(description.Uid, description.BaseUrl, ct);
         var reply = await soap.InvokeAsync(description.BaseUrl, SonosService.ZoneGroupTopology, "GetZoneGroupState", ct);
         var topology = SonosTopology.TryParse(reply.Value("ZoneGroupState"))
             ?? throw new InvalidDataException("The speaker returned no zone group state.");
@@ -200,37 +222,51 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         if (self.Invisible)
             throw new InvalidDataException("The speaker is bonded to another speaker and is no longer a room of its own.");
 
-        EnsureStillHere(topology, self);
-        return new GroupView(self, group, self.Uid == group.CoordinatorUid ? description.BaseUrl : LocateCoordinator(topology, group));
+        if (group.CoordinatorUid == description.Uid) return new GroupView(self, group, description.BaseUrl);
+
+        var coordinatorUrl = LocateCoordinator(group);
+        await EnsureAnswersAsync(group.CoordinatorUid, coordinatorUrl, ct);
+        return new GroupView(self, group, coordinatorUrl);
     }
 
-    private void EnsureStillHere(SonosTopology topology, SonosZoneMember self)
-    {
-        if (self.Address.BaseUrl is not { } reported)
-            throw new InvalidDataException($"The speaker reports itself at an address the plugin does not use: {self.Address.Problem}.");
-
-        if (reported != description.BaseUrl)
-        {
-            if (Interlocked.Exchange(ref movedTo, reported) != reported) onMoved(reported);
-            throw new SonosMovedException(
-                $"The speaker '{description.RoomName}' has moved to another address. Nothing was sent; the plugin is reconnecting it.");
-        }
-
-        if (topology.IsShared(reported))
-            throw new SonosMovedException(
-                $"The household places another speaker at the address of '{description.RoomName}'. Nothing was sent, because either could answer.");
-    }
-
-    private static Uri LocateCoordinator(SonosTopology topology, SonosZoneGroup group)
+    private static Uri LocateCoordinator(SonosZoneGroup group)
     {
         if (group.Coordinator is not { } coordinator)
             throw new InvalidDataException("The zone group state does not say where the group coordinator is.");
-        if (coordinator.Address.BaseUrl is not { } url)
-            throw new InvalidDataException(
-                $"The group coordinator is reported at an address the plugin does not use: {coordinator.Address.Problem}.");
-        if (topology.IsShared(url))
-            throw new SonosMovedException("The household places another speaker at the address of the group coordinator. Nothing was sent.");
-        return url;
+        return coordinator.Address.BaseUrl ?? throw new InvalidDataException(
+            $"The group coordinator is reported at an address the plugin does not use: {coordinator.Address.Problem}.");
+    }
+
+    private async Task EnsureAnswersAsync(string uid, Uri address, CancellationToken ct)
+    {
+        var url = SonosDiscovery.DescriptionOf(address);
+        var answering = SonosSpeakerDescription.TryParse(await soap.GetStringAsync(url, ct), url);
+        if (answering?.Uid == uid)
+        {
+            if (reportedMove?.Uid == uid) reportedMove = null;
+            return;
+        }
+
+        var move = new SonosMove(uid, address, answering is null ? null : await AskWhereAsync(uid, address, ct));
+        if (Interlocked.Exchange(ref reportedMove, move) != move) onMoved(move);
+        throw new SonosMovedException(uid == description.Uid
+            ? $"another device answers at the address of '{description.RoomName}'"
+            : $"another device answers at the address of the group coordinator of '{description.RoomName}'");
+    }
+
+    private async Task<Uri?> AskWhereAsync(string uid, Uri address, CancellationToken ct)
+    {
+        try
+        {
+            var reply = await soap.InvokeAsync(address, SonosService.ZoneGroupTopology, "GetZoneGroupState", ct);
+            var reported = SonosTopology.TryParse(reply.Value("ZoneGroupState"))?.GroupOf(uid)?.Members.First(m => m.Uid == uid).Address.BaseUrl;
+            return reported == address ? null : reported;
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException)
+        {
+            LogWhereaboutsUnknown(logger, ex, uid);
+            return null;
+        }
     }
 
     private string? CoordinatorModel(GroupView view) =>
@@ -428,6 +464,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         catch (Exception ex)
         { logger.LogWarning(ex, "[sonos:{Uid}] releasing the ownership lease failed; a peer can take the speaker once it expires.", description.Uid); }
     }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos] the device that answers in place of speaker {Uid} did not say where that speaker is.")]
+    private static partial void LogWhereaboutsUnknown(ILogger logger, Exception exception, string uid);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] released while it was being polled; nothing is published.")]
     private static partial void LogReleasedWhilePolling(ILogger logger, string uid);

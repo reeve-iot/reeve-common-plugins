@@ -16,8 +16,6 @@ internal sealed record SonosTopology(IReadOnlyList<SonosZoneGroup> Groups)
 {
     public SonosZoneGroup? GroupOf(string uid) => Groups.FirstOrDefault(g => g.Members.Any(m => m.Uid == uid));
 
-    public bool IsShared(Uri address) => Groups.SelectMany(g => g.Members).Count(m => m.Address.BaseUrl == address) > 1;
-
     public IEnumerable<SonosZoneMember> VisibleMembers => Groups.SelectMany(g => g.Members).Where(m => !m.Invisible);
 
     public static SonosTopology? TryParse(string? zoneGroupState)
