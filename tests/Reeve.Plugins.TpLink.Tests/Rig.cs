@@ -50,11 +50,16 @@ internal sealed class Rig : IAsyncDisposable
     public Rig(
         IReadOnlyList<SimulatedDevice> devices, Action<Dictionary<string, string>>? configure = null, IPluginConnectionOwnership? ownership = null,
         FakePluginHostServices? host = null, TimeProvider? clock = null, Func<Timings, Timings>? time = null, bool ownsDevices = true, bool broadcast = false,
-        int maxDevices = 128, int maxSearchAnswers = 2048, IPAddress? junkFrom = null, bool refusable = false)
+        int maxDevices = 128, int maxSearchAnswers = 2048, IPAddress? junkFrom = null, bool refusable = false, IHttpEgress? egress = null)
     {
         Devices = devices;
         this.ownsDevices = ownsDevices;
         Host = host ?? NewHost(Log);
+        if (egress is not null)
+        {
+            Host.With(egress);
+        }
+
         if (ownership is not null)
         {
             Host.With(ownership);

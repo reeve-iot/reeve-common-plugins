@@ -25,6 +25,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
     private readonly string? configError;
 
     private readonly ConcurrentDictionary<string, DeviceWorker> workers = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim startOrStop = new(1, 1);
     private readonly SemaphoreSlim scanRequested = new(0, 1);
     private volatile IReadOnlyList<string> addressProblems = [];
     private CancellationTokenSource? lifetime;
@@ -70,17 +71,30 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
     internal IReadOnlyCollection<DeviceWorker> Workers => [.. workers.Values];
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (config is null)
         {
             logger.LogWarning("[tplink] instance {InstanceId} does not start: {Problem}", instanceId, configError);
-            return Task.CompletedTask;
+            return;
         }
 
+        await startOrStop.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            Start();
+        }
+        finally
+        {
+            startOrStop.Release();
+        }
+    }
+
+    private void Start()
+    {
         if (started)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         lifetime = new CancellationTokenSource();
@@ -90,10 +104,23 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         started = true;
         var token = lifetime.Token;
         scanLoop = Task.Run(() => RunScansAsync(token), CancellationToken.None);
-        return Task.CompletedTask;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        started = false;
+        await startOrStop.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            await EndAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            startOrStop.Release();
+        }
+    }
+
+    private async Task EndAsync()
     {
         started = false;
         if (lifetime is not { } running)
@@ -109,8 +136,10 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
         await Task.WhenAll(workers.Values.Select(worker => worker.DisposeAsync().AsTask())).ConfigureAwait(false);
         workers.Clear();
-        Interlocked.Exchange(ref lifetime, null)?.Dispose();
-        Interlocked.Exchange(ref http, null)?.Dispose();
+        lifetime = null;
+        running.Dispose();
+        http?.Dispose();
+        http = null;
     }
 
     public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);

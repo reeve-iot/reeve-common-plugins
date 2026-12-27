@@ -28,6 +28,7 @@ internal sealed partial class DeviceWorker(
     private readonly SemaphoreSlim moved = new(0, 1);
     private readonly CancellationTokenSource lifetime = new();
     private CancellationToken lifetimeToken;
+    private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int disposed;
 
     private volatile FoundDevice current = found;
@@ -191,9 +192,22 @@ internal sealed partial class DeviceWorker(
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0)
         {
+            await ended.Task.ConfigureAwait(false);
             return;
         }
 
+        try
+        {
+            await EndAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            ended.SetResult();
+        }
+    }
+
+    private async Task EndAsync()
+    {
         await lifetime.CancelAsync().ConfigureAwait(false);
         if (loop is not null)
         {
@@ -363,23 +377,26 @@ internal sealed partial class DeviceWorker(
 
         using var others = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var attempts = due.Select(device => TryKlapAsync(device, withMeters, others.Token)).ToList();
-        var pending = attempts.ToList();
-        while (pending.Count > 0)
+        try
         {
-            var finished = await Task.WhenAny(pending).ConfigureAwait(false);
-            pending.Remove(finished);
-            if (await finished.ConfigureAwait(false) is not { Reading: { } reading } success)
+            await foreach (var finished in Task.WhenEach(attempts).ConfigureAwait(false))
             {
-                continue;
-            }
+                if (await finished.ConfigureAwait(false) is not { Reading: { } reading } success)
+                {
+                    continue;
+                }
 
+                LogMoved(logger, name, success.Device.EndPoint);
+                current = success.Device;
+                connectedTo = success.Device;
+                dialect = success.Dialect;
+                return reading;
+            }
+        }
+        finally
+        {
             await others.CancelAsync().ConfigureAwait(false);
-            await Task.WhenAll((IEnumerable<Task>)pending).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            LogMoved(logger, name, success.Device.EndPoint);
-            current = success.Device;
-            connectedTo = success.Device;
-            dialect = success.Dialect;
-            return reading;
+            await Task.WhenAll((IEnumerable<Task>)attempts).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         var failures = attempts.Select(attempt => attempt.Result.Failure!).ToList();
