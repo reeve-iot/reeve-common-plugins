@@ -145,7 +145,7 @@ internal sealed class RemoteLink : IAsyncDisposable
         var link = new RemoteLink(channel, pairing, times, clock);
         try
         {
-            if (!await link.WaitAsync(s => s.IsOn is not null, times.Answer, cancellationToken).ConfigureAwait(false))
+            if (await link.WaitAsync(s => s.IsOn is not null, times.Answer, cancellationToken).ConfigureAwait(false) is null)
                 throw new TvUnreachableException($"The TV at {pairing.Host} accepts the connection but does not tell its state. Restart the TV when this stays so.");
             await link.WaitAsync(s => s.VolumeReports > 0, times.FirstVolume, cancellationToken).ConfigureAwait(false);
             return link;
@@ -160,14 +160,15 @@ internal sealed class RemoteLink : IAsyncDisposable
         }
     }
 
-    public async Task<bool> WaitAsync(Func<TvState, bool> holds, TimeSpan limit, CancellationToken cancellationToken)
+    public async Task<TvState?> WaitAsync(Func<TvState, bool> holds, TimeSpan limit, CancellationToken cancellationToken)
     {
         using var timeout = new CancellationTokenSource(limit, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         while (true)
         {
             var next = changed.Task;
-            if (holds(state)) return true;
+            var seen = state;
+            if (holds(seen)) return seen;
             if (closed.Task.IsCompleted) throw await closed.Task.ConfigureAwait(false);
             try
             {
@@ -175,7 +176,8 @@ internal sealed class RemoteLink : IAsyncDisposable
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                return holds(state);
+                var last = state;
+                return holds(last) ? last : null;
             }
         }
     }
@@ -203,7 +205,7 @@ internal sealed class RemoteLink : IAsyncDisposable
         }
         catch (Exception ex) when (ex is TvLinkLostException or OperationCanceledException)
         {
-            await stopping.CancelAsync().ConfigureAwait(false);
+            await channel.DisposeAsync().ConfigureAwait(false);
             throw ex as TvLinkLostException ?? new TvLinkLostException("The TV does not take messages any more.", ex);
         }
     }
@@ -282,5 +284,6 @@ internal sealed class RemoteLink : IAsyncDisposable
         await stopping.CancelAsync().ConfigureAwait(false);
         await channel.DisposeAsync().ConfigureAwait(false);
         await reading.ConfigureAwait(false);
+        stopping.Dispose();
     }
 }

@@ -39,6 +39,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
     private readonly string? configurationError;
     private readonly SemaphoreSlim commandGate = new(1, 1);
     private readonly CancellationTokenSource stopping = new();
+    private readonly CancellationToken stopped;
 
     private volatile AndroidTvRemoteSettings? settings;
     private Task? loop;
@@ -63,6 +64,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
     {
         this.instanceId = instanceId;
         this.host = host;
+        stopped = stopping.Token;
         logger = host.Logger;
         ownership = host.TryGet<IPluginConnectionOwnership>();
         settingsAccess = host.TryGet<ISettingsStoreAccess>();
@@ -85,7 +87,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
             return Task.CompletedTask;
         }
 
-        loop = Task.Run(() => RunAsync(stopping.Token), CancellationToken.None);
+        loop = Task.Run(() => RunAsync(stopped), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -454,7 +456,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
 
     private async Task RunCommandAsync(Func<AndroidTvRemoteCommands, CancellationToken, Task> run, CancellationToken cancellationToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopping.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopped);
         try
         {
             await commandGate.WaitAsync(linked.Token).ConfigureAwait(false);
@@ -467,7 +469,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (stopping.IsCancellationRequested) throw NotSentAfterStop();
+            if (stopped.IsCancellationRequested) throw NotSentAfterStop();
         }
         catch
         {
@@ -500,7 +502,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
     private void EnsureDevice(string deviceSourceId)
     {
         if (settings is null) throw new InvalidOperationException($"The plugin is not configured: {configurationError}");
-        if (loop is null || stopping.IsCancellationRequested) throw new InvalidOperationException("The Android TV plugin is not running.");
+        if (loop is null || stopped.IsCancellationRequested) throw new InvalidOperationException("The Android TV plugin is not running.");
         if (!string.Equals(deviceSourceId, Tv.DeviceId, StringComparison.Ordinal))
             throw new InvalidOperationException($"This instance controls the TV '{Tv.DeviceId}', not '{deviceSourceId}'.");
     }
@@ -542,7 +544,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        await stopping.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (!stopped.IsCancellationRequested) await stopping.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         if (loop is not null) await loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
@@ -551,6 +553,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
         if (Interlocked.Exchange(ref disposed, 1) == 1) return;
         await StopAsync(CancellationToken.None).ConfigureAwait(false);
         settings?.Certificate.Dispose();
+        stopping.Dispose();
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[androidtv-remote:{Id}] {Reason} The plugin does not start.")]

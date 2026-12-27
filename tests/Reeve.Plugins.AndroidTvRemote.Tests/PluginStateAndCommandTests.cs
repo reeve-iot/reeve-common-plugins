@@ -552,6 +552,7 @@ public sealed class PluginStateAndCommandTests
 
         await plugin.DisposeAsync();
         await plugin.DisposeAsync();
+        await plugin.StopAsync(CancellationToken.None);
 
         await running.Awaiting(r => r).Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
         foreach (var command in waiting) await command.Awaiting(c => c).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");

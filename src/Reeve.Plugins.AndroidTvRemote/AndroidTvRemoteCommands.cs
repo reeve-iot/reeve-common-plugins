@@ -146,7 +146,7 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
 
     private async Task HearVolumeAsync(int key, CancellationToken ct)
     {
-        if (!await link.WaitAsync(state => state.VolumeIsCurrent, times.OwnReport, ct).ConfigureAwait(false))
+        if (await link.WaitAsync(state => state.VolumeIsCurrent, times.OwnReport, ct).ConfigureAwait(false) is null)
             await PressForVolumeAsync(key, ct).ConfigureAwait(false);
         await SettleAsync(ct).ConfigureAwait(false);
     }
@@ -157,7 +157,7 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
         while (true)
         {
             var reports = link.State.VolumeReports;
-            if (!await link.WaitAsync(state => state.VolumeReports > reports, times.Quiet, ct).ConfigureAwait(false)) break;
+            if (await link.WaitAsync(state => state.VolumeReports > reports, times.Quiet, ct).ConfigureAwait(false) is null) break;
             if (clock.GetElapsedTime(start) >= times.Settling) throw Unsettled();
         }
 
@@ -183,11 +183,14 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
     private async Task ConfirmAsync(Func<Task> send, Func<TvState, bool> holds, TimeSpan limit, string what, CancellationToken ct)
     {
         var refusals = link.State.Refusals;
-        var held = false;
         await send().ConfigureAwait(false);
-        var told = await link.WaitAsync(state => (held |= holds(state)) || state.Refusals > refusals, limit, ct).ConfigureAwait(false);
-        if (held || (told && await link.WaitAsync(holds, times.AfterAnError, ct).ConfigureAwait(false))) return;
-        if (told) throw new InvalidOperationException($"The TV answered with an error and did not report {what}.");
+        var seen = await link.WaitAsync(state => holds(state) || state.Refusals > refusals, limit, ct).ConfigureAwait(false);
+        if (seen is not null)
+        {
+            if (holds(seen) || await link.WaitAsync(holds, times.AfterAnError, ct).ConfigureAwait(false) is not null) return;
+            throw new InvalidOperationException($"The TV answered with an error and did not report {what}.");
+        }
+
         throw new TimeoutException($"The TV did not report {what} within {limit.TotalSeconds:0} seconds. The command may have been carried out.");
     }
 
