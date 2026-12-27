@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -13,7 +14,28 @@ internal sealed class DeviceMemory(IObjectStorage? storage, Guid instanceId, ILo
     private static readonly TimeSpan Refresh = TimeSpan.FromDays(1);
     internal static readonly TimeSpan Forget = TimeSpan.FromDays(30);
 
+    private readonly ConcurrentDictionary<string, FoundDevice> provenOverKlap = new(StringComparer.Ordinal);
     private readonly string prefix = $"devices/{instanceId:N}/";
+
+    public FoundDevice? KnownOverKlap(string mac) => provenOverKlap.GetValueOrDefault(mac);
+
+    public async Task<bool> WasServedAsync(string mac, CancellationToken cancellationToken)
+    {
+        if (storage is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            return await LoadOneAsync(prefix + mac, cancellationToken).ConfigureAwait(false) is not null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[tplink] what is remembered about a device could not be read.");
+            return false;
+        }
+    }
 
     public async Task<IReadOnlyList<FoundDevice>> LoadAsync(CancellationToken cancellationToken)
     {
@@ -49,6 +71,7 @@ internal sealed class DeviceMemory(IObjectStorage? storage, Guid instanceId, ILo
 
     public async Task<DateTimeOffset?> SaveAsync(FoundDevice device, DateTimeOffset? savedAt, CancellationToken cancellationToken)
     {
+        Note(device);
         var now = clock.GetUtcNow();
         if (storage is null || (savedAt is { } last && now - last < Refresh))
         {
@@ -95,7 +118,17 @@ internal sealed class DeviceMemory(IObjectStorage? storage, Guid instanceId, ILo
             return null;
         }
 
-        return new FoundDevice(mac, new IPEndPoint(address, stored.Port), stored.Speech, stored.SpeaksKasa, stored.LoginVersion, stored.Model);
+        var device = new FoundDevice(mac, new IPEndPoint(address, stored.Port), stored.Speech, stored.SpeaksKasa, stored.LoginVersion, stored.Model);
+        Note(device);
+        return device;
+    }
+
+    private void Note(FoundDevice device)
+    {
+        if (device.Speech == DeviceSpeech.Klap)
+        {
+            provenOverKlap[device.Mac] = device;
+        }
     }
 }
 

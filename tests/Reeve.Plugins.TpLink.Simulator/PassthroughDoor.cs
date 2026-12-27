@@ -78,7 +78,7 @@ internal sealed class PassthroughDoor(int loginVersion, Func<Account> account, F
             reply = handle(asked);
         }
 
-        var sealedReply = aes.EncryptCbc(Encoding.UTF8.GetBytes(reply), visit.Vector);
+        var sealedReply = aes.EncryptCbc(faults.Spoil(Encoding.UTF8.GetBytes(reply)), visit.Vector);
         if (faults.TakeDamage())
         {
             sealedReply = sealedReply[..^3];

@@ -49,7 +49,8 @@ internal sealed class Rig : IAsyncDisposable
 
     public Rig(
         IReadOnlyList<SimulatedDevice> devices, Action<Dictionary<string, string>>? configure = null, IPluginConnectionOwnership? ownership = null,
-        FakePluginHostServices? host = null, TimeProvider? clock = null, Func<Timings, Timings>? time = null, bool ownsDevices = true, bool broadcast = false)
+        FakePluginHostServices? host = null, TimeProvider? clock = null, Func<Timings, Timings>? time = null, bool ownsDevices = true, bool broadcast = false,
+        int maxDevices = 128, bool refusable = false)
     {
         Devices = devices;
         this.ownsDevices = ownsDevices;
@@ -67,10 +68,12 @@ internal sealed class Rig : IAsyncDisposable
             [TpLinkConfig.AddressesKey] = broadcast ? "" : string.Join(",", devices.Select(device => device.DiscoveryEndPoint.Address)),
         };
         configure?.Invoke(config);
-        Plugin = new TpLinkPlugin(InstanceId, config, Host)
+        Refusing = refusable ? new RefusingHost(Host) : null;
+        Plugin = new TpLinkPlugin(InstanceId, config, Refusing is { } wrapped ? wrapped : Host)
         {
             Timings = time is null ? Quick : time(Quick),
             Clock = clock ?? TimeProvider.System,
+            MaxDevices = maxDevices,
             Broadcasts = () => [.. devices.Select(device => device.DiscoveryEndPoint.Address)],
         };
     }
@@ -97,6 +100,8 @@ internal sealed class Rig : IAsyncDisposable
 
     public FakePluginHostServices Host { get; }
 
+    public RefusingHost? Refusing { get; }
+
     public TpLinkPlugin Plugin { get; }
 
     public RecordingDeviceEventSink Events => Host.DeviceEventSink;
@@ -112,6 +117,9 @@ internal sealed class Rig : IAsyncDisposable
         var host = new FakePluginHostServices(logger);
         return host.With<IHttpEgress>(new DirectEgress()).With<IObjectStorageAccess>(new StorageAccess(host.InMemoryObjectStorage));
     }
+
+    public static FakePluginHostServices HostSharingStorageWith(FakePluginHostServices other) =>
+        new FakePluginHostServices().With<IHttpEgress>(new DirectEgress()).With<IObjectStorageAccess>(new StorageAccess(other.InMemoryObjectStorage));
 
     public static async Task<Rig> ServingAsync(string kind, Action<Dictionary<string, string>>? configure = null, Func<Timings, Timings>? time = null)
     {

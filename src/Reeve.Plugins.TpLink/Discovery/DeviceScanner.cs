@@ -141,8 +141,8 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
 
     private static int Rank(DeviceSpeech speech) => speech switch
     {
-        DeviceSpeech.KasaTcp => 0,
-        DeviceSpeech.Klap => 1,
+        DeviceSpeech.Klap => 0,
+        DeviceSpeech.KasaTcp => 1,
         DeviceSpeech.Passthrough => 2,
         _ => 3,
     };

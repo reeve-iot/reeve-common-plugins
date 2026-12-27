@@ -19,12 +19,18 @@ repeats, and a CRC-32 of the whole packet, computed with the constant `5A6B7C8D`
 with another number or a wrong checksum is ignored. The plugin takes the address from the sender of the answer, never
 from its content.
 
-The MAC address identifies a device. One that answers both probes is spoken to with the old Kasa protocol. A device found
+The MAC address identifies a device. When both probes are answered for one, KLAP is used, because it proves who answers.
+A device that has once been served over KLAP is never moved to a protocol without that proof, also after a restart or on
+another replica when the `storage` permission is granted; such an answer is ignored and named in the health report. A device found
 at another address is moved there only when it does not answer at its old one, so a stray answer cannot divert a
 device that is being served.
 
 A search runs at the start, every `ScanIntervalMinutes`, after a resync, and when a device goes offline, with at
-least 30 s between two searches. At most 128 devices are served.
+least 30 s between two searches. An answer that cannot be read is skipped.
+
+At most 128 devices are served. When all places are taken, a new device takes the place of one that has failed and was
+never read successfully; those that lost a place wait behind the others. Answers left without a place are counted in the
+health report.
 
 ## Connection model
 
@@ -80,7 +86,8 @@ A command is carried out under the same lock as the polls:
 2. The whole command is translated; a value the device does not take refuses all of it.
 3. The messages are sent. When the session ended, steps 1 and 2 are repeated once, so a command never goes to a device
    that has not just named itself.
-4. The device is read until it shows the requested state, up to six times half a second apart.
+4. The device is read, without its meters, until it shows the requested state, up to six times half a second apart. Then
+   it is read in full once and the state published.
 
 | Canonical key | Kasa | Tapo |
 |---|---|---|

@@ -133,7 +133,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
         }
     }
 
-    private byte[] AnswerKasaProbe(byte[] probe) => Scramble(Encoding.UTF8.GetBytes(kasa.Handle(Encoding.UTF8.GetString(Unscramble(probe)))));
+    private byte[] AnswerKasaProbe(byte[] probe) => Scramble(Faults.Spoil(Encoding.UTF8.GetBytes(kasa.Handle(Encoding.UTF8.GetString(Unscramble(probe))))));
 
     public byte[]? AnswerDiscovery(byte[] probe)
     {
@@ -164,7 +164,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
             },
             ["error_code"] = 0,
         };
-        var body = Encoding.UTF8.GetBytes(described.ToJsonString());
+        var body = Faults.Spoil(Encoding.UTF8.GetBytes(described.ToJsonString()));
         byte[] reply = [.. probe[..16], .. body];
         BinaryPrimitives.WriteUInt16BigEndian(reply.AsSpan(4), (ushort)body.Length);
         Checksum(reply).CopyTo(reply, 12);
@@ -220,7 +220,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
                     await Task.Delay(Timeout.Infinite, cancellationToken);
                 }
 
-                var reply = Scramble(Encoding.UTF8.GetBytes(kasa.Handle(Encoding.UTF8.GetString(Unscramble(asked)))));
+                var reply = Scramble(Faults.Spoil(Encoding.UTF8.GetBytes(kasa.Handle(Encoding.UTF8.GetString(Unscramble(asked))))));
                 if (Faults.TakeDamage())
                 {
                     reply = reply[..^5];

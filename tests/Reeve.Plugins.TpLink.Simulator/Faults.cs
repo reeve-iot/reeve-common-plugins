@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Reeve.Plugins.TpLink.Simulator;
 
 public sealed class Faults
@@ -16,11 +18,24 @@ public sealed class Faults
 
     public bool Hangs { get; set; }
 
+    public (string Word, byte[] Replacement)? SpoiledText { get; set; }
+
     public void DamageReplies(int count) => Interlocked.Exchange(ref damagedReplies, count);
 
     public void SignRepliesWrongly(int count) => Interlocked.Exchange(ref badSignatures, count);
 
     public void ExpireSession(int atRequest = 1) => Interlocked.Exchange(ref requestsUntilExpiry, atRequest);
+
+    internal byte[] Spoil(byte[] json)
+    {
+        if (SpoiledText is not var (word, replacement))
+        {
+            return json;
+        }
+
+        var at = json.AsSpan().IndexOf(Encoding.UTF8.GetBytes(word));
+        return at < 0 ? json : [.. json[..at], .. replacement, .. json[(at + word.Length)..]];
+    }
 
     internal bool TakeDamage() => Take(ref damagedReplies);
 

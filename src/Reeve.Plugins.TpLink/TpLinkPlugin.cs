@@ -14,7 +14,6 @@ namespace Reeve.Plugins.TpLink;
 
 public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 {
-    internal const int MaxDevices = 128;
     private const int MaxProblemsNamed = 3;
 
     private readonly Guid instanceId;
@@ -34,7 +33,9 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
     private DeviceScanner? scanner;
     private Task? scanLoop;
     private long lastScanTicks;
-    private bool warnedOfLimit;
+    private readonly Dictionary<string, long> replacedInScan = new(StringComparer.Ordinal);
+    private long scanNumber;
+    private volatile string? limitProblem;
     private volatile bool started;
 
     public TpLinkPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
@@ -58,6 +59,8 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
     public bool SupportsTypedCommands => true;
 
     internal Timings Timings { get; init; } = new();
+
+    internal int MaxDevices { get; init; } = 128;
 
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -163,9 +166,8 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var known = workers.Values.ToList();
-        var problems = known
-            .Where(worker => !worker.Online && worker.Problem is not null)
-            .Select(worker => $"{worker.Name}: {worker.Problem}")
+        var problems = (limitProblem is { } limit ? [limit] : Enumerable.Empty<string>())
+            .Concat(known.Where(worker => !worker.Online && worker.Problem is not null).Select(worker => $"{worker.Name}: {worker.Problem}"))
             .Concat(addressProblems).ToList();
         if (problems.Count == 0)
         {
@@ -203,7 +205,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             {
                 if (config!.Searches || config.Addresses.Contains(device.EndPoint.Address.ToString()))
                 {
-                    Admit(device, remembered: true);
+                    Serve(device, remembered: true);
                 }
             }
 
@@ -244,10 +246,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
             var targets = listed.SelectMany(entry => entry.Addresses).Concat(config.Searches ? Broadcasts() : []).Distinct().ToList();
             var found = await scanner!.ScanAsync(targets, cancellationToken).ConfigureAwait(false);
-            foreach (var device in found)
-            {
-                Admit(device, remembered: false);
-            }
+            await AdmitAsync(found, listed.SelectMany(entry => entry.Addresses).ToHashSet()).ConfigureAwait(false);
 
             var answered = found.Select(device => device.EndPoint.Address).ToHashSet();
             problems.AddRange(listed
@@ -282,22 +281,54 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private void Admit(FoundDevice device, bool remembered)
+    private async Task AdmitAsync(IReadOnlyList<FoundDevice> found, HashSet<IPAddress> listed)
     {
-        if (workers.TryGetValue(device.SourceId, out var known))
+        scanNumber++;
+        foreach (var gone in replacedInScan.Keys.Except(found.Select(device => device.SourceId)).ToList())
         {
-            known.Update(device);
-            return;
+            replacedInScan.Remove(gone);
         }
 
+        var refused = 0;
+        foreach (var device in found
+            .OrderByDescending(device => workers.ContainsKey(device.SourceId))
+            .ThenByDescending(device => listed.Contains(device.EndPoint.Address))
+            .ThenBy(device => replacedInScan.GetValueOrDefault(device.SourceId)))
+        {
+            if (workers.TryGetValue(device.SourceId, out var known))
+            {
+                known.Update(device);
+            }
+            else if (workers.Count < MaxDevices || await FreePlaceAsync().ConfigureAwait(false))
+            {
+                Serve(device, remembered: false);
+            }
+            else
+            {
+                refused++;
+            }
+        }
+
+        limitProblem = refused == 0 ? null : $"All {MaxDevices} places are taken; {refused} more devices answered and are not served.";
+    }
+
+    private async Task<bool> FreePlaceAsync()
+    {
+        if (workers.Values.FirstOrDefault(worker => worker.MayBeReplaced) is not { } unproven)
+        {
+            return false;
+        }
+
+        replacedInScan[unproven.SourceId] = scanNumber;
+        workers.TryRemove(unproven.SourceId, out _);
+        await unproven.DisposeAsync().ConfigureAwait(false);
+        return true;
+    }
+
+    private void Serve(FoundDevice device, bool remembered)
+    {
         if (workers.Count >= MaxDevices)
         {
-            if (!warnedOfLimit)
-            {
-                warnedOfLimit = true;
-                logger.LogWarning("[tplink] more than {Max} devices answered; the others are ignored until the instance restarts.", MaxDevices);
-            }
-
             return;
         }
 

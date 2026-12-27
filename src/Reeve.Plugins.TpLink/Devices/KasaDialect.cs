@@ -11,7 +11,7 @@ internal sealed class KasaDialect(IDeviceLink link) : IDeviceDialect
     private const string DimmerService = "smartlife.iot.dimmer";
     private const int ShortChildIdLength = 2;
 
-    public async Task<DeviceReading> ReadAsync(CancellationToken cancellationToken)
+    public async Task<DeviceReading> ReadAsync(bool withMeters, CancellationToken cancellationToken)
     {
         var info = Reply(
             await link.AskAsync(Message("system", "get_sysinfo", []), maySignIn: true, cancellationToken).ConfigureAwait(false),
@@ -40,7 +40,7 @@ internal sealed class KasaDialect(IDeviceLink link) : IDeviceDialect
         }
 
         var kind = (info.Text("dev_name") ?? string.Empty).Contains("Switch", StringComparison.OrdinalIgnoreCase) ? DeviceKind.Switch : DeviceKind.Outlet;
-        var metered = kind == DeviceKind.Outlet && (info.Text("feature") ?? string.Empty).Contains("ENE", StringComparison.Ordinal);
+        var metered = withMeters && kind == DeviceKind.Outlet && (info.Text("feature") ?? string.Empty).Contains("ENE", StringComparison.Ordinal);
         var sockets = ReadSockets(info, name);
         if (sockets is not [{ WireId: null }])
         {

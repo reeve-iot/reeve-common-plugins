@@ -11,7 +11,7 @@ internal sealed class SmartDialect(IDeviceLink link) : IDeviceDialect
     private bool? hasChildren;
     private bool? isMetered;
 
-    public async Task<DeviceReading> ReadAsync(CancellationToken cancellationToken)
+    public async Task<DeviceReading> ReadAsync(bool withMeters, CancellationToken cancellationToken)
     {
         var info = await AskAsync("get_device_info", null, cancellationToken).ConfigureAwait(false);
         var mac = MacAddress.Normalise(info.Text("mac"))
@@ -30,7 +30,7 @@ internal sealed class SmartDialect(IDeviceLink link) : IDeviceDialect
         var kind = type.Contains("SWITCH", StringComparison.OrdinalIgnoreCase) ? DeviceKind.Switch : DeviceKind.Outlet;
         if (isOn is { } single)
         {
-            var meter = await ReadMeterAsync(null, cancellationToken).ConfigureAwait(false);
+            var meter = withMeters ? await ReadMeterAsync(null, cancellationToken).ConfigureAwait(false) : null;
             return new DeviceReading(mac, model, name, firmware, kind, [new SocketReading(1, name, single)], null, meter);
         }
 
@@ -39,7 +39,7 @@ internal sealed class SmartDialect(IDeviceLink link) : IDeviceDialect
             throw NotSupported(model);
         }
 
-        var sockets = await ReadSocketsAsync(cancellationToken).ConfigureAwait(false);
+        var sockets = await ReadSocketsAsync(withMeters, cancellationToken).ConfigureAwait(false);
         return sockets.Count > 0
             ? new DeviceReading(mac, model, name, firmware, kind, sockets, null, MeterReading.Sum([.. sockets.Select(socket => socket.Meter)]))
             : throw NotSupported(model);
@@ -117,7 +117,7 @@ internal sealed class SmartDialect(IDeviceLink link) : IDeviceDialect
         return kelvin is null ? null : UsualKelvins;
     }
 
-    private async Task<IReadOnlyList<SocketReading>> ReadSocketsAsync(CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<SocketReading>> ReadSocketsAsync(bool withMeters, CancellationToken cancellationToken)
     {
         if (hasChildren == false)
         {
@@ -134,7 +134,7 @@ internal sealed class SmartDialect(IDeviceLink link) : IDeviceDialect
             }
 
             var number = child.Integer("position") ?? index + 1;
-            var meter = await ReadMeterAsync(id, cancellationToken).ConfigureAwait(false);
+            var meter = withMeters ? await ReadMeterAsync(id, cancellationToken).ConfigureAwait(false) : null;
             sockets.Add(new SocketReading(number, child.Base64Text("nickname") ?? $"Socket {number}", isOn, id, meter));
         }
 

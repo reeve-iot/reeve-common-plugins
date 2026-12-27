@@ -181,4 +181,37 @@ public sealed class CommandTests
         sent.Should().ContainSingle();
         JsonNode.Parse(sent[0])!["context"]!["child_ids"]!.AsArray().Should().HaveCount(2);
     }
+
+    [Fact]
+    public async Task A_command_the_device_shows_is_done_even_when_the_host_refuses_the_state()
+    {
+        var device = Rig.Simulate("p100");
+        await using var rig = new Rig([device], refusable: true, time: time => time with { Poll = TimeSpan.FromHours(1) });
+        await rig.StartAsync();
+        await rig.HasStateAsync();
+        rig.Refusing!.Events.RefusesStates = true;
+
+        await rig.SendAsync(Rig.Socket(1, true));
+
+        device.Face.On.Should().BeTrue();
+        rig.Refusing.Events.RefusesStates = false;
+        await Wait.Until(() => rig.Last<OutletDevice>().Channels[0].IsOn, "the next poll publishes the state", rig.Describe);
+    }
+
+    [Theory]
+    [InlineData("p304m", 22)]
+    [InlineData("hs300", 9)]
+    public async Task Confirming_a_command_on_a_strip_reads_no_meters(string kind, int mostRequests)
+    {
+        await using var rig = await Rig.ServingAsync(kind, time: time => time with { Poll = TimeSpan.FromHours(1) });
+        rig.Device.Faults.IgnoresCommands = true;
+        var before = rig.Device.Log.Entries.Count;
+
+        await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true))).Should().ThrowAsync<TimeoutException>();
+
+        var sent = rig.Device.Log.Entries.Skip(before).TakeWhile(entry => !IsMeter(entry)).Count();
+        sent.Should().BeGreaterThanOrEqualTo(8).And.BeLessThanOrEqualTo(mostRequests);
+    }
+
+    private static bool IsMeter(string entry) => entry.Contains("get_energy_usage") || entry.Contains("get_realtime");
 }

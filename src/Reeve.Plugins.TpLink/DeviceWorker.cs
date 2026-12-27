@@ -37,6 +37,9 @@ internal sealed partial class DeviceWorker(
     private volatile string? problem;
     private volatile bool online;
     private volatile bool announceAgain;
+    private volatile bool ignoredImpostor;
+    private volatile bool proven = remembered;
+    private volatile bool failed;
     private volatile string name = found.Model;
     private string? announcedSignature;
     private bool announced = remembered;
@@ -53,7 +56,11 @@ internal sealed partial class DeviceWorker(
 
     public bool Online => online;
 
-    public string? Problem => problem;
+    public string? Problem => ignoredImpostor && problem is { } reason
+        ? $"{reason} An answer without the KLAP login, which this device has used before, was ignored."
+        : problem;
+
+    public bool MayBeReplaced => failed && !proven;
 
     public string Model => current.Model;
 
@@ -65,7 +72,18 @@ internal sealed partial class DeviceWorker(
 
     public void Update(FoundDevice device)
     {
-        if (device == current || online)
+        if (online)
+        {
+            return;
+        }
+
+        if (device.ProvesNothing && memory.KnownOverKlap(device.Mac) is not null)
+        {
+            ignoredImpostor = true;
+            return;
+        }
+
+        if (device == current)
         {
             return;
         }
@@ -122,7 +140,7 @@ internal sealed partial class DeviceWorker(
                 ct => peers.SendDeviceCommandToHolderAsync(SourceId, SourceId, command, ct),
                 $"the connection to {name}", "the command", cancellationToken).ConfigureAwait(false);
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is PluginHolderUnavailableException && problem is { } reason)
+        catch (InvalidOperationException ex) when (ex.InnerException is PluginHolderUnavailableException && Problem is { } reason)
         {
             throw new InvalidOperationException($"{name} is not connected: {reason} The command was not sent.", ex);
         }
@@ -159,6 +177,7 @@ internal sealed partial class DeviceWorker(
                 }
 
                 problem = null;
+                failed = false;
                 await Task.Delay(WithJitter(timings.FollowerRetry), clock, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -190,6 +209,12 @@ internal sealed partial class DeviceWorker(
             }
         }
 
+        if (!announced && await memory.WasServedAsync(current.Mac, cancellationToken).ConfigureAwait(false))
+        {
+            announced = true;
+            proven = true;
+        }
+
         announcedSignature = null;
         leads = true;
         return true;
@@ -202,7 +227,7 @@ internal sealed partial class DeviceWorker(
             await deviceGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await PublishAsync(await ReadAsync(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                await PublishAsync(await ReadAsync(withMeters: true, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -253,8 +278,14 @@ internal sealed partial class DeviceWorker(
         }
     }
 
-    private async Task<DeviceReading> ReadAsync(CancellationToken cancellationToken)
+    private async Task<DeviceReading> ReadAsync(bool withMeters, CancellationToken cancellationToken)
     {
+        if (current.ProvesNothing && memory.KnownOverKlap(current.Mac) is { } known)
+        {
+            ignoredImpostor = true;
+            current = known;
+        }
+
         var target = current;
         if (dialect is null || connectedTo != target)
         {
@@ -263,7 +294,7 @@ internal sealed partial class DeviceWorker(
             moved.Wait(0, CancellationToken.None);
         }
 
-        var reading = await dialect.ReadAsync(cancellationToken).ConfigureAwait(false);
+        var reading = await dialect.ReadAsync(withMeters, cancellationToken).ConfigureAwait(false);
         return reading.Mac == target.Mac ? reading : throw new TpLinkOtherDeviceException();
     }
 
@@ -290,6 +321,9 @@ internal sealed partial class DeviceWorker(
         misses = 0;
         reportedOffline = false;
         problem = null;
+        failed = false;
+        proven = true;
+        ignoredImpostor = false;
         online = true;
     }
 
@@ -297,6 +331,7 @@ internal sealed partial class DeviceWorker(
     {
         misses++;
         problem = Sentence(ex);
+        failed = true;
         var isUnusable = ex is TpLinkUnusableException;
         var pause = isUnusable ? timings.UnusableRetry : Backoff();
         LogMissed(logger, ex is TpLinkException ? null : ex, name, current.EndPoint, problem, pause);
@@ -381,7 +416,7 @@ internal sealed partial class DeviceWorker(
     {
         if (!leads)
         {
-            throw new InvalidOperationException(problem is { } reason
+            throw new InvalidOperationException(Problem is { } reason
                 ? $"{name} is not connected: {reason} The command was not sent."
                 : $"{name} is not connected here at the moment, so the command was not sent. It is safe to send it again.");
         }
@@ -402,7 +437,7 @@ internal sealed partial class DeviceWorker(
     {
         try
         {
-            return await ReadAsync(cancellationToken).ConfigureAwait(false);
+            return await ReadAsync(withMeters: false, cancellationToken).ConfigureAwait(false);
         }
         catch (TpLinkException ex)
         {
@@ -449,14 +484,13 @@ internal sealed partial class DeviceWorker(
             {
                 try
                 {
-                    var after = await ReadAsync(cancellationToken).ConfigureAwait(false);
-                    await PublishAsync(after, cancellationToken).ConfigureAwait(false);
-                    if (change.IsShownBy(after))
+                    if (change.IsShownBy(await ReadAsync(withMeters: false, cancellationToken).ConfigureAwait(false)))
                     {
+                        await PublishConfirmedAsync(cancellationToken).ConfigureAwait(false);
                         return;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (TpLinkException ex)
                 {
                     failure = ex;
                 }
@@ -474,6 +508,19 @@ internal sealed partial class DeviceWorker(
 
         Signal(wake);
         throw new TimeoutException($"{name} accepted the command but does not show the requested state. The command may have been carried out.", failure);
+    }
+
+    private async Task PublishConfirmedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await PublishAsync(await ReadAsync(withMeters: true, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "[tplink] {Name} carried out a command, but its new state could not be published yet.", name);
+            Signal(wake);
+        }
     }
 
     private static string Sentence(Exception ex)

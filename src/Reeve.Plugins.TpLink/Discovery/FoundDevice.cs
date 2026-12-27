@@ -13,4 +13,6 @@ internal enum DeviceSpeech
 internal sealed record FoundDevice(string Mac, IPEndPoint EndPoint, DeviceSpeech Speech, bool SpeaksKasa, int LoginVersion, string Model)
 {
     public string SourceId => $"tplink-{Mac}";
+
+    public bool ProvesNothing => Speech is DeviceSpeech.KasaTcp or DeviceSpeech.Passthrough;
 }

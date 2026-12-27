@@ -108,7 +108,7 @@ internal sealed class KlapDoor(int loginVersion, Func<Account> account, Faults f
         aes.Key = visit.Derive("lsk")[..16];
         byte[] vector = [.. visit.Derive("iv")[..12], .. numberBytes];
         var reply = handle(Encoding.UTF8.GetString(aes.DecryptCbc(sealedText, vector)));
-        var sealedReply = aes.EncryptCbc(Encoding.UTF8.GetBytes(reply), vector);
+        var sealedReply = aes.EncryptCbc(faults.Spoil(Encoding.UTF8.GetBytes(reply)), vector);
         var signature = SHA256.HashData([.. signingKey, .. numberBytes, .. sealedReply]);
         if (faults.TakeBadSignature())
         {

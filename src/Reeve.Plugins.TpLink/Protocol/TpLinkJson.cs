@@ -12,17 +12,44 @@ internal static class TpLinkJson
     {
         try
         {
-            if (JsonNode.Parse(utf8, documentOptions: Strict) is JsonObject parsed)
+            using var document = JsonDocument.Parse(utf8.ToArray(), Strict);
+            ReadEveryText(document.RootElement);
+            if (JsonObject.Create(document.RootElement.Clone()) is { } parsed)
             {
                 return parsed;
             }
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             throw new TpLinkDamagedReplyException("The device's answer is not complete JSON.", ex);
         }
 
         throw new TpLinkDamagedReplyException("The device's answer is not a JSON object.");
+    }
+
+    private static void ReadEveryText(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.String:
+                element.GetString();
+                break;
+            case JsonValueKind.Array:
+                foreach (var item in element.EnumerateArray())
+                {
+                    ReadEveryText(item);
+                }
+
+                break;
+            case JsonValueKind.Object:
+                foreach (var property in element.EnumerateObject())
+                {
+                    _ = property.Name;
+                    ReadEveryText(property.Value);
+                }
+
+                break;
+        }
     }
 
     public static byte[] Bytes(JsonObject message) => Encoding.UTF8.GetBytes(message.ToJsonString());

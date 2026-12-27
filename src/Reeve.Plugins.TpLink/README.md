@@ -45,8 +45,10 @@ a log, a health message or the diagnostics.
 - With the current login (KLAP) the account does not leave the plugin: both sides prove that they know it. Someone who
   records a login can still try out passwords against the recording, so use a long password.
 - The old Tapo login sends the password, encrypted with a key that the other side chooses, to whatever answers at the
-  device's address. A computer on your network that poses as a Tapo device would get the password. The plugin therefore
-  refuses this login until you turn on `AllowOldTapoLogin`. Update the device's firmware instead when you can.
+  device's address. With `AllowOldTapoLogin` on, a computer on your network that poses as a Tapo device gets the
+  password, also when all your devices use the current login. The plugin therefore refuses this login until you turn it
+  on. Update the device's firmware instead when you can. A device that has used the current login is never signed in to
+  with the old one.
 - Older Kasa devices ask for no account at all: anyone on the network can switch them.
 
 A device that rejects the account is not asked again for 15 minutes.
@@ -90,6 +92,8 @@ The plugin decides by what the device reports, not by the model name.
 | `The device offers only the old Tapo login…` | Tapo firmware from before 2023. | Update the firmware, or accept the risk described under [The account](#the-account). |
 | `This device needs the e-mail and password…` | No account is configured. | Enter it. |
 | `<address>: no TP-Link device answered.` | Nothing answers the search at a listed address. | Check that the device is powered, the address is right and no firewall blocks the ports listed under [Requirements](#requirements). |
+| `An answer without the KLAP login, which this device has used before, was ignored.` | Something answers with the device's MAC address but without the login the device used before. | Check what answers there. After a factory reset or an exchange, set the device up again in the app and turn on Third-Party Compatibility. |
+| `All 128 places are taken…` | More devices answer than one instance serves. | List the wanted addresses and set the discovery mode to `Listed`, or look for the source of the answers when you have fewer devices. |
 | `Another device answers at this address than before.` | The router gave the address to another device. | Nothing, when the plugin searches the network: it finds the device at its new address. Otherwise correct the list. |
 | `No TP-Link device was found…` | The broadcast reaches no device. | List the addresses. |
 
