@@ -29,7 +29,7 @@ public class OnvifConfigurationTests
         raw[CameraConfiguration.OnvifHostKey] = " 192.0.2.40 ";
 
         CameraConfiguration.TryRead(raw, out var camera, out _).Should().BeTrue();
-        camera!.Onvif.Should().Be(new Onvif.OnvifEndpoint("192.0.2.40", 8000, null, null));
+        camera!.Onvif.Should().Be(new Reeve.Plugins.Shared.Onvif.OnvifEndpoint("192.0.2.40", 8000, null, null));
         CameraConfiguration.HasOnvif(raw).Should().BeTrue();
     }
 
@@ -43,7 +43,7 @@ public class OnvifConfigurationTests
         raw[CameraConfiguration.OnvifPasswordKey] = " pass ";
 
         CameraConfiguration.TryRead(raw, out var camera, out _).Should().BeTrue();
-        camera!.Onvif.Should().Be(new Onvif.OnvifEndpoint("onvif-camera.lan", 8899, "reeve", " pass "));
+        camera!.Onvif.Should().Be(new Reeve.Plugins.Shared.Onvif.OnvifEndpoint("onvif-camera.lan", 8899, "reeve", " pass "));
     }
 
     [Theory]

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 
 namespace Reeve.Plugins.RtspCamera;
 

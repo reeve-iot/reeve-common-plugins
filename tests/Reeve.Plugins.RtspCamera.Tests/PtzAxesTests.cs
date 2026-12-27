@@ -1,6 +1,6 @@
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
-using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 using Xunit;
 
 namespace Reeve.Plugins.RtspCamera.Tests;

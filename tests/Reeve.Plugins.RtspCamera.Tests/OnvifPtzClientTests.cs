@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml.Linq;
 using AwesomeAssertions;
 using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 using Xunit;
 
 namespace Reeve.Plugins.RtspCamera.Tests;

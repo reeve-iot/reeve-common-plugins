@@ -1,0 +1,455 @@
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.Plugins.Onvif.Camera;
+using Reeve.Plugins.Onvif.Events;
+using Reeve.Plugins.Shared.Onvif;
+
+namespace Reeve.Plugins.Onvif;
+
+internal sealed partial class CameraSession(
+    Guid instance, string? wantedProfile, OnvifCameraClient client, IDeviceEventSink sink, ILogger logger, TimeProvider clock,
+    OnvifTimings timings, Action<CameraDescription> described)
+{
+    private const int MostWaitingEvents = 256;
+
+    private readonly CameraReader _reader = new(client, wantedProfile);
+    private readonly Lock _gate = new();
+    private readonly SignalBoard _board = new();
+    private readonly Dictionary<string, (bool Active, DateTimeOffset? Until)> _commandedRelays = new(StringComparer.Ordinal);
+    private readonly Queue<DeviceEventOccurredEvent> _waiting = new();
+
+    private readonly Nudge _describe = new();
+    private readonly Nudge _subscribe = new();
+    private readonly Nudge _publish = new();
+    private readonly Nudge _moved = new();
+
+    private CameraDescription? _camera;
+    private bool _online;
+    private bool _settled;
+    private bool _pulled;
+    private DateTimeOffset _settleBy;
+    private string? _problem;
+    private string? _eventsProblem;
+    private string? _publishProblem;
+
+    public async Task RunAsync(IPluginConnectionLease? lease, CancellationToken cancellationToken)
+    {
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var live = session.Token;
+        Task[] workers =
+        [
+            WatchCameraAsync(live), WatchEventsAsync(live), FollowMovesAsync(live), BeatAsync(live), PublishAsync(live),
+            ProbeLeaseAsync(lease, live),
+        ];
+        try
+        {
+            var first = await Task.WhenAny(workers).ConfigureAwait(false);
+            if (first.IsFaulted)
+            {
+                await first.ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await session.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(workers).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    public void Resync()
+    {
+        lock (_gate)
+        {
+            _republish = true;
+        }
+
+        _describe.Give();
+        _publish.Give();
+    }
+
+    public PluginHealthReport GetHealth(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if ((_problem ?? _publishProblem) is { } problem)
+            {
+                return new PluginHealthReport(PluginHealthStatus.Degraded, problem, now);
+            }
+
+            if (_camera is not { } camera)
+            {
+                return new PluginHealthReport(PluginHealthStatus.Unknown, "Connecting to the camera.", now);
+            }
+
+            var notices = Notices(camera);
+            return notices.Count > 0
+                ? new PluginHealthReport(PluginHealthStatus.Degraded, string.Join(" ", notices), now)
+                : new PluginHealthReport(PluginHealthStatus.Healthy,
+                    $"Connected to {OnvifCanonical.Name(camera.Information)}, profile {camera.Video!.Label}. {ProfileList(camera)}", now);
+        }
+    }
+
+    private List<string> Notices(CameraDescription camera)
+    {
+        var notices = new List<string>();
+        if (camera.Video is null)
+        {
+            notices.Add(camera.Profiles.Count == 0
+                ? "The camera has no picture in Reeve, because it lists no media profile."
+                : $"The camera has no picture in Reeve, because it has no profile named '{wantedProfile}'. {ProfileList(camera)}");
+        }
+
+        if (_eventsProblem is { } events)
+        {
+            notices.Add($"The camera reports no events: {events}.");
+        }
+
+        if (camera.Unread.Count > 0)
+        {
+            notices.Add($"The camera did not tell {string.Join(", ", camera.Unread)}.");
+        }
+
+        return notices;
+    }
+
+    private static string ProfileList(CameraDescription camera) =>
+        $"Its profiles: {string.Join(", ", camera.Profiles.Select(p => p.Name))}.";
+
+    private async Task WatchCameraAsync(CancellationToken live)
+    {
+        while (true)
+        {
+            var (pause, canHurry) = await DescribeAsync(live).ConfigureAwait(false);
+            _publish.Give();
+            if (canHurry)
+            {
+                await _describe.WaitAsync(pause, clock, live).ConfigureAwait(false);
+            }
+            else
+            {
+                await Task.Delay(pause, clock, live).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<(TimeSpan Pause, bool CanHurry)> DescribeAsync(CancellationToken live)
+    {
+        try
+        {
+            CameraDescription? before;
+            lock (_gate)
+            {
+                before = _camera;
+            }
+
+            var camera = await _reader.DescribeAsync(before, live).ConfigureAwait(false);
+            Accept(camera);
+            described(camera);
+            return (camera.Incomplete ? timings.Retry : timings.Describe, true);
+        }
+        catch (OnvifAccessException ex)
+        {
+            Lose($"The camera refuses the sign-in: {ex.Message}. Check the user name and the password.");
+            return (timings.RefusedSignIn, false);
+        }
+        catch (OnvifException ex)
+        {
+            Lose($"The camera is not reachable: {ex.Message}.");
+            return (timings.Retry, true);
+        }
+        catch (Exception ex) when (!live.IsCancellationRequested)
+        {
+            LogUnexpected(logger, ex, "reading the camera");
+            Lose($"Reading the camera failed unexpectedly ({ex.GetType().Name}); the log has the reason.");
+            return (timings.Retry, true);
+        }
+    }
+
+    private void Accept(CameraDescription camera)
+    {
+        bool returned;
+        lock (_gate)
+        {
+            returned = !_online;
+            if (_camera is null)
+            {
+                _settleBy = clock.GetUtcNow() + timings.Settle;
+            }
+
+            (_camera, _online, _problem) = (camera, true, null);
+        }
+
+        if (returned)
+        {
+            var name = OnvifCanonical.Name(camera.Information);
+            LogReachable(logger, name, client.ClockOffset);
+            _subscribe.Give();
+        }
+    }
+
+    private void Lose(string problem)
+    {
+        bool isNew;
+        lock (_gate)
+        {
+            isNew = _problem != problem;
+            (_online, _problem) = (false, problem);
+            _waiting.Clear();
+        }
+
+        if (isNew)
+        {
+            LogLost(logger, problem);
+        }
+    }
+
+    private async Task WatchEventsAsync(CancellationToken live)
+    {
+        while (true)
+        {
+            if (EventService() is not { } service)
+            {
+                await _subscribe.WaitAsync(timings.Describe, clock, live).ConfigureAwait(false);
+                continue;
+            }
+
+            var started = clock.GetTimestamp();
+            TimeSpan pause;
+            _pulled = false;
+            try
+            {
+                await FollowEventsAsync(service, live).ConfigureAwait(false);
+                pause = timings.Retry;
+            }
+            catch (OnvifAccessException ex)
+            {
+                LoseEvents(ex.Message);
+                pause = timings.RefusedSignIn;
+            }
+            catch (OnvifException ex)
+            {
+                var lasted = _pulled && clock.GetElapsedTime(started) > timings.Retry;
+                LoseEvents(ex.Message, lasted);
+                if (lasted || ex is OnvifUnansweredException)
+                {
+                    _describe.Give();
+                }
+
+                pause = lasted ? timings.QuickRetry : timings.Retry;
+            }
+            catch (Exception ex) when (!live.IsCancellationRequested)
+            {
+                LogUnexpected(logger, ex, "reading events");
+                LoseEvents($"reading them failed unexpectedly ({ex.GetType().Name}); the log has the reason");
+                pause = timings.Retry;
+            }
+
+            _publish.Give();
+            await Task.Delay(pause, clock, live).ConfigureAwait(false);
+        }
+    }
+
+    private Uri? EventService()
+    {
+        lock (_gate)
+        {
+            if (_camera is null || !_online)
+            {
+                return null;
+            }
+
+            if (_camera.Services.Events is null)
+            {
+                _settled = true;
+            }
+
+            return _camera.Services.Events;
+        }
+    }
+
+    private void LoseEvents(string reason, bool lasted = false)
+    {
+        lock (_gate)
+        {
+            _board.Forget();
+            _settled = true;
+            _eventsProblem = lasted ? null : reason;
+        }
+
+        LogEventsLost(logger, reason);
+    }
+
+    private async Task FollowEventsAsync(Uri service, CancellationToken live)
+    {
+        try
+        {
+            var announced = await EventSubscription.ReadAnnouncedAsync(client, service, live).ConfigureAwait(false);
+            lock (_gate)
+            {
+                _board.Offer(announced);
+            }
+        }
+        catch (OnvifException ex)
+        {
+            LogEventDetail(logger, "The camera does not list its events", ex.Message);
+        }
+
+        var subscription = await EventSubscription.CreateAsync(client, service, clock, live).ConfigureAwait(false);
+        try
+        {
+            lock (_gate)
+            {
+                _board.Forget();
+                _settled = false;
+                _settleBy = clock.GetUtcNow() + timings.Settle;
+            }
+
+            await QuietlyAsync(subscription.SynchronizeAsync(live), "The camera did not repeat the state of its events").ConfigureAwait(false);
+            await PullAsync(subscription, live).ConfigureAwait(false);
+        }
+        finally
+        {
+            using var limit = new CancellationTokenSource(timings.Farewell);
+            await QuietlyAsync(subscription.CancelAsync(limit.Token), "The subscription was not released").ConfigureAwait(false);
+        }
+    }
+
+    private async Task PullAsync(EventSubscription subscription, CancellationToken live)
+    {
+        const int FirstPulls = 3;
+        for (var round = 1; ; round = Math.Min(round + 1, FirstPulls + 1))
+        {
+            var started = clock.GetTimestamp();
+            var first = round <= FirstPulls && !IsSettled();
+            await QuietlyAsync(subscription.RenewWhenDueAsync(live), "The subscription was not renewed").ConfigureAwait(false);
+            var reply = await subscription.PullAsync(
+                subscription.Hold(first ? timings.FirstPull : timings.Pull), timings.Request, live).ConfigureAwait(false);
+            _pulled = true;
+            var found = Apply(reply);
+            if (first && (found == 0 || round == FirstPulls))
+            {
+                Settle();
+            }
+
+            _publish.Give();
+            var rest = timings.PullSpacing - clock.GetElapsedTime(started);
+            if (rest > TimeSpan.Zero)
+            {
+                await Task.Delay(rest, clock, live).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private bool IsSettled()
+    {
+        lock (_gate)
+        {
+            return _settled;
+        }
+    }
+
+    private void Settle()
+    {
+        lock (_gate)
+        {
+            _settled = true;
+        }
+    }
+
+    private int Apply(System.Xml.Linq.XElement reply)
+    {
+        lock (_gate)
+        {
+            _eventsProblem = null;
+            var found = 0;
+            foreach (var reading in EventMessages.Read(reply, VideoSources.Of(_camera!.Profiles, _camera.Video)))
+            {
+                found++;
+                if (_board.Apply(reading) && OnvifCanonical.Event(reading) is var (type, payload))
+                {
+                    Enqueue(new DeviceEventOccurredEvent(Guid.Empty, type, payload, clock.GetUtcNow()));
+                }
+            }
+
+            return found;
+        }
+    }
+
+    private void Enqueue(DeviceEventOccurredEvent occurred)
+    {
+        if (_waiting.Count == MostWaitingEvents)
+        {
+            _waiting.Dequeue();
+        }
+
+        _waiting.Enqueue(occurred);
+    }
+
+    private async Task QuietlyAsync(Task work, string failure)
+    {
+        try
+        {
+            await work.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OnvifException or OperationCanceledException)
+        {
+            LogEventDetail(logger, failure, ex.Message);
+        }
+    }
+
+    private async Task BeatAsync(CancellationToken live)
+    {
+        while (true)
+        {
+            await Task.Delay(timings.Beat, clock, live).ConfigureAwait(false);
+            _publish.Give();
+        }
+    }
+
+    private async Task ProbeLeaseAsync(IPluginConnectionLease? lease, CancellationToken live)
+    {
+        if (lease is null)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, live).ConfigureAwait(false);
+            return;
+        }
+
+        while (true)
+        {
+            await Task.Delay(timings.LeaseProbe, clock, live).ConfigureAwait(false);
+            try
+            {
+                if (!await lease.IsStillOwnedAsync(live).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+            catch (Exception ex) when (!live.IsCancellationRequested)
+            {
+                LogProbeFailed(logger, ex.Message);
+                return;
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The ONVIF camera {Camera} answers; its clock is {Offset} from this one.")]
+    private static partial void LogReachable(ILogger logger, string camera, TimeSpan offset);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Problem}")]
+    private static partial void LogLost(ILogger logger, string problem);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The camera's events ended and what they said is unknown until they are back: {Reason}")]
+    private static partial void LogEventsLost(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{What}: {Reason}")]
+    private static partial void LogEventDetail(ILogger logger, string what, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The lease probe failed, which counts as a lost lease: {Reason}")]
+    private static partial void LogProbeFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Unexpected failure while {Doing}; trying again.")]
+    private static partial void LogUnexpected(ILogger logger, Exception exception, string doing);
+}

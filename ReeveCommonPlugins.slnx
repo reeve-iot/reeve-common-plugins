@@ -21,6 +21,7 @@
     <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
     <Project Path="src/Reeve.Plugins.RtspCamera/Reeve.Plugins.RtspCamera.csproj" />
+    <Project Path="src/Reeve.Plugins.Onvif/Reeve.Plugins.Onvif.csproj" />
     <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
     <Project Path="src/Reeve.Plugins.SamsungTv/Reeve.Plugins.SamsungTv.csproj" />
     <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
@@ -56,6 +57,8 @@
     <Project Path="tests/Reeve.Plugins.Nut.Tests/Reeve.Plugins.Nut.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.RtspCamera.Tests/Reeve.Plugins.RtspCamera.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Reolink.Tests/Reeve.Plugins.Reolink.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Onvif.Simulator/Reeve.Plugins.Onvif.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.Onvif.Tests/Reeve.Plugins.Onvif.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Reolink.Simulator/Reeve.Plugins.Reolink.Simulator.csproj" />
     <Project Path="tests/Reeve.Plugins.SamsungTv.Tests/Reeve.Plugins.SamsungTv.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/Reeve.Plugins.SamsungTv.IntegrationTests.Docker.csproj" />

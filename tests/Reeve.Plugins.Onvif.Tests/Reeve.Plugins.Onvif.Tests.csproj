@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AwesomeAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="coverlet.collector" PrivateAssets="all" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\..\src\Reeve.Plugins.Onvif\Reeve.Plugins.Onvif.csproj" />
+    <ProjectReference Include="..\Reeve.Plugins.Onvif.Simulator\Reeve.Plugins.Onvif.Simulator.csproj" />
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\src\Reeve.Plugins.Onvif\reeve-plugin.json" Link="reeve-plugin.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

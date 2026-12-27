@@ -1,0 +1,21 @@
+{
+  "pluginTypeId": "onvif",
+  "displayName": "ONVIF Camera",
+  "description": "Add an ONVIF camera to Reeve from its address and sign-in: picture, motion and detections, pan, tilt, zoom and presets, inputs and relay outputs.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Onvif.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": true
+    }
+  ],
+  "hosts": [
+    "config:Host:host"
+  ]
+}
