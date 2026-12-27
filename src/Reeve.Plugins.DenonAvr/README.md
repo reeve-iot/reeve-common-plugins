@@ -15,7 +15,7 @@ shipped.
   on port 80. HEOS speakers without a receiver interface are not supported.
 - "Network Control" set to "Always On" on the receiver, or the receiver stops answering in standby.
 - The Reeve backend reaches the receiver on port 80 or 8080 and, for pushed updates, on port 23.
-- A Reeve host with Reeve SDK 1.14.1 support.
+- A Reeve host with Reeve SDK 1.16.0 support.
 
 ## Installation
 
@@ -39,10 +39,10 @@ media renderer type and are added by address.
 | `UseTelnet` | Boolean | no | `true` | Keeps a telnet connection for pushed updates. Many receivers accept one such connection only; turn it off when another controller needs it. |
 | `PollIntervalSeconds` | Integer | no | `10` | How often the state is read, 2–3600; a value outside is moved to the nearest bound with a warning. |
 
-An address that is not a plain host name or IP address, one that different programs read differently (a shortened, octal,
-hexadecimal or plain-number form such as `010.0.0.1` or `127.1`, with or without a trailing dot), an IPv6 address with a
-zone index, and a switch that is neither `true` nor `false` are refused:
-the instance reports NotConfigured with the reason and contacts nothing.
+An address that is not a plain host name or IP address, one that different programs read differently (a shortened,
+octal, hexadecimal or plain-number form such as `010.0.0.1` or `127.1`, with or without a trailing dot), an IPv6
+address with a zone index, and a switch that is neither `true` nor `false` are refused: the instance reports
+NotConfigured with the reason and contacts nothing.
 
 ## Permissions
 

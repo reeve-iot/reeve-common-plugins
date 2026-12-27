@@ -23,8 +23,8 @@ receiver is taken as an older one on port 80.
 A receiver with the command interface is then asked for `GetFriendlyName` through `/goform/AppCommand.xml`. When it
 answers, state is read through that interface; otherwise, and for an older receiver, state is read from the status
 documents. A port 80 that refuses, forbids or answers with any other page is passed over in the same way, so a receiver
-on port 8080 is found whatever its port 80 does. The name comes from that answer, else from `/goform/formMainZone_MainZoneXml.xml`, else it is the model
-name or `Denon AVR`.
+on port 8080 is found whatever its port 80 does. The name comes from that answer, else from
+`/goform/formMainZone_MainZoneXml.xml`, else it is the model name or `Denon AVR`.
 
 ## Reading state
 
@@ -45,12 +45,13 @@ In the status documents the reported source, volume and mute come from the statu
 document adds the power of the zone and the name, and its source is used only when the status document has none, because
 newer models put the shown name there. A source hidden in the main zone's list is hidden in every zone.
 
-A volume of `--` is the lowest one and reads as 0. A configured zone whose power is absent or blank does not exist on the
-receiver: it is left out, or marked offline when it was there before, and health names it until it is reported again.
+A volume of `--` is the lowest one and reads as 0. A configured zone whose power is absent or blank does not exist on
+the receiver: it is left out, or marked offline when it was there before, and health names it until it is reported
+again.
 
-Sources renamed to the same name keep their original names. When two default names are equal, the last one is used, which
-is the code the receiver reports. The code `NET` shows as the network source, or as `Online Music` on a model that lists
-that instead.
+Sources renamed to the same name keep their original names. When two default names are equal, the last one is used,
+which is the code the receiver reports. The code `NET` shows as the network source, or as `Online Music` on a model
+that lists that instead.
 
 A reading that fails, by a connection error, a timeout or an answer that is not the expected document, marks every
 zone offline until the next successful one.
