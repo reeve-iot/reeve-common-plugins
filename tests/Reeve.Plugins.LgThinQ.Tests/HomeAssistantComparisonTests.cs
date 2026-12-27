@@ -123,6 +123,8 @@ public sealed class HomeAssistantComparisonTests
         state.Channels!.Select(channel => (channel.Label, channel.TargetTemperature, channel.TemperatureLevel)).Should().Equal(
             ("Top", Number("kimchi_refrigerator", "top_target_temperature"), null),
             ("Middle", null, Text("kimchi_refrigerator", "middle_target_temperature")));
+        rig.Described<DiscoveredApplianceDevice>().Channels!.SelectMany(channel => channel.Members!)
+            .Select(member => CanonicalPropertyKey.TryParseMember(member.StateKey, out _, out _, out _)).Should().Equal(true, true);
         rig.Described<DiscoveredApplianceDevice>().Channels![1].Members!.Single().AllowedValues
             .Should().Equal(Texts(Values("kimchi_refrigerator")["middle_target_temperature"]!["options"]));
     }
