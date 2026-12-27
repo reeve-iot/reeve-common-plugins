@@ -72,18 +72,14 @@ The device's `sourceId` is `tplink-<mac>`, with the MAC address in lower-case he
 | Dimmers: HS220, KP405, S500D and similar | Light | `light.isOn`, `light.brightness` |
 | Bulbs and light strips: LB, KL, KB, L5 and L9 series | Light | `light.isOn`, `light.brightness`, `light.colorTemperature` and `light.color` where the lamp has them |
 
-The plugin decides by what the device reports, so other models of these kinds work as well.
+The plugin decides by what the device reports, not by the model name.
 
 - **Energy** is the total since the last reset on Kasa devices with the Kasa command set, and the consumption of the
-  current day on Tapo devices, which starts again at midnight. Voltage and current are absent on Tapo plugs whose
-  firmware does not report them.
+  current day on Tapo devices, which starts again at midnight. Voltage and current appear when the device reports
+  them.
 - **Setting a brightness, colour or colour temperature** switches the lamp on. A lamp shows either a colour or a white
   tone, so a command that asks for both is refused.
 - **A command** is reported as done only when the device shows the requested state.
-
-Not supported: hubs and their sensors, thermostats, cameras, doorbells, vacuum cleaners, locks, light effects, timers and
-schedules, the energy meter of a lamp, the fan or dimmer part of a combined wall switch, and firmware that offers only
-TP-Link's newer TPAP login, which is what a device speaks while Third-Party Compatibility is off.
 
 ## Troubleshooting
 
