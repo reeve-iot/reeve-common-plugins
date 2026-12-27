@@ -27,6 +27,8 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 |---|---|---|---|
 | [msmart-ng](https://github.com/mill1000/midea-msmart) | the Midea protocol implementation in `src/Reeve.Plugins.MideaAc` | MIT | [msmart-ng.txt](tools/third-party-notices/licenses/msmart-ng.txt) |
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
+| [denonavr](https://github.com/ol-iver/denonavr) | the receiver source, sound mode and telnet event tables in `src/Reeve.Plugins.DenonAvr`; the recorded receiver responses in `tests/Reeve.Plugins.DenonAvr.Tests/Recorded`, which no artifact carries | MIT | [denonavr.txt](tools/third-party-notices/licenses/denonavr.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `denonavr` integration | the media player state and volume mapping in `src/Reeve.Plugins.DenonAvr` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
 
 The ESPHome licence puts only the project's C and C++ runtime under GPLv3; its protocol definitions are among the

@@ -6,7 +6,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.14.1 support. Every plugin build declares the `minSdkVersion` it was built against,
+- A Reeve host with Reeve SDK 1.15.0 support. Every plugin build declares the `minSdkVersion` it was built against,
   and an older host refuses the install with `sdk_too_old`. A host from before the SDK split rejects the manifest
   outright.
 - Network reachability from every backend replica to the device or service the plugin talks to. Any replica may
@@ -32,6 +32,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 |---|---|---|
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | [README](../../src/Reeve.Plugins.DLNA/README.md) |
+| Denon and Marantz AV receivers | `denonavr` | [README](../../src/Reeve.Plugins.DenonAvr/README.md) |
 | ESPHome | `esphome` | [README](../../src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | [README](../../src/Reeve.Plugins.UniFi/README.md) |
 | Zigbee2MQTT | `zigbee2mqtt` | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) |

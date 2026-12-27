@@ -1,0 +1,157 @@
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Xunit;
+
+namespace Reeve.Plugins.DenonAvr.Tests;
+
+public class DenonAvrCommandTests
+{
+    private static async Task<IReadOnlyList<string>> SentAsync(
+        ScriptedReceiver receiver, string sourceId, params DeviceCommandValue[] values)
+    {
+        var (plugin, _) = await TestHost.StartAsync(receiver, ("Zone2", "true"));
+        await using var _1 = plugin;
+        receiver.ForgetRequests();
+        await plugin.SendDeviceCommandAsync(sourceId, new DeviceCommand(DeviceType.MediaPlayer, values), default);
+        return receiver.Requests.Where(r => !r.PathAndQuery.StartsWith("/goform/AppCommand", StringComparison.Ordinal))
+            .Select(r => r.PathAndQuery).ToArray();
+    }
+
+    [Fact]
+    public async Task Power_volume_and_mute_go_to_the_zone_they_were_sent_for()
+    {
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.Toggle("mediaplayer.isOn", false)))
+            .Should().Equal("/goform/formiPhoneAppPower.xml?1+PowerStandby");
+        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.Toggle("mediaplayer.isOn", true)))
+            .Should().Equal("/goform/formiPhoneAppPower.xml?2+PowerOn");
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.Number("mediaplayer.volume", 45)))
+            .Should().Equal("/goform/formiPhoneAppVolume.xml?1+-35.0");
+        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.Number("mediaplayer.volume", 100)))
+            .Should().Equal("/goform/formiPhoneAppVolume.xml?2+18.0");
+        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.Toggle("mediaplayer.isMuted", true)))
+            .Should().Equal("/goform/formiPhoneAppMute.xml?2+MuteOn");
+    }
+
+    [Fact]
+    public async Task A_source_is_selected_by_the_name_the_receiver_shows()
+    {
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.OpenEnum("mediaplayer.source", "Projector")))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?SIBD");
+        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.OpenEnum("mediaplayer.source", "HEOS Music")))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?Z2NET");
+    }
+
+    [Fact]
+    public async Task A_sound_mode_is_selected_in_the_main_zone_only()
+    {
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "dolby digital")))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?MSDOLBY DIGITAL");
+
+        var act = () => SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "MOVIE"));
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*main zone*");
+    }
+
+    [Fact]
+    public async Task Leaving_all_zone_stereo_turns_it_off_before_the_new_mode()
+    {
+        var receiver = new ScriptedReceiver { SoundMode = "All Zone Stereo" };
+
+        (await SentAsync(receiver, "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "STEREO")))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?MNZST OFF", "/goform/formiPhoneAppDirect.xml?MSSTEREO");
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "ALL ZONE STEREO")))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?MNZST ON");
+    }
+
+    [Fact]
+    public async Task A_command_with_a_value_the_receiver_cannot_take_sends_nothing()
+    {
+        var receiver = new ScriptedReceiver();
+        var act = () => SentAsync(receiver, "main",
+            DeviceCommandValue.Number("mediaplayer.volume", 20), DeviceCommandValue.OpenEnum("mediaplayer.source", "Turntable"));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Turntable*Projector*");
+        receiver.Requests.Should().NotContain(r => r.PathAndQuery.Contains("formiPhoneApp"));
+    }
+
+    [Fact]
+    public async Task Transport_commands_need_a_network_audio_source()
+    {
+        var act = () => SentAsync(new ScriptedReceiver(), "main",
+            DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*network audio source*");
+
+        (await SentAsync(new ScriptedReceiver { Source = "NET" }, "main",
+                DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)))
+            .Should().Equal("/goform/formiPhoneAppDirect.xml?NS9B");
+    }
+
+    [Fact]
+    public async Task A_2016_receiver_has_no_track_skipping_on_its_local_interface()
+    {
+        var act = () => SentAsync(new ScriptedReceiver { Source = "NET" }, "main",
+            DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no 'next' command*");
+    }
+
+    [Fact]
+    public async Task Track_skipping_is_posted_to_the_network_audio_page_of_an_older_receiver()
+    {
+        var receiver = new RecordedReceiver("AVR-3312", 80);
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next)), default);
+
+        receiver.Requests.Should().ContainSingle(r => r.PathAndQuery == "/NetAudio/index.put.asp")
+            .Which.Body.Should().Contain("cmd0=PutNetAudioCommand%2FCurDown");
+    }
+
+    [Fact]
+    public async Task A_command_is_followed_by_a_new_reading_of_the_receiver()
+    {
+        var receiver = new ScriptedReceiver { On = false };
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _ = plugin;
+        host.Latest("main").IsOn.Should().BeFalse();
+
+        var read = receiver.NextRequestAsync(r => r.PathAndQuery == "/goform/AppCommand.xml" && r.Body!.Contains("GetDeletedSource"));
+        receiver.On = true;
+        await plugin.SendDeviceCommandAsync("main", TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
+        await read;
+        await plugin.TriggerResyncAsync(default);
+
+        host.Latest("main").IsOn.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_pause_shows_as_paused_until_playback_is_resumed()
+    {
+        var receiver = new RecordedReceiver("AVR-3312", 80);
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _ = plugin;
+
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), default);
+        await plugin.TriggerResyncAsync(default);
+        host.Latest("main").State.Should().Be(MediaPlayerStateTokens.Paused);
+
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play)), default);
+        await plugin.TriggerResyncAsync(default);
+        host.Latest("main").State.Should().Be(MediaPlayerStateTokens.Playing);
+    }
+
+    [Fact]
+    public async Task A_source_id_that_is_no_zone_is_refused()
+    {
+        var (plugin, _) = await TestHost.StartAsync(new ScriptedReceiver());
+        await using var _1 = plugin;
+
+        var act = () => plugin.SendDeviceCommandAsync("zone9",
+            TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*zone9*");
+    }
+}

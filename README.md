@@ -12,6 +12,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 |---|---|---|---|---|
 | Google Cast | `cast` | input | Chromecast and Nest devices over the Cast protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | input | UPnP media renderers (SSDP and SOAP) | [README](src/Reeve.Plugins.DLNA/README.md) |
+| Denon and Marantz AV receivers | `denonavr` | input | a Denon or Marantz network AV receiver over its local HTTP and telnet interface | [README](src/Reeve.Plugins.DenonAvr/README.md) |
 | ESPHome | `esphome` | input | ESPHome nodes over the native API, and BLE sensors through their Bluetooth proxy | [README](src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | input | a UniFi controller's local network API | [README](src/Reeve.Plugins.UniFi/README.md) |
 | Zigbee2MQTT | `zigbee2mqtt` | input | a Zigbee2MQTT bridge through its MQTT broker | [README](src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
@@ -27,7 +28,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 ## Requirements
 
-A Reeve host with Reeve SDK 1.14.1 support. Every build declares `minSdkVersion` 1.14.1, so an older host refuses to
+A Reeve host with Reeve SDK 1.15.0 support. Every build declares `minSdkVersion` 1.15.0, so an older host refuses to
 install it, and a host verifies only ML-DSA-65 signatures.
 
 ## Installation

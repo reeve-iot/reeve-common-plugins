@@ -28,12 +28,14 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
-The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
+The `*.IntegrationTests.Docker` suites (DLNA, Denon and ntfy) start real servers, or for Denon a receiver simulator, in
+containers with Testcontainers. They
 need a Docker daemon and skip when none is reachable:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 ```
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
@@ -164,6 +166,11 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 (MIT). The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
+The Denon and Marantz plugin implements the receiver's HTTP and telnet protocol itself. Its source, sound mode and
+telnet event tables are ported from denonavr (MIT) and its state and volume mapping from Home Assistant's `denonavr`
+integration (Apache-2.0); the recorded responses under `tests/Reeve.Plugins.DenonAvr.Tests/Recorded` are denonavr's
+test data.
+
 ## Proposing a change
 
 Open a pull request against `main`. Keep it to one topic, update the documentation the change affects in the same
@@ -224,7 +231,7 @@ test fixtures are bumped by hand.
 A fork cannot sign with the official key. To build a plugin artifact yourself, pack it unsigned:
 
 ```bash
-dotnet tool install --global Reeve.PluginDev --version 1.14.1
+dotnet tool install --global Reeve.PluginDev --version 1.15.0
 reeve-plugindev pack --project src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj \
     --manifest src/Reeve.Plugins.Nut/reeve-plugin.json --out pack-out --version 1.0.0 --unsigned
 ```

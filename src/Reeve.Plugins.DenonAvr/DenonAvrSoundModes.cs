@@ -1,0 +1,40 @@
+namespace Reeve.Plugins.DenonAvr;
+
+internal static class DenonAvrSoundModes
+{
+    public const string AllZoneStereo = "ALL ZONE STEREO";
+
+    private static readonly Dictionary<string, string> ModeByReported = DenonAvrSoundModeTable.Rows
+        .SelectMany(row => row.Reported.Select(reported => (reported, row.Mode)))
+        .GroupBy(pair => pair.reported, StringComparer.Ordinal)
+        .ToDictionary(group => group.Key, group => group.First().Mode, StringComparer.Ordinal);
+
+    private static readonly (string Fragment, string Mode)[] Families =
+    [
+        ("DTS", "DTS SURROUND"),
+        ("DOLBY", "DOLBY DIGITAL"),
+        ("MUSIC", "MUSIC"),
+        ("AURO", "AURO3D"),
+        ("MOVIE", "MOVIE"),
+        ("CINEMA", "MOVIE"),
+    ];
+
+    public static IReadOnlyList<string> Selectable { get; } = DenonAvrSoundModeTable.Rows.Select(row => row.Mode).ToArray();
+
+    public static string? Normalize(string? reported)
+    {
+        if (reported is null) return null;
+        var words = reported.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return words.Length == 0 ? null : string.Join(' ', words);
+    }
+
+    public static string? Match(string? reported)
+    {
+        if (Normalize(reported) is not { } normalized) return null;
+        var upper = normalized.ToUpperInvariant();
+        if (ModeByReported.TryGetValue(upper, out var mode)) return mode;
+        foreach (var (fragment, family) in Families)
+            if (upper.Contains(fragment, StringComparison.Ordinal)) return family;
+        return upper;
+    }
+}
