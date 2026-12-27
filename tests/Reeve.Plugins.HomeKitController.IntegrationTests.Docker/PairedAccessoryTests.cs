@@ -104,7 +104,7 @@ public sealed class PairedAccessoryTests(PairedAccessoryFixture fixture) : IClas
             ("Right Socket", false),
         });
 
-        var smoke = host.Latest<SmokeCoDetectorDevice>("Smoke Alarm")!;
+        var smoke = host.Sink.CanonicalStateChanges.Select(change => change.State).OfType<SmokeCoDetectorDevice>().First();
         smoke.SmokeDetected.Should().BeFalse();
         smoke.CoDetected.Should().BeFalse();
         smoke.CoPpm.Should().Be(3);

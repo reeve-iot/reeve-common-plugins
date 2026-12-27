@@ -13,9 +13,9 @@ public sealed class PortLookupTests(AdvertisingSimulatorFixture simulator) : ICl
         await host.StartAsync(simulator.AdvertisedAddress, port: string.Empty);
 
         var result = await host.PairAsync(HapSimulatorFixture.SetupCode);
+        result.Should().BeOfType<ConfigFlowResult.Finish>("pairing answered {0}", result);
         await host.WaitUntilAsync(() => host.Sink.CanonicalStateChanges.Count > 0, "The first state after the port was looked up");
 
-        result.Should().BeOfType<ConfigFlowResult.Finish>();
         host.Sink.Discovered.Should().NotBeEmpty();
     }
 }
