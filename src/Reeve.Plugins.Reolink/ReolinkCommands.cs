@@ -12,85 +12,100 @@ internal static class ReolinkCommands
     {
         var requests = new List<ReolinkRequest>();
         var expected = channel;
-        JsonObject? whiteLed = null;
+        var whiteLed = new JsonObject { ["channel"] = channel.Index };
 
         foreach (var value in command.Values)
         {
-            switch (value.Key)
+            expected = value.Key switch
             {
-                case ReolinkCanonical.NightVisionKey:
-                    var dayNight = NightVision(Token(value));
-                    var isp = Declared(channel.DayNight is null ? null : channel.Isp, value.Key).DeepClone().AsObject();
-                    isp["dayNight"] = dayNight;
-                    requests.Add(new ReolinkRequest("SetIsp", new JsonObject { ["Isp"] = isp }));
-                    expected = expected with { DayNight = dayNight, Isp = isp };
-                    break;
-
-                case ReolinkCanonical.NightVisionIlluminationKey:
-                    Declared(channel.InfraredLights, value.Key);
-                    var infrared = Illumination(Token(value));
-                    requests.Add(new ReolinkRequest("SetIrLights", new JsonObject
-                    {
-                        ["IrLights"] = new JsonObject { ["channel"] = channel.Index, ["state"] = infrared },
-                    }));
-                    expected = expected with { InfraredLights = infrared };
-                    break;
-
-                case ReolinkCanonical.LightKey:
-                    Declared(channel.Floodlight, value.Key);
-                    var on = Flag(value);
-                    (whiteLed ??= new JsonObject { ["channel"] = channel.Index })["state"] = on ? 1 : 0;
-                    expected = expected with { Floodlight = on };
-                    break;
-
-                case ReolinkCanonical.LightBrightnessKey:
-                    Declared(channel.FloodlightBrightness, value.Key);
-                    var brightness = (int)Math.Round(Math.Clamp(Number(value), 0, 100), MidpointRounding.AwayFromZero);
-                    (whiteLed ??= new JsonObject { ["channel"] = channel.Index })["bright"] = brightness;
-                    expected = expected with { FloodlightBrightness = brightness };
-                    break;
-
-                case ReolinkCanonical.StatusLightKey:
-                    Declared(channel.HasStatusLed ? channel.StatusLed : null, value.Key);
-                    var led = Flag(value) ? "On" : "Off";
-                    requests.Add(new ReolinkRequest("SetPowerLed", new JsonObject
-                    {
-                        ["PowerLed"] = new JsonObject { ["channel"] = channel.Index, ["state"] = led },
-                    }));
-                    expected = expected with { StatusLed = led };
-                    break;
-
-                case ReolinkCanonical.ZoomKey:
-                    var position = ReolinkCanonical.ZoomPosition(Declared(channel.ZoomRange, value.Key), Number(value));
-                    requests.Add(new ReolinkRequest("StartZoomFocus", new JsonObject
-                    {
-                        ["ZoomFocus"] = new JsonObject { ["channel"] = channel.Index, ["op"] = "ZoomPos", ["pos"] = position },
-                    }));
-                    expected = expected with { ZoomPosition = position };
-                    break;
-
-                case ReolinkCanonical.PtzPresetKey:
-                    var wanted = value.TextValue ?? value.TokenValue
-                        ?? throw new ArgumentException($"{value.Key} needs the name of a preset, and the command carried none.");
-                    var preset = Declared(channel.Presets, value.Key).FirstOrDefault(p => p.Name == wanted)
-                        ?? throw new ArgumentException($"The camera has no preset named '{wanted}'.");
-                    requests.Add(new ReolinkRequest("PtzCtrl", new JsonObject
-                    {
-                        ["channel"] = channel.Index, ["op"] = "ToPos", ["id"] = preset.Id,
-                    }));
-                    break;
-
-                default:
-                    throw new NotSupportedException($"A Reolink camera does not take {value.Key}.");
-            }
+                ReolinkCanonical.NightVisionKey => NightVision(expected, value, requests),
+                ReolinkCanonical.NightVisionIlluminationKey => Illumination(expected, value, requests),
+                ReolinkCanonical.LightKey => Light(expected, value, whiteLed),
+                ReolinkCanonical.LightBrightnessKey => LightBrightness(expected, value, whiteLed),
+                ReolinkCanonical.StatusLightKey => StatusLight(expected, value, requests),
+                ReolinkCanonical.ZoomKey => Zoom(expected, value, requests),
+                ReolinkCanonical.PtzPresetKey => Preset(expected, value, requests),
+                _ => throw new NotSupportedException($"A Reolink camera does not take {value.Key}."),
+            };
         }
 
-        if (whiteLed is not null)
+        if (whiteLed.Count > 1)
         {
             requests.Add(new ReolinkRequest("SetWhiteLed", new JsonObject { ["WhiteLed"] = whiteLed }));
         }
 
         return new ReolinkTranslation(requests, expected, Siren: null);
+    }
+
+    private static ReolinkChannel NightVision(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
+    {
+        Declared(channel.DayNight, value.Key);
+        var dayNight = NightVision(Token(value));
+        var isp = Declared(channel.Isp, value.Key).DeepClone().AsObject();
+        isp["dayNight"] = dayNight;
+        requests.Add(new ReolinkRequest("SetIsp", new JsonObject { ["Isp"] = isp }));
+        return channel with { DayNight = dayNight, Isp = isp };
+    }
+
+    private static ReolinkChannel Illumination(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
+    {
+        Declared(channel.InfraredLights, value.Key);
+        var infrared = Illumination(Token(value));
+        requests.Add(new ReolinkRequest("SetIrLights", new JsonObject
+        {
+            ["IrLights"] = new JsonObject { ["channel"] = channel.Index, ["state"] = infrared },
+        }));
+        return channel with { InfraredLights = infrared };
+    }
+
+    private static ReolinkChannel Light(ReolinkChannel channel, DeviceCommandValue value, JsonObject whiteLed)
+    {
+        Declared(channel.Floodlight, value.Key);
+        var on = Flag(value);
+        whiteLed["state"] = Convert.ToInt32(on);
+        return channel with { Floodlight = on };
+    }
+
+    private static ReolinkChannel LightBrightness(ReolinkChannel channel, DeviceCommandValue value, JsonObject whiteLed)
+    {
+        Declared(channel.FloodlightBrightness, value.Key);
+        var brightness = (int)Math.Round(Math.Clamp(Number(value), 0, 100), MidpointRounding.AwayFromZero);
+        whiteLed["bright"] = brightness;
+        return channel with { FloodlightBrightness = brightness };
+    }
+
+    private static ReolinkChannel StatusLight(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
+    {
+        Declared(channel.StatusLed, value.Key);
+        var led = Flag(value) ? "On" : "Off";
+        requests.Add(new ReolinkRequest("SetPowerLed", new JsonObject
+        {
+            ["PowerLed"] = new JsonObject { ["channel"] = channel.Index, ["state"] = led },
+        }));
+        return channel with { StatusLed = led };
+    }
+
+    private static ReolinkChannel Zoom(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
+    {
+        var position = ReolinkCanonical.ZoomPosition(Declared(channel.ZoomRange, value.Key), Number(value));
+        requests.Add(new ReolinkRequest("StartZoomFocus", new JsonObject
+        {
+            ["ZoomFocus"] = new JsonObject { ["channel"] = channel.Index, ["op"] = "ZoomPos", ["pos"] = position },
+        }));
+        return channel with { ZoomPosition = position };
+    }
+
+    private static ReolinkChannel Preset(ReolinkChannel channel, DeviceCommandValue value, List<ReolinkRequest> requests)
+    {
+        var wanted = value.TextValue ?? value.TokenValue
+            ?? throw new ArgumentException($"{value.Key} needs the name of a preset, and the command carried none.");
+        var preset = Declared(channel.Presets, value.Key).FirstOrDefault(p => p.Name == wanted)
+            ?? throw new ArgumentException($"The camera has no preset named '{wanted}'.");
+        requests.Add(new ReolinkRequest("PtzCtrl", new JsonObject
+        {
+            ["channel"] = channel.Index, ["op"] = "ToPos", ["id"] = preset.Id,
+        }));
+        return channel;
     }
 
     public static ReolinkTranslation ForSiren(ReolinkChannel channel, DeviceCommand command)
@@ -110,7 +125,7 @@ internal static class ReolinkCommands
         [
             new ReolinkRequest("AudioAlarmPlay", new JsonObject
             {
-                ["alarm_mode"] = "manul", ["manual_switch"] = on ? 1 : 0, ["channel"] = channel.Index,
+                ["alarm_mode"] = "manul", ["manual_switch"] = Convert.ToInt32(on), ["channel"] = channel.Index,
             }),
         ], channel, on);
     }

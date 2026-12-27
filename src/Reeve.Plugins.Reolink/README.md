@@ -1,0 +1,133 @@
+# Reolink
+
+Adds a Reolink camera, doorbell or recorder (NVR or Home Hub) to Reeve over the device's local HTTP API. One instance
+is one device. Every connected channel becomes a Camera device, and a camera with a siren also gets a Siren device.
+The plugin hands each channel's RTSP address to Reeve's shared media plane, which pulls the stream and serves it to
+viewers; the plugin itself never touches the video.
+
+Compared with the [RTSP Camera](../Reeve.Plugins.RtspCamera/README.md) plugin, it finds the channels and their stream
+addresses itself, reports the camera's own motion and detections without Frigate, and controls the camera's lights,
+zoom, presets and siren.
+
+## Requirements
+
+- A Reeve host with Reeve SDK 1.14.1 support, with the media plane enabled:
+  `cameras.mediaPlane.enabled` in the Helm chart, or the `media-plane` Compose profile together with
+  `Cameras__MediaPlane__Enabled`. See the
+  [media plane guide](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/operations/media-plane.md).
+- A Reolink device whose HTTP or HTTPS port is enabled, under Network, Advanced, Port settings. Current firmware
+  ships with HTTP off.
+- RTSP enabled on the device, on the same settings page, and reachable from the media plane.
+- An account on the device. Changing settings needs an administrator account.
+
+Battery cameras that connect only through the Reolink app or a hub's proprietary link, and devices without the HTTP
+API, are not supported.
+
+## Installation
+
+Install **Reolink** from the plugin marketplace in Reeve, where the official index lists it, then add an instance
+under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plugins/reolink`.
+
+## Configuration
+
+| Key | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `Host` | Text | yes | — | The address of the device: a host name or IP address only, no `http://`, port or path. An IPv6 literal may be bracketed; a zone id (`%eth0`) is refused. |
+| `Username` | Text | yes | `admin` | An account on the device. |
+| `Password` | Password | yes | — | The password of that account, used exactly as typed. |
+| `UseHttps` | Boolean | no | `false` | Talk to the device over HTTPS instead of HTTP. |
+| `Port` | Text | no | 80, or 443 with HTTPS | The HTTP or HTTPS port of the device, 1–65535. |
+| `CertificateSha256` | Text | no | — | With HTTPS: the SHA-256 fingerprint of the device's certificate, 64 hexadecimal digits; colons, dashes and spaces are ignored. Refused without `UseHttps`. |
+| `RtspPort` | Text | no | 554 | The RTSP port the media plane pulls from, 1–65535. |
+| `Stream` | Select | no | `main` | `main` for the full-resolution stream, `sub` for the lighter one. |
+
+A Reolink device signs its own HTTPS certificate, and Reeve accepts such a certificate only by its fingerprint, so
+HTTPS works only with `CertificateSha256` set. Read the fingerprint with
+`openssl s_client -connect <address>:443 </dev/null | openssl x509 -noout -fingerprint -sha256`.
+
+Invalid configuration makes the instance NotConfigured with a message naming each field at fault, and no device
+appears. A message never repeats the password.
+
+## Permissions
+
+| Permission | Required | Used for |
+|---|---|---|
+| `http.outbound` | yes | The device's HTTP API, only to the host in the instance's own `Host` (any port). |
+
+The picture needs no permission, since the media plane dials the stream. Without `http.outbound` the instance is
+NotConfigured and names the missing grant.
+
+## Devices and capabilities
+
+Each channel that is connected becomes a Camera device with source id `reolink-<instanceId>-ch<channel>`, named after
+the channel. A camera or doorbell is a device with the single channel 0. A channel of a recorder that has no camera
+connected gets no device until one connects.
+
+| Capability | Key | When | Notes |
+|---|---|---|---|
+| Picture | — | always | pulled by the media plane from `rtsp://<Host>:<RtspPort>/Preview_<NN>_<Stream>` |
+| Motion | `camera.motion` | the device answers its motion state | read-only |
+| Night vision | `camera.nightVision` | the device reports a day and night mode | `auto`, `off` (colour), `on` (black and white) |
+| Infrared lights | `camera.nightVisionIllumination` | the device advertises infrared lights | `auto`, `off` |
+| Floodlight | `camera.light` | the device advertises a floodlight | on, off |
+| Floodlight brightness | `camera.lightBrightness` | the floodlight reports a brightness | 0–100 % |
+| Status light | `camera.statusLight` | the device advertises a status LED | on, off |
+| Zoom | `camera.zoom` | the device reports a zoom range | 0–100 % of the lens range |
+| Preset | `camera.ptzPreset` | at least one preset is saved on the camera | the saved preset names; write-only |
+
+A camera that advertises a siren also gets a Siren device, `reolink-<instanceId>-ch<channel>-siren`, named
+`<channel name> siren`, with `siren.isOn`. Turning it on sounds the siren until it is turned off. The device does not
+report whether its siren sounds, so the state is the last command this plugin sent, and off after a restart.
+
+Settings are read once a minute. A setting changed in the Reolink app shows in Reeve within a minute, as does a new
+preset, a renamed channel or a camera connected to a recorder. A value the device does not report is shown as
+unknown, never as off or 0.
+
+### Events
+
+The plugin asks the device for its detections every 2 seconds.
+
+| Event | When |
+|---|---|
+| `camera.motionDetected` | every 2 seconds while the device reports motion. Reeve turns these into `camera.motionStarted` and `camera.motionStopped`. |
+| `camera.objectDetected` | once when a detection starts, with the object class `person`, `vehicle`, `animal`, `face` or `package` |
+| `camera.doorbellPressed` | once when the button of a doorbell is pressed |
+
+A detection that is already going on when the plugin starts, or when a replica takes the device over, is not
+reported. A detection shorter than 2 seconds can be missed.
+
+## Health
+
+| State | When |
+|---|---|
+| NotConfigured | the configuration is invalid, or `http.outbound` is not granted |
+| Degraded | the device does not answer, refuses the login, or does not list its channels (`The device is not reachable: …`) |
+| Degraded | RTSP is off on the device, or the device serves RTSP on another port than `RtspPort` |
+| Healthy | otherwise, including a replica that does not hold the device (`follower: …`) |
+
+While the device does not answer, its cameras and sirens read offline, and the plugin tries again every 10 seconds.
+
+## Limits
+
+- No push events: detections are polled, so they arrive up to 2 seconds late.
+- No pan and tilt: the HTTP API moves a camera only while a button is held and has no position to aim at. Use presets.
+- No recordings, snapshots, two-way audio, chimes, firmware updates, privacy mode, battery or storage readings.
+- Firmware that only knows the older `h264Preview_<NN>_<stream>` RTSP paths shows no picture.
+- A setting the device refuses fails that command and changes nothing.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Degraded with "it did not answer" | HTTP or HTTPS is off on the device, or the address or port is wrong | enable the port under Network, Advanced, Port settings; check `Host`, `Port` and `UseHttps` |
+| Degraded with "check the user name and the password" | the device refused the login | correct `Username` and `Password` |
+| Degraded with "has no free session" | too many clients are logged in to the device | close other clients of the device; the plugin tries again every 10 seconds |
+| Degraded with "did not answer with JSON" | the address points at something that is not a Reolink web interface | check `Host` and `Port` |
+| Healthy, the camera is online and the tile stays dark | RTSP is off, or the media plane cannot reach the device | enable RTSP on the device; check the address from the media plane's network |
+| HTTPS is on and the device does not answer | the certificate is self-signed and no fingerprint is set | set `CertificateSha256` |
+| A control is missing | the device does not advertise it to this account | log in with an administrator account; update the firmware |
+| A command fails with "refused … with response code" | the device rejected the value | the message carries the device's response code |
+
+## How it works
+
+See the [reference page](../../docs/reference/reolink.md).

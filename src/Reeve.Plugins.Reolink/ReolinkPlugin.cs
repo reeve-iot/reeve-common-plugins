@@ -222,7 +222,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
             {
                 if (!await TryPromoteAsync(ct).ConfigureAwait(false))
                 {
-                    delay = FollowerRetryInterval;
+                    delay = FollowerRetryInterval * (1 + (Random.Shared.NextDouble() / 2));
                 }
                 else if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
                 {

@@ -22,44 +22,32 @@ internal static class ReolinkReader
         ], cancellationToken).ConfigureAwait(false);
 
         var info = Required(host[0], "DevInfo");
-        var status = host[1] is { Succeeded: true, Value: { } listed } && listed["status"] is JsonArray entries
-            ? entries
-            : throw new ReolinkApiException(
-                "the device does not list its channels (GetChannelstatus); update its firmware");
+        var status = host[1].Succeeded ? host[1].Value?["status"] as JsonArray : null;
+        if (status is null)
+        {
+            throw new ReolinkApiException("the device does not list its channels (GetChannelstatus); update its firmware");
+        }
+
         var abilities = Required(host[2], "Ability")["abilityChn"] as JsonArray ?? [];
-        var ports = host[3] is { Succeeded: true, Value: { } net } ? net["NetPort"] as JsonObject : null;
-
+        var ports = Member(host[3], "NetPort");
         var deviceName = ReolinkJson.Text(info["name"]) ?? "Reolink";
-        var listedChannels = status.OfType<JsonObject>()
-            .Select(entry => (
-                Index: ReolinkJson.Number(entry["channel"]),
-                Name: ReolinkJson.Text(entry["name"]),
-                Online: ReolinkJson.Flag(entry["online"]) ?? false))
-            .Where(entry => entry.Index is not null)
-            .Select(entry => (Index: entry.Index!.Value, entry.Name, entry.Online))
-            .ToList();
 
-        var online = listedChannels.Where(c => c.Online).ToList();
-        var requests = online
-            .SelectMany(c => ChannelCommands.Select(command => new ReolinkRequest(
-                command, new JsonObject { ["channel"] = c.Index }, command == "GetZoomFocus" ? 1 : 0)))
-            .ToList();
+        var listed = Listed(status, deviceName);
+        var online = listed.Where(c => c.Online).ToList();
+        var requests = online.SelectMany(c => ChannelRequests(c.Index)).ToList();
         var replies = requests.Count == 0 ? [] : await api.SendAsync(requests, cancellationToken).ConfigureAwait(false);
 
         var channels = new List<ReolinkChannel>();
-        foreach (var listedChannel in listedChannels)
+        foreach (var channel in listed)
         {
-            var name = string.IsNullOrWhiteSpace(listedChannel.Name) ? deviceName : listedChannel.Name;
-            var position = online.FindIndex(c => c.Index == listedChannel.Index);
-            if (position < 0)
-            {
-                channels.Add(new ReolinkChannel(listedChannel.Index, name, Online: false));
-                continue;
-            }
-
-            var ability = listedChannel.Index < abilities.Count ? abilities[listedChannel.Index] as JsonObject : null;
-            var answers = replies.Skip(position * ChannelCommands.Length).Take(ChannelCommands.Length).ToList();
-            channels.Add(ReadChannel(listedChannel.Index, name, ability ?? [], answers));
+            var position = online.IndexOf(channel);
+            channels.Add(position < 0
+                ? channel
+                : ReadChannel(
+                    channel.Index,
+                    channel.Name,
+                    abilities.ElementAtOrDefault(channel.Index) as JsonObject ?? [],
+                    [.. replies.Skip(position * ChannelCommands.Length).Take(ChannelCommands.Length)]));
         }
 
         return new ReolinkHost(
@@ -69,6 +57,30 @@ internal static class ReolinkReader
             ReolinkJson.Flag(ports?["rtspEnable"]) ?? true,
             channels);
     }
+
+    private static List<ReolinkChannel> Listed(JsonArray status, string deviceName)
+    {
+        var listed = new List<ReolinkChannel>();
+        foreach (var entry in status.OfType<JsonObject>())
+        {
+            if (ReolinkJson.Number(entry["channel"]) is not { } index)
+            {
+                continue;
+            }
+
+            var name = ReolinkJson.Text(entry["name"]);
+            listed.Add(new ReolinkChannel(
+                index,
+                string.IsNullOrWhiteSpace(name) ? deviceName : name,
+                ReolinkJson.Flag(entry["online"]) ?? false));
+        }
+
+        return listed;
+    }
+
+    private static IEnumerable<ReolinkRequest> ChannelRequests(int channel) =>
+        ChannelCommands.Select(command => new ReolinkRequest(
+            command, new JsonObject { ["channel"] = channel }, Convert.ToInt32(command == "GetZoomFocus")));
 
     public static IReadOnlyList<ReolinkRequest> DetectionRequests(ReolinkChannel channel)
     {
@@ -93,35 +105,43 @@ internal static class ReolinkReader
 
     private static ReolinkChannel ReadChannel(int index, string name, JsonObject ability, List<ReolinkReply> answers)
     {
-        var isp = answers[0] is { Succeeded: true, Value: { } ispValue } ? ispValue["Isp"] as JsonObject : null;
-        var infrared = answers[1] is { Succeeded: true, Value: { } irValue } ? irValue["IrLights"] as JsonObject : null;
-        var whiteLed = answers[2] is { Succeeded: true, Value: { } ledValue } ? ledValue["WhiteLed"] as JsonObject : null;
-        var powerLed = answers[3] is { Succeeded: true, Value: { } powerValue } ? powerValue["PowerLed"] as JsonObject : null;
-        var presets = answers[5] is { Succeeded: true, Value: { } presetValue } ? presetValue["PtzPreset"] as JsonArray : null;
+        var isp = Member(answers[0], "Isp");
+        var infrared = Advertises(ability, "ledControl") ? Member(answers[1], "IrLights") : null;
+        var whiteLed = Advertises(ability, "floodLight") ? Member(answers[2], "WhiteLed") : null;
+        var powerLed = Advertises(ability, "powerLed") ? Member(answers[3], "PowerLed") : null;
+        var statusLed = ReolinkJson.Text(powerLed?["state"]);
 
-        var source = answers[6].Succeeded ? ReolinkEventSource.Events
-            : answers[7].Succeeded ? ReolinkEventSource.MotionAndAi
-            : ReolinkEventSource.None;
+        var source = Source(answers);
         var channel = new ReolinkChannel(index, name, Online: true, source, ReportsAi: answers[8].Succeeded);
-
-        var hasFloodlight = Advertises(ability, "floodLight") && whiteLed is not null;
-        var hasStatusLed = Advertises(ability, "powerLed") && ReolinkJson.Text(powerLed?["state"]) is not null;
         return channel with
         {
             HasSiren = Advertises(ability, "supportAudioAlarm") || Advertises(ability, "alarmAudio"),
-            HasStatusLed = hasStatusLed,
+            HasStatusLed = statusLed is not null,
             DayNight = ReolinkJson.Text(isp?["dayNight"]),
             Isp = isp,
-            InfraredLights = Advertises(ability, "ledControl") ? ReolinkJson.Text(infrared?["state"]) : null,
-            Floodlight = hasFloodlight ? ReolinkJson.Flag(whiteLed!["state"]) : null,
-            FloodlightBrightness = hasFloodlight ? ReolinkJson.Number(whiteLed!["bright"]) : null,
-            StatusLed = hasStatusLed ? ReolinkJson.Text(powerLed!["state"]) : null,
+            InfraredLights = ReolinkJson.Text(infrared?["state"]),
+            Floodlight = ReolinkJson.Flag(whiteLed?["state"]),
+            FloodlightBrightness = ReolinkJson.Number(whiteLed?["bright"]),
+            StatusLed = statusLed,
             ZoomRange = ReadZoomRange(answers[4]),
             ZoomPosition = ReolinkJson.Number(answers[4].Value?["ZoomFocus"]?["zoom"]?["pos"]),
-            Presets = ReadPresets(presets),
+            Presets = ReadPresets(answers[5].Succeeded ? answers[5].Value?["PtzPreset"] as JsonArray : null),
             Detections = ReadDetections(channel, source == ReolinkEventSource.Events ? [answers[6]] : [answers[7], answers[8]]),
         };
     }
+
+    private static ReolinkEventSource Source(List<ReolinkReply> answers)
+    {
+        if (answers[6].Succeeded)
+        {
+            return ReolinkEventSource.Events;
+        }
+
+        return answers[7].Succeeded ? ReolinkEventSource.MotionAndAi : ReolinkEventSource.None;
+    }
+
+    private static JsonObject? Member(ReolinkReply reply, string member) =>
+        reply.Succeeded ? reply.Value?[member] as JsonObject : null;
 
     private static bool Advertises(JsonObject ability, string key) =>
         ReolinkJson.Number((ability[key] as JsonObject)?["ver"]) is > 0;

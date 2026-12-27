@@ -1,3 +1,4 @@
+using System.Globalization;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.Plugins.Reolink.Api;
 using Reeve.Plugins.Shared;
@@ -26,51 +27,65 @@ public sealed partial class ReolinkPlugin
             throw new ArgumentException($"This plugin does not own {deviceSourceId}.");
         }
 
-        if (!_leader)
+        if (_leader)
         {
-            if (_ownership is null)
+            await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                throw new InvalidOperationException("The Reolink plugin is still starting, so nothing was sent. Send the command again.");
+                if (_leader)
+                {
+                    await ExecuteAsync(api, index, siren, command, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
             }
+            finally
+            {
+                _work.Release();
+            }
+        }
 
-            await HolderCommand.SendAsync(
-                ct => _ownership.SendDeviceCommandToHolderAsync(LeaseResourceId, deviceSourceId, command, ct),
-                "the Reolink device", "the command", cancellationToken).ConfigureAwait(false);
+        if (_ownership is null)
+        {
+            throw new InvalidOperationException("The Reolink plugin is still starting, so nothing was sent. Send the command again.");
+        }
+
+        await HolderCommand.SendAsync(
+            ct => _ownership.SendDeviceCommandToHolderAsync(LeaseResourceId, deviceSourceId, command, ct),
+            "the Reolink device", "the command", cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task ExecuteAsync(
+        ReolinkApiClient api, int index, bool siren, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        var channel = _hostState?.Channels.FirstOrDefault(c => c.Index == index && c.Online)
+            ?? throw new InvalidOperationException(
+                $"Channel {index} of the Reolink device is not reachable right now, so nothing was sent.");
+        var translation = siren
+            ? ReolinkCommands.ForSiren(channel, command)
+            : ReolinkCommands.ForCamera(channel, command);
+        if (translation.Requests.Count == 0)
+        {
             return;
         }
 
-        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        var replies = await api.SendAsync(translation.Requests, cancellationToken).ConfigureAwait(false);
+        if (replies.FirstOrDefault(reply => !reply.Succeeded || reply.ResponseCode != Accepted) is { } refused)
         {
-            var channel = _hostState?.Channels.FirstOrDefault(c => c.Index == index && c.Online)
-                ?? throw new InvalidOperationException(
-                    $"Channel {index} of the Reolink device is not reachable right now, so nothing was sent.");
-            var translation = siren
-                ? ReolinkCommands.ForSiren(channel, command)
-                : ReolinkCommands.ForCamera(channel, command);
-            if (translation.Requests.Count == 0)
-            {
-                return;
-            }
-
-            var replies = await api.SendAsync(translation.Requests, cancellationToken).ConfigureAwait(false);
-            if (replies.FirstOrDefault(reply => !reply.Succeeded || reply.ResponseCode != Accepted) is { } refused)
-            {
-                throw new InvalidOperationException(
-                    $"The Reolink device refused {refused.Command} with response code "
-                  + $"{refused.ResponseCode?.ToString() ?? "none"}{(refused.Detail is null ? string.Empty : $" ({refused.Detail})")}.");
-            }
-
-            if (translation.Siren is { } sounding)
-            {
-                _sirens[index] = sounding;
-            }
-
-            await PublishStateAsync(Replace(translation.Expected), cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException(Refusal(refused));
         }
-        finally
+
+        if (translation.Siren is { } sounding)
         {
-            _work.Release();
+            _sirens[index] = sounding;
         }
+
+        await PublishStateAsync(Replace(translation.Expected), cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Refusal(ReolinkReply refused)
+    {
+        var code = refused.ResponseCode?.ToString(CultureInfo.InvariantCulture) ?? "none";
+        var detail = refused.Detail is null ? string.Empty : $" ({refused.Detail})";
+        return $"The Reolink device refused {refused.Command} with response code {code}{detail}.";
     }
 }
