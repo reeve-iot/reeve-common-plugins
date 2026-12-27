@@ -63,5 +63,9 @@
     <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeConnect.Tests/Reeve.Plugins.HomeConnect.Tests.csproj" />
+    <Project Path="tests/Reeve.TestSelection.Tests/Reeve.TestSelection.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/test-selection/Reeve.TestSelection.csproj" />
   </Folder>
 </Solution>

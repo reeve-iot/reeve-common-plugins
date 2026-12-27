@@ -98,8 +98,10 @@ internal static class AppleTvDeviceModel
     private static IEnumerable<DiscoveredUnmappedProperty> Properties(AppleTvShape shape)
     {
         var known = Describe(new AppleTvReading(SystemStatus.Unknown, null, null, new Dictionary<string, string>(), new NowPlaying(PlaybackPhase.Idle)));
-        return known.Where(p => shape.HasNowPlaying || p.Key == KeyboardKey).Select(p => new DiscoveredUnmappedProperty(
-            p.Key, p.DisplayName!, IsControllable: false, p.ValueType.ToString(), AllowedValues: p.AllowedValues));
+        return known.Where(p => shape.HasNowPlaying || p.Key == KeyboardKey)
+            .Concat(AppleTvRawCommand.Properties(shape.HasNowPlaying))
+            .Select(p => new DiscoveredUnmappedProperty(
+                p.Key, p.DisplayName!, IsControllable: p.Writable, p.ValueType.ToString(), AllowedValues: p.AllowedValues));
     }
 
     public static CapabilityAvailabilityDescriptor Descriptor(AppleTvShape shape)
@@ -133,7 +135,8 @@ internal static class AppleTvDeviceModel
             .WithMediaArtist(playing?.Artist)
             .WithPosition(playing?.Position)
             .WithDuration(playing?.Duration)
-            .AddUnmapped(Describe(reading with { NowPlaying = playing }).Where(p => p.CurrentValue is not null));
+            .AddUnmapped(Describe(reading with { NowPlaying = playing }).Where(p => p.CurrentValue is not null)
+                .Concat(AppleTvRawCommand.Properties(reading.NowPlaying is not null)));
         if (StateOf(reading) is { } state) builder.WithState(state);
         return builder.Build() with { IsOn = reading.IsOn };
     }
