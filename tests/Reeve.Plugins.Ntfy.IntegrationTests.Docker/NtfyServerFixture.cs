@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Reeve.IntegrationTests;
 using Xunit;
 
 namespace Reeve.Plugins.Ntfy.IntegrationTests;
@@ -18,17 +18,7 @@ public sealed class NtfyServerFixture : IAsyncLifetime
 
     private const string PasswordHash = "$2a$10$UMnaun0qynE/Sdh2E8O2hOf2t9PYQI.83i4.X7icscG1Quxs1qq36";
 
-    private readonly IContainer container = new ContainerBuilder(Image)
-        .WithCommand("serve")
-        .WithEnvironment("NTFY_BASE_URL", "http://localhost")
-        .WithEnvironment("NTFY_AUTH_FILE", "/tmp/user.db")
-        .WithEnvironment("NTFY_AUTH_DEFAULT_ACCESS", "deny-all")
-        .WithEnvironment("NTFY_AUTH_USERS", $"{Username}:{PasswordHash}:user")
-        .WithEnvironment("NTFY_AUTH_ACCESS", $"{Username}:{WritableTopicPrefix}*:rw,{Username}:{ReadOnlyTopic}:ro")
-        .WithEnvironment("NTFY_AUTH_TOKENS", $"{Username}:{Token}:integration")
-        .WithPortBinding(80, assignRandomHostPort: true)
-        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(80).ForPath("/v1/health")))
-        .Build();
+    private IContainer? container;
 
     private bool dockerAvailable;
     private Exception? startFailure;
@@ -37,12 +27,23 @@ public sealed class NtfyServerFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable)
             return;
 
         try
         {
+            container = new ContainerBuilder(Image)
+                .WithCommand("serve")
+                .WithEnvironment("NTFY_BASE_URL", "http://localhost")
+                .WithEnvironment("NTFY_AUTH_FILE", "/tmp/user.db")
+                .WithEnvironment("NTFY_AUTH_DEFAULT_ACCESS", "deny-all")
+                .WithEnvironment("NTFY_AUTH_USERS", $"{Username}:{PasswordHash}:user")
+                .WithEnvironment("NTFY_AUTH_ACCESS", $"{Username}:{WritableTopicPrefix}*:rw,{Username}:{ReadOnlyTopic}:ro")
+                .WithEnvironment("NTFY_AUTH_TOKENS", $"{Username}:{Token}:integration")
+                .WithPortBinding(80, assignRandomHostPort: true)
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(80).ForPath("/v1/health")))
+                .Build();
             await container.StartAsync().ConfigureAwait(false);
             ServerUrl = $"http://{container.Hostname}:{container.GetMappedPublicPort(80)}";
         }
@@ -52,7 +53,7 @@ public sealed class NtfyServerFixture : IAsyncLifetime
         }
     }
 
-    public ValueTask DisposeAsync() => container.DisposeAsync();
+    public ValueTask DisposeAsync() => container?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     public void SkipIfUnavailable()
     {
@@ -62,29 +63,4 @@ public sealed class NtfyServerFixture : IAsyncLifetime
     }
 
     public Task<IReadOnlyList<JsonElement>> PollAsync(string topic) => NtfySubscriber.PollAsync(ServerUrl, topic, Token);
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (process is null)
-                return false;
-            if (!process.WaitForExit(5000))
-            {
-                process.Kill(entireProcessTree: true);
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
 }

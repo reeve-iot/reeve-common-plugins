@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Images;
+using Reeve.IntegrationTests;
 using Reeve.Plugins.SamsungTv.Scenarios;
 using Xunit;
 
@@ -34,7 +34,7 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime, ISimulatedTv
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable) return;
 
         try
@@ -90,29 +90,5 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime, ISimulatedTv
         using var response = await test.PostAsJsonAsync(path, body).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<JsonObject>().ConfigureAwait(false))!;
-    }
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (process is null) return false;
-            if (!process.WaitForExit(5000))
-            {
-                process.Kill(entireProcessTree: true);
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 }

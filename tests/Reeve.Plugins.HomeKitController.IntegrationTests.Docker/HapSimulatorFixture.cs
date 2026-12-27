@@ -5,6 +5,7 @@ using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Images;
+using Reeve.IntegrationTests;
 
 namespace Reeve.Plugins.HomeKitController.IntegrationTests;
 
@@ -45,7 +46,7 @@ public class HapSimulatorFixture : IAsyncLifetime
             {
                 StartProcess(python);
             }
-            else if (DockerAvailable())
+            else if (DockerDaemon.IsReachable())
             {
                 await StartContainerAsync().ConfigureAwait(false);
             }
@@ -211,35 +212,6 @@ public class HapSimulatorFixture : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var docker = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (docker is null)
-            {
-                return false;
-            }
-
-            if (!docker.WaitForExit(5000))
-            {
-                docker.Kill(entireProcessTree: true);
-                return false;
-            }
-
-            return docker.ExitCode == 0;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            return false;
-        }
     }
 }
 
