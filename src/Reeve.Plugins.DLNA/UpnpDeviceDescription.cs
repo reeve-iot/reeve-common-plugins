@@ -5,6 +5,7 @@ namespace Reeve.Plugins.DLNA;
 internal sealed record RendererDescription(
     string Udn,
     string FriendlyName,
+    string DescriptionUrl,
     string AvTransportControlUrl,
     string RenderingControlControlUrl,
     string RenderingControlScpdUrl = "");
@@ -41,6 +42,7 @@ internal static class UpnpDeviceDescription
         var rcControl = rc is null ? "" : Resolve(@base, (string?)rc.Element(D + "controlURL"));
         description = new RendererDescription(
             udn.Trim(), Cap(name.Trim(), MaxFriendlyNameLength),
+            baseUrl,
             avControl,
             rcControl,
             rcControl.Length == 0 ? "" : Resolve(@base, (string?)rc!.Element(D + "SCPDURL")));

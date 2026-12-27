@@ -10,11 +10,15 @@ internal sealed class FakeHttpEgress : IHttpEgress
 
 internal sealed class TimingOutHttpEgress : IHttpEgress
 {
-    private volatile bool timingOut;
+    private volatile Func<System.Net.Http.HttpRequestMessage, bool>? timesOut;
 
-    public void StartTimingOut() => timingOut = true;
+    public void StartTimingOut() => timesOut = _ => true;
 
-    public void StopTimingOut() => timingOut = false;
+    public void StartTimingOut(string action) =>
+        timesOut = request => request.Headers.TryGetValues("SOAPACTION", out var actions)
+            && actions.Any(a => a.Contains($"#{action}\"", StringComparison.Ordinal));
+
+    public void StopTimingOut() => timesOut = null;
 
     public System.Net.Http.HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
         new(new TimingOutHandler(this) { InnerHandler = new System.Net.Http.HttpClientHandler() });
@@ -23,7 +27,7 @@ internal sealed class TimingOutHttpEgress : IHttpEgress
     {
         protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
             System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
-            egress.timingOut
+            egress.timesOut?.Invoke(request) is true
                 ? throw new TaskCanceledException("The request timed out.", new TimeoutException())
                 : base.SendAsync(request, cancellationToken);
     }

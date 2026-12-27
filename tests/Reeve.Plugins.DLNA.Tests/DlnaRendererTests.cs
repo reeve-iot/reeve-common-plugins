@@ -21,6 +21,7 @@ public class DlnaRendererTests
         var host = new FakePluginHostServices();
 
         var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+            $"http://127.0.0.1:{renderer.Port}/rootDesc.xml",
             $"http://127.0.0.1:{renderer.Port}/AVTransport/control",
             $"http://127.0.0.1:{renderer.Port}/RenderingControl/control");
 
@@ -50,10 +51,11 @@ public class DlnaRendererTests
     [Fact]
     public async Task Discovery_is_emitted_only_once_across_multiple_polls()
     {
-        await using var renderer = new MockUpnpRenderer { Volume = 30, TransportState = "STOPPED" };
+        await using var renderer = new MockUpnpRenderer { Udn = "uuid:mock-2", Volume = 30, TransportState = "STOPPED" };
         var host = new FakePluginHostServices();
 
         var desc = new RendererDescription("uuid:mock-2", "Mock Renderer 2",
+            $"http://127.0.0.1:{renderer.Port}/rootDesc.xml",
             $"http://127.0.0.1:{renderer.Port}/AVTransport/control",
             $"http://127.0.0.1:{renderer.Port}/RenderingControl/control");
 
@@ -72,10 +74,11 @@ public class DlnaRendererTests
     [Fact]
     public async Task Renderer_without_rendering_control_omits_volume_and_mute()
     {
-        await using var renderer = new MockUpnpRenderer { Volume = 30, TransportState = "PLAYING" };
+        await using var renderer = new MockUpnpRenderer { Udn = "uuid:mock-3", Volume = 30, TransportState = "PLAYING" };
         var host = new FakePluginHostServices();
 
         var desc = new RendererDescription("uuid:mock-3", "Audio Renderer",
+            $"http://127.0.0.1:{renderer.Port}/rootDesc.xml",
             $"http://127.0.0.1:{renderer.Port}/AVTransport/control",
             RenderingControlControlUrl: "");
 
@@ -96,10 +99,11 @@ public class DlnaRendererTests
     {
         var host = new FakePluginHostServices();
 
-        var renderer = new MockUpnpRenderer { Volume = 20, TransportState = "PLAYING" };
+        var renderer = new MockUpnpRenderer { Udn = "uuid:mock-transition", Volume = 20, TransportState = "PLAYING" };
         var port = renderer.Port;
 
         var desc = new RendererDescription("uuid:mock-transition", "Transition Renderer",
+            $"http://127.0.0.1:{port}/rootDesc.xml",
             $"http://127.0.0.1:{port}/AVTransport/control",
             $"http://127.0.0.1:{port}/RenderingControl/control");
 
@@ -125,6 +129,7 @@ public class DlnaRendererTests
         var host = new FakePluginHostServices();
         var desc = new RendererDescription(
             "uuid:no-rc", "Display Only",
+            "http://127.0.0.1:1/rootDesc.xml",
             "http://127.0.0.1:1/AVTransport/control",
             RenderingControlControlUrl: "");
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(new System.Net.Http.HttpClient()), host,

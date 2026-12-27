@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http;
 using Reeve.PluginAbstractions;
@@ -6,23 +7,40 @@ namespace Reeve.Plugins.DLNA.Tests;
 
 internal sealed class StubRendererNetwork : IHttpEgress
 {
-    private const string Description = """
+    private const string DescriptionTemplate = """
         <root xmlns="urn:schemas-upnp-org:device-1-0"><device>
           <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
-          <friendlyName>TV</friendlyName><UDN>uuid:tv</UDN>
+          <friendlyName>TV</friendlyName><UDN>UDN_VALUE</UDN>
           <serviceList>
             <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/av</controlURL></service>
           </serviceList>
         </device></root>
         """;
 
-    private const string Playing = """
-        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><r><CurrentTransportState>PLAYING</CurrentTransportState></r></s:Body></s:Envelope>
+    private const string VolumeUpTo50 = """
+        <scpd><stateVariable><name>Volume</name><allowedValueRange><maximum>50</maximum></allowedValueRange></stateVariable></scpd>
         """;
+
+    private const string Playing = """
+        <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><r><CurrentTransportState>PLAYING</CurrentTransportState><CurrentVolume>25</CurrentVolume></r></s:Body></s:Envelope>
+        """;
+
+    private readonly ConcurrentQueue<string> actions = new();
 
     private volatile Func<CancellationToken, Task>? outage;
 
-    public static RendererDescription Tv { get; } = new("uuid:tv", "TV", "http://192.0.2.50/av", RenderingControlControlUrl: "");
+    public static RendererDescription Tv { get; } = new("uuid:tv", "TV", "http://192.0.2.50/desc.xml", "http://192.0.2.50/av", RenderingControlControlUrl: "");
+
+    public static RendererDescription TvWithVolume { get; } =
+        Tv with { RenderingControlControlUrl = "http://192.0.2.50/rc", RenderingControlScpdUrl = "http://192.0.2.50/rc.xml" };
+
+    public string Udn { get; set; } = "uuid:tv";
+
+    public bool VolumeRangeUnreachable { get; set; }
+
+    public HttpStatusCode VolumeRangeStatus { get; set; } = HttpStatusCode.OK;
+
+    public IReadOnlyCollection<string> Actions => actions;
 
     public void SwitchOff() => outage = _ => throw new HttpRequestException("The renderer is off.");
 
@@ -42,10 +60,21 @@ internal sealed class StubRendererNetwork : IHttpEgress
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (network.outage is { } outage) await outage(cancellationToken);
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var forRange = request.RequestUri!.AbsolutePath == "/rc.xml";
+            if (forRange && network.VolumeRangeUnreachable) throw new HttpRequestException("The connection was closed.");
+            if (request.Content is { } content)
+            {
+                var action = request.Headers.GetValues("SOAPACTION").Single().Trim('"').Split('#')[1];
+                if (!action.StartsWith("Get", StringComparison.Ordinal))
+                    network.actions.Enqueue(await content.ReadAsStringAsync(cancellationToken));
+            }
+
+            return new HttpResponseMessage(forRange ? network.VolumeRangeStatus : HttpStatusCode.OK)
             {
                 RequestMessage = request,
-                Content = new StringContent(request.Method == HttpMethod.Get ? Description : Playing),
+                Content = new StringContent(request.Method == HttpMethod.Post ? Playing
+                    : forRange ? VolumeUpTo50
+                    : DescriptionTemplate.Replace("UDN_VALUE", network.Udn, StringComparison.Ordinal)),
             };
         }
     }

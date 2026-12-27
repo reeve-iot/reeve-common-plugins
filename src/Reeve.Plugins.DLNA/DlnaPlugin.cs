@@ -156,7 +156,7 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         public bool Failed { get; set; }
     }
 
-    public async Task ConnectToDeviceAsync(RendererDescription desc, int volumeMax)
+    public async Task ConnectToDeviceAsync(RendererDescription desc, int? volumeMax)
     {
         if (renderers.TryGetValue(desc.Udn, out var existing))
         {
@@ -240,7 +240,7 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
             leaseRetry.Schedule(renderer.SourceId, target, cts.Token);
     }
 
-    private async Task SafeConnectAsync(RendererDescription desc, int volumeMax)
+    private async Task SafeConnectAsync(RendererDescription desc, int? volumeMax)
     {
         try { await ConnectToDeviceAsync(desc, volumeMax); }
         catch (OperationCanceledException) { }

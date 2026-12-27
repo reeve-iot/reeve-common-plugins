@@ -22,6 +22,7 @@ public sealed class DlnaPollingTests
         var host = new FakePluginHostServices();
         var clock = new ManualTimeProvider();
         var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+            $"http://127.0.0.1:{device.Port}/rootDesc.xml",
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         await using var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(new System.Net.Http.HttpClient()), host,
@@ -55,6 +56,7 @@ public sealed class DlnaPollingTests
         var clock = new ManualTimeProvider();
         var egress = new TimingOutHttpEgress();
         var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+            $"http://127.0.0.1:{device.Port}/rootDesc.xml",
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(egress.CreateHttpClient()), host,

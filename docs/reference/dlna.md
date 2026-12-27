@@ -24,6 +24,11 @@ in turn after 24 hours. A later round that finds the renderer connects it again.
 Polls of one renderer run one at a time. Releasing a renderer cancels the running poll and waits for it before the
 lease goes, so nothing is published for it afterwards.
 
+While a renderer is not online, on its first poll and after every failed one, the plugin fetches its description
+again before a poll or a command and compares the UDN. A command to an online renderer is sent without that check, so
+a device that takes over an address between two polls and answers at the same control URL is noticed only when a poll
+or a command has failed.
+
 Resync polls each renderer this replica holds once, one after another. The holders keep their renderers current
 by polling.
 
@@ -33,7 +38,8 @@ The plugin does not retry a command the host forwarded to the lease holder.
 
 The device description is parsed in the `urn:schemas-upnp-org:device-1-0` namespace. The plugin takes the first
 `device` whose type contains `MediaRenderer`, or the first device. Control and SCPD URLs are resolved against the
-description URL. The RenderingControl SCPD gives the `Volume` state variable's `maximum`.
+description URL. The RenderingControl SCPD gives the `Volume` state variable's `maximum`. When the
+SCPD gets no answer, the volume is left empty and volume commands are refused until a later poll or command reads it.
 
 Each poll sends `GetTransportInfo` and `GetPositionInfo` (`InstanceID` 0) and, with RenderingControl, `GetVolume`
 and `GetMute`. Every action is a SOAP 1.1 POST with a `SOAPACTION` header; a non-success HTTP status, a SOAP fault
