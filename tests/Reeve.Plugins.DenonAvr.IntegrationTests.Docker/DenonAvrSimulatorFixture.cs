@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Reeve.IntegrationTests;
 using Xunit;
 
 namespace Reeve.Plugins.DenonAvr.IntegrationTests;
@@ -62,7 +62,7 @@ public sealed class DenonAvrSimulatorFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable) return;
 
         try
@@ -102,29 +102,5 @@ public sealed class DenonAvrSimulatorFixture : IAsyncLifetime
         Assert.SkipUnless(dockerAvailable, "No Docker daemon is reachable, so there is no simulated receiver to test against.");
         if (startFailure is not null)
             throw new InvalidOperationException($"The receiver simulator did not start in {PythonImage}.", startFailure);
-    }
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (process is null) return false;
-            if (!process.WaitForExit(5000))
-            {
-                process.Kill(entireProcessTree: true);
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 }

@@ -23,4 +23,8 @@
     <PackageReference Include="Reeve.PluginAbstractions" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\DockerDaemon.cs" Link="Shared\DockerDaemon.cs" />
+  </ItemGroup>
+
 </Project>
