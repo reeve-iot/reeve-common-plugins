@@ -15,10 +15,11 @@ internal sealed class ProtectEventTracker(TimeProvider clock)
 {
     internal static readonly TimeSpan OpenEventLifetime = TimeSpan.FromMinutes(10);
     private const int ClosedMemory = 256;
+    private const string MotionType = "motion";
 
     private static readonly HashSet<string> TrackedTypes = new(StringComparer.Ordinal)
     {
-        "motion", "ring", "smartDetectZone", "smartDetectLine", "smartDetectLoiterZone", "smartAudioDetect",
+        MotionType, "ring", "smartDetectZone", "smartDetectLine", "smartDetectLoiterZone", "smartAudioDetect",
     };
 
     private readonly Dictionary<string, OpenEvent> _open = new(StringComparer.Ordinal);
@@ -36,17 +37,20 @@ internal sealed class ProtectEventTracker(TimeProvider clock)
     }
 
     public bool HasMotion(string cameraId)
-        => _open.Values.Any(open => open.Type == "motion" && open.CameraId == cameraId);
+        => _open.Values.Any(open => open.Type == MotionType && open.CameraId == cameraId);
 
     public IReadOnlyList<string> CamerasInMotion()
-        => _open.Values.Where(open => open is { Type: "motion", CameraId: not null })
+        => _open.Values.Where(open => open is { Type: MotionType, CameraId: not null })
             .Select(open => open.CameraId!)
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
-    public void Clear()
+    public void ForgetMotion()
     {
-        _open.Clear();
+        foreach (var id in _open.Where(entry => entry.Value.Type == MotionType).Select(entry => entry.Key).ToList())
+        {
+            _open.Remove(id);
+        }
     }
 
     public TrackedChange Apply(JsonObject item)

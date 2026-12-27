@@ -35,9 +35,9 @@ public sealed partial class UniFiProtectPlugin
     private sealed record Resync(TaskCompletionSource Done) : Inbound;
 
     private async Task ServeAsync(
-        ProtectConfiguration configuration, IPluginConnectionLease? lease, CancellationToken stopping)
+        ProtectConfiguration configuration, IPluginConnectionLease? lease, CancellationToken held)
     {
-        using var session = CancellationTokenSource.CreateLinkedTokenSource(stopping, lease?.Lost ?? CancellationToken.None);
+        using var session = CancellationTokenSource.CreateLinkedTokenSource(held);
         var live = session.Token;
         await _api!.GetApplicationVersionAsync(live).ConfigureAwait(false);
         var inbox = Channel.CreateBounded<Inbound>(new BoundedChannelOptions(InboxCapacity) { SingleReader = true });
@@ -46,34 +46,33 @@ public sealed partial class UniFiProtectPlugin
         var eventsOpen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var workers = new List<Task>
         {
-            ProtectSocket.RunAsync("devices", configuration, trust, () => devicesOpen.TrySetResult(),
+            ProtectSocket.RunAsync("devices", configuration, trust, _clock, () => devicesOpen.TrySetResult(),
                 message => inbox.Writer.WriteAsync(new DeviceMessage(message), live), live),
-            ProtectSocket.RunAsync("events", configuration, trust, () => eventsOpen.TrySetResult(),
+            ProtectSocket.RunAsync("events", configuration, trust, _clock, () => eventsOpen.TrySetResult(),
                 message => inbox.Writer.WriteAsync(new EventMessage(message), live), live),
         };
 
         try
         {
             await FirstOfAsync([Task.WhenAll(devicesOpen.Task, eventsOpen.Task), .. workers]).ConfigureAwait(false);
-            await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            _events.ForgetMotion();
+            var connected = await BootstrapAsync(configuration, live).ConfigureAwait(false);
             _inbox = inbox.Writer;
-            workers.Add(PumpAsync(configuration, inbox.Reader, live));
             workers.Add(TickAsync(inbox.Writer, live));
+            workers.Add(PumpAsync(configuration, inbox.Reader, live));
             workers.Add(ProbeLeaseAsync(lease, live));
+            _link = connected;
             await FirstOfAsync(workers).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
-        {
-            throw new LeaseLostException();
         }
         finally
         {
             _inbox = null;
+            inbox.Writer.TryComplete();
             await session.CancelAsync().ConfigureAwait(false);
             await SettleAsync(workers).ConfigureAwait(false);
             while (inbox.Reader.TryRead(out var pending))
             {
-                (pending as Resync)?.Done.TrySetCanceled(CancellationToken.None);
+                (pending as Resync)?.Done.TrySetException(ResyncInterrupted());
             }
         }
     }
@@ -86,9 +85,9 @@ public sealed partial class UniFiProtectPlugin
 
     private async Task TickAsync(ChannelWriter<Inbound> inbox, CancellationToken live)
     {
-        while (true)
+        using var timer = new PeriodicTimer(CameraMotionReporting.RepeatEvery, _clock);
+        while (await timer.WaitForNextTickAsync(live).ConfigureAwait(false))
         {
-            await Task.Delay(CameraMotionReporting.RepeatEvery, Clock, live).ConfigureAwait(false);
             await inbox.WriteAsync(new Tick(), live).ConfigureAwait(false);
         }
     }
@@ -101,20 +100,10 @@ public sealed partial class UniFiProtectPlugin
             return;
         }
 
-        while (true)
+        using var timer = new PeriodicTimer(LeaseProbeInterval, _clock);
+        while (await timer.WaitForNextTickAsync(live).ConfigureAwait(false))
         {
-            await Task.Delay(LeaseProbeInterval, live).ConfigureAwait(false);
-            bool held;
-            try
-            {
-                held = await lease.IsStillOwnedAsync(live).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                held = false;
-            }
-
-            if (!held)
+            if (!await IsStillHeldAsync(lease, live).ConfigureAwait(false))
             {
                 throw new LeaseLostException();
             }
@@ -148,17 +137,17 @@ public sealed partial class UniFiProtectPlugin
     {
         try
         {
-            await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            _link = await BootstrapAsync(configuration, live).ConfigureAwait(false);
             resync.Done.TrySetResult();
         }
         catch (Exception ex)
         {
-            resync.Done.TrySetException(ex);
+            resync.Done.TrySetException(ex is OperationCanceledException ? ResyncInterrupted() : ex);
             throw;
         }
     }
 
-    private async Task BootstrapAsync(ProtectConfiguration configuration, CancellationToken live)
+    private async Task<Link> BootstrapAsync(ProtectConfiguration configuration, CancellationToken live)
     {
         var api = _api!;
         var version = await api.GetApplicationVersionAsync(live).ConfigureAwait(false);
@@ -180,7 +169,6 @@ public sealed partial class UniFiProtectPlugin
             await _host.DeviceEvents.DeviceAvailabilityChangedAsync(gone.SourceId, false, live).ConfigureAwait(false);
         }
 
-        _events.Clear();
         foreach (var (device, state) in listed)
         {
             var entry = new DeviceEntry(state);
@@ -188,7 +176,7 @@ public sealed partial class UniFiProtectPlugin
             await PublishAsync(device, entry, live).ConfigureAwait(false);
         }
 
-        _link = new Link(LinkStatus.Connected,
+        return new Link(LinkStatus.Connected,
             $"Connected to UniFi Protect {version} at {configuration.BaseUri.Authority}: "
           + $"{Count(ProtectDeviceKind.Camera)} camera(s), {Count(ProtectDeviceKind.Light)} light(s), "
           + $"{Count(ProtectDeviceKind.Sensor)} sensor(s).");
@@ -223,9 +211,9 @@ public sealed partial class UniFiProtectPlugin
         }
 
         var motion = device.Kind == ProtectDeviceKind.Camera && _events.HasMotion(device.Id);
-        var canonical = ProtectProjection.Canonical(device, entry.State, motion, Clock.GetUtcNow());
+        var canonical = ProtectProjection.Canonical(device, entry.State, motion, _clock.GetUtcNow());
         await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, live).ConfigureAwait(false);
-        if (entry.PublishedOnline != canonical.Online)
+        if (!canonical.Online || entry.PublishedOnline != true)
         {
             await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, canonical.Online, live)
                 .ConfigureAwait(false);
@@ -233,22 +221,25 @@ public sealed partial class UniFiProtectPlugin
         }
     }
 
-    private async Task MarkOfflineAsync(CancellationToken stopping)
+    private async Task MarkUnavailableAsync(CancellationToken held)
     {
-        foreach (var (device, entry) in _devices)
+        try
         {
-            if (entry.PublishedOnline is false)
+            var inMotion = _events.CamerasInMotion();
+            _events.ForgetMotion();
+            foreach (var cameraId in inMotion)
             {
-                continue;
+                await MotionChangedAsync(cameraId, held).ConfigureAwait(false);
             }
 
-            var canonical = ProtectProjection.Canonical(device, entry.State, motion: false, Clock.GetUtcNow()) with
+            foreach (var device in _devices.Keys)
             {
-                Online = false,
-            };
-            await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, stopping).ConfigureAwait(false);
-            await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, false, stopping).ConfigureAwait(false);
-            entry.PublishedOnline = false;
+                await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, false, held).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (!held.IsCancellationRequested)
+        {
+            LogMarkUnavailableFailed(_logger, ex.Message);
         }
     }
 
@@ -352,8 +343,8 @@ public sealed partial class UniFiProtectPlugin
         }
     }
 
-    private static DeviceEventOccurredEvent MotionHeartbeat()
-        => new(Guid.Empty, DeviceEventTypeTokens.CameraMotionDetected, new DeviceEventPayload(), Clock.GetUtcNow());
+    private DeviceEventOccurredEvent MotionHeartbeat()
+        => new(Guid.Empty, DeviceEventTypeTokens.CameraMotionDetected, new DeviceEventPayload(), _clock.GetUtcNow());
 
     private async Task ReportAsync(string cameraId, DeviceEventOccurredEvent occurred, CancellationToken live)
     {
@@ -372,7 +363,15 @@ public sealed partial class UniFiProtectPlugin
         if (_inbox is { } inbox)
         {
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await inbox.WriteAsync(new Resync(done), cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await inbox.WriteAsync(new Resync(done), cancellationToken).ConfigureAwait(false);
+            }
+            catch (ChannelClosedException)
+            {
+                throw ResyncInterrupted();
+            }
+
             await done.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -382,6 +381,12 @@ public sealed partial class UniFiProtectPlugin
             await ownership.TriggerResyncOnHolderAsync(LeaseResource, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static InvalidOperationException ResyncInterrupted()
+        => new("The connection to the UniFi Protect console ended during the resync. The devices are read again when it reconnects.");
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The devices could not be reported unavailable: {Reason}")]
+    private static partial void LogMarkUnavailableFailed(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The console does not say what sensor {Sensor} can measure, so it is left out. Update UniFi Protect on the console.")]
     private static partial void LogSensorWithoutFeatures(ILogger logger, string sensor);

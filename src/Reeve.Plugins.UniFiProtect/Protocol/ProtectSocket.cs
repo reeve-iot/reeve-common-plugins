@@ -12,12 +12,15 @@ internal static class ProtectSocket
 {
     internal const int MaxMessageBytes = 1024 * 1024;
 
+    internal static readonly TimeSpan OpenTimeout = TimeSpan.FromSeconds(10);
+
     private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(20);
 
     public static async Task RunAsync(
         string stream,
         ProtectConfiguration configuration,
         RemoteCertificateValidationCallback? hostTrust,
+        TimeProvider clock,
         Action opened,
         Func<JsonObject, ValueTask> received,
         CancellationToken cancellationToken)
@@ -26,18 +29,15 @@ internal static class ProtectSocket
         socket.Options.SetRequestHeader(ProtectApiClient.ApiKeyHeader, configuration.ApiKey);
         socket.Options.KeepAliveInterval = KeepAlive;
         socket.Options.KeepAliveTimeout = KeepAlive;
-        socket.Options.RemoteCertificateValidationCallback = Validation(configuration.PinnedCertSha256, hostTrust);
-
-        try
+        using var http = new HttpMessageInvoker(new SocketsHttpHandler
         {
-            await socket.ConnectAsync(configuration.SocketUri(stream), cancellationToken).ConfigureAwait(false);
-        }
-        catch (WebSocketException ex)
-        {
-            throw new ProtectApiException(
-                $"The console at {configuration.BaseUri.Authority} did not open its {stream} stream: {ex.Message}", ex);
-        }
+            AllowAutoRedirect = false,
+            UseProxy = false,
+            UseCookies = false,
+            SslOptions = { RemoteCertificateValidationCallback = Validation(configuration.PinnedCertSha256, hostTrust) },
+        });
 
+        await OpenAsync(socket, http, stream, configuration, clock, cancellationToken).ConfigureAwait(false);
         opened();
         try
         {
@@ -47,6 +47,28 @@ internal static class ProtectSocket
         {
             throw new ProtectApiException(
                 $"The {stream} stream of the console at {configuration.BaseUri.Authority} broke: {ex.Message}", ex);
+        }
+    }
+
+    private static async Task OpenAsync(
+        ClientWebSocket socket, HttpMessageInvoker http, string stream, ProtectConfiguration configuration,
+        TimeProvider clock, CancellationToken cancellationToken)
+    {
+        using var limit = new CancellationTokenSource(OpenTimeout, clock);
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+        try
+        {
+            await socket.ConnectAsync(configuration.SocketUri(stream), http, opening.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (limit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new ProtectApiException(
+                $"The console at {configuration.BaseUri.Authority} did not open its {stream} stream in time.", ex);
+        }
+        catch (WebSocketException ex)
+        {
+            throw new ProtectApiException(
+                $"The console at {configuration.BaseUri.Authority} did not open its {stream} stream: {ex.Message}", ex);
         }
     }
 
@@ -72,7 +94,7 @@ internal static class ProtectSocket
                   + $"{MaxMessageBytes} bytes on its {stream} stream.");
             }
 
-            message.Write(buffer, 0, frame.Count);
+            await message.WriteAsync(buffer.AsMemory(0, frame.Count), cancellationToken).ConfigureAwait(false);
             if (!frame.EndOfMessage)
             {
                 continue;

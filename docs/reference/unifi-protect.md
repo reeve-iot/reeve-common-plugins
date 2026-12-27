@@ -23,7 +23,7 @@ Every request goes to `<ControllerUrl>/proxy/protect/integration/v1` with the ke
 
 REST calls use the host's egress client, so the host list and the certificate pin apply. The WebSockets are opened
 by the plugin itself and validate the certificate against the same pin, or against the host's trusted roots when no
-pin is set.
+pin is set. They follow no redirect, because a redirect would carry the API key to another address.
 
 ## Connection model
 
@@ -35,11 +35,12 @@ A device update on the stream is partial. It is merged into the stored device me
 included, and the device is projected again from the merged state. An update may name several ids at once. A device
 is declared again when its name or the set of capabilities it advertises changes.
 
-An event update is partial too: after the first message, the console sends only the event id and the members that
-changed. The plugin keeps every open camera event by id. An object or sound type is reported once per event, and an
+An event update repeats the whole event, as the OpenAPI document describes it; one that carries only the event id and
+the members that changed is understood too. The plugin keeps every open camera event by id. An object or sound type is reported once per event, and an
 event that arrives already ended is still reported. Ended event ids are remembered (the last 256), because the
 console repeats the closing update. An event that is never ended is dropped after ten silent minutes, so a lost
-closing message cannot hold a camera in motion.
+closing message cannot hold a camera in motion. A resync keeps the open events. A lost connection ends every motion,
+because nothing reports its end, and keeps the other events, so a ring or a detection is not reported twice.
 
 The source time of an event is the console's `start` time. The source time of a state is the time of receipt; only
 the replica that holds the lease receives the streams.
@@ -48,24 +49,31 @@ the replica that holds the lease receives the streams.
 
 The WebSocket session belongs to one replica. It takes the connection-ownership lease `unifi-protect:<instance id>`
 before it connects, probes it every 15 s and closes the session when the lease is lost, without marking a device
-offline. A replica without the lease retries every 10 to 15 s and reports Healthy.
+offline. The lease is kept while the session reconnects. A replica without the lease, or one that could not ask for
+it, retries every 10 to 15 s and reports Healthy.
 
 Commands and media questions need no session: any replica writes a command with one `PATCH` and reads the stream
 address with one `GET`. The state change comes back on the holder's stream. A resync on a replica without the lease
-is forwarded to the holder.
+is forwarded to the holder. A resync whose connection ends before it is done fails and says so.
 
 ## Commands
 
 A command is turned into one `PATCH` body before anything is sent, so a command with a value the plugin cannot
 carry is refused whole. Only canonical commands are accepted. A source id that is not `camera-`, `light-` or
 `sensor-` followed by letters, digits and dashes is refused, so a command can address nothing else on the console.
+A command the console does not answer within 10 s fails as a timeout, because the console may have carried it out.
 
 ## Failure handling
 
-When the session fails while the replica holds the lease, every device is published offline, health turns Degraded
-with the reason, and the session is opened again after 10 to 15 s. The new session lists the devices again and
+When the session fails while the replica holds the lease, every device is reported unavailable, health turns Degraded
+with the reason, and the session is opened again after 10 to 15 s. Apart from ending a
+motion that was going on, no state is published again, so a replica that gets the lease back does not store old
+values. The new session lists the devices again and
 publishes them. A device that the console no longer lists after a reconnect is reported unavailable; a device the
 console removes while connected is removed in Reeve.
+
+The host reads any state report as a sign that the device is online, so the state of a device the console calls
+disconnected is always followed by a report that it is unavailable.
 
 A response of more than 8 MiB or a stream message of more than 1 MiB ends the session. A stream message that is not
 a JSON object is skipped.
@@ -79,6 +87,4 @@ SDK's `PluginHarness` and drive it against the simulator. Run alone (`dotnet run
 tests/Reeve.Plugins.UniFiProtect.Simulator -- <port> <api key>`), the simulator also serves another client, and
 its `/sim` endpoints push device changes and events.
 
-No real console was available when the plugin was written. What the simulator cannot show is listed in the README's
-limits: how a real console fills partial updates, and whether the media plane and the backend accept the console's
-certificate.
+No real console was available when the plugin was written, so how a real console fills its updates is not shown.

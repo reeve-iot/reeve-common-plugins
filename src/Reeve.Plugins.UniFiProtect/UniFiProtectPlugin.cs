@@ -11,6 +11,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
     private readonly IReadOnlyDictionary<string, string> _config;
     private readonly IPluginHostServices _host;
     private readonly ILogger _logger;
+    private readonly TimeProvider _clock;
 
     private ProtectConfiguration? _configuration;
     private IReadOnlyList<string> _configurationErrors = [];
@@ -21,18 +22,22 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
     private volatile Link _link = new(LinkStatus.Stopped, null);
 
     public UniFiProtectPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+        : this(instanceId, config, host, TimeProvider.System)
     {
-        (_instanceId, _config, _host, _logger) = (instanceId, config, host, host.Logger);
-        _events = new ProtectEventTracker(Clock);
     }
 
-    public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(10);
+    internal UniFiProtectPlugin(
+        Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host, TimeProvider clock)
+    {
+        (_instanceId, _config, _host, _logger, _clock) = (instanceId, config, host, host.Logger, clock);
+        _events = new ProtectEventTracker(clock);
+    }
 
-    public TimeSpan LeaseRetryInterval { get; init; } = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(10);
 
-    public TimeSpan LeaseProbeInterval { get; init; } = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan LeaseRetryInterval = TimeSpan.FromSeconds(10);
 
-    private static TimeProvider Clock => TimeProvider.System;
+    internal static readonly TimeSpan LeaseProbeInterval = TimeSpan.FromSeconds(15);
 
     private string LeaseResource => $"unifi-protect:{_instanceId}";
 
@@ -63,6 +68,11 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
         }
 
         _configuration = configuration;
+        if (configuration.PinnedCertSha256 is not null)
+        {
+            LogPinDoesNotReachMedia(_logger, configuration.BaseUri.Authority);
+        }
+
         if (_host.TryGet<IHttpEgress>() is not { } egress)
         {
             _logger.LogWarning(
@@ -87,73 +97,137 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
             TrustedCertificates = configuration.PinnedCertSha256 is { } pin
                 ? new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [configuration.BaseUri.Host] = new PluginTrustedCertificate { Sha256Thumbprints = [pin] },
+                    [configuration.BaseUri.IdnHost] = new PluginTrustedCertificate { Sha256Thumbprints = [pin] },
                 }
                 : null,
         };
 
     private async Task RunAsync(ProtectConfiguration configuration, CancellationToken stopping)
     {
-        while (!stopping.IsCancellationRequested)
+        try
         {
-            var wait = ReconnectDelay;
-            try
+            while (!stopping.IsCancellationRequested)
             {
-                await using var lease = await AcquireAsync(stopping).ConfigureAwait(false);
-                if (_ownership is not null && lease is null)
+                var lease = await AcquireAsync(stopping).ConfigureAwait(false);
+                if (_ownership is null || lease is not null)
                 {
-                    _link = new Link(LinkStatus.Standby, null);
-                    wait = LeaseRetryInterval;
+                    await HoldAsync(configuration, lease, stopping).ConfigureAwait(false);
                 }
-                else
-                {
-                    await ServeHeldAsync(configuration, lease, stopping).ConfigureAwait(false);
-                }
-            }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (LeaseLostException)
-            {
-                _link = new Link(LinkStatus.Standby, null);
-                LogLeaseLost(_logger, configuration.BaseUri.Authority);
-            }
-            catch (Exception ex)
-            {
-                _link = new Link(LinkStatus.Failed, ex is ProtectApiException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}");
-                LogLinkFailed(_logger, configuration.BaseUri.Authority, _link.Message);
-            }
 
-            try
-            {
-                await Task.Delay(Jittered(wait), stopping).ConfigureAwait(false);
+                _link = new Link(LinkStatus.Standby, null);
+                await PauseAsync(LeaseRetryInterval, stopping).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
         }
     }
 
     private async Task<IPluginConnectionLease?> AcquireAsync(CancellationToken stopping)
-        => _ownership is { } ownership
-            ? await ownership.TryAcquireAsync(LeaseResource, stopping).ConfigureAwait(false)
-            : null;
+    {
+        if (_ownership is not { } ownership)
+        {
+            return null;
+        }
 
-    private async Task ServeHeldAsync(
+        try
+        {
+            return await ownership.TryAcquireAsync(LeaseResource, stopping).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!stopping.IsCancellationRequested)
+        {
+            LogAcquireFailed(_logger, ex.Message);
+            return null;
+        }
+    }
+
+    private async Task HoldAsync(
         ProtectConfiguration configuration, IPluginConnectionLease? lease, CancellationToken stopping)
     {
         try
         {
-            await ServeAsync(configuration, lease, stopping).ConfigureAwait(false);
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(stopping, lease?.Lost ?? CancellationToken.None);
+            while (await ServeOnceAsync(configuration, lease, held.Token).ConfigureAwait(false))
+            {
+                await PauseAsync(ReconnectDelay, held.Token).ConfigureAwait(false);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException and not LeaseLostException)
+        catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
         {
-            await MarkOfflineAsync(stopping).ConfigureAwait(false);
-            throw;
+        }
+        finally
+        {
+            await ReleaseAsync(lease).ConfigureAwait(false);
+        }
+
+        _events.ForgetMotion();
+        LogLeaseLost(_logger, configuration.BaseUri.Authority);
+    }
+
+    private async Task<bool> ServeOnceAsync(
+        ProtectConfiguration configuration, IPluginConnectionLease? lease, CancellationToken held)
+    {
+        try
+        {
+            await ServeAsync(configuration, lease, held).ConfigureAwait(false);
+            return true;
+        }
+        catch (LeaseLostException)
+        {
+            return false;
+        }
+        catch (Exception ex)
+        {
+            held.ThrowIfCancellationRequested();
+            if (!await IsStillHeldAsync(lease, held).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            var reason = ex is ProtectApiException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}";
+            _link = new Link(LinkStatus.Failed, reason);
+            LogLinkFailed(_logger, configuration.BaseUri.Authority, reason);
+            await MarkUnavailableAsync(held).ConfigureAwait(false);
+            return true;
         }
     }
+
+    private static async Task<bool> IsStillHeldAsync(IPluginConnectionLease? lease, CancellationToken held)
+    {
+        if (lease is null)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await lease.IsStillOwnedAsync(held).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private async Task ReleaseAsync(IPluginConnectionLease? lease)
+    {
+        if (lease is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            LogReleaseFailed(_logger, ex.Message);
+        }
+    }
+
+    private Task PauseAsync(TimeSpan wait, CancellationToken cancellationToken)
+        => Task.Delay(Jittered(wait), _clock, cancellationToken);
 
     private static TimeSpan Jittered(TimeSpan wait)
         => wait + TimeSpan.FromMilliseconds(Random.Shared.NextDouble() * wait.TotalMilliseconds / 2);
@@ -228,6 +302,15 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
 
     [LoggerMessage(Level = LogLevel.Information, Message = "This replica no longer holds the connection to the UniFi Protect console at {Console}.")]
     private static partial void LogLeaseLost(ILogger logger, string console);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The console connection lease could not be acquired, so this replica waits and tries again: {Reason}")]
+    private static partial void LogAcquireFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Releasing the console connection lease failed: {Reason}")]
+    private static partial void LogReleaseFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The console at {Console} is trusted by its pinned certificate, and the pin covers this plugin only. Reeve's media plane and its snapshot proxy check the certificate themselves and refuse a self-signed one, so the cameras have no picture until the console serves a certificate they trust.")]
+    private static partial void LogPinDoesNotReachMedia(ILogger logger, string console);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Stopping the UniFi Protect link ended with: {Reason}")]
     private static partial void LogStopFault(ILogger logger, string reason);

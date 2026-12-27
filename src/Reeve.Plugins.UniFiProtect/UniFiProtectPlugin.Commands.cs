@@ -22,6 +22,13 @@ public sealed partial class UniFiProtectPlugin
             $"{deviceSourceId} is not a device of this UniFi Protect console, so nothing was sent.");
 
         var change = ProtectCommands.ToPatch(device.Kind, command);
-        await api.PatchAsync(device.Kind, device.Id, change, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await api.PatchAsync(device.Kind, device.Id, change, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ProtectApiException ex) when (ex.InnerException is OperationCanceledException)
+        {
+            throw new TimeoutException($"{ex.Message} The console may have carried it out.", ex);
+        }
     }
 }

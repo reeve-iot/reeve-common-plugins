@@ -24,7 +24,7 @@ public sealed class ProtectConfigurationTests
         configuration!.ApiBase.Should().Be(new Uri("https://console.example:8443/proxy/protect/integration/v1/"));
         configuration.SocketUri("events").Should().Be(
             new Uri("wss://console.example:8443/proxy/protect/integration/v1/subscribe/events"));
-        configuration.SnapshotPath("abc").Should().Be("/proxy/protect/integration/v1/cameras/abc/snapshot");
+        ProtectConfiguration.SnapshotPath("abc").Should().Be("/proxy/protect/integration/v1/cameras/abc/snapshot");
     }
 
     [Theory]
@@ -38,6 +38,40 @@ public sealed class ProtectConfigurationTests
         ProtectConfiguration.TryRead(Config(url), out _, out var errors).Should().BeFalse();
 
         errors.Should().ContainSingle().Which.Should().StartWith("ControllerUrl:").And.NotContain("secret");
+    }
+
+    [Theory]
+    [InlineData("https://010.0.0.1")]
+    [InlineData("https://192.0.2.010:8443")]
+    [InlineData("https://192.168.1")]
+    [InlineData("https://3232235777")]
+    [InlineData("https://0x7f.0.0.1/")]
+    public void An_ip_address_that_can_be_read_in_more_than_one_way_is_refused(string url)
+    {
+        ProtectConfiguration.TryRead(Config(url), out _, out var errors).Should().BeFalse();
+
+        errors.Should().ContainSingle().Which.Should().StartWith("ControllerUrl:").And.Contain("more than one way");
+    }
+
+    [Theory]
+    [InlineData("https://192.0.2.1")]
+    [InlineData("https://192.0.2.1/")]
+    [InlineData("HTTPS://192.0.2.1:8443")]
+    [InlineData("https://[2001:db8::1]:8443")]
+    [InlineData("https://Console.Example")]
+    public void A_plainly_written_address_is_accepted(string url)
+        => ProtectConfiguration.TryRead(Config(url), out _, out _).Should().BeTrue();
+
+    [Theory]
+    [InlineData("secret\nkey")]
+    [InlineData("secret key")]
+    [InlineData("secret\u0001key")]
+    [InlineData("secretł")]
+    public void A_key_no_header_can_carry_is_refused_without_echoing_it(string key)
+    {
+        ProtectConfiguration.TryRead(Config(key: key), out _, out var errors).Should().BeFalse();
+
+        errors.Should().ContainSingle().Which.Should().StartWith("ApiKey:").And.NotContain("secret");
     }
 
     [Fact]

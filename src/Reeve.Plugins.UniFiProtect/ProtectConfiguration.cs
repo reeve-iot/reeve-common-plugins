@@ -12,12 +12,14 @@ internal sealed record ProtectConfiguration(Uri BaseUri, string ApiKey, string? 
 
     public Uri ApiBase => new(BaseUri, ApiPath);
 
-    public string SnapshotPath(string cameraId) => $"{ApiPath}cameras/{cameraId}/snapshot";
+    public static string SnapshotPath(string cameraId) => $"{ApiPath}cameras/{cameraId}/snapshot";
 
     public Uri SocketUri(string stream) => new UriBuilder(new Uri(BaseUri, $"{ApiPath}subscribe/{stream}"))
     {
         Scheme = Uri.UriSchemeWss,
     }.Uri;
+
+    public Uri OnConsole(Uri stream) => new UriBuilder(stream) { Host = BaseUri.Host }.Uri;
 
     public override string ToString() =>
         $"ProtectConfiguration {{ Console = {BaseUri.Authority}, Pinned = {PinnedCertSha256 is not null} }}";
@@ -31,12 +33,7 @@ internal sealed record ProtectConfiguration(Uri BaseUri, string ApiKey, string? 
         var problems = new List<string>();
 
         var baseUri = ReadConsoleUrl(Trimmed(config, ControllerUrlKey), problems);
-        var apiKey = Trimmed(config, ApiKeyKey);
-        if (apiKey is null)
-        {
-            problems.Add($"{ApiKeyKey}: enter an API key of the console.");
-        }
-
+        var apiKey = ReadApiKey(Trimmed(config, ApiKeyKey), problems);
         var pin = ReadPin(Trimmed(config, PinnedCertKey), problems);
 
         errors = problems;
@@ -70,7 +67,39 @@ internal sealed record ProtectConfiguration(Uri BaseUri, string ApiKey, string? 
             return null;
         }
 
+        if (uri.HostNameType == UriHostNameType.IPv4 && !IsWrittenAs(raw, uri.Host))
+        {
+            problems.Add($"{ControllerUrlKey}: this IP address can be read in more than one way. "
+                       + "Write it as four decimal numbers without leading zeros, e.g. https://192.0.2.1");
+            return null;
+        }
+
         return uri;
+    }
+
+    private static bool IsWrittenAs(string raw, string host)
+    {
+        var authority = raw[(raw.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        return authority.StartsWith(host, StringComparison.Ordinal)
+            && (authority.Length == host.Length || authority[host.Length] is ':' or '/');
+    }
+
+    private static string? ReadApiKey(string? raw, List<string> problems)
+    {
+        if (raw is null)
+        {
+            problems.Add($"{ApiKeyKey}: enter an API key of the console.");
+            return null;
+        }
+
+        if (!raw.All(character => character is > ' ' and <= '~'))
+        {
+            problems.Add($"{ApiKeyKey}: the key holds a space, a line break or another character an API key cannot have. "
+                       + "Copy it from the console again.");
+            return null;
+        }
+
+        return raw;
     }
 
     private static string? ReadPin(string? raw, List<string> problems)

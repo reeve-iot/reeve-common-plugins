@@ -14,8 +14,9 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 ### Added
 
 - UniFi Protect: a new plugin, `unifi-protect`, that brings the cameras, doorbells, floodlights and sensors of a UniFi
-  Protect console into Reeve through the console's integration API and an API key, with live video through the media
-  plane, motion, smart detections and doorbell rings.
+  Protect console into Reeve through the console's integration API and an API key, with motion, smart
+  detections and doorbell rings. Live video and snapshots need a console certificate that Reeve trusts; the default
+  self-signed one gives no picture.
 
 ### Changed
 

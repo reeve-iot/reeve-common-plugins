@@ -126,6 +126,22 @@ public sealed class ProtectEventTrackerTests
     }
 
     [Fact]
+    public void Forgetting_motion_ends_it_and_still_knows_what_was_announced()
+    {
+        var tracker = new ProtectEventTracker(new SteppedClock());
+        tracker.Apply(Item("m", "motion"));
+        tracker.Apply(Item("r", "ring"));
+        tracker.Apply(Item("d", "smartDetectZone", detected: "person"));
+
+        tracker.ForgetMotion();
+
+        tracker.CamerasInMotion().Should().BeEmpty();
+        tracker.Apply(Item("r", "ring", end: 3)).Signals.Should().BeEmpty();
+        tracker.Apply(Item("d", "smartDetectZone", end: 3, detected: "person")).Signals.Should().BeEmpty();
+        tracker.Apply(Item("m", "motion")).MotionChangedCameraId.Should().Be("cam");
+    }
+
+    [Fact]
     public void A_ring_is_announced_once()
     {
         var tracker = new ProtectEventTracker(new SteppedClock());

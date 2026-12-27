@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Security;
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -20,11 +22,14 @@ internal static class World
     public const string Chime = "66d025b301ebc903e80003f8";
 
     public static Dictionary<string, string> Configuration(ProtectSimulator simulator, string? apiKey = null, string? pin = null)
+        => Configuration(simulator.BaseUrl, apiKey ?? simulator.ApiKey, pin ?? simulator.CertificateSha256);
+
+    public static Dictionary<string, string> Configuration(string url, string apiKey = "key", string? pin = null)
         => new()
         {
-            [ProtectConfiguration.ControllerUrlKey] = simulator.BaseUrl,
-            [ProtectConfiguration.ApiKeyKey] = apiKey ?? simulator.ApiKey,
-            [ProtectConfiguration.PinnedCertKey] = pin ?? simulator.CertificateSha256,
+            [ProtectConfiguration.ControllerUrlKey] = url,
+            [ProtectConfiguration.ApiKeyKey] = apiKey,
+            [ProtectConfiguration.PinnedCertKey] = pin ?? new string('A', 64),
         };
 }
 
@@ -47,6 +52,95 @@ internal sealed class PinningEgress : IHttpEgress
     }
 }
 
+internal sealed class SilentEgress : IHttpEgress
+{
+    public PluginHttpClientOptions? Requested { get; private set; }
+
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
+    {
+        Requested = options;
+        return new HttpClient(new TimingOutHandler());
+    }
+
+    private sealed class TimingOutHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromException<HttpResponseMessage>(new TaskCanceledException("timed out", new TimeoutException()));
+    }
+}
+
+internal sealed class RecordingLogger : ILogger
+{
+    private readonly ConcurrentQueue<string> _lines = new();
+
+    public IReadOnlyCollection<string> Lines => _lines.ToArray();
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(
+        LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        => _lines.Enqueue($"{formatter(state, exception)} {exception}");
+}
+
+internal sealed class DirectPlugin : IAsyncDisposable
+{
+    private DirectPlugin(ProtectSimulator simulator, FakePluginHostServices host)
+    {
+        (Simulator, Host) = (simulator, host);
+        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(simulator), host, Clock);
+    }
+
+    public ProtectSimulator Simulator { get; }
+
+    public FakePluginHostServices Host { get; }
+
+    public ManualClock Clock { get; } = new();
+
+    public UniFiProtectPlugin Plugin { get; }
+
+    public static async Task<DirectPlugin> StartAsync(
+        IPluginConnectionOwnership? ownership = null, Action<ProtectSimulator>? prepare = null, ILogger? logger = null)
+    {
+        var simulator = await ProtectSimulator.StartAsync();
+        prepare?.Invoke(simulator);
+        var host = new FakePluginHostServices(logger).With<IHttpEgress>(new PinningEgress());
+        if (ownership is not null)
+        {
+            host.With(ownership);
+        }
+
+        var direct = new DirectPlugin(simulator, host);
+        await direct.Plugin.StartAsync(CancellationToken.None);
+        return direct;
+    }
+
+    public static async Task<DirectPlugin> StartConnectedAsync()
+    {
+        var direct = await StartAsync();
+        await direct.ConnectedAsync();
+        return direct;
+    }
+
+    public Task ConnectedAsync() => Awaiting.Eventually(
+        () => Plugin.GetHealth().Message?.StartsWith("Connected", StringComparison.Ordinal) is true, "the connection");
+
+    public Task StandingByAsync() => Awaiting.Eventually(
+        () => Plugin.GetHealth().Message?.Contains("Another replica") is true, "the replica to stand by");
+
+    public Task FailedAsync() => Awaiting.Eventually(
+        () => Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failure to be reported");
+
+    public async ValueTask DisposeAsync()
+    {
+        await Plugin.DisposeAsync();
+        Host.Dispose();
+        await Simulator.DisposeAsync();
+    }
+}
+
 internal sealed class SwitchableOwnership : IPluginConnectionOwnership
 {
     private volatile bool _grants;
@@ -57,6 +151,12 @@ internal sealed class SwitchableOwnership : IPluginConnectionOwnership
     public bool IsMultiReplica => true;
 
     public int ResyncsSentToHolder { get; private set; }
+
+    public int Acquisitions { get; private set; }
+
+    public bool Fails { get; set; }
+
+    public bool Signals { get; init; } = true;
 
     public bool Held => _held is { Released: false };
 
@@ -70,12 +170,18 @@ internal sealed class SwitchableOwnership : IPluginConnectionOwnership
 
     public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
     {
+        if (Fails)
+        {
+            return Task.FromException<IPluginConnectionLease?>(new IOException("the cluster store did not answer"));
+        }
+
         if (!_grants)
         {
             return Task.FromResult<IPluginConnectionLease?>(null);
         }
 
-        _held = new Lease(resourceId);
+        Acquisitions++;
+        _held = new Lease(resourceId, Signals);
         return Task.FromResult<IPluginConnectionLease?>(_held);
     }
 
@@ -85,7 +191,7 @@ internal sealed class SwitchableOwnership : IPluginConnectionOwnership
         return Task.CompletedTask;
     }
 
-    private sealed class Lease(string resourceId) : IPluginConnectionLease
+    private sealed class Lease(string resourceId, bool signals) : IPluginConnectionLease
     {
         private readonly CancellationTokenSource _lost = new();
 
@@ -93,7 +199,7 @@ internal sealed class SwitchableOwnership : IPluginConnectionOwnership
 
         public bool Released { get; private set; }
 
-        public CancellationToken Lost => _lost.Token;
+        public CancellationToken Lost => signals ? _lost.Token : CancellationToken.None;
 
         public void Revoke() => _lost.Cancel();
 
@@ -110,7 +216,7 @@ internal sealed class SwitchableOwnership : IPluginConnectionOwnership
 
 internal static class Awaiting
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
 
     public static async Task<T> Eventually<T>(Func<T?> probe, string what)
         where T : class
@@ -131,6 +237,11 @@ internal static class Awaiting
 
     public static async Task Eventually(Func<bool> condition, string what)
         => await Eventually(() => condition() ? what : null, what);
+
+    public static Task EventuallyUnavailable(this FakePluginHostServices host, string sourceId)
+        => Eventually(
+            () => host.DeviceEventSink.AvailabilityChanges.Any(change => change.DeviceSourceId == sourceId && !change.Online),
+            $"{sourceId} to be reported unavailable");
 
     public static T? Latest<T>(this FakePluginHostServices host, string sourceId)
         where T : CanonicalDevice

@@ -13,10 +13,23 @@ namespace Reeve.Plugins.UniFiProtect.Simulator;
 
 public sealed record SimulatedRequest(string Method, string Path, string Body);
 
+public sealed class HeldRequests
+{
+    private readonly TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task First => _first.Task;
+
+    internal void Arrived() => _first.TrySetResult();
+}
+
 public sealed class ProtectSimulator : IAsyncDisposable
 {
     public const string Root = "/proxy/protect/integration/v1";
     public const string KeyHeader = "X-API-KEY";
+
+    private const string Cameras = "cameras";
+    private const string Devices = "devices";
+    private const string ModelKey = "modelKey";
 
     private static readonly byte[] Jpeg = Convert.FromBase64String(
         "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////"
@@ -24,7 +37,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     private static readonly Dictionary<string, string[]> Patchable = new()
     {
-        ["cameras"] = ["name", "osdSettings", "ledSettings", "lcdMessage", "micVolume", "videoMode", "hdrType", "smartDetectSettings"],
+        [Cameras] = ["name", "osdSettings", "ledSettings", "lcdMessage", "micVolume", "videoMode", "hdrType", "smartDetectSettings"],
         ["lights"] = ["name", "isLightForceEnabled", "lightModeSettings", "lightDeviceSettings"],
         ["sensors"] =
         [
@@ -43,8 +56,11 @@ public sealed class ProtectSimulator : IAsyncDisposable
     private readonly object _gate = new();
     private readonly JsonObject _world;
     private readonly List<Subscriber> _subscribers = [];
+    private readonly Dictionary<string, JsonObject> _events = [];
+    private readonly TaskCompletionSource _stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly WebApplication _app;
     private int _eventSequence;
+    private int _redirectsFollowed;
 
     private ProtectSimulator(WebApplication app, JsonObject world, string apiKey, X509Certificate2 certificate)
     {
@@ -59,6 +75,18 @@ public sealed class ProtectSimulator : IAsyncDisposable
     public string BaseUrl { get; private set; } = "";
 
     public bool RefuseEveryKey { get; set; }
+
+    public bool RedirectStreams { get; set; }
+
+    public int RedirectsFollowed => _redirectsFollowed;
+
+    public bool HoldStreams { get; set; }
+
+    public HeldRequests HeldStreams { get; } = new();
+
+    public bool HoldLists { get; set; }
+
+    public HeldRequests HeldLists { get; } = new();
 
     public ConcurrentQueue<SimulatedRequest> Requests { get; } = new();
 
@@ -111,7 +139,19 @@ public sealed class ProtectSimulator : IAsyncDisposable
                 return;
             }
 
+            if (HoldLists && context.Request.Path == Root + "/" + Cameras)
+            {
+                HeldLists.Arrived();
+                await _stopped.Task.WaitAsync(context.RequestAborted);
+                return;
+            }
+
             await next(context);
+        });
+        _app.Map("/elsewhere", () =>
+        {
+            Interlocked.Increment(ref _redirectsFollowed);
+            return Results.NoContent();
         });
 
         _app.MapGet(Root + "/meta/info", () => Json(new JsonObject
@@ -139,7 +179,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
         _app.MapGet(Root + "/cameras/{id}/rtsps-stream", (string id) => Locked(() => _world["rtsps"]![id]?.DeepClone()) is { } streams
             ? Json(streams)
-            : NotFound("cameras", id));
+            : NotFound(Cameras, id));
         _app.MapPost(Root + "/cameras/{id}/rtsps-stream", CreateStreamsAsync);
         _app.MapGet(Root + "/cameras/{id}/snapshot", Snapshot);
         _app.Map(Root + "/subscribe/{stream}", SubscribeAsync);
@@ -191,13 +231,13 @@ public sealed class ProtectSimulator : IAsyncDisposable
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(new JsonObject { ["error"] = error, ["name"] = name }.ToJsonString());
+        await context.Response.WriteAsync(new JsonObject { ["error"] = error, ["name"] = name }.ToJsonString(), context.RequestAborted);
     }
 
     private static async Task<string> ReadBodyAsync(HttpContext context)
     {
         using var reader = new StreamReader(context.Request.Body, Encoding.UTF8);
-        return await reader.ReadToEndAsync();
+        return await reader.ReadToEndAsync(context.RequestAborted);
     }
 
     private async Task<IResult> PatchAsync(string collection, string id, HttpContext context)
@@ -256,7 +296,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
         {
             if (_world["rtsps"]![id] is not JsonObject streams)
             {
-                return NotFound("cameras", id);
+                return NotFound(Cameras, id);
             }
 
             foreach (var quality in (JsonNode.Parse(text)?["qualities"] as JsonArray ?? []).Select(node => node!.GetValue<string>()))
@@ -272,10 +312,10 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     private IResult Snapshot(string id)
     {
-        var camera = Locked(() => Find("cameras", id));
+        var camera = Locked(() => Find(Cameras, id));
         if (camera is null)
         {
-            return NotFound("cameras", id);
+            return NotFound(Cameras, id);
         }
 
         return camera["state"]!.GetValue<string>() == "CONNECTED"
@@ -285,9 +325,22 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     private async Task SubscribeAsync(string stream, HttpContext context)
     {
-        if (!context.WebSockets.IsWebSocketRequest || stream is not ("devices" or "events" or "updates"))
+        if (!context.WebSockets.IsWebSocketRequest || stream is not (Devices or "events" or "updates"))
         {
             await Fail(context, 400, "BAD_REQUEST", "Not a subscription");
+            return;
+        }
+
+        if (RedirectStreams)
+        {
+            context.Response.Redirect("/elsewhere");
+            return;
+        }
+
+        if (HoldStreams)
+        {
+            HeldStreams.Arrived();
+            await _stopped.Task.WaitAsync(context.RequestAborted);
             return;
         }
 
@@ -363,13 +416,13 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
             Merge(stored, change);
             updated = (JsonObject)stored.DeepClone();
-            modelKey = stored["modelKey"]!.GetValue<string>();
+            modelKey = stored[ModelKey]!.GetValue<string>();
         }
 
         var item = (JsonObject)change.DeepClone();
         item["id"] = id;
-        item["modelKey"] = modelKey;
-        await BroadcastAsync("devices", new JsonObject { ["type"] = "update", ["item"] = item });
+        item[ModelKey] = modelKey;
+        await BroadcastAsync(Devices, new JsonObject { ["type"] = "update", ["item"] = item });
         return updated;
     }
 
@@ -380,7 +433,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
             ((JsonArray)_world[collection]!).Add(device.DeepClone());
         }
 
-        await BroadcastAsync("devices", new JsonObject { ["type"] = "add", ["item"] = device.DeepClone() });
+        await BroadcastAsync(Devices, new JsonObject { ["type"] = "add", ["item"] = device.DeepClone() });
     }
 
     public async Task RemoveDeviceAsync(string collection, string id)
@@ -389,14 +442,14 @@ public sealed class ProtectSimulator : IAsyncDisposable
         lock (_gate)
         {
             var stored = Stored(collection, id) ?? throw new InvalidOperationException($"No {id} in {collection}.");
-            modelKey = stored["modelKey"]!.GetValue<string>();
+            modelKey = stored[ModelKey]!.GetValue<string>();
             ((JsonArray)_world[collection]!).Remove(stored);
         }
 
-        await BroadcastAsync("devices", new JsonObject
+        await BroadcastAsync(Devices, new JsonObject
         {
             ["type"] = "remove",
-            ["item"] = new JsonObject { ["id"] = id, ["modelKey"] = modelKey },
+            ["item"] = new JsonObject { ["id"] = id, [ModelKey] = modelKey },
         });
     }
 
@@ -408,7 +461,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
         var item = new JsonObject
         {
             ["id"] = id,
-            ["modelKey"] = "event",
+            [ModelKey] = "event",
             ["type"] = type,
             ["start"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             ["device"] = deviceId,
@@ -418,15 +471,22 @@ public sealed class ProtectSimulator : IAsyncDisposable
             item["smartDetectTypes"] = new JsonArray(smartDetectTypes.Select(name => (JsonNode)name).ToArray());
         }
 
+        lock (_gate)
+        {
+            _events[id] = (JsonObject)item.DeepClone();
+        }
+
         await SendEventAsync(new JsonObject { ["type"] = "add", ["item"] = item });
         return id;
     }
 
     public Task UpdateEventAsync(string id, JsonObject fields)
     {
-        var item = (JsonObject)fields.DeepClone();
-        item["id"] = id;
-        item["modelKey"] = "event";
+        var item = Locked(() =>
+        {
+            Merge(_events[id], fields);
+            return (JsonObject)_events[id].DeepClone();
+        });
         return SendEventAsync(new JsonObject { ["type"] = "update", ["item"] = item });
     }
 
@@ -463,6 +523,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _stopped.TrySetResult();
         foreach (var subscriber in Locked(() => _subscribers.ToList()))
         {
             subscriber.Socket.Abort();

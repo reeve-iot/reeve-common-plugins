@@ -28,7 +28,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_camera_declares_only_what_its_feature_flags_advertise()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var discovered = running.Host.DeviceEventSink.Discovered.OfType<DiscoveredCameraDevice>().ToList();
 
         var driveway = discovered.Single(camera => camera.SourceId == $"camera-{World.Driveway}");
@@ -53,7 +53,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task The_first_state_of_each_device_carries_the_console_values()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         running.Host.Latest<CameraDevice>($"camera-{World.Driveway}").Should().Match<CameraDevice>(camera =>
             camera.Online && camera.Motion == false && camera.HdrMode == true && camera.MicrophoneMuted == false
@@ -76,7 +76,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_sensor_declares_what_its_mount_and_settings_make_it_measure()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var sensors = running.Host.DeviceEventSink.Discovered.OfType<DiscoveredSensorDevice>().ToList();
 
         var door = sensors.Single(sensor => sensor.SourceId == $"sensor-{World.BackDoor}");
@@ -93,7 +93,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_pushed_sensor_change_reaches_the_device_state()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.UpdateDeviceAsync("sensors", World.BackDoor, new JsonObject
         {
@@ -110,7 +110,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_leak_and_a_tamper_are_reported_while_the_console_holds_their_timestamps()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.UpdateDeviceAsync("sensors", World.LaundryLeak, new JsonObject { ["leakDetectedAt"] = 1766800000000 });
         await running.Host.EventuallyState<SensorDevice>(
@@ -128,7 +128,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_remounted_sensor_is_declared_again_with_its_new_capabilities()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.UpdateDeviceAsync("sensors", World.BackDoor, new JsonObject
         {
@@ -147,7 +147,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_camera_going_offline_is_reported_as_unavailable()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "DISCONNECTED" });
 
@@ -160,31 +160,71 @@ public sealed class ConsoleEndToEndTests
     }
 
     [Fact]
-    public async Task Motion_is_on_and_repeated_while_the_console_keeps_the_motion_event_open()
+    public async Task An_offline_camera_stays_unavailable_when_the_console_changes_something_else_on_it()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var source = $"camera-{World.Driveway}";
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "DISCONNECTED" });
+        await running.Host.EventuallyUnavailable(source);
 
-        var motion = await running.Simulator.StartEventAsync("motion", World.Driveway);
-        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.Motion == true, "motion to start");
-        await Awaiting.Eventually(() => Heartbeats(running, source) >= 2, "the motion heartbeat to repeat");
-
-        await running.Simulator.EndEventAsync(motion);
-        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.Motion == false, "motion to end");
-        var sent = Heartbeats(running, source);
         await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["micVolume"] = 41 });
-        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.MicrophoneVolume == 41, "a later update");
-        Heartbeats(running, source).Should().Be(sent, "nothing is repeated once the event has ended");
+
+        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.MicrophoneVolume == 41, "the later update");
+        await Awaiting.Eventually(
+            () => running.Host.DeviceEventSink.AvailabilityChanges.Count(change => change.DeviceSourceId == source && !change.Online) == 2,
+            "the state report, which implies online, to be followed by unavailable");
     }
 
-    private static int Heartbeats(RunningPlugin running, string source)
-        => running.Host.DeviceEventSink.DeviceEvents.Count(occurred =>
+    [Fact]
+    public async Task Motion_is_on_and_repeated_while_the_console_keeps_the_motion_event_open()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        var source = $"camera-{World.Driveway}";
+
+        var motion = await direct.Simulator.StartEventAsync("motion", World.Driveway);
+        await Awaiting.Eventually(() => Heartbeats(direct, source) == 1, "motion to start");
+        direct.Host.Latest<CameraDevice>(source)!.Motion.Should().BeTrue();
+        direct.Clock.Advance(CameraMotionReporting.RepeatEvery);
+        await Awaiting.Eventually(() => Heartbeats(direct, source) == 2, "the motion heartbeat to repeat");
+
+        await direct.Simulator.EndEventAsync(motion);
+        await direct.Host.EventuallyState<CameraDevice>(source, camera => camera.Motion == false, "motion to end");
+        direct.Clock.Advance(CameraMotionReporting.RepeatEvery);
+        await direct.Plugin.TriggerResyncAsync(CancellationToken.None);
+        Heartbeats(direct, source).Should().Be(2, "nothing is repeated once the event has ended");
+    }
+
+    private static int Heartbeats(DirectPlugin direct, string source)
+        => direct.Host.DeviceEventSink.DeviceEvents.Count(occurred =>
             occurred.DeviceSourceId == source && occurred.Event.EventType == DeviceEventTypeTokens.CameraMotionDetected);
+
+    [Fact]
+    public async Task A_resync_keeps_a_motion_that_is_going_on_and_announces_no_ring_twice()
+    {
+        await using var running = await DirectPlugin.StartConnectedAsync();
+        var ring = await running.Simulator.StartEventAsync("ring", World.Doorbell);
+        await running.Simulator.StartEventAsync("motion", World.Doorbell);
+        await running.Host.EventuallyState<CameraDevice>(
+            $"camera-{World.Doorbell}", camera => camera.Motion == true, "motion to start");
+
+        await ((IInputPlugin)running.Plugin).TriggerResyncAsync(CancellationToken.None);
+        await running.Simulator.EndEventAsync(ring);
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Doorbell, new JsonObject { ["name"] = "Porch" });
+        await running.Simulator.StartEventAsync("smartDetectZone", World.Doorbell, "person");
+        await Awaiting.Eventually(
+            () => running.Host.DeviceEventSink.DeviceEvents.Any(occurred =>
+                occurred.Event.EventType == DeviceEventTypeTokens.CameraObjectDetected),
+            "a later event");
+
+        running.Host.Latest<CameraDevice>($"camera-{World.Doorbell}")!.Motion.Should().BeTrue();
+        running.Host.DeviceEventSink.DeviceEvents.Should().ContainSingle(occurred =>
+            occurred.Event.EventType == DeviceEventTypeTokens.CameraDoorbellPressed);
+    }
 
     [Fact]
     public async Task A_smart_detection_is_reported_once_per_recognised_object_with_the_console_event_id()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var source = $"camera-{World.Driveway}";
 
         var detection = await running.Simulator.StartEventAsync("smartDetectZone", World.Driveway, "person");
@@ -200,7 +240,7 @@ public sealed class ConsoleEndToEndTests
         ]);
     }
 
-    private static List<(string? EventId, string? ObjectClass)> Detections(RunningPlugin running, string source)
+    private static List<(string? EventId, string? ObjectClass)> Detections(DirectPlugin running, string source)
         => running.Host.DeviceEventSink.DeviceEvents
             .Where(occurred => occurred.DeviceSourceId == source
                 && occurred.Event.EventType == DeviceEventTypeTokens.CameraObjectDetected)
@@ -210,7 +250,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_detection_that_arrives_already_ended_is_still_reported()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.SendEventAsync(new JsonObject
         {
@@ -236,7 +276,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_ring_and_a_heard_sound_are_reported_as_their_own_events()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
         await running.Simulator.StartEventAsync("ring", World.Doorbell);
         await running.Simulator.StartEventAsync("smartAudioDetect", World.Driveway, "alrmBabyCry");
@@ -257,7 +297,7 @@ public sealed class ConsoleEndToEndTests
     {
         await using var running = await RunningPlugin.StartAsync();
 
-        await running.Input.SendDeviceCommandAsync($"light-{World.Floodlight}", new DeviceCommand(DeviceType.Light,
+        await ((IInputPlugin)running.Plugin).SendDeviceCommandAsync($"light-{World.Floodlight}", new DeviceCommand(DeviceType.Light,
         [
             DeviceCommandValue.Toggle("light.isOn", true), DeviceCommandValue.Number("light.brightness", 100),
         ]), CancellationToken.None);
@@ -273,9 +313,9 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task Camera_settings_are_written_through_the_console_and_come_back_as_state()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
-        await running.Input.SendDeviceCommandAsync($"camera-{World.Driveway}", new DeviceCommand(DeviceType.Camera,
+        await ((IInputPlugin)running.Plugin).SendDeviceCommandAsync($"camera-{World.Driveway}", new DeviceCommand(DeviceType.Camera,
         [
             DeviceCommandValue.Toggle("camera.hdrMode", false),
             DeviceCommandValue.Toggle("camera.statusLight", false),
@@ -293,15 +333,15 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_command_the_console_cannot_carry_out_is_refused_before_anything_is_sent()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
-        var half = () => running.Input.SendDeviceCommandAsync($"camera-{World.Driveway}", new DeviceCommand(DeviceType.Camera,
+        var half = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync($"camera-{World.Driveway}", new DeviceCommand(DeviceType.Camera,
         [
             DeviceCommandValue.Toggle("camera.statusLight", false), DeviceCommandValue.Number("camera.pan", 10),
         ]), CancellationToken.None);
-        var sensor = () => running.Input.SendDeviceCommandAsync($"sensor-{World.BackDoor}",
+        var sensor = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync($"sensor-{World.BackDoor}",
             DeviceCommand.Single(DeviceType.Sensor, DeviceCommandValue.Toggle("sensor.contactOpen", true)), CancellationToken.None);
-        var stranger = () => running.Input.SendDeviceCommandAsync("camera-../../nvrs",
+        var stranger = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync("camera-../../nvrs",
             DeviceCommand.Single(DeviceType.Camera, DeviceCommandValue.Toggle("camera.statusLight", true)), CancellationToken.None);
 
         (await half.Should().ThrowAsync<ArgumentException>()).WithMessage("*camera.pan*nothing was sent*");
@@ -313,9 +353,9 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_command_the_console_refuses_fails_with_the_console_reason()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
 
-        var unknown = () => running.Input.SendDeviceCommandAsync("light-000000000000000000000000",
+        var unknown = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync("light-000000000000000000000000",
             DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", true)), CancellationToken.None);
 
         (await unknown.Should().ThrowAsync<Exception>()).WithMessage("*HTTP 404*No entry 000000000000000000000000 in lights*");
@@ -324,7 +364,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task The_media_plane_is_given_the_best_stream_the_console_has_switched_on()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var plane = (ICameraPlaneIngestSource)running.Plugin;
 
         var high = await plane.GetPlaneIngestAsync($"camera-{World.Driveway}");
@@ -337,6 +377,18 @@ public sealed class ConsoleEndToEndTests
         medium!.Address.Should().Be(new Uri("rtsps://127.0.0.1:7441/Qm3xTz81LpVc04Ya?enableSrtp"));
         (none, notACamera).Should().Be((null, null));
         running.Simulator.Requests.Should().BeEmpty("the plugin never switches a stream on by itself");
+    }
+
+    [Fact]
+    public async Task The_media_plane_dials_the_console_under_the_configured_name_its_certificate_is_issued_for()
+    {
+        await using var running = await RunningPlugin.StartAsync(configuration =>
+            configuration[ProtectConfiguration.ControllerUrlKey] =
+                configuration[ProtectConfiguration.ControllerUrlKey].Replace("127.0.0.1", "localhost"));
+
+        var ingest = await ((ICameraPlaneIngestSource)running.Plugin).GetPlaneIngestAsync($"camera-{World.Driveway}");
+
+        ingest!.Address.Should().Be(new Uri("rtsps://localhost:7441/5nPr7RCmueGTKMP7?enableSrtp"));
     }
 
     [Fact]
@@ -368,10 +420,10 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_resync_declares_and_publishes_every_device_again()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         running.Host.DeviceEventSink.Reset();
 
-        await running.Input.TriggerResyncAsync(CancellationToken.None);
+        await ((IInputPlugin)running.Plugin).TriggerResyncAsync(CancellationToken.None);
 
         running.Host.DeviceEventSink.Discovered.Should().HaveCount(6);
         running.Host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(6);
@@ -380,7 +432,7 @@ public sealed class ConsoleEndToEndTests
     [Fact]
     public async Task A_device_adopted_or_removed_on_the_console_appears_and_disappears()
     {
-        await using var running = await RunningPlugin.StartAsync();
+        await using var running = await DirectPlugin.StartConnectedAsync();
         var adopted = (JsonObject)JsonNode.Parse(
             """
             {"id":"66d025b301ebc903e80003f1","modelKey":"light","state":"CONNECTED","name":"Porch","type":"UP FloodLight",

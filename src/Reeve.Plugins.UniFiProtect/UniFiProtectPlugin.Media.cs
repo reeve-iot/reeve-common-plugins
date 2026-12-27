@@ -11,7 +11,7 @@ public sealed partial class UniFiProtectPlugin : ICameraPlaneIngestSource, ICame
     public async ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(
         string deviceSourceId, CancellationToken cancellationToken = default)
     {
-        if (_api is not { } api || Camera(deviceSourceId) is not { } camera)
+        if (_api is not { } api || _configuration is not { } configuration || Camera(deviceSourceId) is not { } camera)
         {
             return null;
         }
@@ -21,7 +21,7 @@ public sealed partial class UniFiProtectPlugin : ICameraPlaneIngestSource, ICame
         {
             if (Uri.TryCreate(streams.Text(quality), UriKind.Absolute, out var address) && address.Scheme is "rtsps" or "rtsp")
             {
-                return CameraPlaneIngest.Pull(address);
+                return CameraPlaneIngest.Pull(configuration.OnConsole(address));
             }
         }
 
@@ -39,7 +39,7 @@ public sealed partial class UniFiProtectPlugin : ICameraPlaneIngestSource, ICame
 
         return ValueTask.FromResult<CameraMediaOrigin?>(new CameraMediaOrigin(
             configuration.BaseUri,
-            configuration.SnapshotPath(camera.Id),
+            ProtectConfiguration.SnapshotPath(camera.Id),
             MseStreamPath: null,
             new Dictionary<string, string> { [ProtectApiClient.ApiKeyHeader] = configuration.ApiKey }));
     }
