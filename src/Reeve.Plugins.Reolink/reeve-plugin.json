@@ -1,0 +1,21 @@
+{
+  "pluginTypeId": "reolink",
+  "displayName": "Reolink",
+  "description": "Add a Reolink camera, doorbell or recorder to Reeve: the picture of every channel, motion and detections, lights, siren, zoom and presets.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Reolink.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": true
+    }
+  ],
+  "hosts": [
+    "config:Host:host"
+  ]
+}

@@ -20,6 +20,7 @@
     <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
     <Project Path="src/Reeve.Plugins.RtspCamera/Reeve.Plugins.RtspCamera.csproj" />
+    <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
@@ -49,5 +50,7 @@
     <Project Path="tests/Reeve.Plugins.Ntfy.Tests/Reeve.Plugins.Ntfy.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Nut.Tests/Reeve.Plugins.Nut.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.RtspCamera.Tests/Reeve.Plugins.RtspCamera.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Reolink.Tests/Reeve.Plugins.Reolink.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Reolink.Simulator/Reeve.Plugins.Reolink.Simulator.csproj" />
   </Folder>
 </Solution>
