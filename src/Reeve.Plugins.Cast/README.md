@@ -45,9 +45,7 @@ With `AllowUnverifiedDevices` on, the plugin logs a warning when the instance st
 the answer, and logs `Accepted unverified …` with the reason when a device fails or does not answer within the
 connect timeout. Certificate revocation lists are not checked.
 
-The device certificate also tells devices apart. When another device answers at the address of a known one, the plugin
-sends it nothing, with `AllowUnverifiedDevices` too, and logs `Another Cast device answers at this address`. After a
-device in `StaticDevices` was replaced, restart the instance.
+After replacing a device that is listed in `StaticDevices`, restart the instance.
 
 ## Devices and capabilities
 
@@ -103,7 +101,7 @@ Each replica counts only the devices it holds.
 | `The Cast device has no active media session, so the PLAY command cannot be sent.` | Nothing is loaded in the running app. Start playback on the device or launch an app first. |
 | `The Cast device has not reported an app named '…'` | Launch the app once from a phone so the device reports it; it then appears in the source list until the connection is rebuilt on another replica or after a restart. |
 | `Rejected: the device failed Cast device authentication` | The receiver is not certified Google Cast hardware, or something on the network intercepts the connection. Turn on `AllowUnverifiedDevices` only for a receiver you know is not certified. |
-| `Another Cast device answers at this address than before` | Another device has the address of a known one. A device found over mDNS is reconnected at its new address by the next scan; for one in `StaticDevices`, correct the address, or restart the instance if the device was replaced. |
+| `Another Cast device answers at this address than before` | If a device in `StaticDevices` was replaced, restart the instance; if its address changed, correct it. |
 | Degraded for good after a device was unplugged or retired | The plugin keeps trying to reach every device it has seen. Restart the instance. |
 
 ## How it works
