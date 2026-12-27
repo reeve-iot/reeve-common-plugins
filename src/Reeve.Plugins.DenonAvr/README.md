@@ -69,6 +69,13 @@ the receiver with `Zone2` or `Zone3` appended.
 | `mediaplayer.command` | `play`, `pause`, `stop`; on port 80 also `next`, `previous` | main zone only, declared when the receiver has a network audio source, and accepted while one is selected |
 | `mediaplayer.mediaTitle`, `mediaplayer.mediaArtist` | read-only | main zone of a receiver on port 80, while a network audio source plays |
 
+A receiver ignores a sound mode it does not support and says nothing, so after sending one the plugin reads the sound
+mode back for up to 3 seconds, or 10 seconds when the same command switches the zone on. The command fails, naming the mode, when the receiver neither reports it nor changes its
+report. That cannot be told for `AUTO`, `STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO`, which may
+rightly leave the report as it was or name another mode, so these are accepted once sent. `DOLBY DIGITAL`,
+`DTS SURROUND`, `VIRTUAL`, `DIRECT` and `PURE DIRECT` are also accepted when the unchanged report still names that
+family. When the main zone is in standby, the failure says so.
+
 A command fails, instead of reporting success, when it names a source or sound mode the zone does not have, when a
 transport command arrives while no network audio source is selected, when the receiver is offline or refuses the
 request, or when something else answers at its address. When the receiver does not answer in time or the connection
@@ -97,8 +104,6 @@ the replica that does; what each outcome means is in [replicas](../../docs/opera
 - A receiver is told apart by the MAC address in its device information. Older models without that document (read
   through the status documents only) cannot be told apart: any receiver that takes the address is controlled as the
   same one. A replaced receiver is also accepted after a restart of the instance.
-- The plugin is tested against responses recorded from real receivers and against a simulator, not against a
-  receiver.
 
 ## Troubleshooting
 

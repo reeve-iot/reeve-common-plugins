@@ -5,9 +5,9 @@
 This repository holds the in-process plugins for the Reeve backend. A plugin is a .NET assembly that the backend loads
 into its own process: no sidecar container and no code in the frontend. Each plugin talks to one kind of device or
 service (Apple TV, Cast, DLNA, Sonos, ESPHome, UniFi, UniFi Protect, Zigbee2MQTT, Home Assistant MQTT discovery, Midea
-air conditioners, Bambu Lab printers, Broadlink remotes, Meross devices, LG ThinQ appliances, Denon and Marantz
-receivers, NUT UPS servers, RTSP/ONVIF cameras, Samsung TVs, Frigate), delivers notifications (webhook, email and
-push, Discord, ntfy) or provides a workflow block (C# Script). Every plugin describes its configuration with a schema and its views with server-driven
+air conditioners, Bambu Lab printers, Broadlink remotes, Meross devices, Denon and Marantz receivers, NUT UPS servers,
+RTSP/ONVIF cameras, Samsung TVs, Frigate), delivers notifications (webhook, email and push, Discord, ntfy) or provides
+a workflow block (C# Script). Every plugin describes its configuration with a schema and its views with server-driven
 UI, so the Reeve frontend needs no plugin-specific code.
 
 The plugins live in one repository so that one SDK version covers all of them and a breaking SDK change fails the

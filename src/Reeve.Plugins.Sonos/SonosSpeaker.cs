@@ -85,7 +85,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 ? (view.CoordinatorUrl, view.Group.CoordinatorUid)
                 : (description.BaseUrl, description.Uid);
             if (index > 0) await EnsureStillAnswersAsync(uid, target, index, steps.Count, ct);
-            await SendStepAsync(steps[index], target, ct);
+            await SendCountedStepAsync(steps[index], target, index, steps.Count, ct);
         }
 
         await PollOnceAsync(forceFavorites: false, ct);
@@ -104,6 +104,19 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
     }
 
+    private async Task SendCountedStepAsync(SonosStep step, Uri target, int sent, int total, CancellationToken ct)
+    {
+        try
+        {
+            await SendStepAsync(step, target, ct);
+        }
+        catch (Exception ex) when (sent > 0 && ex is InvalidOperationException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"The command to '{description.RoomName}' stopped after {sent} of {total} steps: {ex.Message}", ex);
+        }
+    }
+
     private async Task SendStepAsync(SonosStep step, Uri target, CancellationToken ct)
     {
         try
@@ -111,9 +124,34 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             var timeout = step.WaitsForMusicService ? SonosSoapClient.MusicServiceTimeout : SonosSoapClient.RequestTimeout;
             await soap.InvokeAsync(target, step.Service, step.Action, timeout, ct, step.Args.ToArray());
         }
-        catch (SonosUpnpException ex) when (step.IgnoreTransitionErrors && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
+        catch (SonosUpnpException ex) when (step.Intent != SonosIntent.Setup && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
         {
+            await EnsureAlreadyThereAsync(step, target, ex, ct);
             LogTransitionRefused(logger, description.Uid, step.Action, ex.ErrorCode);
+        }
+    }
+
+    private async Task EnsureAlreadyThereAsync(SonosStep step, Uri coordinator, SonosUpnpException refusal, CancellationToken ct)
+    {
+        if (SonosCommandPlan.HasEndState(step.Intent)
+            && SonosCommandPlan.IsAlreadyThere(step.Intent, await ReadTransportStateAfterRefusalAsync(step, coordinator, ct)))
+            return;
+
+        throw new InvalidOperationException(
+            $"'{description.RoomName}' {SonosCommandPlan.Refused(step)} (UPnP error {refusal.ErrorCode}).", refusal);
+    }
+
+    private async Task<string?> ReadTransportStateAfterRefusalAsync(SonosStep step, Uri coordinator, CancellationToken ct)
+    {
+        try
+        {
+            var transport = await soap.InvokeAsync(coordinator, SonosService.AvTransport, "GetTransportInfo", ct, (InstanceId, "0"));
+            return transport.Value("CurrentTransportState");
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"'{description.RoomName}' refused {step.Action}, and its state could not be read to see whether it was already done: {SonosFailure.Describe(ex)}.", ex);
         }
     }
 
@@ -474,7 +512,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string uid);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] {Action} was not possible in the current transport state (UPnP error {Code}); ignored.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] {Action} was refused (UPnP error {Code}), but the speaker is already in that state.")]
     private static partial void LogTransitionRefused(ILogger logger, string uid, string action, string code);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[sonos:{Uid}] the speaker refused to list the Sonos favourites (UPnP error {Code}); keeping the last list.")]

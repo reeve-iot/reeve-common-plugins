@@ -111,5 +111,4 @@ The unit tests cover the codecs, the SRP exchange, the mapping tables and the pl
 in-process fakes, and pairing and sessions against a scripted accessory that can forge each proof.
 `tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker` runs the plugin, loaded through the SDK test harness,
 against a HomeKit bridge built on HAP-python in a container. That simulator is an independent implementation of the
-accessory side and shares no code with the plugin. One test finds the simulator's port over mDNS. No real accessory is
-part of any test.
+accessory side and shares no code with the plugin. One test finds the simulator's port over mDNS.

@@ -14,6 +14,22 @@ public sealed class AppleTvDeviceModelTests
 
     private static MediaPlayerDevice Device(AppleTvReading reading) => AppleTvDeviceModel.Canonical("tv", "TV", reading);
 
+    private static readonly string[] AlwaysWritable = ["sendKey", "skip", "launch", "setText", "appendText"];
+
+    [Fact]
+    public void The_raw_commands_are_declared_as_writable_properties_and_shuffle_and_repeat_only_with_now_playing()
+    {
+        var status = AppleTvControlLibrary.Protocol.SystemStatus.Awake;
+        var apps = new Dictionary<string, string>();
+        var without = Device(new AppleTvReading(status, null, null, apps, null));
+        var with = Device(new AppleTvReading(status, null, null, apps, new NowPlaying(PlaybackPhase.Idle)));
+
+        without.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key).Should().Equal(AlwaysWritable);
+        with.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key)
+            .Should().Equal([.. AlwaysWritable, "setShuffle", "setRepeat"]);
+        with.UnmappedProperties!.Single(p => p.Key == "setShuffle").AllowedValues.Should().Equal("on", "off");
+    }
+
     [Theory]
     [InlineData(SystemStatus.Asleep, null, false)]
     [InlineData(SystemStatus.Asleep, true, false)]
@@ -56,7 +72,7 @@ public sealed class AppleTvDeviceModelTests
     {
         var device = Device(Reading(SystemStatus.Awake, new NowPlaying(PlaybackPhase.Playing) { Title = "Film" }));
 
-        device.UnmappedProperties.Should().BeNullOrEmpty();
+        device.UnmappedProperties.Should().OnlyContain(p => p.Writable);
         device.Position.Should().BeNull();
         device.Volume.Should().BeNull();
     }

@@ -46,9 +46,9 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
             ? new OperationCanceledException()
             : new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
 
-        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_1"}""", CancellationToken.None);
+        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_1"}}""", CancellationToken.None);
         await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*may not have arrived*");
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_2"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_2"}}""", CancellationToken.None);
 
         (await tv.KeysAsync(1)).Should().Equal("Click:KEY_2");
     }
