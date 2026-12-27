@@ -87,7 +87,9 @@ public sealed partial class ReolinkPlugin
             return false;
         }
 
-        return (_incompleteReadings[channel.Index] = _incompleteReadings.GetValueOrDefault(channel.Index) + 1) < FirstReadings;
+        var readings = _incompleteReadings.GetValueOrDefault(channel.Index) + 1;
+        _incompleteReadings[channel.Index] = readings;
+        return readings < FirstReadings;
     }
 
     private async Task PublishReadingAsync(ReolinkChannel channel, bool incomplete, CancellationToken ct)
