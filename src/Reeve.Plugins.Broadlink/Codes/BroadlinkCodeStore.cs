@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -10,6 +11,7 @@ internal sealed partial class BroadlinkCodeStore(IObjectStorage storage, Guid in
     public const int MaxCodes = 200;
 
     private readonly string key = $"codes/{instanceId:N}";
+    private readonly string deviceKey = $"device/{instanceId:N}";
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,63}$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex NameRegex();
@@ -41,8 +43,17 @@ internal sealed partial class BroadlinkCodeStore(IObjectStorage storage, Guid in
             Codes = codes.ToDictionary(pair => pair.Key, pair => Convert.ToBase64String(pair.Value), StringComparer.Ordinal),
         };
         return storage.PutBytesAsync(
-            key, JsonSerializer.SerializeToUtf8Bytes(stored, BroadlinkStorageJson.Default.StoredCodes), options: null, cancellationToken);
+            key, JsonSerializer.SerializeToUtf8Bytes(stored, BroadlinkStorageJson.Default.StoredCodes), new PutOptions(Sensitive: true),
+            cancellationToken);
     }
+
+    public async Task<string?> LoadSourceIdAsync(CancellationToken cancellationToken) =>
+        await storage.GetBytesAsync(deviceKey, cancellationToken).ConfigureAwait(false) is { Length: > 0 } bytes
+            ? Encoding.UTF8.GetString(bytes)
+            : null;
+
+    public Task SaveSourceIdAsync(string sourceId, CancellationToken cancellationToken) =>
+        storage.PutBytesAsync(deviceKey, Encoding.UTF8.GetBytes(sourceId), options: null, cancellationToken);
 }
 
 internal sealed class StoredCodes
