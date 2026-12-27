@@ -42,10 +42,8 @@ internal sealed class PendingRead(DateTimeOffset since)
         => _heard.Aggregate(known.WithoutValues(), (snapshot, heard) => ApplianceEvents.Apply(snapshot, heard.Message, heard.At));
 
     public ApplianceSnapshot Complete(ApplianceRead read)
-        => _heard.Aggregate(read.Snapshot, (snapshot, heard) => heard.At switch
-        {
-            var at when at >= read.ProgramsAt => ApplianceEvents.Apply(snapshot, heard.Message, at),
-            var at when at >= read.StartedAt => ApplianceEvents.ApplyOlderThanPrograms(snapshot, heard.Message, at),
-            var at => ApplianceEvents.ApplyOlderThanRead(snapshot, heard.Message, at),
-        });
+        => _heard.Where(heard => heard.At >= read.StartedAt).Aggregate(read.Snapshot, (snapshot, heard) =>
+            heard.At >= read.ProgramsAt
+                ? ApplianceEvents.Apply(snapshot, heard.Message, heard.At)
+                : ApplianceEvents.ApplyOlderThanPrograms(snapshot, heard.Message, heard.At));
 }

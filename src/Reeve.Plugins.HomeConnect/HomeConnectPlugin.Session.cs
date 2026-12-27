@@ -57,6 +57,7 @@ public sealed partial class HomeConnectPlugin
         using var session = CancellationTokenSource.CreateLinkedTokenSource(held);
         var live = session.Token;
         await _tokens!.ReloadAsync(live).ConfigureAwait(false);
+        await _events!.LoadAsync(live).ConfigureAwait(false);
         using var events = await _api!.OpenEventsAsync(live).ConfigureAwait(false);
         await _host.IssueRegistry.ClearIssueAsync(SignInIssue, live).ConfigureAwait(false);
         await using var stream = await events.Content.ReadAsStreamAsync(live).ConfigureAwait(false);
@@ -69,6 +70,7 @@ public sealed partial class HomeConnectPlugin
             _reader.RunAsync(result => inbox.Writer.WriteAsync(new Read(result), live), live),
             TickAsync(lease, inbox.Writer, live),
             WorkAsync(inbox.Reader, live),
+            _events.KeepSavedAsync(token => IsStillHeldAsync(lease, token), held, live),
         ];
         _inbox = inbox.Writer;
         try
@@ -132,6 +134,7 @@ public sealed partial class HomeConnectPlugin
             inbox.TryWrite(new Tick());
             await _tokens!.SavePendingAsync(live).ConfigureAwait(false);
             await _requests!.SaveAsync().ConfigureAwait(false);
+            _events!.SaveAgain();
         }
     }
 
@@ -207,6 +210,11 @@ public sealed partial class HomeConnectPlugin
                 break;
             case ApplianceRead read when Awaited(read.Job) is { } pending:
                 _pending.Remove(read.Job.ApplianceId);
+                if (!read.IsWhole)
+                {
+                    ReadLaterAgain(read.Job.ApplianceId, pending);
+                }
+
                 await StoreReadAsync(pending.Complete(read), read, live).ConfigureAwait(false);
                 break;
             case ApplianceOffline offline when Awaited(offline.Job) is not null:
@@ -219,6 +227,14 @@ public sealed partial class HomeConnectPlugin
         }
     }
 
+    private void ReadLaterAgain(string applianceId, PendingRead before)
+        => _pending[applianceId] = new PendingRead(before.Since)
+        {
+            Failures = before.Failures + 1,
+            RetryAt = _clock.GetUtcNow() + ReconnectDelay(before.Failures + 1),
+            ValuesAreCurrent = true,
+        };
+
     private PendingRead? Awaited(ApplianceJob job)
         => _pending.TryGetValue(job.ApplianceId, out var pending) && ReferenceEquals(pending.Job, job) ? pending : null;
 
@@ -228,6 +244,8 @@ public sealed partial class HomeConnectPlugin
         {
             snapshot = snapshot with { Info = known.Info, Properties = known.Properties.SetItems(snapshot.Properties) };
         }
+
+        snapshot = _events!.AddTo(snapshot);
 
         AskForOptions(read.Snapshot, snapshot);
         await StoreAsync(snapshot, live).ConfigureAwait(false);
@@ -254,7 +272,7 @@ public sealed partial class HomeConnectPlugin
         await FollowAbsentAsync(appliances, listed.IsWhole, live).ConfigureAwait(false);
         foreach (var info in appliances)
         {
-            var known = _appliances.GetValueOrDefault(info.Id) ?? new ApplianceSnapshot(info);
+            var known = _appliances.GetValueOrDefault(info.Id) ?? _events!.AddTo(new ApplianceSnapshot(info));
             _appliances[info.Id] = known with { Info = info };
             if (!info.Connected && !_heardFrom.Contains(info.Id))
             {
@@ -279,7 +297,7 @@ public sealed partial class HomeConnectPlugin
     {
         var now = _clock.GetUtcNow();
         listed.ForEach(info => _absentSince.Remove(info.Id));
-        var absent = _appliances.Keys.Except(listed.Select(info => info.Id), StringComparer.Ordinal)
+        var absent = _appliances.Keys.Union(_events!.Appliances, StringComparer.Ordinal).Except(listed.Select(info => info.Id), StringComparer.Ordinal)
             .Where(applianceId => !_heardFrom.Contains(applianceId)).ToList();
         foreach (var applianceId in absent)
         {
@@ -294,7 +312,7 @@ public sealed partial class HomeConnectPlugin
         }
 
         _absent = absent.Count(_appliances.ContainsKey);
-        if (_absent > 0)
+        if (_absent > 0 || (listIsWhole && absent.Intersect(_events.Appliances, StringComparer.Ordinal).Any()))
         {
             ListAgainLater();
         }
@@ -341,6 +359,7 @@ public sealed partial class HomeConnectPlugin
         }
 
         HeardFrom(applianceId);
+        _events!.Hear(message);
         if (_appliances.GetValueOrDefault(applianceId) is not { IsRead: true, Online: true })
         {
             ReadAgain(applianceId);
@@ -409,6 +428,7 @@ public sealed partial class HomeConnectPlugin
         Forget(applianceId);
         _heardFrom.Remove(applianceId);
         _absentSince.Remove(applianceId);
+        _events!.Drop(applianceId);
         if (!_appliances.TryRemove(applianceId, out var known))
         {
             return;
@@ -533,6 +553,7 @@ public sealed partial class HomeConnectPlugin
         ForgetPublished();
         _appliances.Clear();
         _absentSince.Clear();
+        _events!.Forget();
         (_absent, _absentLists) = (0, 0);
     }
 

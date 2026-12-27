@@ -103,9 +103,16 @@ internal sealed class InMemorySettings : ISettingsStoreAccess, IIntegrationSetti
 
     public Task DeleteInstanceConfigAsync(Guid instanceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+    public bool RefuseValues { get; set; }
+
     public Task SaveValueAsync<TValue>(
         string integrationKey, string settingKey, TValue value, DateTimeOffset updatedAtUtc, CancellationToken cancellationToken)
     {
+        if (RefuseValues)
+        {
+            throw new IOException("the database is away");
+        }
+
         Values[(integrationKey, settingKey)] = JsonSerializer.SerializeToElement(value);
         return Task.CompletedTask;
     }
@@ -147,6 +154,12 @@ internal sealed class SwitchableOwnership(bool grants) : IPluginConnectionOwners
         _held?.Revoke();
     }
 
+    public void Lose()
+    {
+        _grants = false;
+        _held!.Expire();
+    }
+
     public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         => Task.FromResult<IPluginConnectionLease?>(_grants ? _held = new Lease(resourceId) : null);
 
@@ -165,9 +178,14 @@ internal sealed class SwitchableOwnership(bool grants) : IPluginConnectionOwners
 
         public CancellationToken Lost => _lost.Token;
 
+        private volatile bool _expired;
+
         public void Revoke() => _lost.Cancel();
 
-        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(!_lost.IsCancellationRequested);
+        public void Expire() => _expired = true;
+
+        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(!_expired && !_lost.IsCancellationRequested);
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
@@ -177,7 +195,12 @@ internal sealed class Rig : IAsyncDisposable
 {
     private static readonly TimeSpan Creep = TimeSpan.FromMilliseconds(500);
 
-    private Rig(HomeConnectSimulator simulator) => Simulator = simulator;
+    private readonly bool _ownsSimulator;
+
+    private Rig(HomeConnectSimulator simulator) => (Simulator, _ownsSimulator) = (simulator, true);
+
+    private Rig(Rig first)
+        => (Simulator, Clock, Settings, InstanceId) = (first.Simulator, first.Clock, first.Settings, first.InstanceId);
 
     public HomeConnectSimulator Simulator { get; }
 
@@ -211,13 +234,7 @@ internal sealed class Rig : IAsyncDisposable
             [HomeConnectSettings.AccessTokenExpiresKey] = (rig.Clock.GetUtcNow() + TimeSpan.FromHours(20)).ToString("O", CultureInfo.InvariantCulture),
         };
         prepare?.Invoke(rig);
-        rig.Host = new FakePluginHostServices(rig.Logger)
-            .With<IHttpEgress>(new LoopbackEgress(rig.Simulator.Address)).With<ISettingsStoreAccess>(rig.Settings);
-        if (ownership is not null)
-        {
-            rig.Host.With(ownership);
-        }
-
+        rig.Offer(ownership);
         await rig.StartPluginAsync();
         if (connect)
         {
@@ -225,6 +242,24 @@ internal sealed class Rig : IAsyncDisposable
         }
 
         return rig;
+    }
+
+    public async Task<Rig> AddReplicaAsync(IPluginConnectionOwnership ownership)
+    {
+        var replica = new Rig(this);
+        replica.Offer(ownership);
+        await replica.StartPluginAsync();
+        return replica;
+    }
+
+    private void Offer(IPluginConnectionOwnership? ownership)
+    {
+        Host = new FakePluginHostServices(Logger)
+            .With<IHttpEgress>(new LoopbackEgress(Simulator.Address)).With<ISettingsStoreAccess>(Settings);
+        if (ownership is not null)
+        {
+            Host.With(ownership);
+        }
     }
 
     public Task ConnectedAsync() => Until(
@@ -295,7 +330,10 @@ internal sealed class Rig : IAsyncDisposable
     {
         await Plugin.DisposeAsync();
         Host.Dispose();
-        await Simulator.DisposeAsync();
+        if (_ownsSimulator)
+        {
+            await Simulator.DisposeAsync();
+        }
     }
 }
 

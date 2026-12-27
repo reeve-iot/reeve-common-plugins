@@ -29,10 +29,6 @@ internal static class ApplianceEvents
         }
     }
 
-    public static ApplianceSnapshot ApplyOlderThanRead(ApplianceSnapshot snapshot, StreamEvent message, DateTimeOffset now)
-        => snapshot.WithEvents(
-            message.Items.Select(ApplianceItem.Read).OfType<ApplianceItem>().Where(item => ApplianceKeys.IsEvent(item.Key)).ToList(), now);
-
     public static ApplianceSnapshot ApplyOlderThanPrograms(ApplianceSnapshot snapshot, StreamEvent message, DateTimeOffset now)
     {
         var items = message.Items.Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList();

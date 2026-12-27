@@ -59,7 +59,7 @@ region stay the same.
 | Permission | Why |
 |---|---|
 | `http.outbound` (required) | to reach Home Connect. The hosts are `api.home-connect.com`, `api.home-connect.cn` and `simulator.home-connect.com` |
-| `settings` (required) | to save the renewed sign-in: an access token lasts a day, and Home Connect sends a new refresh token with each one. The count of requests is saved there too |
+| `settings` (required) | to save the renewed sign-in: an access token lasts a day, and Home Connect sends a new refresh token with each one. The count of requests and the last alarms of the appliances are saved there too |
 
 ## Devices
 
@@ -131,10 +131,9 @@ lost connection keeps only what it has reported since; the other values are empt
 also refuses to select a programme or to set an option, because it does not know which programme is running.
 
 Alarms and other events, such as "The freezer is too warm", are different: Home Connect reports them once and cannot be
-asked for them. Reeve keeps the last one it was told, through a lost connection and every new reading, until the
-appliance reports a change. If the alarm ends while the connection is down, Reeve may go on showing it. After a restart
-of the instance, or when another replica takes over, no alarm is known until the appliance reports it again, so an empty
-`appliance.error` does not prove that all is well.
+asked for them. Reeve saves the last one it was told and keeps it through a lost connection, a restart and a change of
+the replica, until the appliance reports a change. What an appliance reports while no Reeve replica is connected is
+lost: an alarm that begins then is not shown, and one that ends then stays until the appliance reports it again.
 
 The plugin saves its count of requests in Reeve, so a restart continues it instead of starting at zero.
 
@@ -161,6 +160,9 @@ instance, and one for each other program.
 | "it is not known which programme is running" | The appliance still has to be read after a lost connection. Try again when the health message no longer says that it is being read |
 | An appliance is missing | It has not been connected since the instance started. Switch it on and check the connection in the Home Connect app |
 | An appliance is unavailable while it is off | Some appliances leave the network when they are switched off |
+| "The alarms of the appliances could not be saved" | Look at the backend log. The plugin keeps trying |
+| "The saved alarms were damaged" | An alarm that began earlier may be missing, so check the appliances themselves. The message goes away with the next restart |
+| "The saved alarms of the appliances could not be read" | Reeve's database did not answer. No appliance is shown until it does; the plugin keeps trying |
 | "The renewed Home Connect sign-in could not be saved" | Look at the backend log. The plugin keeps trying; if Reeve restarts before it succeeds, you may have to sign in again |
 
 ## More

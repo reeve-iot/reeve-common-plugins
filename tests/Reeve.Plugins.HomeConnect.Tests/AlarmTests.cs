@@ -82,6 +82,25 @@ public sealed class AlarmTests
     }
 
     [Fact]
+    public async Task An_alarm_reported_before_the_very_first_read_is_shown_after_it()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"], rig => rig.Simulator.Fail = request =>
+            request.Path == "/api/homeappliances" ? new SimulatedError(429, "429", "50 calls in 1 minute", RetryAfter: 60) : null, connect: false);
+        await rig.StreamOpenAsync(count: 1);
+        await Awaiting.Eventually(() => rig.Plugin.GetHealth().Message!.Contains("being read"), "the wait");
+        await rig.Simulator.SendAsync("FridgeFreezer", "EVENT", (TooWarm, Present));
+        await Awaiting.Eventually(
+            () => rig.Settings.Values[(rig.InstanceId.ToString("N"), SavedEvents.SettingKey)].GetRawText().Contains(TooWarm), "the alarm");
+        rig.Simulator.Fail = _ => null;
+
+        await rig.ConnectedAsync();
+
+        Error(rig).Should().NotBeNull();
+        rig.Events.CanonicalStateChanges.Select(change => change.State).OfType<ApplianceDevice>()
+            .Should().OnlyContain(appliance => appliance.Error != null);
+    }
+
+    [Fact]
     public void Of_the_events_heard_before_a_read_the_last_of_each_kind_is_kept()
     {
         var start = DateTimeOffset.UnixEpoch;

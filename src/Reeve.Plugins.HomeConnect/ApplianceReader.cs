@@ -28,7 +28,7 @@ internal sealed record Listed(ListJob Job, IReadOnlyList<ApplianceInfo> Applianc
 
 internal sealed record ListUnread : ReadResult;
 
-internal sealed record ApplianceRead(ApplianceJob Job, ApplianceSnapshot Snapshot, DateTimeOffset StartedAt, DateTimeOffset ProgramsAt) : ReadResult;
+internal sealed record ApplianceRead(ApplianceJob Job, ApplianceSnapshot Snapshot, bool IsWhole, DateTimeOffset StartedAt, DateTimeOffset ProgramsAt) : ReadResult;
 
 internal sealed record ApplianceOffline(ApplianceJob Job) : ReadResult;
 
@@ -38,6 +38,11 @@ internal sealed record OptionsRead(OptionsJob Job, ImmutableDictionary<string, A
 
 internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogStore requests, TimeProvider clock, ILogger logger)
 {
+    private const string SettingsPart = "/settings";
+    private const string StatusPart = "/status";
+    private const string ProgramsPart = "/programs";
+    private const string CommandsPart = "/commands";
+
     private readonly Channel<ReadJob> _jobs = Channel.CreateUnbounded<ReadJob>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Dictionary<(string Appliance, string Program), ImmutableDictionary<string, ApplianceItem>> _programOptions = [];
 
@@ -118,31 +123,31 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         }
     }
 
-    private async Task<ApplianceRead> ReadPartsAsync(ApplianceJob job, ApplianceSnapshot snapshot, CancellationToken live)
+    private async Task<ApplianceRead> ReadPartsAsync(ApplianceJob job, ApplianceSnapshot known, CancellationToken live)
     {
-        var settings = await ReadItemsAsync(snapshot, "/settings", "settings", live).ConfigureAwait(false);
-        var startedAt = api.LastReadSentAt;
-        snapshot = await CompleteSettingsAsync(snapshot.WithSettings(settings), live).ConfigureAwait(false);
-        snapshot = snapshot.WithStatus(await ReadItemsAsync(snapshot, "/status", "status", live).ConfigureAwait(false));
-        if (snapshot.Status.GetValueOrDefault(ApplianceKeys.CavityTemperature) is { Unit: null }
-            && await ReadItemAsync(snapshot, $"/status/{ApplianceKeys.CavityTemperature}", live).ConfigureAwait(false) is { } cavity)
+        var answered = new HashSet<string>(StringComparer.Ordinal);
+        var snapshot = known;
+        if (await ReadPartAsync(SettingsPart).ConfigureAwait(false) is { } settings)
         {
-            snapshot = snapshot.WithStatus([cavity]);
+            snapshot = snapshot.WithSettings(Items(settings, "settings"));
+        }
+
+        var startedAt = api.LastReadSentAt;
+        snapshot = await CompleteSettingsAsync(snapshot, live).ConfigureAwait(false);
+        if (await ReadPartAsync(StatusPart).ConfigureAwait(false) is { } status)
+        {
+            snapshot = await CompleteStatusAsync(snapshot.WithStatus(Items(status, "status")), live).ConfigureAwait(false);
         }
 
         var programsAt = startedAt;
         if (ApplianceKeys.TypesWithPrograms.Contains(snapshot.Info.Type)
-            && await TryReadAsync(snapshot, "/programs", live).ConfigureAwait(false) is { } programs)
+            && await ReadPartAsync(ProgramsPart).ConfigureAwait(false) is { } programs)
         {
             programsAt = api.LastReadSentAt;
-            snapshot = WithPrograms(snapshot, programs);
-            if (ApplianceClimate.Is(snapshot) && snapshot.CurrentProgram is { } program && ApplianceKeys.IsKey(program))
-            {
-                snapshot = snapshot with { Options = await OptionsAsync(snapshot, program, live).ConfigureAwait(false) };
-            }
+            snapshot = await CompleteOptionsAsync(WithPrograms(snapshot, programs), live).ConfigureAwait(false);
         }
 
-        if (await TryReadAsync(snapshot, "/commands", live).ConfigureAwait(false) is { } commands)
+        if (await ReadPartAsync(CommandsPart).ConfigureAwait(false) is { } commands)
         {
             snapshot = snapshot with
             {
@@ -152,8 +157,37 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
             };
         }
 
-        return new ApplianceRead(job, snapshot with { IsRead = true, Online = true, ProgramIsKnown = true }, startedAt, programsAt);
+        return new ApplianceRead(job, snapshot with
+        {
+            IsRead = true,
+            Online = true,
+            ProgramIsKnown = answered.Contains(ProgramsPart) || !known.Parts.Contains(ProgramsPart),
+            Parts = known.Parts.Union(answered),
+        }, known.Parts.IsSubsetOf(answered), startedAt, programsAt);
+
+        async Task<JsonElement?> ReadPartAsync(string part)
+        {
+            var answer = await TryReadAsync(known, part, live).ConfigureAwait(false);
+            if (answer is not null)
+            {
+                answered.Add(part);
+            }
+
+            return answer;
+        }
     }
+
+    private async Task<ApplianceSnapshot> CompleteStatusAsync(ApplianceSnapshot snapshot, CancellationToken live)
+        => snapshot.Status.GetValueOrDefault(ApplianceKeys.CavityTemperature) is { Unit: null }
+           && await ReadItemAsync(snapshot, $"/status/{ApplianceKeys.CavityTemperature}", live).ConfigureAwait(false) is { } cavity
+            ? snapshot.WithStatus([cavity])
+            : snapshot;
+
+    private async Task<ApplianceSnapshot> CompleteOptionsAsync(ApplianceSnapshot snapshot, CancellationToken live)
+        => ApplianceClimate.Is(snapshot) && snapshot.CurrentProgram is { } program && ApplianceKeys.IsKey(program)
+           && await OptionsAsync(snapshot, program, live).ConfigureAwait(false) is { } options
+            ? snapshot with { Options = options }
+            : snapshot;
 
     private async Task<ApplianceSnapshot> CompleteSettingsAsync(ApplianceSnapshot snapshot, CancellationToken live)
     {
@@ -210,7 +244,8 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
     {
         try
         {
-            return new OptionsRead(job, await OptionsAsync(job.Known, job.Program, live).ConfigureAwait(false));
+            return new OptionsRead(job, await OptionsAsync(job.Known, job.Program, live).ConfigureAwait(false)
+                ?? ImmutableDictionary<string, ApplianceItem>.Empty);
         }
         catch (HomeConnectException ex) when (ConcernsOnlyTheRead(ex))
         {
@@ -219,26 +254,27 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         }
     }
 
-    private async Task<ImmutableDictionary<string, ApplianceItem>> OptionsAsync(
+    private async Task<ImmutableDictionary<string, ApplianceItem>?> OptionsAsync(
         ApplianceSnapshot snapshot, string program, CancellationToken live)
     {
-        if (!_programOptions.TryGetValue((snapshot.Info.Id, program), out var options))
+        if (_programOptions.TryGetValue((snapshot.Info.Id, program), out var options))
         {
-            var definition = await TryReadAsync(snapshot, $"/programs/available/{program}", live).ConfigureAwait(false);
-            options = (definition is { } found ? HomeConnectJson.List(found, "options") : [])
-                .Select(ApplianceItem.Read).OfType<ApplianceItem>().DistinctBy(option => option.Key)
-                .ToImmutableDictionary(option => option.Key, StringComparer.Ordinal);
-            _programOptions[(snapshot.Info.Id, program)] = options;
+            return options;
         }
 
+        if (await TryReadAsync(snapshot, $"/programs/available/{program}", live).ConfigureAwait(false) is not { } definition)
+        {
+            return null;
+        }
+
+        options = Items(definition, "options").DistinctBy(option => option.Key)
+            .ToImmutableDictionary(option => option.Key, StringComparer.Ordinal);
+        _programOptions[(snapshot.Info.Id, program)] = options;
         return options;
     }
 
-    private async Task<IReadOnlyList<ApplianceItem>> ReadItemsAsync(
-        ApplianceSnapshot snapshot, string resource, string list, CancellationToken live)
-        => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer
-            ? HomeConnectJson.List(answer, list).Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList()
-            : [];
+    private static List<ApplianceItem> Items(JsonElement answer, string list)
+        => HomeConnectJson.List(answer, list).Select(ApplianceItem.Read).OfType<ApplianceItem>().ToList();
 
     private async Task<ApplianceItem?> ReadItemAsync(ApplianceSnapshot snapshot, string resource, CancellationToken live)
         => await TryReadAsync(snapshot, resource, live).ConfigureAwait(false) is { } answer ? ApplianceItem.Read(answer) : null;

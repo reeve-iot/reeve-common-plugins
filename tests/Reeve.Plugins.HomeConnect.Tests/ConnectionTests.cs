@@ -259,6 +259,59 @@ public sealed class ConnectionTests
     }
 
     [Fact]
+    public async Task Empty_lists_do_not_complete_a_removal()
+    {
+        await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);
+        rig.Simulator.Unlisted.Add("Dryer");
+        rig.Simulator.CutStreams();
+        await rig.Until(() => rig.ReportedOnline(rig.Id("Dryer")) == false, "the dryer to be unavailable");
+        await rig.ConnectedAsync();
+        rig.Simulator.Unlisted.Add("Washer");
+
+        await PassQuietlyAsync(rig, minutes: 8 * 60);
+
+        rig.Events.Removed.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("/settings")]
+    [InlineData("/status")]
+    [InlineData("/programs")]
+    [InlineData("/commands")]
+    public async Task A_known_part_that_is_refused_once_is_read_again(string part)
+    {
+        await using var rig = await Rig.StartAsync(["Washer"]);
+        var id = rig.Id("Washer");
+        var before = rig.Latest<ApplianceDevice>(id)!;
+        await rig.GoesOfflineAsync("Washer");
+        var refused = 0;
+        rig.Simulator.Fail = request => request.Path == $"/api/homeappliances/{id}{part}" && Interlocked.Increment(ref refused) == 1
+            ? new SimulatedError(409, "SDK.Error.Busy", "Not now") : null;
+        await rig.Simulator.SendAsync("Washer", "CONNECTED");
+        await rig.Until(() => rig.ReportedOnline(id) == true, "the washer to be back");
+        rig.Plugin.GetHealth().Message.Should().Contain("1 being read");
+
+        await rig.ConnectedAsync();
+
+        refused.Should().Be(2);
+        rig.Latest<ApplianceDevice>(id).Should().Match<ApplianceDevice>(washer =>
+            washer.IsOn == before.IsOn && washer.OperationalState == before.OperationalState && washer.Mode == before.Mode);
+    }
+
+    [Fact]
+    public async Task A_part_the_appliance_never_had_is_not_asked_for_again()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"], rig => rig.Simulator.Commands.Clear());
+
+        for (var minute = 0; minute < 10; minute++)
+        {
+            await PassQuietlyAsync(rig, minutes: 1);
+        }
+
+        rig.Simulator.Count("GET", $"/api/homeappliances/{rig.Id("Washer")}/commands").Should().Be(1);
+    }
+
+    [Fact]
     public async Task A_fault_about_an_appliance_that_left_does_not_stop_the_reading_of_the_others()
     {
         await using var rig = await Rig.StartAsync(["Washer", "Dryer"]);

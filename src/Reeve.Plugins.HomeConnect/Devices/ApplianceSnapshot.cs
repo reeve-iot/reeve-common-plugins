@@ -91,6 +91,8 @@ internal sealed record ApplianceSnapshot(ApplianceInfo Info)
 
     public bool ProgramIsKnown { get; init; }
 
+    public ImmutableHashSet<string> Parts { get; init; } = ImmutableHashSet.Create<string>(StringComparer.Ordinal);
+
     public ImmutableDictionary<string, ApplianceItem> Status { get; init; } = NoItems;
 
     public ImmutableDictionary<string, ApplianceItem> Settings { get; init; } = NoItems;

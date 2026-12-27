@@ -312,7 +312,7 @@ internal static class ApplianceCommands
         => snapshot.ProgramIsKnown
             ? snapshot
             : throw Refuse(
-                $"{snapshot.Info.Name} still has to be read after a lost connection, so it is not known which programme is running. Try again later.");
+                $"{snapshot.Info.Name} still has to be read, so it is not known which programme is running. Try again later.");
 
     private static void RequireOnline(ApplianceSnapshot snapshot)
     {

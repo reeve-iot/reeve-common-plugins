@@ -17,6 +17,8 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
     internal static readonly TimeSpan LongestReconnectDelay = TimeSpan.FromHours(1);
     internal static readonly TimeSpan StableAfter = TimeSpan.FromMinutes(10);
 
+    private static readonly TimeSpan ReleaseLimit = TimeSpan.FromSeconds(10);
+
     private readonly Guid _instanceId;
     private readonly IPluginHostServices _host;
     private readonly ILogger _logger;
@@ -29,6 +31,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
     private HomeConnectClient? _api;
     private RequestBudget? _budget;
     private RequestLogStore? _requests;
+    private SavedEvents? _events;
     private IPluginConnectionOwnership? _ownership;
     private CancellationTokenSource? _runCts;
     private Task? _runTask;
@@ -84,6 +87,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         _tokens = new HomeConnectTokens(
             _instanceId, settings, new HomeConnectAuthorization(_http, settings.Region.Api, _clock), store, _clock, _logger);
         _requests = new RequestLogStore(_instanceId, store, _budget, _clock, _logger);
+        _events = new SavedEvents(_instanceId, store, _clock, _logger);
         _api = new HomeConnectClient(_http, settings.Region.Api, _tokens, _budget);
         _ownership = _host.TryGet<IPluginConnectionOwnership>();
         _link = new Link(LinkStatus.Connecting, null);
@@ -149,12 +153,28 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
         }
         finally
         {
+            await SaveBeforeReleaseAsync(lease).ConfigureAwait(false);
             ForgetAppliances();
-            await _requests!.SaveAsync().ConfigureAwait(false);
             await ReleaseAsync(lease).ConfigureAwait(false);
         }
 
         LogLeaseLost(_logger, _instanceId);
+    }
+
+    private async Task SaveBeforeReleaseAsync(IPluginConnectionLease? lease)
+    {
+        using var limit = new CancellationTokenSource(ReleaseLimit, _clock);
+        await _events!.SaveAsync(token => IsStillHeldAsync(lease, token), limit.Token).ConfigureAwait(false);
+        try
+        {
+            if (await IsStillHeldAsync(lease, limit.Token).ConfigureAwait(false))
+            {
+                await _requests!.SaveAsync().ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private async Task KeepConnectedAsync(IPluginConnectionLease? lease, CancellationToken held)
@@ -293,6 +313,10 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
             _ when Overdue() is { } overdue => new PluginHealthReport(PluginHealthStatus.Degraded, overdue, now),
             _ when _tokens?.SaveFailed is true => new PluginHealthReport(PluginHealthStatus.Degraded,
                 "The renewed Home Connect sign-in could not be saved. The plugin keeps trying.", now),
+            _ when _events?.SaveFailed is true => new PluginHealthReport(PluginHealthStatus.Degraded,
+                "The alarms of the appliances could not be saved. The plugin keeps trying; if Reeve restarts before that, the last changes are lost.", now),
+            _ when _events?.EarlierUnreadable is true => new PluginHealthReport(PluginHealthStatus.Degraded,
+                "The saved alarms were damaged. An alarm that began earlier is missing until the appliance reports it again, so an empty error does not mean that all is well.", now),
             LinkStatus.Connected => new PluginHealthReport(PluginHealthStatus.Healthy, ConnectedMessage(), now),
             _ => new PluginHealthReport(PluginHealthStatus.Healthy, "Connecting to Home Connect.", now),
         };
