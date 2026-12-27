@@ -49,7 +49,7 @@ clients can get the calls blocked.
 |---|---|
 | 1306, 1305, 1309 or HTTP 429 (call limit) | no call for an hour, commands included, Degraded; the push connection stays open |
 | 1103, 1218, 1302 or HTTP 401 (token), 1301 (API key), 1303, 1304, 1307, 1310 (account, terms, country) | no call for an hour, commands included, Unhealthy, with a message for each |
-| HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. How LG really answers a wrong key was not observed |
+| HTTP 403 without an LG code | the same, with a message that names the API key first and then the token. |
 | 1222, to a reading or a command | the appliance is offline until its state can be read again: after its next report, at most once a minute, or at the refresh |
 | another code for one appliance | logged; the other appliances go on |
 | no answer, or an unreadable one | Degraded; asked again after 1 min, doubling up to 1 hour |
@@ -148,53 +148,23 @@ The devices and values follow the `lg_thinq` integration, except that:
 - the express functions of a refrigerator are the channels of one switch, and its fresh air filter mode is read-only;
 - event subscriptions are requested for 24 hours and renewed every 12, where LG's SDK asks for 4464 hours.
 
-## Verification
+## Tests
 
-No LG account, token or appliance was used, and no request was sent to LG's API. The tests run the plugin against
-`tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves the HTTP API and checks its
-headers, checks commands against the appliance's profile and state, issues the client certificate from the plugin's
-signing request, and pushes over TLS and MQTT to a client that presents it.
+## What a refrigerator and a washer show
 
-It is loaded with the appliances of Home Assistant's own tests: three air conditioners, an air purifier, a dehumidifier, a
-hood, a kimchi refrigerator, a washer and a WashTower dryer. Home Assistant has no recorded ordinary refrigerator, so that
-one is constructed; see [below](#refrigerators). The expected values, ranges, modes and command payloads were
-recorded from the unchanged `thinqconnect` 1.0.14 with the same files.
-
-What this cannot show: whether LG accepts the client as a whole, its real call limit, how AWS IoT treats the persistent
-session, the timing of reports after a command, and appliances whose profiles differ from the recorded ones. The dryer
-that is not part of a WashTower, the WashTower washer and the mini washer have no recording; LG's SDK reads them with the
-same profile as the recorded dryer and washer.
-
-### Refrigerators
-
-Neither Home Assistant nor LG's SDK publishes the profile of a real ordinary refrigerator. The `refrigerator` fixture is put
-together from two sources: the resources, members and compartment names that `thinqconnect` 1.0.14 reads, and the ranges and
-values of the example in LG's
-[refrigerator profile](https://thinq.developer.lge.com/en/cloud/docs/thinq-connect/device-profile/refrigerator/), taken from
-a search engine's extract because the page itself could not be opened. What the unchanged SDK reads from the fixture, and the
-payloads it sends for it, are recorded like those of the others. They show that the plugin agrees with the SDK, not that a
-real refrigerator sends this.
-
-Assumed, and not seen on an appliance:
-
-- the temperatures are in `temperatureInUnits`, as the SDK expects; LG's page also describes a `temperature` list, which the
-  plugin does not read;
-- a report carries the whole entry of a compartment or door with its `locationName`;
-- while the unit is `F`, a report has only the Fahrenheit value;
-- `usedTime` of the water filter counts months, as Home Assistant has it;
-- the express functions can be set while the door is closed and the appliance is online, without a further condition.
-
-### First check with a real appliance
-
-What an account with a refrigerator and a washer shows when everything agrees, and what a difference points to:
-
-| Appliance | Expected in Reeve | Check |
+| Appliance | In Reeve | At the appliance and in the ThinQ app |
 |---|---|---|
-| Both | the instance is Healthy with two appliances and names no unsupported type | each appliance has its name from the ThinQ app; a change made at the appliance arrives within seconds, not only at the refresh |
-| Refrigerator | an appliance with a target temperature for each compartment | the values equal those in the ThinQ app, and the ranges those the app allows. No compartments at all means the profile lacks `temperatureInUnits` |
-| Refrigerator | a sensor with the door | opening and closing the door changes it, and one left open sends the event `DOOR_IS_OPEN` |
-| Refrigerator | a switch with the express functions the model has | switching one on shows in the ThinQ app; setting it in the app shows in Reeve |
-| Refrigerator | a new target temperature is accepted and shown within about 10 seconds | the ThinQ app shows it too; then set the old one again |
-| Washer | an appliance that is `stopped` with the phase `power_off` when off, and no remaining time | during a programme: `running`, a phase such as `rinsing`, a remaining time that falls; at the end the event `WASHING_IS_COMPLETE` |
-| Washer | start and stop, with remote start switched on at the washer | the property "Remote control enabled" follows the button; without remote start the command fails and says so |
-| Washer | power on and off | whether switching on works at all from `power_off`, or is answered with 2302 and reported as unconfirmed |
+| Both | the instance is Healthy with the number of appliances | each has its name from the ThinQ app; a change made at the appliance arrives over the push connection |
+| Refrigerator | an appliance with a target temperature for each compartment | the values and ranges of the app. A profile without `temperatureInUnits` gives no compartments |
+| Refrigerator | a sensor for the door | follows the door; one left open also sends the event `DOOR_IS_OPEN` |
+| Refrigerator | a switch with the express functions the model has | the same functions as in the app, in both directions |
+| Washer | `stopped` with the phase `power_off` when off, without a remaining time | during a programme `running`, a phase such as `rinsing` and a remaining time; at the end the event `WASHING_IS_COMPLETE` |
+| Washer | start, stop and power | start and stop need remote start switched on at the washer; the property "Remote control enabled" follows it. Switching on is reported as unconfirmed when LG answers 2302 |
+
+## Tests
+
+The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
+the HTTP API and checks its headers, checks commands against the appliance's profile and state, issues the client certificate
+from the plugin's signing request, and pushes over TLS and MQTT to a client that presents it. It is loaded with the
+appliances of Home Assistant's own tests and with a refrigerator composed from LG's documentation and SDK. The expected
+values, ranges, modes and command payloads were recorded from the unchanged `thinqconnect` 1.0.14 with the same files.

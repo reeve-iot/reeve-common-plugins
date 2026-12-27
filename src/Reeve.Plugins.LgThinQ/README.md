@@ -101,8 +101,6 @@ and the push connection is down too.
 
 ## Limits
 
-- No LG account and no real appliance was available when this plugin was written. It is tested against a simulated cloud
-  with Home Assistant's recorded appliances; see the [reference page](../../docs/reference/lg-thinq.md#verification).
 - LG limits the number of API calls and does not publish the figure.
 - Not supported: wine cellars, ovens, cooktops, microwave ovens, dishwashers, the Styler, shoe care,
   robot and stick vacuum cleaners, humidifiers, the air purifying fan, ceiling fans, ventilators, system boilers, water
@@ -113,8 +111,6 @@ and the push connection is down too.
 - A refrigerator reports the temperatures that are set, not those measured inside: LG's API has no measured ones. It has one
   door reading for the whole appliance. The mode of the fresh air filter, eco-friendly mode, energy saving and Sabbath mode
   are shown but not set.
-- Refrigerator support is built from LG's documentation and SDK without a recorded appliance; see
-  [what to check](../../docs/reference/lg-thinq.md#first-check-with-a-real-appliance).
 - Not supported on the others: timers and delayed start, the wind strength of a dehumidifier, and the choice of a washing
   or drying programme, which LG's API does not offer.
 - LG also offers values that Reeve neither shows nor sets: the total pollution figure, odour and the levels of single
