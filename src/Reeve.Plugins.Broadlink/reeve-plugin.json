@@ -1,0 +1,13 @@
+{
+  "pluginTypeId": "broadlink",
+  "displayName": "Broadlink",
+  "description": "Control Broadlink universal remotes, smart plugs, power strips and sensors directly over your home network.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Broadlink.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.14.1",
+  "permissions": [
+    { "code": "storage", "required": false }
+  ]
+}

@@ -28,6 +28,9 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
+The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
+need nothing else.
+
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
@@ -167,6 +170,11 @@ Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0
 Noise transport are written from scratch; the Midea appliance semantics and cloud client are ported from msmart-ng
 (MIT). The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
+
+The Broadlink protocol layer and product table are ported from broadlink-async (MIT), and the polling, learning and
+reading rules from Home Assistant's Broadlink integration (Apache-2.0). The Broadlink simulator under `tests/` is
+written from the protocol description and shares no code with the plugin, so the two check each other; keep it that
+way.
 
 ## Proposing a change
 
