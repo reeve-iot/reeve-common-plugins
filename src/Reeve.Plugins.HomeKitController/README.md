@@ -9,6 +9,8 @@ One instance is one pairing: a single accessory, or a bridge with every accessor
 one first pairing, so it must not be paired with Apple Home or another controller when Reeve pairs with it. Reset
 it, or remove it from the other controller, first.
 
+This plugin is not certified by, endorsed by or affiliated with Apple. HomeKit is a trademark of Apple Inc.
+
 Only accessories that speak HomeKit over IP (Wi-Fi or Ethernet) are supported. Bluetooth LE and Thread accessories
 are not.
 
