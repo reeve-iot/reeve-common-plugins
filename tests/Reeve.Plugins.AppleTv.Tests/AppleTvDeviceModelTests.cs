@@ -27,6 +27,7 @@ public sealed class AppleTvDeviceModelTests
         without.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key).Should().Equal(AlwaysWritable);
         with.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key)
             .Should().Equal([.. AlwaysWritable, "setShuffle", "setRepeat"]);
+        with.UnmappedProperties!.Single(p => p.Key == "setShuffle").AllowedValues.Should().Equal("on", "off");
     }
 
     [Theory]

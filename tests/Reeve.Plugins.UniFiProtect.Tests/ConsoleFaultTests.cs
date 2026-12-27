@@ -58,6 +58,42 @@ public sealed class ConsoleFaultTests
             .Contain("was lost").And.NotContain("Exception").And.NotContain("Aborted");
     }
 
+    [Theory]
+    [InlineData(HttpRequestError.ProxyTunnelError, "Reeve could not connect to it")]
+    [InlineData(HttpRequestError.Unknown, "the connection failed.")]
+    public async Task A_request_that_fails_on_the_way_says_so_in_plain_words(HttpRequestError error, string expected)
+    {
+        using var host = new FakePluginHostServices().With<IHttpEgress>(new FailingEgress(error));
+        await using var plugin = new UniFiProtectPlugin(
+            Guid.NewGuid(), World.Configuration("https://127.0.0.1:1"), host, new ManualClock());
+        await plugin.StartAsync(CancellationToken.None);
+
+        await Awaiting.Eventually(
+            () => plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failure to be reported");
+
+        plugin.GetHealth().Message.Should().Contain(expected).And.NotContain("raw network text");
+    }
+
+    [Fact]
+    public async Task A_resync_that_hits_an_unexpected_error_does_not_show_its_text()
+    {
+        var broken = false;
+        await using var direct = await DirectPlugin.StartAsync(onDiscovered: () =>
+        {
+            if (Volatile.Read(ref broken))
+            {
+                throw new InvalidCastException("raw internal text");
+            }
+        });
+        await direct.ConnectedAsync();
+        Volatile.Write(ref broken, true);
+
+        var act = () => direct.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("unexpected error").And.NotContain("raw internal text");
+    }
+
     [Fact]
     public async Task The_api_key_reaches_no_log_line_when_the_console_refuses_it_or_breaks_the_streams()
     {

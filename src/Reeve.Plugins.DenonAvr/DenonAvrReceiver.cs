@@ -94,6 +94,8 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public TimeSpan SoundModeWindow { get; init; }
 
+    public TimeSpan PowerOnSoundModeWindow { get; init; }
+
     public bool Online => online;
 
     public string? LastError => lastError;
@@ -154,7 +156,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
             if (plan.SoundMode is { } check)
-                await ConfirmSoundModeAsync(current, check.Mode, soundModeBefore, ct);
+                await ConfirmSoundModeAsync(current, check, soundModeBefore, ct);
         }
         catch
         {
@@ -187,9 +189,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private async Task SendRequestAsync(int port, IReadOnlyList<DenonAvrRequest> requests, int sent, CancellationToken ct)
     {
         var progress = sent == 0 ? "Nothing was executed." : $"{sent} of its {requests.Count} steps were sent before that.";
-        if (stopping.IsCancellationRequested)
-            throw new InvalidOperationException(
-                $"This replica gave up the receiver at {options.Host}, so the command was stopped. {progress}");
+        if (stopping.IsCancellationRequested) throw GivenUp(progress);
         try
         {
             await client.SendAsync(port, requests[sent], ct);
@@ -220,21 +220,31 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         }
     }
 
+    private InvalidOperationException GivenUp(string progress) =>
+        new($"This replica gave up the receiver at {options.Host}, so the command was stopped. {progress}");
+
     private async Task<string?> ReadSoundModeBeforeAsync(DenonAvrProfile current, int sent, int total, CancellationToken ct)
     {
+        var progress = sent == 0 ? "Nothing was executed." : $"{sent} of its {total} steps were sent before that.";
         try
         {
             return await ReadSoundModeAsync(current, ct);
         }
+        catch (Exception) when (stopping.IsCancellationRequested)
+        {
+            throw GivenUp(progress);
+        }
         catch (Exception ex) when (IsReadFailure(ex, ct))
         {
-            var progress = sent == 0 ? "Nothing was executed." : $"{sent} of its {total} steps were sent before that.";
             throw new InvalidOperationException($"{Describe(ex)} The sound mode was not sent. {progress}", ex);
         }
     }
 
-    private async Task ConfirmSoundModeAsync(DenonAvrProfile current, string mode, string? before, CancellationToken ct)
+    private async Task ConfirmSoundModeAsync(
+        DenonAvrProfile current, DenonAvrSoundModeCheck check, string? before, CancellationToken ct)
     {
+        var mode = check.Mode;
+        var window = check.PowersOn ? PowerOnSoundModeWindow : SoundModeWindow;
         var started = clock.GetTimestamp();
         while (true)
         {
@@ -243,17 +253,25 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             {
                 after = await ReadSoundModeAsync(current, ct);
             }
-            catch (Exception ex) when (IsReadFailure(ex, ct))
+            catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
             {
+                var cause = stopping.IsCancellationRequested
+                    ? $"This replica gave up the receiver at {options.Host}."
+                    : Describe(ex);
                 throw new TimeoutException(
-                    $"{Describe(ex)} The sound mode '{mode}' was sent but not confirmed, so it may have been set.", ex);
+                    $"{cause} The sound mode '{mode}' was sent but not confirmed, so it may have been set.", ex);
             }
 
             if (DenonAvrSoundModes.Confirms(mode, before, after)) return;
-            if (clock.GetElapsedTime(started) >= SoundModeWindow)
+            if (clock.GetElapsedTime(started) >= window)
+            {
+                var cause = check.InStandby
+                    ? "its main zone is in standby. Switch it on and send the sound mode again."
+                    : $"it still reports '{DenonAvrSoundModes.Normalize(after) ?? "nothing"}'. "
+                      + "It may not support this mode, or not with the current input.";
                 throw new InvalidOperationException(
-                    $"The receiver at {options.Host} did not switch to the sound mode '{mode}': it still reports "
-                    + $"'{DenonAvrSoundModes.Normalize(after) ?? "nothing"}'. It may not support this mode, or not with the current input.");
+                    $"The receiver at {options.Host} did not switch to the sound mode '{mode}': {cause}");
+            }
             await Task.Delay(SoundModeRecheck, clock, ct);
         }
     }

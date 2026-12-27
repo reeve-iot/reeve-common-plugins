@@ -21,13 +21,13 @@ internal static class DenonAvrSoundModes
 
     private static readonly string[] UnverifiableModes = ["AUTO", "STANDARD", "MOVIE", "MUSIC", "GAME", AllZoneStereo];
 
-    private static readonly Dictionary<string, string> FamilyWords = new(StringComparer.Ordinal)
+    private static readonly Dictionary<string, string[]> FamilyWords = new(StringComparer.Ordinal)
     {
-        ["DOLBY DIGITAL"] = "DOLBY",
-        ["DTS SURROUND"] = "DTS",
-        ["VIRTUAL"] = "VIRTUAL",
-        ["DIRECT"] = "DIRECT",
-        ["PURE DIRECT"] = "PURE",
+        ["DOLBY DIGITAL"] = ["DOLBY", "DSUR"],
+        ["DTS SURROUND"] = ["DTS", "NEURAL:X", "NERUAL:X", "NEO:", "VIRTUAL:X"],
+        ["VIRTUAL"] = ["VIRTUAL"],
+        ["DIRECT"] = ["DIRECT"],
+        ["PURE DIRECT"] = ["PURE"],
     };
 
     public static IReadOnlyList<string> Selectable { get; } = DenonAvrSoundModeTable.Rows.Select(row => row.Mode).ToArray();
@@ -56,6 +56,7 @@ internal static class DenonAvrSoundModes
         if (Normalize(after) is not { } now) return false;
         return Match(now) == mode
             || !now.Equals(Normalize(before), StringComparison.OrdinalIgnoreCase)
-            || (FamilyWords.TryGetValue(mode, out var word) && now.Contains(word, StringComparison.OrdinalIgnoreCase));
+            || (FamilyWords.TryGetValue(mode, out var words)
+                && words.Any(word => now.Contains(word, StringComparison.OrdinalIgnoreCase)));
     }
 }

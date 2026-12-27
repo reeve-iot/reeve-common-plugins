@@ -39,7 +39,7 @@ internal static class SonosCommandPlan
         SonosIntent.Next => "refused to skip to the next track: there is none, or what is playing cannot be skipped",
         SonosIntent.Previous => "refused to go back to the previous track: there is none, or what is playing cannot be skipped",
         _ => $"refused to seek to {step.Args.Single(a => a.Name == "Target").Value}: the position is past the end of the track, "
-            + "or what is playing cannot be sought",
+            + "or what is playing does not allow seeking",
     };
 
     public static IReadOnlyList<SonosStep> Build(

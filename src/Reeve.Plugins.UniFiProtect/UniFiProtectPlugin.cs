@@ -192,16 +192,19 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
                 return false;
             }
 
-            var reason = ex is ProtectApiException
-                ? ex.Message
-                : $"The connection to the console at {configuration.BaseUri.Authority} was given up after an unexpected "
-                  + "error. The log of the plugin says what it was.";
+            var reason = FailureReason(configuration, ex);
             _link = new Link(LinkStatus.Failed, reason);
             LogLinkFailed(_logger, ex, configuration.BaseUri.Authority, reason);
             await MarkUnavailableAsync(held).ConfigureAwait(false);
             return true;
         }
     }
+
+    private static string FailureReason(ProtectConfiguration configuration, Exception failure) =>
+        failure is ProtectApiException
+            ? failure.Message
+            : $"The connection to the console at {configuration.BaseUri.Authority} was given up after an unexpected "
+              + "error. The log of the plugin says what it was.";
 
     private static async Task<bool> IsStillHeldAsync(IPluginConnectionLease? lease, CancellationToken held)
     {

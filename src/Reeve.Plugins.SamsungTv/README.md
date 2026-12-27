@@ -82,7 +82,8 @@ Content-Type: application/json
 
 The value is one key, `{"key":"KEY_HOME"}`, or `{"keys":["KEY_1","KEY_2","KEY_ENTER"]}` with at most 32 keys,
 pressed 300 ms apart. A key is `KEY_` followed by capitals, digits and underscores; which keys a model knows differs.
-Send `sendKey` on its own: a request with more than one property is refused.
+Send `sendKey` on its own: a request with more than one property is refused. The object forms need the API: the text
+field of the UI and the *Set Raw Device Property* workflow block send text, which is taken as one key name.
 
 ## A TV that is off
 

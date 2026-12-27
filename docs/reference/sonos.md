@@ -62,7 +62,8 @@ A HTTP 500 that carries a UPnP error code is a refusal by the speaker, and fails
 code 701, 711 or 712, which a speaker returns when the transport cannot make the transition, on `Play`, `Pause` or
 `Stop` of a transport command: the plugin then reads `GetTransportInfo`, and the command succeeds when the speaker is
 already there (`PLAYING` or `TRANSITIONING`; `PAUSED_PLAYBACK` or `STOPPED`; and `STOPPED` respectively). A seek,
-`Next` or `Previous` refused with these codes fails and names what was refused.
+`Next` or `Previous` refused with these codes fails and names what was refused. A refusal of a later step of a command
+also says after how many of its steps the command stopped.
 
 ## State mapping
 

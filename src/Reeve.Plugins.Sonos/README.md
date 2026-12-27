@@ -117,7 +117,8 @@ it. A command the speaker does not answer in time fails as a timeout, and the sp
 that is cut off because the plugin stops. A refused seek, `next` or `previous` fails: the position is past the end of
 the track, there is no such track, or what is playing does not allow it. A refused `play`, `pause` or `stop` counts as
 success only when the speaker is already in that state (playing or changing tracks for `play`, paused or stopped for
-`pause`, stopped for `stop`), and fails otherwise. On a cluster, a command reaching a replica that
+`pause`, stopped for `stop`), and fails otherwise. A refusal after earlier steps of the same command says how many of
+them were carried out. On a cluster, a command reaching a replica that
 does not poll the speaker is run by the replica that does; what each outcome means is in
 [replicas](../../docs/operations/configuration.md#replicas).
 

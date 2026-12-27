@@ -247,6 +247,24 @@ public sealed class AppleTvPluginTests
         companion.Sent.Should().Equal("text film");
     }
 
+    [Theory]
+    [InlineData("\"on\"", "shuffle True")]
+    [InlineData("\"off\"", "shuffle False")]
+    [InlineData("{\"shuffle\":\"off\"}", "shuffle False")]
+    [InlineData("false", "shuffle False")]
+    [InlineData("{\"shuffle\":true}", "shuffle True")]
+    public async Task Shuffle_is_switched_by_on_and_off_or_a_boolean(string value, string sent)
+    {
+        using var host = new ObservedHost();
+        var nowPlaying = new FakeNowPlaying { Current = new NowPlaying(PlaybackPhase.Playing) };
+        await using var plugin = await StartedAsync(host, new FakeCompanion(), nowPlaying);
+
+        await plugin.SendDeviceCommandAsync(
+            DeviceId, "setShuffle", "{\"setShuffle\":" + value + "}", CancellationToken.None);
+
+        nowPlaying.Sent.Should().Equal(sent);
+    }
+
     [Fact]
     public async Task Several_raw_properties_in_one_request_are_refused_with_what_to_do()
     {

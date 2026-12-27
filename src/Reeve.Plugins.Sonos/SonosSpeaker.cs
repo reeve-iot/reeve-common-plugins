@@ -85,7 +85,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 ? (view.CoordinatorUrl, view.Group.CoordinatorUid)
                 : (description.BaseUrl, description.Uid);
             if (index > 0) await EnsureStillAnswersAsync(uid, target, index, steps.Count, ct);
-            await SendStepAsync(steps[index], target, ct);
+            await SendCountedStepAsync(steps[index], target, index, steps.Count, ct);
         }
 
         await PollOnceAsync(forceFavorites: false, ct);
@@ -101,6 +101,19 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         {
             throw new InvalidOperationException(
                 $"The command to '{description.RoomName}' stopped after {sent} of {total} steps: {SonosFailure.Describe(ex)}.", ex);
+        }
+    }
+
+    private async Task SendCountedStepAsync(SonosStep step, Uri target, int sent, int total, CancellationToken ct)
+    {
+        try
+        {
+            await SendStepAsync(step, target, ct);
+        }
+        catch (Exception ex) when (sent > 0 && ex is InvalidOperationException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"The command to '{description.RoomName}' stopped after {sent} of {total} steps: {ex.Message}", ex);
         }
     }
 

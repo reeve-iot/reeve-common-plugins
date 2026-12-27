@@ -157,7 +157,7 @@ A sensor whose mount or settings change is declared again with its new capabilit
 | Message | Cause and fix |
 |---|---|
 | `The console at <host> refused the API key (HTTP 401) …` | The key is wrong or was removed. Create one under Settings > Control Plane > Integrations and enter it again. |
-| `The console at <host> could not be reached for …` | The address is wrong or the console is down. |
+| `The console at <host> could not be reached for …` | The address is wrong or the console is down. The end of the message says what failed. |
 | `The certificate of the console at <host> does not match the pinned SHA-256.` | Check the *Pinned cert SHA-256* setting. The certificate changes when the console is reset or renews it. |
 | `The certificate of the console at <host> is not trusted.` | Set `PinnedCertSha256` for a self-signed console, or give the console a certificate that Reeve trusts. |
 | `The connection to the console at <host> was lost (… stream).` | The console or the network dropped it. The plugin connects again. |

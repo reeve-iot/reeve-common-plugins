@@ -43,6 +43,21 @@ internal static class TestHost
         return (plugin, host);
     }
 
+    public static async Task<(DenonAvrPlugin Plugin, FakePluginHostServices Host)> StartTimedAsync(
+        FakeReceiver receiver, TimeProvider clock)
+    {
+        var host = new FakePluginHostServices().With<IHttpEgress>(receiver);
+        var plugin = new DenonAvrPlugin(Guid.NewGuid(), Config(), host)
+        {
+            Clock = clock,
+            ReadingGap = TimeSpan.Zero,
+            ConfirmationLifetime = TimeSpan.Zero,
+        };
+        await plugin.StartAsync(CancellationToken.None);
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        return (plugin, host);
+    }
+
     public static MediaPlayerDevice Latest(this FakePluginHostServices host, string sourceId) =>
         (MediaPlayerDevice)host.DeviceEventSink.CanonicalStateChanges.Last(c => c.DeviceSourceId == sourceId).State;
 

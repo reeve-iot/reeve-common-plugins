@@ -146,7 +146,12 @@ public sealed partial class UniFiProtectPlugin
         }
         catch (Exception ex)
         {
-            resync.Done.TrySetException(ex is OperationCanceledException ? ResyncInterrupted() : ex);
+            resync.Done.TrySetException(ex switch
+            {
+                OperationCanceledException => ResyncInterrupted(),
+                ProtectApiException => ex,
+                _ => new InvalidOperationException(FailureReason(configuration, ex), ex),
+            });
             throw;
         }
     }

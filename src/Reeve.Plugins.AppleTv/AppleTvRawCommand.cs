@@ -46,6 +46,8 @@ internal sealed record AppleTvRawCommand(bool NeedsNowPlaying, Func<AppleTvSessi
 
     private static readonly string[] Directions = ["forward", "backward"];
 
+    private static readonly string[] Switches = ["on", "off"];
+
     private static readonly Dictionary<string, string> ValueFields = new(StringComparer.Ordinal)
     {
         [SendKey] = "key",
@@ -65,7 +67,7 @@ internal sealed record AppleTvRawCommand(bool NeedsNowPlaying, Func<AppleTvSessi
         yield return Writable(SetText, "Replace the text in the focused field", UnmappedPropertyValueType.String);
         yield return Writable(AppendText, "Add to the text in the focused field", UnmappedPropertyValueType.String);
         if (!hasNowPlaying) yield break;
-        yield return Writable(SetShuffle, "Set shuffle", UnmappedPropertyValueType.Boolean);
+        yield return Writable(SetShuffle, "Set shuffle", UnmappedPropertyValueType.Enum, Switches);
         yield return Writable(SetRepeat, "Set repeat", UnmappedPropertyValueType.Enum, RepeatTokens.Everything);
     }
 
@@ -149,8 +151,14 @@ internal sealed record AppleTvRawCommand(bool NeedsNowPlaying, Func<AppleTvSessi
 
     private static AppleTvRawCommand ParseShuffle(JsonObject payload)
     {
-        if (Flag(payload, "shuffle") is not { } shuffle)
-            throw new InvalidOperationException($"The payload of {SetShuffle} is true or false.");
+        var named = Text(payload, "shuffle") switch
+        {
+            "on" => true,
+            "off" => false,
+            _ => Flag(payload, "shuffle"),
+        };
+        if (named is not { } shuffle)
+            throw new InvalidOperationException($"The payload of {SetShuffle} is \"on\", \"off\", true or false.");
         return new AppleTvRawCommand(true, (session, ct) => session.NowPlaying!.SetShuffleAsync(shuffle, ct));
     }
 

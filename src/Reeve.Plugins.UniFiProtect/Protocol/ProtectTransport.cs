@@ -25,7 +25,8 @@ internal static class ProtectTransport
         HttpRequestError.ConnectionError => "the connection was refused or there is no route to it.",
         HttpRequestError.SecureConnectionError => "no TLS connection could be set up.",
         HttpRequestError.ConfigurationLimitExceeded => "the answer is larger than the plugin accepts.",
-        _ => "the connection was lost.",
+        HttpRequestError.ProxyTunnelError => "Reeve could not connect to it: it may be off, or its address may be wrong.",
+        _ => "the connection failed.",
     };
 
     private static bool RejectedCertificate(Exception? failure)
