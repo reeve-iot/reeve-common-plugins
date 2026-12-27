@@ -37,7 +37,7 @@ internal sealed record MerossConfig(string Host, string Key, TimeSpan PollInterv
     private static void ValidateHost(string host)
     {
         if (host.Any(c => char.IsWhiteSpace(c) || c is '/' or '@' or '?' or '#')
-            || !Uri.TryCreate($"http://{host}/config", UriKind.Absolute, out var uri)
+            || !Uri.TryCreate($"{Uri.UriSchemeHttp}://{host}/config", UriKind.Absolute, out var uri)
             || string.IsNullOrEmpty(uri.Host))
         {
             throw new ArgumentException(

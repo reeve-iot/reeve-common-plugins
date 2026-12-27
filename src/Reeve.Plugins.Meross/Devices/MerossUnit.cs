@@ -12,7 +12,7 @@ internal abstract class MerossUnit(string sourceId, string friendlyName)
 
     public string FriendlyName { get; } = friendlyName;
 
-    protected Guid Id { get; } = new(MD5.HashData(Encoding.UTF8.GetBytes(sourceId)));
+    protected Guid Id { get; } = new(SHA256.HashData(Encoding.UTF8.GetBytes(sourceId)).AsSpan(0, 16));
 
     public abstract string Signature { get; }
 

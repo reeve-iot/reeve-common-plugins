@@ -7,7 +7,7 @@ internal sealed record MerossRequest(string Namespace, string Method, JsonObject
 
 internal sealed class MerossClient(HttpClient http, string host, string key)
 {
-    private readonly Uri endpoint = new($"http://{host}/config");
+    private readonly Uri endpoint = new($"{Uri.UriSchemeHttp}://{host}/config");
 
     public Task<JsonObject> GetAsync(string @namespace, JsonObject payload, CancellationToken cancellationToken) =>
         SendAsync(new MerossRequest(@namespace, MerossMethods.Get, payload), cancellationToken);

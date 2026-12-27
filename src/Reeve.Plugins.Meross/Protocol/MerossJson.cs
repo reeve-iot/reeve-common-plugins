@@ -34,7 +34,7 @@ internal static class MerossJson
     }
 
     public static int? Integer(this JsonObject? parent, string key) =>
-        parent.Number(key) is { } number && number == Math.Floor(number) && Math.Abs(number) <= int.MaxValue
+        parent.Number(key) is { } number && double.IsInteger(number) && Math.Abs(number) <= int.MaxValue
             ? (int)number
             : null;
 
