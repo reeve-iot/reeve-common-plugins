@@ -9,6 +9,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Bambu Lab](bambu-lab.md) | [README](../../src/Reeve.Plugins.BambuLab/README.md) | `bambu-lab` |
 | [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |
 | [DLNA / UPnP AV](dlna.md) | [README](../../src/Reeve.Plugins.DLNA/README.md) | `dlna` |
+| [Denon and Marantz AV receivers](denonavr.md) | [README](../../src/Reeve.Plugins.DenonAvr/README.md) | `denonavr` |
 | [Sonos](sonos.md) | [README](../../src/Reeve.Plugins.Sonos/README.md) | `sonos` |
 | [ESPHome](esphome.md) | [README](../../src/Reeve.Plugins.ESPHome/README.md) | `esphome` |
 | [UniFi](unifi.md) | [README](../../src/Reeve.Plugins.UniFi/README.md) | `unifi` |
