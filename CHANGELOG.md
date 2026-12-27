@@ -12,7 +12,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Home Assistant MQTT discovery: a component or device that is removed while its retained configs are being processed
-  no longer comes back.
+  no longer comes back, and one that is added or announced again at that moment no longer goes missing.
 - Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
   closes the broker connection. The stop could fail and leave the connection open.
 - Home Assistant MQTT discovery: a supported template is no longer refused as unsupported on a busy host, which left the

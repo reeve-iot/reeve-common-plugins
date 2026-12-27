@@ -2,11 +2,19 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-internal readonly record struct HaBufferedConfig(string Type, string Node, string Object, string Payload)
+internal sealed class HaBufferedConfig(string type, string node, string obj, string payload)
 {
-    public bool Matches(string type, string node, string obj) =>
-        Type.Equals(type, StringComparison.OrdinalIgnoreCase) && Node.Equals(node, StringComparison.OrdinalIgnoreCase) &&
-        Object.Equals(obj, StringComparison.OrdinalIgnoreCase);
+    public string Type { get; } = type;
+
+    public string Node { get; } = node;
+
+    public string Object { get; } = obj;
+
+    public string Payload { get; } = payload;
+
+    public bool Matches(string otherType, string otherNode, string otherObject) =>
+        Type.Equals(otherType, StringComparison.OrdinalIgnoreCase) && Node.Equals(otherNode, StringComparison.OrdinalIgnoreCase) &&
+        Object.Equals(otherObject, StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed class HaRetainedConfigBuffer : IDisposable
@@ -154,19 +162,22 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         await StopFlushRetryAsync();
     }
 
-    public void ForgetRemovedComponent(string? removedDeviceId, string type, string node, string obj)
+    public void ForgetRemovedComponent(string type, string node, string obj)
     {
         lock (_lock)
         {
-            var queuedDeviceIds = removedDeviceId is not null
-                ? new[] { removedDeviceId }
-                : _configs.Where(pair => pair.Value.Any(item => item.Matches(type, node, obj))).Select(pair => pair.Key).ToArray();
+            var queuedDeviceIds = _configs.Where(pair => pair.Value.Any(item => item.Matches(type, node, obj))).Select(pair => pair.Key).ToArray();
             foreach (var deviceId in queuedDeviceIds)
             {
                 _removalTombstones.Add(ComponentKey(deviceId, type, node, obj));
                 RemoveQueuedLocked(deviceId, type, node, obj);
             }
         }
+    }
+
+    public bool WasRemoved(string deviceId, HaBufferedConfig config)
+    {
+        lock (_lock) return _removalTombstones.Contains(ComponentKey(deviceId, config.Type, config.Node, config.Object));
     }
 
     public bool Defer(string deviceId, HaBufferedConfig config, bool retained, bool fromRetainedFlush)
