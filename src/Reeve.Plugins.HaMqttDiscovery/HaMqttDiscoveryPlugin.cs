@@ -213,7 +213,6 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
         _ingest.Stopped = true;
         await _retained.EndLifetimeAsync();
-        _commands.Dispose();
         _startLock.Dispose();
         _retained.Dispose();
     }

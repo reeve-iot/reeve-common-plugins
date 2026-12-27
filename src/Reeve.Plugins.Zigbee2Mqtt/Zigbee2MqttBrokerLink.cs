@@ -7,7 +7,7 @@ internal sealed class Zigbee2MqttBrokerLink(
     Guid instanceId,
     Zigbee2MqttSettings settings,
     ILogger logger,
-    Func<string, string, bool, CancellationToken, Task> onMessageAsync) : IDisposable
+    Func<string, string, bool, CancellationToken, Task> onMessageAsync)
 {
     private const int MaxInvalidSlashNamesRemembered = 256;
 
@@ -141,8 +141,6 @@ internal sealed class Zigbee2MqttBrokerLink(
         _slashSubscriptions.Clear();
         _invalidSlashNamesLogged.Clear();
     }
-
-    public void Dispose() => publishLock.Dispose();
 
     private async Task SubscribeSlashNameAsync(IMqttConnection connection, string added, CancellationToken cancellationToken)
     {

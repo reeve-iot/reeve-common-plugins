@@ -56,6 +56,24 @@ public sealed class Zigbee2MqttIngestBehaviourTests
 
     private static string Snapshot(params string[] entries) => "[" + string.Join(",", entries) + "]";
 
+    [Fact]
+    public async Task Commands_under_way_when_the_plugin_is_disposed_run_to_their_end()
+    {
+        await using var instance = await StartAsync();
+        await instance.Connection.DeliverAsync(Devices, Snapshot(Lamp));
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        instance.Connection.PublishCompletion = release.Task;
+        var publishing = instance.Plugin.SendDeviceCommandAsync("0x01", "raw", """{"state":"ON"}""", default);
+        var queued = instance.Plugin.SendDeviceCommandAsync("0x01", "raw", """{"state":"OFF"}""", default);
+
+        await instance.Plugin.DisposeAsync();
+        release.SetResult();
+
+        await Task.WhenAll(publishing, queued).WaitAsync(TimeSpan.FromSeconds(5));
+        instance.Connection.Published.Select(message => message.Payload)
+            .Should().Equal("""{"state":"ON"}""", """{"state":"OFF"}""");
+    }
+
     [Theory]
     [InlineData("""{"type":"device_leave","friendly_name":"lamp"}""")]
     [InlineData("""{"type":"device_leave","data":{"friendly_name":"lamp"}}""")]

@@ -11,15 +11,13 @@ internal sealed class HaCommandPublisher(
     HaCommandTopicPolicy? commandTopics,
     HaIngestState ingest,
     HaBrokerLink link,
-    ILogger logger) : IDisposable
+    ILogger logger)
 {
     private const int MaxLoggedPayloadLength = 4096;
 
     private static readonly HashSet<string> JsonLightKeys = new(StringComparer.Ordinal) { "state", "brightness", "color_temp", "color", "effect", "transition", "flash", "white" };
 
     private readonly SemaphoreSlim _publishLock = new(1, 1);
-
-    public void Dispose() => _publishLock.Dispose();
 
     public async Task PublishRawAsync(IMqttConnection? candidate, string deviceSourceId, string payloadJson, CancellationToken cancellationToken)
     {

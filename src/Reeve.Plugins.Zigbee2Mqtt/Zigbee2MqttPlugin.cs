@@ -276,7 +276,6 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
             _startLock.Release();
         }
 
-        link.Dispose();
         _startLock.Dispose();
     }
 
