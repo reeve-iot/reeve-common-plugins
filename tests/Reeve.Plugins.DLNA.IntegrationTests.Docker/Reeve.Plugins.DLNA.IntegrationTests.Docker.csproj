@@ -24,4 +24,8 @@
     <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\DockerDaemon.cs" Link="Shared\DockerDaemon.cs" />
+  </ItemGroup>
+
 </Project>

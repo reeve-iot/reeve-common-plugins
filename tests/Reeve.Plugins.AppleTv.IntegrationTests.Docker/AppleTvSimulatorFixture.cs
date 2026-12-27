@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Reeve.IntegrationTests;
 using Xunit;
 
 namespace Reeve.Plugins.AppleTv.IntegrationTests;
@@ -32,7 +32,7 @@ public sealed class AppleTvSimulatorFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable) return;
         try
         {
@@ -109,22 +109,4 @@ public sealed class AppleTvSimulatorFixture : IAsyncLifetime
 
     private static string Compact(JsonNode content) =>
         string.Join(' ', content.AsObject().Select(field => $"{field.Key}={field.Value?.ToJsonString().Trim('"')}"));
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            return process is not null && process.WaitForExit(5000) && process.ExitCode == 0;
-        }
-        catch (System.ComponentModel.Win32Exception)
-        {
-            return false;
-        }
-    }
 }

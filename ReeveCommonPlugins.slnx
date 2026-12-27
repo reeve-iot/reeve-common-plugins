@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Reeve.Plugins.AndroidTvRemote/Reeve.Plugins.AndroidTvRemote.csproj" />
     <Project Path="src/Reeve.Plugins.AppleTv/Reeve.Plugins.AppleTv.csproj" />
     <Project Path="src/Reeve.Plugins.BambuLab/Reeve.Plugins.BambuLab.csproj" />
     <Project Path="src/Reeve.Plugins.Broadlink/Reeve.Plugins.Broadlink.csproj" />
@@ -17,6 +18,7 @@
     <Project Path="src/Reeve.Plugins.HaMqttDiscovery/Reeve.Plugins.HaMqttDiscovery.csproj" />
     <Project Path="src/Reeve.Plugins.MideaAc/Reeve.Plugins.MideaAc.csproj" />
     <Project Path="src/Reeve.Plugins.Meross/Reeve.Plugins.Meross.csproj" />
+    <Project Path="src/Reeve.Plugins.LgThinQ/Reeve.Plugins.LgThinQ.csproj" />
     <Project Path="src/Reeve.Plugins.FrigateEvents/Reeve.Plugins.FrigateEvents.csproj" />
     <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
@@ -24,8 +26,11 @@
     <Project Path="src/Reeve.Plugins.Reolink/Reeve.Plugins.Reolink.csproj" />
     <Project Path="src/Reeve.Plugins.SamsungTv/Reeve.Plugins.SamsungTv.csproj" />
     <Project Path="src/Reeve.Plugins.HomeKitController/Reeve.Plugins.HomeKitController.csproj" />
+    <Project Path="src/Reeve.Plugins.HomeConnect/Reeve.Plugins.HomeConnect.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Reeve.Plugins.AndroidTvRemote.Simulator/Reeve.Plugins.AndroidTvRemote.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.AndroidTvRemote.Tests/Reeve.Plugins.AndroidTvRemote.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.AppleTv.Tests/Reeve.Plugins.AppleTv.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker/Reeve.Plugins.AppleTv.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.BambuLab.Tests/Reeve.Plugins.BambuLab.Tests.csproj" />
@@ -49,6 +54,8 @@
     <Project Path="tests/Reeve.Plugins.HaMqttDiscovery.Tests/Reeve.Plugins.HaMqttDiscovery.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MideaAc.Tests/Reeve.Plugins.MideaAc.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Meross.Tests/Reeve.Plugins.Meross.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.LgThinQ.Simulator/Reeve.Plugins.LgThinQ.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.LgThinQ.Tests/Reeve.Plugins.LgThinQ.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.FrigateEvents.Tests/Reeve.Plugins.FrigateEvents.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker/Reeve.Plugins.MqttClients.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker/Reeve.Plugins.Ntfy.IntegrationTests.Docker.csproj" />
@@ -61,6 +68,7 @@
     <Project Path="tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/Reeve.Plugins.SamsungTv.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.Tests/Reeve.Plugins.HomeKitController.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker/Reeve.Plugins.HomeKitController.IntegrationTests.Docker.csproj" />
+    <Project Path="tests/Reeve.Plugins.HomeConnect.Tests/Reeve.Plugins.HomeConnect.Tests.csproj" />
     <Project Path="tests/Reeve.TestSelection.Tests/Reeve.TestSelection.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">

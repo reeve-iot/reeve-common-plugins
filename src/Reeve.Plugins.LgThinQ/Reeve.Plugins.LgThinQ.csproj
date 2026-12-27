@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.LgThinQ.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="MQTTnet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="thinqconnect 1.0.14"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2024 LG Electronics Inc."
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the ThinQ Connect requests, error codes, country table, push client setup and appliance profile rules ported to C# and changed in Reeve.Plugins.LgThinQ.dll"
+                         Source="https://github.com/thinq-connect/pythinqconnect" />
+    <ReeveThirdPartyWork Include="Home Assistant lg_thinq integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the mapping of LG appliances and values onto devices, ported to C# and changed in Reeve.Plugins.LgThinQ.dll"
+                         Source="https://github.com/home-assistant/core" />
+  </ItemGroup>
+
+</Project>

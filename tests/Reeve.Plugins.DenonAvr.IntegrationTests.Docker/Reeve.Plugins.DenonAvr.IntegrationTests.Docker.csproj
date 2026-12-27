@@ -28,4 +28,8 @@
     <None Include="simulator\denon_avr_simulator.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="..\Shared\DockerDaemon.cs" Link="Shared\DockerDaemon.cs" />
+  </ItemGroup>
+
 </Project>

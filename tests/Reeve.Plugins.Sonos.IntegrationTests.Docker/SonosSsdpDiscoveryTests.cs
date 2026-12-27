@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.IntegrationTests;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.Sonos.Tests;
@@ -12,7 +13,7 @@ public sealed class SonosSsdpDiscoveryTests
     [Fact]
     public async Task A_speaker_that_answers_the_multicast_search_is_found_without_any_configured_address()
     {
-        Assert.SkipUnless(SonosSimulatorFixture.DockerAvailable(), "No Docker daemon is reachable.");
+        Assert.SkipUnless(DockerDaemon.IsReachable(), "No Docker daemon is reachable.");
         Assert.SkipUnless(OperatingSystem.IsLinux(), "A container shares the network of the test host only on Linux.");
 
         await using var household = SonosSimulatorFixture.Simulator("--ssdp", "--only", "RINCON_5E0053000301400")
