@@ -194,6 +194,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
 
         result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("already paired with another controller");
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -457,11 +458,11 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         host.Storage = Substitute.For<IObjectStorage>();
         host.Storage.GetBytesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<byte[]?>(null));
         host.Storage.PutBytesAsync(Arg.Any<string>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<PutOptions?>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new IOException("disk full")));
+            .Returns(Task.CompletedTask, Task.FromException(new IOException("disk full")));
 
         var result = await RunAsync(Plugin(host), host, "pair", new() { ["SetupCode"] = "031-45-154" });
 
-        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("disk full").And.Contain("Reset the accessory");
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("disk full").And.Contain("Unpair");
     }
 
     [Fact]
@@ -604,5 +605,140 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
 
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Unknown);
         factory.RequestedPermissions.Should().Equal(PluginPermissions.Storage);
+    }
+
+    private static Task KeepUnconfirmedAsync(TestHost host) =>
+        Store(host).SaveAsync(HapPairing.Unconfirmed("controller-1", [4, 5, 6], [7, 8, 9]), CancellationToken.None);
+
+    [Fact]
+    public async Task A_pairing_whose_confirmation_was_lost_is_withdrawn_by_unpair_without_a_reset()
+    {
+        await using var accessory = new ScriptedAccessory { KeyAnswer = KeyAnswer.HangUp };
+        var host = Host();
+        var plugin = Plugin(host, accessory.Endpoint.Host);
+        plugin.Connector = new HapConnector(TimeSpan.FromSeconds(30));
+        plugin.EndpointResolver = new FakeResolver { Port = accessory.Endpoint.Port };
+
+        var paired = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = ScriptedAccessory.SetupCode });
+        var again = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = ScriptedAccessory.SetupCode });
+        var kept = await Store(host).LoadAsync(CancellationToken.None);
+        accessory.ReplyTlv(new Tlv8().Add(TlvType.State, 2));
+        var withdrawn = await RunAsync(plugin, host, "unpair", []);
+
+        paired.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("may hold the pairing").And.Contain("Unpair");
+        again.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("not finished");
+        kept!.IsConfirmed.Should().BeFalse();
+        withdrawn.Should().BeOfType<ConfigFlowResult.Finish>();
+        (await accessory.Requests.ReadAsync(TestContext.Current.CancellationToken)).Target.Should().Be("/pairings");
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_pairing_the_accessory_never_took_is_forgotten_by_unpair()
+    {
+        var host = Host();
+        await KeepUnconfirmedAsync(host);
+        connector.Always = () => throw new HapPairingException(HapPairingError.Authentication, "rejected");
+
+        var result = await RunAsync(Plugin(host), host, "unpair", []);
+
+        result.Should().BeOfType<ConfigFlowResult.Finish>();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_pairing_opens_no_connection_and_health_says_what_to_do()
+    {
+        var ownership = new FakeOwnership();
+        var host = Host(ownership: ownership);
+        await KeepUnconfirmedAsync(host);
+        var plugin = Plugin(host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await ownership.Probes.CountAsync(2, "Two lease probes while idle");
+
+        connector.Connects.Count.Should().Be(0);
+        plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.NotConfigured && health.Message!.Contains("Unpair"));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("not json")]
+    [InlineData("""{"AccessoryPairingId":"AA","ControllerPairingId":"c","ControllerPrivateKey":"BAUG","ControllerPublicKey":"BwgJ"}""")]
+    public async Task Forget_clears_a_stored_pairing_that_cannot_be_read(string stored)
+    {
+        var host = Host();
+        await PairedAsync(host);
+        await host.Storage.PutBytesAsync(host.Objects.Keys.Single(), System.Text.Encoding.UTF8.GetBytes(stored), new PutOptions(Sensitive: true), CancellationToken.None);
+        var plugin = Plugin(host);
+
+        var refused = await RunAsync(plugin, host, "unpair", []);
+        var forgotten = await RunAsync(plugin, host, "unpair", new() { ["Forget"] = "true" });
+
+        refused.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("Forget");
+        forgotten.Should().BeOfType<ConfigFlowResult.Finish>();
+        host.Objects.Keys.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Another_accessory_at_the_address_is_named_and_never_answered_with_forget()
+    {
+        const string stranger = "Another accessory than the paired one answers at 192.0.2.40. Correct the accessory address.";
+        var host = Host();
+        await PairedAsync(host);
+        connector.Always = () => throw new HapOtherAccessoryException(stranger);
+        var plugin = Plugin(host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await connector.Connects.CountAsync(2, "A second connection attempt");
+        var unpair = await RunAsync(plugin, host, "unpair", []);
+
+        plugin.GetHealth().Message.Should().Contain("Correct the accessory address").And.NotContain("Forget");
+        unpair.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("Correct the accessory address").And.NotContain("Forget");
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_refused_event_subscription_leaves_the_rest_working_and_is_asked_for_again_with_the_poll()
+    {
+        pollInterval = TimeSpan.FromMilliseconds(5);
+        var host = Host();
+        await PairedAsync(host);
+        var session = Bridge();
+        session.RefusedEvents.Add(Motion);
+        connector.Sessions.Enqueue(() => session);
+        var plugin = Plugin(host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count >= 2, "The first state of both devices");
+        await session.Subscriptions.CountAsync(3, "The subscription asked for again");
+        var health = plugin.GetHealth().Status;
+        lock (session.Unreachable)
+        {
+            session.RefusedEvents.Clear();
+        }
+
+        await session.Subscriptions.UntilAsync(() => session.Subscribed.Contains(Motion), "The accepted subscription");
+
+        health.Should().Be(PluginHealthStatus.Healthy);
+        connector.Connects.Count.Should().Be(1);
+        host.LogLines.Should().ContainSingle(line => line.Contains("refused to send events for characteristic 3.11"));
+        session.Subscribed.Count(id => id == LampOn).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_partly_refused_command_publishes_what_the_accessory_really_took()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+        session.WriteFailure = new HapCharacteristicException(-70410, "refused");
+        session.AcceptedDespiteFailure[LampOn] = HapValue.Of(true);
+
+        var act = () => plugin.SendDeviceCommandAsync(LampId, new DeviceCommand(DeviceType.Light,
+            [DeviceCommandValue.Toggle("light.isOn", true), DeviceCommandValue.Number("light.brightness", 90)]), CancellationToken.None);
+
+        await act.Should().ThrowAsync<HapCharacteristicException>();
+        host.States<LightDevice>().Last().Should().Match<LightDevice>(light => light.IsOn && light.Brightness == 40);
     }
 }

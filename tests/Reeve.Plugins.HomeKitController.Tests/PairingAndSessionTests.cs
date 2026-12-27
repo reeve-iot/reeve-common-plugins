@@ -13,6 +13,14 @@ public sealed class PairingAndSessionTests
 
     private readonly HapConnector connector = new(TimeSpan.FromSeconds(30));
 
+    private readonly List<HapPairing> kept = [];
+
+    private Task Keep(HapPairing pairing)
+    {
+        kept.Add(pairing);
+        return Task.CompletedTask;
+    }
+
     private static string Values(params string[] items) => $"{{\"characteristics\":[{string.Join(',', items)}]}}";
 
     [Fact]
@@ -20,7 +28,7 @@ public sealed class PairingAndSessionTests
     {
         await using var accessory = new ScriptedAccessory();
 
-        var pairing = await connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Cancel);
+        var pairing = await connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
         await using var session = await connector.ConnectAsync(accessory.Endpoint, pairing, Cancel);
         var reading = session.ReadAsync([First], Cancel);
         var request = await accessory.Requests.ReadAsync(Cancel);
@@ -39,7 +47,7 @@ public sealed class PairingAndSessionTests
     {
         await using var accessory = new ScriptedAccessory();
 
-        await connector.PairAsync(accessory.Endpoint with { HasAuthenticationCoprocessor = coprocessor }, ScriptedAccessory.SetupCode, "controller-2", Cancel);
+        await connector.PairAsync(accessory.Endpoint with { HasAuthenticationCoprocessor = coprocessor }, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
 
         accessory.SetupMethod.Should().Be(method);
     }
@@ -49,7 +57,7 @@ public sealed class PairingAndSessionTests
     {
         await using var accessory = new ScriptedAccessory(Forgery.ServerProof);
 
-        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Cancel);
+        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
 
         (await act.Should().ThrowAsync<HapProtocolException>()).WithMessage("*could not prove that it knows the setup code*");
     }
@@ -59,21 +67,21 @@ public sealed class PairingAndSessionTests
     {
         await using var accessory = new ScriptedAccessory(Forgery.SetupSignature);
 
-        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Cancel);
+        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
 
         (await act.Should().ThrowAsync<HapProtocolException>()).WithMessage("*signature is invalid*");
     }
 
     [Theory]
-    [InlineData((int)Forgery.VerifySignature, "*could not prove its identity*")]
-    [InlineData((int)Forgery.Identity, "*different accessory answered*")]
-    public async Task A_session_is_refused_when_another_device_answers_for_the_paired_accessory(int forgery, string message)
+    [InlineData((int)Forgery.VerifySignature, typeof(HapPairingException), "*could not prove its identity*")]
+    [InlineData((int)Forgery.Identity, typeof(HapOtherAccessoryException), "*Another accessory*Correct the accessory address*")]
+    public async Task A_session_is_refused_when_another_device_answers_for_the_paired_accessory(int forgery, Type expected, string message)
     {
         await using var accessory = new ScriptedAccessory((Forgery)forgery);
 
         var act = () => connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
 
-        (await act.Should().ThrowAsync<HapPairingException>()).WithMessage(message).Which.Error.Should().Be(HapPairingError.Authentication);
+        (await act.Should().ThrowAsync<HapProtocolException>().WithMessage(message)).Which.Should().BeOfType(expected);
     }
 
     [Fact]
@@ -208,7 +216,7 @@ public sealed class PairingAndSessionTests
         accessory.Reply("HTTP/1.1 204 No Content");
         var second = await accessory.Requests.ReadAsync(Cancel);
         accessory.Reply("HTTP/1.1 204 No Content");
-        await subscribing;
+        (await subscribing).Should().BeEmpty();
 
         Encoding.UTF8.GetString(first.Body).Should().Contain("""{"aid":1,"iid":64,"ev":true}""").And.NotContain("\"iid\":65");
         Encoding.UTF8.GetString(second.Body).Should().Be("""{"characteristics":[{"aid":1,"iid":65,"ev":true}]}""");
@@ -293,5 +301,96 @@ public sealed class PairingAndSessionTests
 
         await FluentActions.Awaiting(() => inFlight).Should().ThrowAsync<HapProtocolException>();
         await FluentActions.Awaiting(() => waiting).Should().ThrowAsync<HapProtocolException>();
+    }
+
+    [Fact]
+    public async Task Cancelling_after_the_keys_were_sent_still_ends_with_the_pairing_the_accessory_holds()
+    {
+        using var dialog = new CancellationTokenSource();
+        await using var accessory = new ScriptedAccessory { KeysReceived = dialog.Cancel };
+
+        var pairing = await connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Keep, dialog.Token);
+
+        dialog.IsCancellationRequested.Should().BeTrue();
+        pairing.IsConfirmed.Should().BeTrue();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, pairing, Cancel);
+    }
+
+    [Fact]
+    public async Task A_lost_confirmation_leaves_a_kept_key_that_can_still_withdraw_the_pairing()
+    {
+        await using var accessory = new ScriptedAccessory { KeyAnswer = KeyAnswer.HangUp };
+
+        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
+
+        await act.Should().ThrowAsync<HapPairingUnconfirmedException>();
+        var unconfirmed = kept.Should().ContainSingle().Subject;
+        unconfirmed.IsConfirmed.Should().BeFalse();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, unconfirmed, Cancel);
+        var removal = session.RemovePairingAsync(unconfirmed.ControllerPairingId, Cancel);
+        (await accessory.Requests.ReadAsync(Cancel)).Target.Should().Be("/pairings");
+        accessory.ReplyTlv(new Tlv8().Add(TlvType.State, 2));
+        await removal;
+    }
+
+    [Fact]
+    public async Task A_key_that_cannot_be_kept_is_never_sent()
+    {
+        await using var accessory = new ScriptedAccessory();
+
+        var act = () => connector.PairAsync(accessory.Endpoint, ScriptedAccessory.SetupCode, "controller-2",
+            _ => Task.FromException(new IOException("disk full")), Cancel);
+
+        await act.Should().ThrowAsync<IOException>();
+        accessory.ReceivedKeys.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_write_cut_off_before_its_answer_says_that_it_may_have_been_executed()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var write = session.WriteAsync([new HapWrite(First, HapValue.Of(true))], Cancel);
+        await accessory.Requests.ReadAsync(Cancel);
+        accessory.HangUp();
+
+        (await FluentActions.Awaiting(() => write).Should().ThrowAsync<TimeoutException>()).WithMessage("*may have been executed*");
+    }
+
+    [Fact]
+    public async Task A_write_that_is_not_answered_says_so_and_the_event_stream_names_the_timeout()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await new HapConnector(TimeSpan.FromSeconds(2)).ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var write = () => session.WriteAsync([new HapWrite(First, HapValue.Of(true))], Cancel);
+
+        (await write.Should().ThrowAsync<TimeoutException>()).WithMessage("*may have been executed*");
+        (await FluentActions.Awaiting(() => session.Events.Completion).Should().ThrowAsync<HapProtocolException>())
+            .WithMessage("*did not answer PUT /characteristics*");
+    }
+
+    [Fact]
+    public async Task A_write_on_a_closed_session_does_not_claim_that_it_may_have_run()
+    {
+        await using var accessory = new ScriptedAccessory();
+        var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+        await session.DisposeAsync();
+
+        await FluentActions.Awaiting(() => session.WriteAsync([new HapWrite(First, HapValue.Of(true))], Cancel))
+            .Should().ThrowAsync<HapProtocolException>();
+    }
+
+    [Fact]
+    public async Task A_refused_subscription_is_returned_and_the_others_stand()
+    {
+        await using var accessory = new ScriptedAccessory();
+        await using var session = await connector.ConnectAsync(accessory.Endpoint, accessory.Pairing, Cancel);
+
+        var subscribing = session.SubscribeAsync([First, Second], Cancel);
+        accessory.Reply("HTTP/1.1 207 Multi-Status", Values("""{"aid":1,"iid":10,"status":0}""", """{"aid":1,"iid":11,"status":-70402}"""));
+
+        (await subscribing).Should().Equal(new Dictionary<HapCharacteristicId, int> { [Second] = -70402 });
     }
 }

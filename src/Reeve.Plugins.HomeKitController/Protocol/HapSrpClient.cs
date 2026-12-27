@@ -25,6 +25,8 @@ internal sealed class HapSrpClient
         "BBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFC" +
         "E0FD108E4B82D120A93AD2CAFFFFFFFFFFFFFFFF";
 
+    private const int MaxDraws = 32;
+
     private static readonly BigInteger Modulus = BigInteger.Parse(ModulusHex, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
     private static readonly BigInteger Generator = new(5);
 
@@ -65,18 +67,12 @@ internal sealed class HapSrpClient
         var verifierTerm = multiplier * BigInteger.ModPow(Generator, secret, Modulus) % Modulus;
         var baseValue = ((serverPublic - verifierTerm) % Modulus + Modulus) % Modulus;
 
-        byte[] ownPublic;
-        byte[] premaster;
-        do
+        if (baseValue.IsZero || baseValue.IsOne || baseValue == Modulus - BigInteger.One)
         {
-            var privateKey = Number(drawPrivateKey());
-            ownPublic = Pad(BigInteger.ModPow(Generator, privateKey, Modulus));
-            var scramble = Number(Hash(ownPublic, paddedServerPublic));
-            premaster = Pad(BigInteger.ModPow(baseValue, privateKey + scramble * secret, Modulus));
+            throw new HapProtocolException("The accessory sent an invalid SRP public key.");
         }
-        while (HasLeadingZero(ownPublic) || HasLeadingZero(premaster));
 
-        publicKey = ownPublic;
+        (publicKey, var premaster) = Agree(baseValue, secret, paddedServerPublic);
         sessionKey = Hash(premaster);
 
         var modulusHash = Hash(Pad(Modulus));
@@ -89,6 +85,23 @@ internal sealed class HapSrpClient
 
         clientProof = Hash(group, Hash(identity), salt.ToArray(), publicKey, paddedServerPublic, sessionKey);
         return clientProof;
+    }
+
+    private (byte[] OwnPublic, byte[] Premaster) Agree(BigInteger baseValue, BigInteger secret, byte[] paddedServerPublic)
+    {
+        for (var draw = 0; draw < MaxDraws; draw++)
+        {
+            var privateKey = Number(drawPrivateKey());
+            var ownPublic = Pad(BigInteger.ModPow(Generator, privateKey, Modulus));
+            var scramble = Number(Hash(ownPublic, paddedServerPublic));
+            var premaster = Pad(BigInteger.ModPow(baseValue, privateKey + scramble * secret, Modulus));
+            if (!HasLeadingZero(ownPublic) && !HasLeadingZero(premaster))
+            {
+                return (ownPublic, premaster);
+            }
+        }
+
+        throw new HapProtocolException("No usable SRP key could be agreed with the accessory; pairing was abandoned.");
     }
 
     public bool VerifyServerProof(ReadOnlySpan<byte> serverProof)

@@ -104,19 +104,19 @@ internal sealed record HapCharacteristic(
             value = max;
         }
 
-        if (Format != "float")
-        {
-            return HapValue.Of(Math.Round(value, MidpointRounding.AwayFromZero));
-        }
-
         if (MinStep is { } step and > 0)
         {
             var origin = MinValue ?? 0;
-            value = origin + Math.Round((value - origin) / step, MidpointRounding.AwayFromZero) * step;
-            value = Math.Round(value, 6);
+            var steps = Math.Round((value - origin) / step, MidpointRounding.AwayFromZero);
+            if (MaxValue is { } limit && origin + steps * step > limit)
+            {
+                steps = Math.Floor((limit - origin) / step);
+            }
+
+            value = Math.Round(origin + steps * step, 6);
         }
 
-        return HapValue.Of(value);
+        return HapValue.Of(Format == "float" ? value : Math.Round(value, MidpointRounding.AwayFromZero));
     }
 }
 

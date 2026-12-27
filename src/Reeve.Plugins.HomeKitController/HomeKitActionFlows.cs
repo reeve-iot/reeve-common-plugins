@@ -42,15 +42,18 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         }
 
         var setupCode = $"{match.Groups[1].Value}-{match.Groups[2].Value}-{match.Groups[3].Value}";
+        var keptUnconfirmed = false;
         try
         {
-            if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is not null)
+            if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is { } existing)
             {
-                return new ConfigFlowResult.Error("This instance is already paired. Run the Unpair action first.");
+                return new ConfigFlowResult.Error(existing.IsConfirmed
+                    ? "This instance is already paired. Run the Unpair action first."
+                    : HomeKitControllerPlugin.UnfinishedPairingMessage);
             }
 
             var endpoint = await plugin.EndpointResolver.ResolveAsync(config, accessoryPairingId: null, cancellationToken).ConfigureAwait(false);
-            var pairing = await plugin.Connector.PairAsync(endpoint, setupCode, Guid.NewGuid().ToString(), cancellationToken)
+            var pairing = await plugin.Connector.PairAsync(endpoint, setupCode, Guid.NewGuid().ToString(), KeepAsync, cancellationToken)
                 .ConfigureAwait(false);
             if (await TryStoreAsync(store, pairing).ConfigureAwait(false) is { } problem)
             {
@@ -68,13 +71,33 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
                 ["Description"] = $"Paired with accessory {pairing.AccessoryPairingId}. Its devices appear within a few seconds.",
             });
         }
-        catch (HapPairingException ex) when (ex.Error == HapPairingError.Authentication)
+        catch (HapPairingException ex)
         {
-            return new ConfigFlowResult.Retry("The accessory did not accept the setup code. Check it and try again.");
+            if (keptUnconfirmed)
+            {
+                await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return ex.Error == HapPairingError.Authentication
+                ? new ConfigFlowResult.Retry("The accessory did not accept the setup code. Check it and try again.")
+                : new ConfigFlowResult.Error($"Pairing failed: {ex.Message}");
+        }
+        catch (HapPairingUnconfirmedException ex)
+        {
+            plugin.NotifyPairingChanged();
+            return new ConfigFlowResult.Error(
+                $"The accessory did not confirm the pairing: {ex.Message} It may hold the pairing now. " +
+                "Run the Unpair accessory action to withdraw it, then pair again.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new ConfigFlowResult.Error($"Pairing failed: {ex.Message}");
+        }
+
+        async Task KeepAsync(HapPairing unconfirmed)
+        {
+            await store.SaveAsync(unconfirmed, CancellationToken.None).ConfigureAwait(false);
+            keptUnconfirmed = true;
         }
     }
 
@@ -88,7 +111,7 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         catch (Exception ex)
         {
             return $"The accessory accepted the pairing, but its keys could not be stored: {ex.Message} " +
-                "Reset the accessory's HomeKit pairing before pairing again.";
+                "Run the Unpair accessory action to withdraw the pairing, then pair again.";
         }
     }
 }
@@ -122,37 +145,26 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
         var forget = answers.TryGetValue(FieldForget, out var raw) && bool.TryParse(raw?.ToString(), out var parsed) && parsed;
         try
         {
-            var pairing = await store.LoadAsync(cancellationToken).ConfigureAwait(false);
-            if (pairing is null)
+            var (pairing, unreadable) = await LoadAsync(store, forget, cancellationToken).ConfigureAwait(false);
+            if (pairing is null && !unreadable)
             {
                 return new ConfigFlowResult.Error("This instance is not paired.");
             }
 
-            var removedOnAccessory = true;
-            try
+            var problem = pairing is null
+                ? "The stored pairing could not be read."
+                : await WithdrawAsync(config, pairing, cancellationToken).ConfigureAwait(false);
+            if (problem is not null && !forget)
             {
-                var endpoint = await plugin.EndpointResolver.ResolveAsync(config, pairing.AccessoryPairingId, cancellationToken)
-                    .ConfigureAwait(false);
-                await using var session = await plugin.Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
-                await session.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (!forget)
-                {
-                    return new ConfigFlowResult.Error(
-                        $"The pairing could not be removed from the accessory: {ex.Message} " +
-                        "Nothing was changed. Tick Forget to delete the stored keys anyway.");
-                }
-
-                removedOnAccessory = false;
+                return new ConfigFlowResult.Error(problem);
             }
 
+            var removedOnAccessory = problem is null;
             await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
             plugin.NotifyPairingChanged();
             await context.HostServices.AuditSink.WriteAsync(
                 "HomeKitAccessoryUnpaired", "PluginInstance", actorUserId: context.UserId,
-                metadata: new { accessory = pairing.AccessoryPairingId, removedOnAccessory }, cancellationToken: cancellationToken)
+                metadata: new { accessory = pairing?.AccessoryPairingId, removedOnAccessory }, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
 
             return new ConfigFlowResult.Finish(new Dictionary<string, object?>
@@ -166,6 +178,44 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new ConfigFlowResult.Error($"Unpairing failed: {ex.Message}");
+        }
+    }
+
+    private static async Task<(HapPairing? Pairing, bool Unreadable)> LoadAsync(
+        HomeKitPairingStore store, bool forget, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await store.LoadAsync(cancellationToken).ConfigureAwait(false), false);
+        }
+        catch (InvalidOperationException) when (forget)
+        {
+            return (null, true);
+        }
+    }
+
+    private async Task<string?> WithdrawAsync(HomeKitConfig config, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var endpoint = await plugin.EndpointResolver
+                .ResolveAsync(config, pairing.IsConfirmed ? pairing.AccessoryPairingId : null, cancellationToken).ConfigureAwait(false);
+            await using var session = await plugin.Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+            await session.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        catch (HapPairingException ex) when (!pairing.IsConfirmed && ex.Error == HapPairingError.Authentication)
+        {
+            return null;
+        }
+        catch (HapOtherAccessoryException ex)
+        {
+            return $"{ex.Message} Nothing was changed.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"The pairing could not be removed from the accessory: {ex.Message} " +
+                "Nothing was changed. Tick Forget to delete the stored keys anyway.";
         }
     }
 }

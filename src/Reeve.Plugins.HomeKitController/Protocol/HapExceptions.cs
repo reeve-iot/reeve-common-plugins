@@ -27,6 +27,12 @@ internal sealed class HapPairingException(HapPairingError error, string message)
     public HapPairingError Error { get; } = error;
 }
 
+internal sealed class HapPairingUnconfirmedException(string message, Exception inner) : HapProtocolException(message, inner);
+
+internal sealed class HapOtherAccessoryException(string message) : HapProtocolException(message);
+
+internal sealed class HapConnectionLostException(string message, Exception inner) : HapProtocolException(message, inner);
+
 internal sealed class HapCharacteristicException(int status, string message) : HapProtocolException(message)
 {
     public int Status { get; } = status;

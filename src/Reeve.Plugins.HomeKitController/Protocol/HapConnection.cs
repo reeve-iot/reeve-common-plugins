@@ -20,6 +20,7 @@ internal sealed class HapConnection : IAsyncDisposable
     private HapSecureChannel? secure;
     private TaskCompletionSource<HapMessage>? pending;
     private Task? reader;
+    private HapProtocolException? closeReason;
     private int disposed;
 
     public HapConnection(Stream stream, string host, TimeSpan requestTimeout, IDisposable? owner = null)
@@ -120,11 +121,13 @@ internal sealed class HapConnection : IAsyncDisposable
             throw new HapProtocolException("The connection to the accessory is closed or busy.");
         }
 
+        var sending = false;
         try
         {
             var completion = new TaskCompletionSource<HapMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = completion;
             timeout.Token.ThrowIfCancellationRequested();
+            sending = true;
             var frame = channel.Encrypt(HapHttp.BuildRequest(method, target, host, contentType, body));
             await stream.WriteAsync(frame, timeout.Token).ConfigureAwait(false);
             return await completion.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
@@ -132,18 +135,30 @@ internal sealed class HapConnection : IAsyncDisposable
         catch (OperationCanceledException)
         {
             var alreadyClosed = closed.IsCancellationRequested;
+            var problem = $"The accessory did not answer {method} {PathOf(target)} within {requestTimeout.TotalSeconds:0} s.";
+            if (!alreadyClosed)
+            {
+                closeReason = new HapProtocolException(
+                    cancellationToken.IsCancellationRequested ? "A request to the accessory was cancelled." : problem);
+            }
+
             await CloseAsync().ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (alreadyClosed)
             {
-                throw new HapProtocolException("The connection to the accessory is closed.");
+                var ended = new HapProtocolException("The connection to the accessory is closed.");
+                throw sending ? new HapConnectionLostException(ended.Message, ended) : ended;
             }
 
-            throw new TimeoutException($"The accessory did not answer {method} {PathOf(target)} within {requestTimeout.TotalSeconds:0} s.");
+            throw new TimeoutException(problem);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            throw new HapProtocolException("The connection to the accessory broke while sending a request.", ex);
+            throw new HapConnectionLostException("The connection to the accessory broke while sending a request.", ex);
+        }
+        catch (HapProtocolException ex)
+        {
+            throw new HapConnectionLostException(ex.Message, ex);
         }
         finally
         {
@@ -178,7 +193,7 @@ internal sealed class HapConnection : IAsyncDisposable
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
-            failure = new HapProtocolException("The connection to the accessory was closed.");
+            failure = closeReason;
         }
         catch (Exception ex) when (ex is IOException or SocketException or HapProtocolException)
         {

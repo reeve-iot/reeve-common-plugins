@@ -5,4 +5,10 @@ internal sealed record HapPairing(
     byte[] AccessoryPublicKey,
     string ControllerPairingId,
     byte[] ControllerPrivateKey,
-    byte[] ControllerPublicKey);
+    byte[] ControllerPublicKey)
+{
+    public bool IsConfirmed => AccessoryPublicKey.Length > 0;
+
+    public static HapPairing Unconfirmed(string controllerPairingId, byte[] privateKey, byte[] publicKey) =>
+        new(string.Empty, [], controllerPairingId, privateKey, publicKey);
+}

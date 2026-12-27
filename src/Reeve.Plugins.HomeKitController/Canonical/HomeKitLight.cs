@@ -81,8 +81,16 @@ internal sealed class HomeKitLight : HomeKitDevice
     public override IReadOnlyList<HapWrite> Translate(DeviceCommand command)
     {
         var translation = new CommandTranslation(command, Name);
+        var power = translation.Reader.GetToggle(IsOnKey);
+        var level = translation.Reader.GetNumber(BrightnessKey);
         translation.Toggle(IsOnKey, on);
-        translation.Number(BrightnessKey, brightness, percent => Math.Max(1, Math.Clamp(percent, 0, 100)));
+        if (power is null && level <= 0 && brightness is { Writable: true })
+        {
+            translation.Add(BrightnessKey, on, 0);
+            return translation.Complete();
+        }
+
+        translation.Number(BrightnessKey, brightness, percent => Math.Clamp(percent, 1, 100));
         translation.Number(ColorTemperatureKey, colorTemperature, kelvin => UnitConverters.KelvinToMireds(kelvin));
         if (translation.Reader.GetColor(ColorKey) is { } color)
         {
@@ -93,7 +101,10 @@ internal sealed class HomeKitLight : HomeKitDevice
             translation.Add(ColorKey, saturation, saturationPercent);
         }
 
-        return translation.Complete();
+        var writes = translation.Complete();
+        return power is null && writes.Count > 0 && on is { Writable: true }
+            ? [new HapWrite(on.Id, on.ToWire(1)), .. writes]
+            : writes;
     }
 
     private static int? Kelvin(double? mireds) =>

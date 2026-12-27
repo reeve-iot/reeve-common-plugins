@@ -18,6 +18,13 @@ internal enum Forgery
     Identity,
 }
 
+internal enum KeyAnswer
+{
+    Confirm,
+    Refuse,
+    HangUp,
+}
+
 internal sealed record AccessoryRequest(string Method, string Target, byte[] Body);
 
 internal sealed class ScriptedAccessory : IAsyncDisposable
@@ -25,7 +32,7 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
     public const string PairingId = "AA:BB:CC:DD:EE:FF";
     public const string SetupCode = "031-45-154";
 
-    private static readonly BigInteger Modulus = new(
+    internal static readonly BigInteger Modulus = new(
         Convert.FromHexString(
             "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B" +
             "302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE6" +
@@ -44,6 +51,7 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
     private readonly Task serving;
 
     private byte[] controllerKey;
+    private TcpClient? connection;
 
     public ScriptedAccessory(Forgery forgery = Forgery.None)
     {
@@ -62,6 +70,12 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     public byte? SetupMethod { get; private set; }
 
+    public KeyAnswer KeyAnswer { get; init; }
+
+    public Action? KeysReceived { get; set; }
+
+    public int ReceivedKeys { get; private set; }
+
     public ChannelReader<AccessoryRequest> Requests => requests.Reader;
 
     private byte[] PrivateKey { get; }
@@ -79,6 +93,8 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
             Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nContent-Length: {body.Length.ToString(CultureInfo.InvariantCulture)}\r\n\r\n"), body));
     }
 
+    public void HangUp() => connection?.Close();
+
     public void Garble() => outgoing.Writer.TryWrite([]);
 
     public async ValueTask DisposeAsync()
@@ -94,11 +110,12 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
         while (!stopping.IsCancellationRequested)
         {
             using var client = await listener.AcceptTcpClientAsync(stopping.Token);
+            connection = client;
             try
             {
                 await ServeConnectionAsync(client.GetStream());
             }
-            catch (Exception ex) when (ex is IOException or HapProtocolException)
+            catch (Exception ex) when (ex is IOException or HapProtocolException or ObjectDisposedException)
             {
             }
         }
@@ -185,7 +202,20 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
         var exchangeKey = HapCrypto.DeriveKey(session, "Pair-Setup-Encrypt-Salt", "Pair-Setup-Encrypt-Info");
         var exchange = Tlv8.Decode((await ReadPlainAsync(stream)).Body);
         var controller = Tlv8.Decode(HapCrypto.Open(exchangeKey, "PS-Msg05", exchange.Get(TlvType.EncryptedData)!));
+        ReceivedKeys++;
+        KeysReceived?.Invoke();
+        if (KeyAnswer == KeyAnswer.Refuse)
+        {
+            await WriteTlvAsync(stream, new Tlv8().Add(TlvType.State, 6).Add(TlvType.Error, (byte)HapPairingError.MaxPeers));
+            return;
+        }
+
         controllerKey = controller.Get(TlvType.PublicKey)!;
+        if (KeyAnswer == KeyAnswer.HangUp)
+        {
+            return;
+        }
+
         var id = Encoding.UTF8.GetBytes(PairingId);
         var signed = HapCrypto.Concat(
             HapCrypto.DeriveKey(session, "Pair-Setup-Accessory-Sign-Salt", "Pair-Setup-Accessory-Sign-Info"), id, PublicKey);

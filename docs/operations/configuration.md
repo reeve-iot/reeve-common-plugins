@@ -41,9 +41,9 @@ The plugins never write a secret into a log line, an error message or a health r
 ## Replicas
 
 Every plugin instance loads on every backend replica. Cast, DLNA, ESPHome, HomeKit, Midea AC, NUT, Broadlink,
-Zigbee2MQTT and Home Assistant discovery connect to a device, or to the broker, only from the replica that holds its lease. The other
-replicas wait, and one takes over at its next attempt once the holder stops, or once a failed holder's lease
-expires.
+Zigbee2MQTT and Home Assistant discovery connect to a device, or to the broker, only from the replica that holds its
+lease. The other replicas wait, and one takes over at its next attempt once the holder stops, or once a failed holder's
+lease expires.
 
 A replica that holds nothing reports Healthy. HomeKit, NUT, Midea and Broadlink add a note that another replica holds the connection,
 Zigbee2MQTT and Home Assistant discovery a `Standby:` note, and Cast, DLNA and ESPHome report the count of devices

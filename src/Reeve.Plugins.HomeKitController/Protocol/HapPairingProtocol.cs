@@ -10,7 +10,8 @@ internal static class HapPairingProtocol
     private const byte MethodRemovePairing = 4;
 
     public static async Task<HapPairing> PairSetupAsync(
-        HapConnection connection, HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
+        HapConnection connection, HapEndpoint endpoint, string setupCode, string controllerPairingId,
+        Func<HapPairing, Task> keepUnconfirmed, CancellationToken cancellationToken)
     {
         var host = endpoint.Host;
         var method = endpoint.HasAuthenticationCoprocessor ? MethodPairSetupWithAuthentication : MethodPairSetup;
@@ -28,7 +29,23 @@ internal static class HapPairingProtocol
         }
 
         var (privateKey, publicKey) = HapCrypto.GenerateSigningKey();
-        var controllerId = Encoding.UTF8.GetBytes(controllerPairingId);
+        var unconfirmed = HapPairing.Unconfirmed(controllerPairingId, privateKey, publicKey);
+        cancellationToken.ThrowIfCancellationRequested();
+        await keepUnconfirmed(unconfirmed).ConfigureAwait(false);
+        try
+        {
+            return await ExchangeKeysAsync(connection, host, srp, unconfirmed).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not HapPairingException)
+        {
+            throw new HapPairingUnconfirmedException(ex.Message, ex);
+        }
+    }
+
+    private static async Task<HapPairing> ExchangeKeysAsync(HapConnection connection, string host, HapSrpClient srp, HapPairing unconfirmed)
+    {
+        var controllerId = Encoding.UTF8.GetBytes(unconfirmed.ControllerPairingId);
+        var publicKey = unconfirmed.ControllerPublicKey;
         var controllerInfo = HapCrypto.Concat(
             HapCrypto.DeriveKey(srp.SessionKey, "Pair-Setup-Controller-Sign-Salt", "Pair-Setup-Controller-Sign-Info"),
             controllerId,
@@ -37,11 +54,11 @@ internal static class HapPairingProtocol
         var inner = new Tlv8()
             .Add(TlvType.Identifier, controllerId)
             .Add(TlvType.PublicKey, publicKey)
-            .Add(TlvType.Signature, HapCrypto.Sign(privateKey, controllerInfo));
+            .Add(TlvType.Signature, HapCrypto.Sign(unconfirmed.ControllerPrivateKey, controllerInfo));
 
         var exchange = await ExchangeAsync(connection, host, "/pair-setup",
             new Tlv8().Add(TlvType.State, 5).Add(TlvType.EncryptedData, HapCrypto.Seal(exchangeKey, "PS-Msg05", inner.Encode())),
-            6, cancellationToken).ConfigureAwait(false);
+            6, CancellationToken.None).ConfigureAwait(false);
 
         var accessory = Tlv8.Decode(HapCrypto.Open(exchangeKey, "PS-Msg06", exchange.Require(TlvType.EncryptedData, "encrypted data")));
         var accessoryId = accessory.Require(TlvType.Identifier, "identifier");
@@ -55,7 +72,7 @@ internal static class HapPairingProtocol
             throw new HapProtocolException("The accessory's long-term key signature is invalid; pairing was abandoned.");
         }
 
-        return new HapPairing(Encoding.UTF8.GetString(accessoryId), accessoryKey, controllerPairingId, privateKey, publicKey);
+        return unconfirmed with { AccessoryPairingId = Encoding.UTF8.GetString(accessoryId), AccessoryPublicKey = accessoryKey };
     }
 
     public static async Task PairVerifyAsync(HapConnection connection, string host, HapPairing pairing, CancellationToken cancellationToken)
@@ -69,18 +86,9 @@ internal static class HapPairingProtocol
         var verifyKey = HapCrypto.DeriveKey(shared, "Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info");
         var accessory = Tlv8.Decode(HapCrypto.Open(verifyKey, "PV-Msg02", start.Require(TlvType.EncryptedData, "encrypted data")));
 
-        var accessoryId = accessory.Require(TlvType.Identifier, "identifier");
-        if (!string.Equals(Encoding.UTF8.GetString(accessoryId), pairing.AccessoryPairingId, StringComparison.OrdinalIgnoreCase))
+        if (pairing.IsConfirmed)
         {
-            throw new HapPairingException(HapPairingError.Authentication,
-                "A different accessory answered at this address than the one that was paired.");
-        }
-
-        var accessoryInfo = HapCrypto.Concat(accessorySessionPublic, accessoryId, sessionPublic);
-        if (!HapCrypto.Verify(pairing.AccessoryPublicKey, accessoryInfo, accessory.Require(TlvType.Signature, "signature")))
-        {
-            throw new HapPairingException(HapPairingError.Authentication,
-                "The accessory could not prove its identity with the key stored at pairing.");
+            RequirePairedAccessory(host, pairing, accessory, accessorySessionPublic, sessionPublic);
         }
 
         var controllerId = Encoding.UTF8.GetBytes(pairing.ControllerPairingId);
@@ -96,6 +104,25 @@ internal static class HapPairingProtocol
         connection.StartSecure(
             HapCrypto.DeriveKey(shared, "Control-Salt", "Control-Write-Encryption-Key"),
             HapCrypto.DeriveKey(shared, "Control-Salt", "Control-Read-Encryption-Key"));
+    }
+
+    private static void RequirePairedAccessory(
+        string host, HapPairing pairing, Tlv8 accessory, byte[] accessorySessionPublic, byte[] sessionPublic)
+    {
+        var accessoryId = accessory.Require(TlvType.Identifier, "identifier");
+        if (!string.Equals(Encoding.UTF8.GetString(accessoryId), pairing.AccessoryPairingId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new HapOtherAccessoryException(
+                $"Another accessory than the paired one answers at {host}. Correct the accessory address and keep the pairing: " +
+                "the paired accessory still needs its keys.");
+        }
+
+        var accessoryInfo = HapCrypto.Concat(accessorySessionPublic, accessoryId, sessionPublic);
+        if (!HapCrypto.Verify(pairing.AccessoryPublicKey, accessoryInfo, accessory.Require(TlvType.Signature, "signature")))
+        {
+            throw new HapPairingException(HapPairingError.Authentication,
+                "The accessory could not prove its identity with the key stored at pairing.");
+        }
     }
 
     public static async Task RemovePairingAsync(HapConnection connection, string controllerPairingId, CancellationToken cancellationToken)

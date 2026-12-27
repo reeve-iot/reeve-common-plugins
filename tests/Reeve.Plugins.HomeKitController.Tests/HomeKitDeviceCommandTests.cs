@@ -160,7 +160,7 @@ public sealed class HomeKitDeviceCommandTests
         var writes = device.Translate(DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Color("light.color", new ColorValue(0, 0, 255))));
 
         (state.Color!.Red, state.Color.Green, state.Color.Blue).Should().Be((0, 255, 0));
-        writes.Should().Equal(Write(12, 240), Write(13, 100));
+        writes.Should().Equal(Write(11, true), Write(12, 240), Write(13, 100));
     }
 
     [Fact]
@@ -198,5 +198,34 @@ public sealed class HomeKitDeviceCommandTests
         state.UnmappedProperties!.Single(property => property.Key == "homekit.airQuality").CurrentValue.Should().Be(expected);
         state.TamperDetected.Should().BeTrue();
         device.Describe(Hap.Values(accessory)).UnmappedProperties!.Select(property => property.Key).Should().Contain("homekit.airQuality");
+    }
+
+    private static HapAccessory Lamp(string powerPerms = "pr,pw,ev") => With(HapServiceType.Lightbulb,
+        Hap.Char(Aid, 11, On, false, "bool", powerPerms), Hap.Char(Aid, 12, Brightness, 40, "int", "pr,pw,ev", 0, 100, 1));
+
+    [Fact]
+    public void A_level_set_on_a_lamp_that_is_off_turns_it_on_and_level_zero_turns_it_off()
+    {
+        var lamp = Device(Lamp());
+
+        lamp.Translate(DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", 60)))
+            .Should().Equal(Write(11, true), Write(12, 60));
+        lamp.Translate(DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", 0)))
+            .Should().Equal(Write(11, false));
+    }
+
+    [Fact]
+    public void A_level_sent_with_the_lamp_switched_off_leaves_it_off()
+    {
+        Device(Lamp()).Translate(new DeviceCommand(DeviceType.Light,
+            [DeviceCommandValue.Toggle("light.isOn", false), DeviceCommandValue.Number("light.brightness", 60)]))
+            .Should().Equal(Write(11, false), Write(12, 60));
+    }
+
+    [Fact]
+    public void A_lamp_whose_power_cannot_be_written_still_takes_a_level()
+    {
+        Device(Lamp("pr,ev")).Translate(DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", 60)))
+            .Should().Equal(Write(12, 60));
     }
 }

@@ -18,6 +18,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private const string NotPairedMessage =
         "Not paired yet. Run the \"Pair accessory\" action with the accessory's setup code.";
 
+    internal const string UnfinishedPairingMessage =
+        "The last pairing was not finished: the accessory may already hold it. Run the \"Unpair accessory\" action to withdraw it, then pair again.";
+
     private const string StorageMissingMessage =
         "The storage permission is not granted, so the pairing keys cannot be kept. Grant it and reload the plugin.";
 
@@ -36,6 +39,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private readonly HashSet<string> offline = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> announced = new(StringComparer.Ordinal);
     private IReadOnlyList<HomeKitDevice> devices = [];
+    private IReadOnlyCollection<HapCharacteristicId> withoutEvents = [];
 
     private CancellationTokenSource? lifetimeCts;
     private CancellationTokenSource pairingChanged = new();
@@ -282,9 +286,34 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             return;
         }
 
-        await current.WriteAsync(writes, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await current.WriteAsync(writes, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HapCharacteristicException)
+        {
+            await ReadBackAsync(current, device, writes, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         await ApplyAsync(writes.ToDictionary(write => write.Id, write => write.Value), publishAll: false, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task ReadBackAsync(
+        IHapSession current, HomeKitDevice device, IReadOnlyList<HapWrite> writes, CancellationToken cancellationToken)
+    {
+        var written = writes.Select(write => write.Id).ToHashSet();
+        var readable = device.Watched.Select(characteristic => characteristic.Id).Where(written.Contains).ToList();
+        try
+        {
+            var read = await current.ReadAsync(readable, cancellationToken).ConfigureAwait(false);
+            await ApplyAsync(read.Values, publishAll: false, cancellationToken, read.Unreachable).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "The state of {Device} could not be read back after a refused command.", device.SourceId);
+        }
     }
 
     private async Task RunAsync(CancellationToken cancellationToken)
@@ -304,9 +333,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 var changed = pairingChanged.Token;
                 var pairing = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
                 pairingKnown = true;
-                if (pairing is null)
+                if (pairing is not { IsConfirmed: true })
                 {
-                    await IdleUnpairedAsync(changed, cancellationToken).ConfigureAwait(false);
+                    await IdleUnpairedAsync(pairing is null ? null : UnfinishedPairingMessage, changed, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -323,9 +352,10 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             {
                 failing = false;
                 pairingRejected = true;
-                lastError = "The accessory no longer accepts the stored pairing. If it was reset or the pairing was removed elsewhere, " +
+                lastError = $"The accessory at {config!.Host} does not accept the stored pairing. If another accessory has this address now, " +
+                    "correct the address. If the accessory was reset or its pairing was removed elsewhere, " +
                     "run the Unpair action with Forget ticked and pair again.";
-                LogPairingRejected(logger, config!.Host);
+                LogPairingRejected(logger, ex, config.Host);
                 await FailAsync(RejectedRetryInterval, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -343,12 +373,12 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         await TeardownAsync().ConfigureAwait(false);
     }
 
-    private async Task IdleUnpairedAsync(CancellationToken pairingChangedToken, CancellationToken cancellationToken)
+    private async Task IdleUnpairedAsync(string? problem, CancellationToken pairingChangedToken, CancellationToken cancellationToken)
     {
         paired = false;
         failing = false;
         pairingRejected = false;
-        lastError = null;
+        lastError = problem;
         await ForgetDevicesAsync(cancellationToken).ConfigureAwait(false);
         await WaitAsync(UnpairedRetryInterval, pairingChangedToken, cancellationToken).ConfigureAwait(false);
         if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
@@ -399,9 +429,10 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
             var notifying = devices.SelectMany(device => device.Watched).Where(characteristic => characteristic.Notifies)
                 .Select(characteristic => characteristic.Id).Distinct().ToList();
-            if (notifying.Count > 0)
+            withoutEvents = notifying;
+            foreach (var (id, status) in await SubscribeAsync(opened, serving.Token).ConfigureAwait(false))
             {
-                await opened.SubscribeAsync(notifying, serving.Token).ConfigureAwait(false);
+                LogSubscriptionRefused(logger, id, HapStatus.Describe(status));
             }
 
             await RefreshAsync(opened, publishAll: true, serving.Token).ConfigureAwait(false);
@@ -488,7 +519,20 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         {
             await Task.Delay(PollIntervalOverride ?? config!.PollInterval, cancellationToken).ConfigureAwait(false);
             await RefreshAsync(current, publishAll: false, cancellationToken).ConfigureAwait(false);
+            await SubscribeAsync(current, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task<IReadOnlyDictionary<HapCharacteristicId, int>> SubscribeAsync(IHapSession current, CancellationToken cancellationToken)
+    {
+        if (withoutEvents.Count == 0)
+        {
+            return new Dictionary<HapCharacteristicId, int>();
+        }
+
+        var refused = await current.SubscribeAsync(withoutEvents, cancellationToken).ConfigureAwait(false);
+        withoutEvents = [.. refused.Keys];
+        return refused;
     }
 
     private async Task RefreshAsync(IHapSession current, bool publishAll, CancellationToken cancellationToken)
@@ -765,6 +809,10 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     [LoggerMessage(Level = LogLevel.Warning, Message = "Lost the connection lease; the accessory connection is closed so a peer can take over.")]
     private static partial void LogLeaseLost(ILogger logger, Exception? exception);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "The accessory refused to send events for characteristic {Characteristic}: {Reason}. Its value comes from the poll until it accepts.")]
+    private static partial void LogSubscriptionRefused(ILogger logger, HapCharacteristicId characteristic, string reason);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The HomeKit accessory at {Host} rejected the stored pairing.")]
-    private static partial void LogPairingRejected(ILogger logger, string host);
+    private static partial void LogPairingRejected(ILogger logger, Exception exception, string host);
 }

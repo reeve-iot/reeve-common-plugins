@@ -16,19 +16,28 @@ every mapped characteristic once and publishes every device.
 
 From then on the accessory's events update single devices, and a poll every `PollIntervalSeconds` reads every mapped
 characteristic again. The poll is the connection's liveness check and catches changes the accessory did not announce.
-It publishes only the devices whose values changed. A device with a characteristic that the accessory answers with
-status -70402, which a bridge does for a device it cannot reach, is reported unavailable until a read succeeds again.
-The lease is watched through its lost signal and probed every 15 s; a probe that throws counts as lost. Losing the
-lease closes the connection without marking the devices offline, since the new holder publishes them.
+It publishes only the devices whose values changed. A characteristic whose event subscription the accessory refused is
+logged once, read by the poll, and subscribed again after every poll. A device with a characteristic that the
+accessory answers with status -70402, which a bridge does for a device it cannot reach, is reported unavailable until
+a read succeeds again. The lease is watched through its lost signal and probed every 15 s; a probe that throws counts
+as lost. Losing the lease closes the connection without marking the devices offline, since the new holder publishes
+them.
 
 A closed connection, a request that is cancelled or not answered within 10 s, or a protocol error closes the
 connection, marks every device unavailable and reconnects with exponential backoff from 5 s to 5 min, plus up to 50 %
 jitter. The lease is released while waiting, so another replica may take the accessory. The attribute database is read
 again on every connection: a device whose description changed is announced again, and one that is gone is removed.
 
-An accessory that answers pair-verify with an authentication error, or answers with another identity than the
-paired one, makes the instance Unhealthy. The stored keys are kept and the connection is tried again every two
-minutes, because the plugin cannot tell a reset accessory from another device that took over the address.
+An accessory that answers pair-verify with an authentication error, or cannot sign with the paired key, makes the
+instance Unhealthy. The stored keys are kept and the connection is tried again every two minutes, because an accessory
+that was reset and an unpaired one that took over the address answer alike. An accessory that names another identity
+is a stranger at the address: nothing is written to it, the instance is Degraded, and the message asks to correct the
+address and keep the pairing.
+
+The last pairing message makes the accessory store the controller's key. The plugin therefore stores that key first,
+marked as unconfirmed, and from then on finishes the exchange even when the dialog is closed. A refusal deletes the
+key again. When the answer is lost, the key stays: the instance opens no connection with it, and Unpair uses it to
+withdraw the pairing without checking the accessory's identity, which was never learned.
 
 The Pair and Unpair actions open a short connection of their own from the replica the action runs on. They do not need
 the lease: an unpaired holder keeps no connection, and an accessory accepts several connections of one controller. The
@@ -36,8 +45,10 @@ holder reads the stored pairing again every 15 s, so an unpair on another replic
 devices. The pairing is stored per instance, because object storage is shared by every instance of a plugin type.
 
 Commands are written with one request for all values of the command and applied to the published state at once,
-because an accessory does not send an event to the controller that wrote the value. A refused write fails the
-command and changes no published state. A replica without the connection forwards the command to the holder.
+because an accessory does not send an event to the controller that wrote the value. A refused write fails the command,
+and the written characteristics are read back, because the accessory may have taken some of them. A write whose answer
+is lost fails with a message that it may have been executed. A replica without the connection forwards the command to
+the holder.
 
 ## Protocol
 
@@ -58,9 +69,10 @@ connection.
 Ed25519 and X25519 come from BouncyCastle.Cryptography; SRP, HKDF, ChaCha20-Poly1305 and SHA-512 use .NET. The SRP
 client is checked against an exchange computed with aiohomekit for the same inputs. Implementations disagree on
 whether a leading zero byte of the client's public key and of the shared secret is hashed, so the client draws another
-private key until neither has one. A leading zero byte in the accessory's own public key, about one exchange in 256,
-is hashed at full length; if the accessory rejects that, a second attempt succeeds. The coprocessor's certificate is
-not checked, as in Home Assistant.
+private key until neither has one, at most 32 times. An accessory key that would force the shared secret to 0, 1 or
+its negative is refused. A leading zero byte in the accessory's own public key, about one exchange in 256, is hashed
+at full length; if the accessory rejects that, a second attempt succeeds. The coprocessor's certificate is not
+checked, as in Home Assistant.
 
 The setup code never appears in a log line, an exception message or a health report, and is not stored. The
 pairing keys are stored with the sensitive flag and never logged.
@@ -74,8 +86,10 @@ writes; the tables are ported from Home Assistant's `homekit_controller` integra
   lock's state) was never read publishes no state.
 - A value written to a characteristic is fitted to it first: clamped to its minimum and maximum, rounded to its step,
   and sent as a boolean where the characteristic is one.
-- Brightness 0 is written as 1, because some lamps treat 0 with power on as full brightness. Turning a light off is a
-  power command.
+- A brightness, colour or colour temperature command also turns the lamp on, unless the command sets the power itself.
+  Brightness 0 turns the lamp off; together with power on it is written as 1, because some lamps treat 0 as full
+  brightness.
+- Heating and cooling setpoints are written alone. The target temperature stays as it is.
 - Colour temperature is converted between kelvin and mireds, and the declared range is the lamp's own.
 - A fan's speed is scaled between the characteristic's range and 0–100 %. Speed 0 is written as power off.
 - Tilt is converted between the characteristic's angle range and 0–100 %. A range of −90° to 0° is read from its

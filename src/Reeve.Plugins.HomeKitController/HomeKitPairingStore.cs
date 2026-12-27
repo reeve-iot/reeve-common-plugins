@@ -7,6 +7,9 @@ namespace Reeve.Plugins.HomeKitController;
 
 internal sealed class HomeKitPairingStore(IObjectStorage storage, Guid instanceId)
 {
+    private const string UnusableMessage =
+        "The stored pairing is incomplete. Run the Unpair action with Forget ticked, reset the accessory and pair again.";
+
     private readonly string key = $"pairing-{instanceId:N}";
 
     public async Task<HapPairing?> LoadAsync(CancellationToken cancellationToken)
@@ -17,21 +20,34 @@ internal sealed class HomeKitPairingStore(IObjectStorage storage, Guid instanceI
             return null;
         }
 
-        var stored = JsonSerializer.Deserialize(bytes, HomeKitStorageJson.Default.StoredPairing);
+        StoredPairing? stored;
+        try
+        {
+            stored = JsonSerializer.Deserialize(bytes, HomeKitStorageJson.Default.StoredPairing);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException(UnusableMessage, ex);
+        }
+
         if (stored is not
             {
-                AccessoryPairingId: { Length: > 0 } accessoryId,
-                AccessoryPublicKey: { Length: > 0 } accessoryKey,
                 ControllerPairingId: { Length: > 0 } controllerId,
                 ControllerPrivateKey: { Length: > 0 } privateKey,
                 ControllerPublicKey: { Length: > 0 } publicKey,
             })
         {
-            throw new InvalidOperationException(
-                "The stored pairing is incomplete. Run the Unpair action with Forget ticked, reset the accessory and pair again.");
+            throw new InvalidOperationException(UnusableMessage);
         }
 
-        return new HapPairing(accessoryId, accessoryKey, controllerId, privateKey, publicKey);
+        return stored switch
+        {
+            { AccessoryPairingId: null or "", AccessoryPublicKey: null or { Length: 0 } } =>
+                HapPairing.Unconfirmed(controllerId, privateKey, publicKey),
+            { AccessoryPairingId: { Length: > 0 } accessoryId, AccessoryPublicKey: { Length: > 0 } accessoryKey } =>
+                new HapPairing(accessoryId, accessoryKey, controllerId, privateKey, publicKey),
+            _ => throw new InvalidOperationException(UnusableMessage),
+        };
     }
 
     public Task SaveAsync(HapPairing pairing, CancellationToken cancellationToken)

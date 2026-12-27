@@ -57,13 +57,15 @@ them, and the accessory's devices appear within a few seconds.
 | "The accessory has blocked pairing after too many failed attempts…" | Restart or reset the accessory. |
 | "No HomeKit accessory at … answered the mDNS query…" | `Port` is empty and no announcement for the address was heard. Set `Port` when multicast does not reach the backend. |
 | "Several HomeKit accessories answer at …" | `Port` is empty and more than one accessory announces the address, such as the child bridges of one server. Set `Port` to one of the ports the message lists. |
-| "The accessory accepted the pairing, but its keys could not be stored…" | Reeve's object storage failed. Reset the accessory's HomeKit pairing, then pair again. |
+| "The accessory did not confirm the pairing…" | The connection was lost at the last step, so the accessory may hold the pairing. Run **Unpair accessory** to withdraw it, then pair again. No reset is needed. |
+| "The accessory accepted the pairing, but its keys could not be stored…" | Reeve's object storage failed at the last step. Run **Unpair accessory**, then pair again. |
 | "This instance is already paired." | Run **Unpair accessory** first. |
 
 **Unpair accessory** removes the pairing from the accessory, deletes the stored keys and removes the accessory's
-devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked:
-then the keys are deleted although the accessory was not told, and the accessory needs a factory reset before it
-can be paired again. Deleting the instance without unpairing leaves the pairing on the accessory in the same way.
+devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked: then
+the keys are deleted although the accessory was not told, and the accessory needs a factory reset before it can be
+paired again. **Forget** also clears a stored pairing that can no longer be read. Deleting the instance without
+unpairing leaves the pairing on the accessory in the same way.
 
 The plugin removes only devices it has announced since the backend started. A device that left its bridge, or an
 accessory that was unpaired with **Forget**, while the plugin had no connection stays in Reeve and is deleted there.
@@ -121,12 +123,16 @@ not prevent the rest of the accessory from working.
 | Healthy | Connected, and the last read succeeded within three poll intervals. A replica that does not hold the connection reports Healthy with a follower note. |
 | NotConfigured | The configuration is invalid, the `storage` permission is missing, or the instance is not paired yet. |
 | Degraded | Connecting, or the connection failed and is being retried; the message has the reason. |
-| Unhealthy | The accessory rejects the stored pairing. It was reset, or the pairing was removed from another controller. Run **Unpair accessory** with **Forget** ticked and pair again. |
+| Unhealthy | What answers at the address does not accept the stored pairing. Check first that the address still belongs to the accessory. If it does, the accessory was reset or the pairing was removed elsewhere: run **Unpair accessory** with **Forget** ticked and pair again. |
 
 ## Troubleshooting
 
 - **"The paired accessory is no longer at …".** The accessory got another address. The message lists the new one; put
   it in `Host`, or reserve the address in the router.
+- **"Another accessory than the paired one answers at …".** The address now belongs to another accessory. Correct
+  `Host` and keep the pairing. Do not tick **Forget**: the paired accessory would then need a reset.
+- **A command fails with "It may have been executed".** The accessory received the command but its answer was lost.
+  Check the device before sending the command again.
 - **One device of a bridge is unavailable while the others work.** The bridge answers that it cannot reach that
   device. The device returns with the first poll it answers.
 - **Devices go unavailable after the accessory restarts.** The accessory came back on another port. Leave `Port` empty

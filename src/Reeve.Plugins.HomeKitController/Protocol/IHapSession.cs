@@ -21,14 +21,15 @@ internal interface IHapSession : IAsyncDisposable
 
     Task WriteAsync(IReadOnlyCollection<HapWrite> writes, CancellationToken cancellationToken);
 
-    Task SubscribeAsync(IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken);
+    Task<IReadOnlyDictionary<HapCharacteristicId, int>> SubscribeAsync(IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken);
 
     Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken);
 }
 
 internal interface IHapConnector
 {
-    Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken);
+    Task<HapPairing> PairAsync(
+        HapEndpoint endpoint, string setupCode, string controllerPairingId, Func<HapPairing, Task> keepUnconfirmed, CancellationToken cancellationToken);
 
     Task<IHapSession> ConnectAsync(HapEndpoint endpoint, HapPairing pairing, CancellationToken cancellationToken);
 }

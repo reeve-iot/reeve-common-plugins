@@ -86,6 +86,12 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
 
     public Exception? WriteFailure { get; set; }
 
+    public Dictionary<HapCharacteristicId, HapValue> AcceptedDespiteFailure { get; } = [];
+
+    public HashSet<HapCharacteristicId> RefusedEvents { get; } = [];
+
+    public Signal Subscriptions { get; } = new();
+
     public HashSet<HapCharacteristicId> Unreachable { get; } = [];
 
     public ChannelReader<IReadOnlyDictionary<HapCharacteristicId, HapValue>> Events => events.Reader;
@@ -108,6 +114,11 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
     {
         if (WriteFailure is not null)
         {
+            foreach (var (id, value) in AcceptedDespiteFailure)
+            {
+                Values[id] = value;
+            }
+
             throw WriteFailure;
         }
 
@@ -120,10 +131,16 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
         return Task.CompletedTask;
     }
 
-    public Task SubscribeAsync(IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
+    public Task<IReadOnlyDictionary<HapCharacteristicId, int>> SubscribeAsync(
+        IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
     {
-        Subscribed.AddRange(ids);
-        return Task.CompletedTask;
+        lock (Unreachable)
+        {
+            Subscribed.AddRange(ids.Where(id => !RefusedEvents.Contains(id)));
+            IReadOnlyDictionary<HapCharacteristicId, int> refused = ids.Where(RefusedEvents.Contains).ToDictionary(id => id, _ => -70402);
+            Subscriptions.Raise();
+            return Task.FromResult(refused);
+        }
     }
 
     public Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken)
@@ -172,11 +189,13 @@ internal sealed class FakeConnector : IHapConnector
 
     public Signal Connects { get; } = new();
 
-    public Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
+    public async Task<HapPairing> PairAsync(
+        HapEndpoint endpoint, string setupCode, string controllerPairingId, Func<HapPairing, Task> keepUnconfirmed, CancellationToken cancellationToken)
     {
         SetupCodes.Add(setupCode);
+        await keepUnconfirmed(HapPairing.Unconfirmed(controllerPairingId, Pairing.ControllerPrivateKey, Pairing.ControllerPublicKey));
         Paired?.Invoke();
-        return PairFailure is null ? Task.FromResult(Pairing) : Task.FromException<HapPairing>(PairFailure);
+        return PairFailure is null ? Pairing : throw PairFailure;
     }
 
     public Task<IHapSession> ConnectAsync(HapEndpoint endpoint, HapPairing pairing, CancellationToken cancellationToken)
@@ -200,7 +219,9 @@ internal sealed class FakeConnector : IHapConnector
 internal sealed class FakeResolver : IHapEndpointResolver
 {
     public Task<HapEndpoint> ResolveAsync(HomeKitConfig config, string? accessoryPairingId, CancellationToken cancellationToken) =>
-        Task.FromResult(new HapEndpoint(config.Host, config.Port ?? 51826));
+        Task.FromResult(new HapEndpoint(config.Host, Port ?? config.Port ?? 51826));
+
+    public int? Port { get; init; }
 }
 
 internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
@@ -228,6 +249,8 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
 
     public Signal Released { get; } = new();
 
+    public Signal Probes { get; } = new();
+
     public List<(string Resource, string Device, DeviceCommand Command)> Forwarded { get; } = [];
 
     public bool IsMultiReplica => true;
@@ -251,7 +274,11 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
 
         public CancellationToken Lost => owner.lost.Token;
 
-        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(owner.Owned);
+        public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default)
+        {
+            owner.Probes.Raise();
+            return Task.FromResult(owner.Owned);
+        }
 
         public ValueTask DisposeAsync()
         {

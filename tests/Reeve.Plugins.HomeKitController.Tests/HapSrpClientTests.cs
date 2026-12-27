@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Security.Cryptography;
 using AwesomeAssertions;
 using Reeve.Plugins.HomeKitController.Protocol;
 
@@ -99,4 +101,40 @@ public sealed class HapSrpClientTests
 
         act.Should().Throw<HapProtocolException>();
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void A_server_key_that_forces_the_shared_secret_is_refused(int offset)
+    {
+        var modulus = ScriptedAccessory.Modulus;
+        var generator = new byte[HapSrpClient.GroupSize];
+        generator[^1] = 5;
+        var secret = Number(SHA512.HashData([.. Convert.FromHexString(Salt), .. SHA512.HashData("Pair-Setup:031-45-154"u8)]));
+        var multiplier = Number(SHA512.HashData([.. modulus.ToByteArray(isUnsigned: true, isBigEndian: true), .. generator]));
+        var forced = ((multiplier * BigInteger.ModPow(5, secret, modulus)) + offset) % modulus;
+
+        var act = () => Client().ComputeProof(Convert.FromHexString(Salt), forced.ToByteArray(isUnsigned: true, isBigEndian: true));
+
+        act.Should().Throw<HapProtocolException>().WithMessage("*invalid SRP public key*");
+    }
+
+    [Fact]
+    public void Drawing_a_usable_key_is_given_up_after_a_bounded_number_of_tries()
+    {
+        var draws = 0;
+        var client = new HapSrpClient("Pair-Setup", "031-45-154", () =>
+        {
+            draws++;
+            return Convert.FromHexString("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e2065");
+        });
+
+        var act = () => client.ComputeProof(Convert.FromHexString(Salt), Convert.FromHexString(ServerPublicKey));
+
+        act.Should().Throw<HapProtocolException>();
+        draws.Should().BeInRange(2, 100);
+    }
+
+    private static BigInteger Number(byte[] bytes) => new(bytes, isUnsigned: true, isBigEndian: true);
 }

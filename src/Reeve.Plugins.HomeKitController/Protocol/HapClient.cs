@@ -6,10 +6,11 @@ namespace Reeve.Plugins.HomeKitController.Protocol;
 
 internal sealed class HapConnector(TimeSpan timeout) : IHapConnector
 {
-    public async Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
+    public async Task<HapPairing> PairAsync(
+        HapEndpoint endpoint, string setupCode, string controllerPairingId, Func<HapPairing, Task> keepUnconfirmed, CancellationToken cancellationToken)
     {
         await using var connection = await HapConnection.OpenAsync(endpoint.Host, endpoint.Port, timeout, cancellationToken).ConfigureAwait(false);
-        return await HapPairingProtocol.PairSetupAsync(connection, endpoint, setupCode, controllerPairingId, cancellationToken)
+        return await HapPairingProtocol.PairSetupAsync(connection, endpoint, setupCode, controllerPairingId, keepUnconfirmed, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -102,11 +103,28 @@ internal sealed class HapClient : IHapSession
             }
         });
 
-        await PutAsync(body, "write", cancellationToken).ConfigureAwait(false);
+        IReadOnlyDictionary<HapCharacteristicId, int> refused;
+        try
+        {
+            refused = await PutAsync(body, "write", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException or HapConnectionLostException)
+        {
+            throw new TimeoutException($"The accessory did not confirm the command: {ex.Message} It may have been executed.", ex);
+        }
+
+        if (refused.Count > 0)
+        {
+            var (id, status) = refused.First();
+            throw new HapCharacteristicException(status,
+                $"The accessory refused the write of characteristic {id}: {HapStatus.Describe(status)}.");
+        }
     }
 
-    public async Task SubscribeAsync(IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<HapCharacteristicId, int>> SubscribeAsync(
+        IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
     {
+        var refused = new Dictionary<HapCharacteristicId, int>();
         foreach (var batch in ids.Chunk(IdsPerRequest))
         {
             var body = BuildBody(writer =>
@@ -121,20 +139,26 @@ internal sealed class HapClient : IHapSession
                 }
             });
 
-            await PutAsync(body, "event subscription", cancellationToken).ConfigureAwait(false);
+            foreach (var (id, status) in await PutAsync(body, "event subscription", cancellationToken).ConfigureAwait(false))
+            {
+                refused[id] = status;
+            }
         }
+
+        return refused;
     }
 
     public Task RemovePairingAsync(string controllerPairingId, CancellationToken cancellationToken) =>
         HapPairingProtocol.RemovePairingAsync(connection, controllerPairingId, cancellationToken);
 
-    private async Task PutAsync(byte[] body, string what, CancellationToken cancellationToken)
+    private async Task<IReadOnlyDictionary<HapCharacteristicId, int>> PutAsync(byte[] body, string what, CancellationToken cancellationToken)
     {
         var response = await connection.SendAsync("PUT", "/characteristics", HapHttp.JsonContentType, body, cancellationToken)
             .ConfigureAwait(false);
+        var refused = new Dictionary<HapCharacteristicId, int>();
         if (response.StatusCode == 204)
         {
-            return;
+            return refused;
         }
 
         if (response.StatusCode != 207)
@@ -146,10 +170,11 @@ internal sealed class HapClient : IHapSession
         {
             if (status != 0)
             {
-                throw new HapCharacteristicException(status,
-                    $"The accessory refused the {what} of characteristic {id}: {HapStatus.Describe(status)}.");
+                refused[id] = status;
             }
         }
+
+        return refused;
     }
 
     private static byte[] BuildBody(Action<Utf8JsonWriter> writeItems)

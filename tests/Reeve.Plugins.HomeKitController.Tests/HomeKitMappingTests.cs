@@ -151,7 +151,7 @@ public sealed class HomeKitMappingTests
     }
 
     [Fact]
-    public void A_light_never_writes_brightness_zero_and_keeps_colour_temperature_inside_the_lamp_range()
+    public void A_light_keeps_colour_temperature_inside_the_lamp_range()
     {
         var accessory = Hap.Accessory(7, "Lamp", Hap.Service(7, 10, HapServiceType.Lightbulb,
             Hap.Char(7, 11, On, false, "bool"),
@@ -162,6 +162,7 @@ public sealed class HomeKitMappingTests
         var descriptor = (DiscoveredLightDevice)device.Describe(Hap.Values(accessory));
         var writes = device.Translate(new DeviceCommand(DeviceType.Light,
         [
+            DeviceCommandValue.Toggle("light.isOn", true),
             DeviceCommandValue.Number("light.brightness", 0),
             DeviceCommandValue.Number("light.colorTemperature", 10000),
         ]));
@@ -171,6 +172,7 @@ public sealed class HomeKitMappingTests
         ((LightDevice)device.BuildState(Hap.Values(accessory), online: true, At)!).ColorTemperature.Should().Be(2500);
         writes.Should().BeEquivalentTo(new[]
         {
+            new HapWrite(new HapCharacteristicId(7, 11), HapValue.Of(true)),
             new HapWrite(new HapCharacteristicId(7, 12), HapValue.Of(1d)),
             new HapWrite(new HapCharacteristicId(7, 13), HapValue.Of(153d)),
         });

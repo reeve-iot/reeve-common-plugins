@@ -149,12 +149,15 @@ public sealed class ProtocolCodecTests
     {
         var temperature = new HapCharacteristic(1, 2, "35", "float", true, true, true, 10, 38, 0.5, "celsius", null, HapValue.Null);
         var state = new HapCharacteristic(1, 3, "33", "uint8", true, true, true, 0, 3, 1, null, null, HapValue.Null);
+        var level = new HapCharacteristic(1, 5, "8", "int", true, true, true, 0, 100, 40, "percentage", null, HapValue.Null);
         var on = new HapCharacteristic(1, 4, "25", "bool", true, true, true, null, null, null, null, null, HapValue.Null);
 
         temperature.ToWire(21.3).Should().Be(HapValue.Of(21.5));
         temperature.ToWire(50).Should().Be(HapValue.Of(38d));
         state.ToWire(1.6).Should().Be(HapValue.Of(2d));
         on.ToWire(1).Should().Be(HapValue.Of(true));
+        level.ToWire(37).Should().Be(HapValue.Of(40d));
+        level.ToWire(100).Should().Be(HapValue.Of(80d));
     }
 
     [Fact]
