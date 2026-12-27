@@ -11,7 +11,7 @@ public sealed class SimulatedAppliance
     private const string Operation = "operation";
     private const string Off = "POWER_OFF";
     private const string RunState = "runState";
-    private const string CompartmentName = "locationName";
+    private const string LocationName = "locationName";
 
     private readonly JsonObject listing;
 
@@ -73,9 +73,9 @@ public sealed class SimulatedAppliance
             return ("2301", null);
         }
 
-        var location = (string?)payload["location"]?["locationName"];
+        var location = (string?)payload["location"]?[LocationName];
         var profile = Profile["property"] is JsonArray parts
-            ? parts.FirstOrDefault(part => (string?)part!["location"]?["locationName"] == location)
+            ? parts.FirstOrDefault(part => (string?)part!["location"]?[LocationName] == location)
             : Profile["property"];
         if (profile is null)
         {
@@ -98,7 +98,7 @@ public sealed class SimulatedAppliance
     private string? Refusal(JsonNode profile, string resource, JsonObject settings)
     {
         var described = profile[resource] is JsonArray entries ? entries.FirstOrDefault(entry => IsFor(entry!, settings)) : profile[resource];
-        foreach (var (name, value) in settings.Where(entry => entry.Key is not ("unit" or CompartmentName)))
+        foreach (var (name, value) in settings.Where(entry => entry.Key is not ("unit" or LocationName)))
         {
             var rule = described?[name];
             if (rule?["mode"] is not JsonArray modes || !modes.Any(mode => (string?)mode == "w") || !Accepts(rule["value"]?["w"], value!))
@@ -126,8 +126,8 @@ public sealed class SimulatedAppliance
         State is JsonObject whole && whole[Operation] is JsonObject operation && operation.Any(entry => (string?)entry.Value == Off);
 
     private static bool IsFor(JsonNode entry, JsonObject settings) =>
-        settings[CompartmentName] is { } compartment
-            ? (string?)entry[CompartmentName] == (string?)compartment
+        settings[LocationName] is { } compartment
+            ? (string?)entry[LocationName] == (string?)compartment
             : (string?)entry["unit"] == (string?)settings["unit"];
 
     private static bool Accepts(JsonNode? allowed, JsonNode value) => allowed switch
@@ -150,14 +150,14 @@ public sealed class SimulatedAppliance
         var report = new JsonObject();
         if (location is not null)
         {
-            report["location"] = new JsonObject { ["locationName"] = location };
+            report["location"] = new JsonObject { [LocationName] = location };
         }
 
         foreach (var (resource, settings) in payload.Where(entry => entry.Key != "location"))
         {
             report[resource] = resource switch
             {
-                Temperatures when settings![CompartmentName] is not null => SetCompartment(settings.AsObject()),
+                Temperatures when settings?[LocationName] is not null => SetCompartment(settings.AsObject()),
                 Temperatures => HeatTo(settings!.AsObject()),
                 _ when State[resource] is JsonArray => SetEntry(resource, settings!.AsObject()),
                 Operation when State[RunState] is not null => null,

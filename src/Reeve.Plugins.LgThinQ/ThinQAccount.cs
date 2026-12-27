@@ -251,13 +251,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
 
     private async Task ReadDueStateAsync(ThinQAppliance appliance, CancellationToken ct)
     {
-        var begins = false;
-        await ExclusiveAsync(() =>
-        {
-            begins = appliance.TryBeginReading(clock.GetUtcNow());
-            return Task.CompletedTask;
-        }, ct).ConfigureAwait(false);
-        if (!begins)
+        if (!await ExclusiveAsync(() => Task.FromResult(appliance.TryBeginReading(clock.GetUtcNow())), ct).ConfigureAwait(false))
         {
             return;
         }
@@ -517,12 +511,12 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         }
     }
 
-    private Task ExclusiveAsync(Func<Task> action, CancellationToken ct) =>
-        ExclusiveAsync(async () =>
+    private async Task ExclusiveAsync(Func<Task> action, CancellationToken ct) =>
+        await ExclusiveAsync(async () =>
         {
             await action().ConfigureAwait(false);
             return true;
-        }, ct);
+        }, ct).ConfigureAwait(false);
 
     private async Task<T> ExclusiveAsync<T>(Func<Task<T>> action, CancellationToken ct)
     {
