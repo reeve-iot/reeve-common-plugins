@@ -4,7 +4,7 @@ using System.Text;
 
 namespace Reeve.Plugins.Broadlink.Protocol;
 
-internal sealed record BroadlinkHello(ushort DeviceType, byte[] Mac, string Name, bool Locked)
+internal sealed record BroadlinkHello(ushort DeviceType, byte[] Mac, string Name)
 {
     public string MacText => Convert.ToHexString(Mac).ToLowerInvariant();
 }
@@ -70,7 +70,7 @@ internal static class BroadlinkWire
         var nameBytes = reply[0x40..];
         var end = nameBytes.IndexOf((byte)0);
         var name = Encoding.UTF8.GetString(end < 0 ? nameBytes : nameBytes[..end]);
-        return new BroadlinkHello(deviceType, mac, name, reply[0x7F] != 0);
+        return new BroadlinkHello(deviceType, mac, name);
     }
 
     public static byte[] BuildAuthPayload()
