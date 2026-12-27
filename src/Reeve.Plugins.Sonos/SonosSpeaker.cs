@@ -199,7 +199,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             var (reading, sources) = await ReadAsync(forceFavorites, ct);
             await PublishAsync(reading, sources, ct);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested && !released.IsCancellationRequested)
         {
             problem = SonosFailure.Describe(ex);
             if (announcedOnline is false)
@@ -387,6 +387,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private async Task MarkOfflineAsync(CancellationToken ct)
     {
         online = false;
+        if (!await StillOwnedAsync(ct)) return;
         try
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(description.Uid, false, ct);
@@ -468,9 +469,10 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     private async Task<bool> StillOwnedAsync(CancellationToken ct)
     {
+        if (lease is null) return true;
         try
         {
-            return await lease!.IsStillOwnedAsync(ct);
+            return await lease.IsStillOwnedAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

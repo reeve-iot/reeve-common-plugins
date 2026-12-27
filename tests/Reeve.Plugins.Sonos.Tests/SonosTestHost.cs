@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAuthoring.TestKit;
 
 namespace Reeve.Plugins.Sonos.Tests;
@@ -13,9 +14,9 @@ internal sealed class SonosTestHost : IAsyncDisposable
     public HashSet<string> UndiscoveredUids { get; } = [];
     private readonly List<SonosSpeaker> speakers = [];
 
-    public SonosSpeaker Speaker(FakeRoom room)
+    public SonosSpeaker Speaker(FakeRoom room, IPluginConnectionLease? lease = null)
     {
-        var speaker = new SonosSpeaker(room.Description, new SonosSoapClient(Household.CreateHttpClient(), Clock), Host, lease: null,
+        var speaker = new SonosSpeaker(room.Description, new SonosSoapClient(Household.CreateHttpClient(), Clock), Host, lease,
             NullLogger.Instance, Clock,
             modelOf: uid => Household.Rooms.FirstOrDefault(r => r.Uid == uid && !UndiscoveredUids.Contains(uid))?.Model,
             onLeaseLost: _ => Task.CompletedTask, onMoved: Moves.Add);
@@ -37,6 +38,19 @@ internal sealed class SonosTestHost : IAsyncDisposable
         foreach (var speaker in speakers) await speaker.DisposeAsync();
         Host.Dispose();
     }
+}
+
+internal sealed class LosableLease : IPluginConnectionLease
+{
+    private volatile bool lost;
+
+    public string ResourceId => "speaker";
+
+    public void Lose() => lost = true;
+
+    public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(!lost);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 internal static class UnmappedExtensions

@@ -386,6 +386,41 @@ public sealed class SonosSpeakerStateTests
     }
 
     [Fact]
+    public async Task A_poll_that_fails_once_the_lease_is_lost_does_not_report_the_speaker_offline()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        lease.Lose();
+        room.Unreachable = true;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal([true], "the new lease holder reports the speaker from now on");
+    }
+
+    [Fact]
+    public async Task A_poll_that_fails_while_the_speaker_is_released_does_not_report_it_offline()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var speaker = test.Speaker(room);
+        var held = new TaskCompletionSource();
+        test.Household.Held["GetVolume"] = held;
+        var poll = speaker.PollOnceAsync(forceFavorites: false, default);
+        await test.Household.WhenReceivedAsync("GetVolume");
+
+        var release = speaker.DisposeAsync().AsTask();
+        held.TrySetException(new HttpRequestException("The connection was closed."));
+        await release;
+        await poll;
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("another replica may be publishing the speaker already");
+    }
+
+    [Fact]
     public async Task A_speaker_that_does_not_answer_in_time_goes_offline()
     {
         await using var test = new SonosTestHost();
