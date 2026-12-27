@@ -10,6 +10,7 @@ internal static class ThinQJson
     private const string LocationName = "locationName";
     private const string Unit = "unit";
     private const string Error = "error";
+    private const double SameValue = 0.001;
 
     public static JsonObject? Child(this JsonNode? node, string name) => (node as JsonObject)?[name] as JsonObject;
 
@@ -53,7 +54,7 @@ internal static class ThinQJson
             (JsonObject known, JsonObject settings) => settings.All(entry => Covers(known[entry.Key], entry.Value)),
             (JsonArray entries, JsonArray several) => several.All(settings => Covers(entries, settings)),
             (JsonArray entries, JsonObject settings) => entries.Any(entry => Covers(entry, settings)),
-            _ when wanted.Number() is { } number => reported.Number() == number,
+            _ when wanted.Number() is { } number => reported.Number() is { } value && Math.Abs(value - number) < SameValue,
             _ => JsonNode.DeepEquals(reported, wanted),
         };
 
