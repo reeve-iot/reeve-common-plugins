@@ -79,7 +79,7 @@ public abstract class SamsungTvPairingScenarios(ISimulatedTv tv)
         await using var plugin = Plugin(tv, config, host);
         await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(config["deviceId"], "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(config["deviceId"], "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
 
         (await tv.KeysAsync(1)).Should().Equal("Click:KEY_HOME");
         var client = (await tv.StateAsync())["clients"]!.AsArray().Should().ContainSingle().Subject!;

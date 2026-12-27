@@ -166,7 +166,7 @@ public sealed class SonosHouseholdTests(SonosSimulatorFixture simulator)
         session.State(Kitchen).State.Should().Be(MediaPlayerStateTokens.Paused);
 
         await session.SendAsync(Kitchen, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause));
-        session.State(Kitchen).State.Should().Be(MediaPlayerStateTokens.Paused, "pausing a paused group is refused by the speaker and forgiven");
+        session.State(Kitchen).State.Should().Be(MediaPlayerStateTokens.Paused, "pausing a paused group is refused by the speaker, which is already there");
 
         await session.SendAsync(Kitchen, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next));
         await session.SendAsync(Kitchen, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));

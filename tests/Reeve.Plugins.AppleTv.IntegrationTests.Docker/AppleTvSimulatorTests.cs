@@ -180,9 +180,9 @@ public sealed class AppleTvSimulatorTests(AppleTvSimulatorFixture tv)
         await tv.PlayAsync("example_music");
 
         await plugin.SendDeviceCommandAsync(DeviceId, Commands.Position(30), CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"shuffle":true}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"repeat":"track"}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"direction":"forward"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"setShuffle":{"shuffle":true} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"setRepeat":{"repeat":"track"} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"skip":{"direction":"forward"} }""", CancellationToken.None);
 
         var state = await host.StateAsync(s => s.Position == 45, "the new position");
         state.Property("appletv.shuffle").Should().Be("true");
@@ -284,7 +284,7 @@ public sealed class AppleTvSimulatorTests(AppleTvSimulatorFixture tv)
         using var host = new ObservedHost();
         await using var plugin = await StartedAsync(host);
 
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", $$"""{"key":"{{key}}"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", $$"""{"sendKey":"{{key}}"}""", CancellationToken.None);
 
         (await tv.CommandsAsync()).Should().Equal($"companion _hidc _hBtS=1 _hidC={code}", $"companion _hidc _hBtS=2 _hidC={code}");
         (await tv.StateAsync())["latestCompanionButton"]!.GetValue<string>().Should().Be(button);
@@ -295,14 +295,14 @@ public sealed class AppleTvSimulatorTests(AppleTvSimulatorFixture tv)
     {
         using var host = new ObservedHost();
         await using var plugin = await StartedAsync(host);
-        var unfocused = () => plugin.SendDeviceCommandAsync(DeviceId, "setText", """{"text":"lost"}""", CancellationToken.None);
+        var unfocused = () => plugin.SendDeviceCommandAsync(DeviceId, "setText", """{"setText":{"text":"lost"} }""", CancellationToken.None);
         await unfocused.Should().ThrowAsync<InvalidOperationException>().WithMessage(AppleTvRawCommand.NoTextField);
 
         await tv.DoAsync("set_keyboard", new { focused = false, text = "old" });
         await tv.DoAsync("set_keyboard", new { focused = true, text = "old" });
         await host.StateAsync(s => s.Property("appletv.keyboardFocused") == "true", "the focused field");
-        await plugin.SendDeviceCommandAsync(DeviceId, "setText", """{"text":"new"}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "appendText", """{"text":" film"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setText", """{"setText":{"text":"new"} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "appendText", """{"appendText":{"text":" film"} }""", CancellationToken.None);
 
         await tv.StateAsync(s => s["keyboardText"]?.GetValue<string>() == "new film", "the text");
     }
@@ -314,7 +314,7 @@ public sealed class AppleTvSimulatorTests(AppleTvSimulatorFixture tv)
         await using var plugin = await StartedAsync(host, nowPlaying: false);
 
         await plugin.SendDeviceCommandAsync(DeviceId, Commands.Transport("pause"), CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"direction":"backward"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"skip":{"direction":"backward"} }""", CancellationToken.None);
         var seek = () => plugin.SendDeviceCommandAsync(DeviceId, Commands.Position(10), CancellationToken.None);
 
         (await tv.CommandsAsync()).Should().Equal("companion _mcc _mcc=2", "companion _mcc _mcc=7 _skpS=-10.0");
