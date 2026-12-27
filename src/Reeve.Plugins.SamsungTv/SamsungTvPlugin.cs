@@ -45,6 +45,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     private volatile bool isOn;
     private volatile string? absence;
     private bool onlineReported;
+    private bool refusedReported;
 
     internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(10);
     internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -160,12 +161,10 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     private async Task RefreshHeldAsync(CancellationToken ct)
     {
-        if (refused) return;
-
-        var on = await ReadPowerAsync(ct).ConfigureAwait(false);
+        var on = !refused && await ReadPowerAsync(ct).ConfigureAwait(false);
         if (refused)
         {
-            await ReportRefusedAsync(ct).ConfigureAwait(false);
+            if (!refusedReported) await ReportRefusedAsync(ct).ConfigureAwait(false);
             return;
         }
 
@@ -327,6 +326,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         isOn = false;
         await host.DeviceEvents.DeviceAvailabilityChangedAsync(settings!.DeviceId, false, ct).ConfigureAwait(false);
         onlineReported = false;
+        refusedReported = true;
         await host.IssueRegistry.RaiseIssueAsync(
             PairingRefusedIssue, IssueSeverity.Error, RefusedMessage,
             fixHint: "Edit the instance to pair the TV again. You need its remote control.", cancellationToken: ct).ConfigureAwait(false);

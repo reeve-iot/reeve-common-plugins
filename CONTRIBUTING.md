@@ -28,12 +28,15 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
-The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
-need a Docker daemon and skip when none is reachable:
+The `*.IntegrationTests.Docker` suites (DLNA, ntfy and Samsung TV) start real servers in containers with
+Testcontainers. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its simulated
+TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its CA
+as `ca.crt` beside the copy of that Dockerfile in the test output:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 ```
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
@@ -157,6 +160,11 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Samsung TV plugin ports the behaviour of Home Assistant's `samsungtv` integration (Apache-2.0) and implements
+the TV's protocol from its description. `samsungtvws` (LGPL-3.0, with an encrypted-pairing module derived from
+SmartCrypto, AGPL-3.0) is a reference only: no code may be copied or translated from it. The plugin is checked
+against a simulated TV that the unchanged library also drives.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

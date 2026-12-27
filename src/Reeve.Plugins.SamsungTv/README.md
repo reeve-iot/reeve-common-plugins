@@ -1,0 +1,119 @@
+# Samsung Smart TV
+
+Controls one Samsung Smart TV directly over the home network, without the cloud: power, volume, mute, apps,
+playback keys and the keys of the remote control. One instance of the plugin is one TV, shown in Reeve as a media
+player.
+
+It ports the behaviour of the Home Assistant integration `samsungtv` (Apache-2.0). The protocol of the TV is
+implemented in the plugin itself; no client library is shipped.
+
+## Requirements
+
+- A Samsung TV with Tizen from 2016 or later, which serves its remote control over a WebSocket on port 8002 (TLS,
+  with a token) or 8001. TVs from 2014 and 2015 (H and J models, paired with a PIN over an encrypted protocol) and
+  older TVs (port 55000) are refused when they are paired.
+- The Reeve backend reaches the TV on ports 8001 and 8002, and on port 9197 for volume and mute.
+- For switching on: Wake-on-LAN reaches the TV, see [Switching on](#switching-on).
+- A Reeve host with Reeve SDK 1.14.1 support.
+
+## Installation
+
+Install **Samsung Smart TV** from the plugin marketplace in Reeve, where the official index lists it, then add an
+instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plugins/samsungtv`.
+
+The plugin registers an SSDP matcher for `urn:samsung.com:device:RemoteControlReceiver:1`, so Reeve's own discovery
+suggests it for a TV it finds and fills in the address.
+
+## Configuration
+
+Turn the TV on and enter its address. The TV then asks on its screen whether Reeve may control it, and somebody
+accepts with its remote control. That gives the plugin a token, which Reeve stores as a secret. The setup waits up to
+two minutes for the answer.
+
+| Key | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `host` | Text | yes | | The IP address or name of the TV. Give it a fixed one in the router. |
+| `wakeAddress` | Text | no | `255.255.255.255` | Where the Wake-on-LAN packet goes, an IPv4 address. |
+| `upnpLocation` | Text | no | `http://<host>:9197/dmr` | The UPnP description with the TV's RenderingControl service, an `http` URL on the TV's own address. `none` turns volume and mute off. |
+
+Pairing fills in the rest: `port` (8002 or 8001), `token`, `deviceId`, `name`, `model` and `mac`, which the TV tells.
+
+Editing the instance pairs the TV again. Do that when the address changes or the TV does not accept Reeve any more.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `http.outbound` (required) | to read the device information of the TV and to call its UPnP volume service |
+| `settings` (optional) | to save a new token when the TV gives one after it asked again on its screen |
+
+The host list is `*`: the pairing runs before an instance exists, so the address of the TV is not known from a
+configuration field then. The remote control itself is a WebSocket the plugin opens, which needs no permission.
+
+## The device
+
+| Member of the media player | Samsung TV |
+|---|---|
+| `mediaplayer.isOn` | Off presses the power key. On sends Wake-on-LAN, and is offered only when the TV told its hardware address |
+| `mediaplayer.state` | `on` or `off`. The TV does not tell whether something plays |
+| `mediaplayer.volume` | 0 to 100, over UPnP RenderingControl, scaled to the maximum the TV declares |
+| `mediaplayer.isMuted` | Over UPnP RenderingControl |
+| `mediaplayer.source` | `TV`, `HDMI` and the installed apps by name. Write-only: the TV does not tell which one is shown |
+| `mediaplayer.command` | `play`, `pause` and `stop` press those keys; `next` and `previous` press channel up and down |
+
+Volume and mute are offered only once the TV has answered on its UPnP port, which it does only while it is on. The
+apps are those the TV lists when the plugin connects; a TV that does not answer the request offers `TV` and `HDMI`
+only.
+
+The raw command `sendKey` presses any key of the remote control, for everything a media player in Reeve has no
+member for (the menu, the arrows, the digits of a channel, volume steps). Its payload is `{"key":"KEY_HOME"}` or
+`{"keys":["KEY_1","KEY_2","KEY_ENTER"]}` with at most 32 keys, pressed 300 ms apart. A key is `KEY_` followed by
+capitals, digits and underscores; which keys a model knows differs.
+
+## A TV that is off
+
+A TV that is off stays online in Reeve and shows as off, so that it can be switched on. The instance is healthy,
+and its health says that the TV does not answer or is in standby. The plugin asks the TV every 10 seconds; every
+command but switching on fails until it is on, with a message that says so.
+
+A TV that tells its `PowerState` is on when that says `on`. A TV that does not tell it is on while its remote
+control accepts a connection.
+
+For 15 seconds after switching off, the TV counts as off and takes no key, because a key pressed while it shuts
+down would switch it on again. A Frame TV is switched off by holding the power key for four seconds, because a
+short press only toggles its art mode.
+
+## Switching on
+
+A TV that is off hears nothing but Wake-on-LAN, and only when its network settings allow it to be switched on by a
+mobile device. The plugin sends one magic packet to `wakeAddress`, UDP port 9, for the hardware address the TV told
+when it was paired.
+
+The packet is a broadcast, which does not leave the network it is sent in. For a backend in a container or cluster
+network of its own, set `wakeAddress` to the broadcast address of the home network, such as `192.0.2.255`; that
+works only where the routers on the way forward such packets. Nothing answers a Wake-on-LAN packet: the command
+succeeds when the packet was sent, also when the TV stays off.
+
+## Security
+
+The connection on port 8002 is encrypted with a certificate the TV made itself. The plugin does not check that
+certificate, so it cannot tell the TV from another device that has taken its address, and that device would get the
+token. The token gives control over the TV and nothing else. The device information and the UPnP volume service are
+plain HTTP, as the TV serves them.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| Setup: "does not answer on port 8001" | Turn the TV on and check the address. A TV from before 2016 is not supported |
+| Setup: "The TV refused Reeve" | On the TV, open Settings, General, External Device Manager, Device Connection Manager, and allow Reeve or set access notification to first time only |
+| Setup: "Nobody accepted" | Accept the question on the screen of the TV with its remote control within two minutes |
+| Setup: "pairs with a PIN" | The TV is an H or J model from 2014 or 2015, which this plugin does not support |
+| The problem `PAIRING_REFUSED`, the TV is offline | The TV does not accept the token any more. Allow Reeve in the Device Connection Manager or edit the instance to pair again. The plugin does not try again until then or the next start |
+| The TV asks on its screen again after a restart | The TV gave a new token that could not be saved. Grant the `settings` permission |
+| No volume or mute | The TV did not answer at `upnpLocation` while it was on. Set the URL of its description, or `none` to stop the attempts |
+| Switching on does nothing | See [Switching on](#switching-on) |
+
+## More
+
+How the plugin works inside is in [Samsung Smart TV internals](../../docs/reference/samsungtv.md).

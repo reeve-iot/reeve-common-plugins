@@ -19,6 +19,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Midea Air Conditioner | `midea-ac` | input | a Midea air conditioner over its LAN protocol (TCP) | [README](src/Reeve.Plugins.MideaAc/README.md) |
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |
+| Samsung Smart TV | `samsungtv` | input | a Samsung TV with Tizen over its local remote-control WebSocket and UPnP | [README](src/Reeve.Plugins.SamsungTv/README.md) |
 | Frigate detections | `frigate-events` | input | a Frigate NVR over MQTT, reporting onto a camera already in Reeve | [README](src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | output | webhooks, email (SMTP) and mobile push (FCM, APNs) | [README](src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | output, workflow block | Discord webhooks | [README](src/Reeve.Plugins.DiscordWebhook/README.md) |

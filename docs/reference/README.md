@@ -15,6 +15,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
+| [Samsung Smart TV](samsungtv.md) | [README](../../src/Reeve.Plugins.SamsungTv/README.md) | `samsungtv` |
 | [Frigate detections](frigate-events.md) | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) | `frigate-events` |
 | [Notifications](notifications.md) | [README](../../src/Reeve.Plugins.Notifications/README.md) | `notifications` |
 | [Discord Webhook](discord-webhook.md) | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) | `discord-webhook` |

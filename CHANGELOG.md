@@ -9,6 +9,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
+  home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
+  playback keys; the raw command `sendKey` presses any key of the remote control.
+
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.

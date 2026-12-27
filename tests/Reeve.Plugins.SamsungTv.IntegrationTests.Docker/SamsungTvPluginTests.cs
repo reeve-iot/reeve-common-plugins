@@ -296,6 +296,27 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not accept Reeve*");
     }
 
+    [Fact]
+    public async Task A_refusal_met_by_a_command_is_reported_at_the_next_refresh()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsyncWithAcceptThenDenyAsync();
+        await tv.SetAsync(Settings(("power", "standby")));
+        using var host = Host();
+        await using var plugin = Plugin(config, host);
+        await plugin.StartAsync(CancellationToken.None);
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeTrue();
+        await tv.SetAsync(Settings(("power", "on")));
+
+        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not accept Reeve*");
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+
+        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
+        host.InMemoryIssueRegistry.AssertIssueRaised(SamsungTvPlugin.PairingRefusedIssue);
+    }
+
     private async Task<Dictionary<string, string>> PairAsyncWithAcceptThenDenyAsync()
     {
         await tv.SetAsync(Settings(("pairing", "accept")));
