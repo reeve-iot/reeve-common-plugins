@@ -14,7 +14,7 @@ devices on the network.
 - A UniFi console that runs Protect and serves the integration API under `/proxy/protect/integration/v1`, and an API
   key for it. Create the key under Settings > Control Plane > Integrations.
 - The Reeve backend can reach the console over HTTPS.
-- A Reeve host with Reeve SDK 1.15.0 support.
+- A Reeve host with Reeve SDK 1.14.1 support.
 - For live video: the media plane enabled on the Reeve host (see the
   [media plane guide](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/operations/media-plane.md)), able to reach
   the console's RTSPS port (7441), and an RTSPS stream switched on for the camera in Protect.
