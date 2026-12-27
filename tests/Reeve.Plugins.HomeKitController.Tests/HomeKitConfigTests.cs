@@ -47,6 +47,15 @@ public sealed class HomeKitConfigTests
     }
 
     [Fact]
+    public void An_accessory_heard_on_several_interfaces_is_still_one_accessory()
+    {
+        var heard = new HapAdvertisement(["192.0.2.40"], 40001, "11:11:11:11:11:11");
+        var again = new HapAdvertisement(["192.0.2.40"], 40001, "11:11:11:11:11:11");
+
+        HapAdvertisementSelector.Select([heard, again], [IPAddress.Parse("192.0.2.40")], accessoryPairingId: null).Should().Be(heard);
+    }
+
+    [Fact]
     public void Two_accessories_at_one_address_are_not_guessed_between()
     {
         var first = new HapAdvertisement(["192.0.2.40"], 40001, "11:11:11:11:11:11");

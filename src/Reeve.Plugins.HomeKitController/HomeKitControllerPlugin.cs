@@ -93,7 +93,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     internal IHapEndpointResolver EndpointResolver { get; set; } = new MdnsHapEndpointResolver();
 
-    internal TimeSpan FollowerRetryInterval { get; set; } = TimeSpan.FromSeconds(30);
+    internal TimeSpan FollowerRetryInterval { get; set; } = TimeSpan.FromSeconds(15);
 
     internal TimeSpan UnpairedRetryInterval { get; set; } = TimeSpan.FromSeconds(15);
 
@@ -299,17 +299,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 pairingKnown = true;
                 if (pairing is null)
                 {
-                    paired = false;
-                    failing = false;
-                    pairingRejected = false;
-                    lastError = null;
-                    await ForgetDevicesAsync(cancellationToken).ConfigureAwait(false);
-                    await WaitAsync(UnpairedRetryInterval, changed, cancellationToken).ConfigureAwait(false);
-                    if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        await ReleaseAsync().ConfigureAwait(false);
-                    }
-
+                    await IdleUnpairedAsync(changed, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
@@ -337,13 +327,27 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 failing = true;
                 lastError = ex.Message;
                 failedAttempts++;
-                var delay = Backoff(failedAttempts);
+                var delay = Jitter(Backoff(failedAttempts));
                 logger.LogWarning(ex, "The accessory connection failed (attempt {Attempt}); retrying in {Delay}.", failedAttempts, delay);
                 await FailAsync(delay, cancellationToken).ConfigureAwait(false);
             }
         }
 
         await TeardownAsync().ConfigureAwait(false);
+    }
+
+    private async Task IdleUnpairedAsync(CancellationToken pairingChangedToken, CancellationToken cancellationToken)
+    {
+        paired = false;
+        failing = false;
+        pairingRejected = false;
+        lastError = null;
+        await ForgetDevicesAsync(cancellationToken).ConfigureAwait(false);
+        await WaitAsync(UnpairedRetryInterval, pairingChangedToken, cancellationToken).ConfigureAwait(false);
+        if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await ReleaseAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task FailAsync(TimeSpan delay, CancellationToken cancellationToken)
@@ -677,7 +681,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private static TimeSpan Jitter(TimeSpan interval) =>
         interval + TimeSpan.FromMilliseconds(
-            System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, (int)interval.TotalMilliseconds + 1));
+            System.Security.Cryptography.RandomNumberGenerator.GetInt32(0, ((int)interval.TotalMilliseconds / 2) + 1));
 
     private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);

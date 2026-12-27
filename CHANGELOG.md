@@ -9,6 +9,19 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+Built on Reeve SDK 1.15.0. Every plugin needs a Reeve host with SDK 1.15.0 support, so update Reeve first.
+
+### Added
+
+- HomeKit Device (`homekit-controller`): a new plugin that pairs with a HomeKit accessory or bridge over the local
+  network and controls it directly, without an Apple home hub. Lights, outlets, switches, thermostats, sensors, smoke
+  and carbon monoxide detectors, locks, window coverings, garage doors, fans, valves and security systems become
+  Reeve devices. Bluetooth LE and Thread accessories are not supported.
+
+### Changed
+
+- Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0.
+
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.

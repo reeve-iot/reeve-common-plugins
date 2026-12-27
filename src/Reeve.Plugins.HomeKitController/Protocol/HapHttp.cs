@@ -53,32 +53,7 @@ internal static class HapHttp
 
         var lines = Encoding.ASCII.GetString(buffer[..headerLength]).Split("\r\n");
         var (isEvent, status) = ParseStatusLine(lines[0]);
-        int? contentLength = null;
-        var chunked = false;
-        foreach (var line in lines.Skip(1))
-        {
-            var separator = line.IndexOf(':', StringComparison.Ordinal);
-            if (separator <= 0)
-            {
-                continue;
-            }
-
-            var name = line[..separator].Trim();
-            var value = line[(separator + 1)..].Trim();
-            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed > MaxBodyBytes)
-                {
-                    throw new HapProtocolException("The accessory sent a response with an unusable Content-Length.");
-                }
-
-                contentLength = parsed;
-            }
-            else if (name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
-            {
-                chunked = value.Contains("chunked", StringComparison.OrdinalIgnoreCase);
-            }
-        }
+        var (contentLength, chunked) = ParseHeaders(lines);
 
         var bodyStart = headerLength + HeaderEnd.Length;
         if (chunked)
@@ -102,6 +77,61 @@ internal static class HapHttp
         message = new HapMessage(isEvent, status, buffer.Slice(bodyStart, length).ToArray());
         consumed = bodyStart + length;
         return true;
+    }
+
+    private static (int? ContentLength, bool Chunked) ParseHeaders(string[] lines)
+    {
+        int? contentLength = null;
+        var chunked = false;
+        foreach (var line in lines.Skip(1))
+        {
+            var separator = line.IndexOf(':', StringComparison.Ordinal);
+            if (separator <= 0)
+            {
+                continue;
+            }
+
+            var name = line[..separator].Trim();
+            var value = line[(separator + 1)..].Trim();
+            if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
+            {
+                contentLength = ParseContentLength(value);
+            }
+            else if (name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+            {
+                chunked = value.Contains("chunked", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return (contentLength, chunked);
+    }
+
+    private static int ParseContentLength(string value)
+    {
+        if (!int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed > MaxBodyBytes)
+        {
+            throw new HapProtocolException("The accessory sent a response with an unusable Content-Length.");
+        }
+
+        return parsed;
+    }
+
+    private static int ParseChunkSize(string sizeText, long assembled)
+    {
+        var extension = sizeText.IndexOf(';', StringComparison.Ordinal);
+        if (extension >= 0)
+        {
+            sizeText = sizeText[..extension];
+        }
+
+        if (!int.TryParse(sizeText.Trim(), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var size)
+            || size < 0
+            || assembled + size > MaxBodyBytes)
+        {
+            throw new HapProtocolException("The accessory sent a chunked response with an unusable chunk size.");
+        }
+
+        return size;
     }
 
     private static (bool IsEvent, int Status) ParseStatusLine(string line)
@@ -133,20 +163,7 @@ internal static class HapHttp
                 return false;
             }
 
-            var sizeText = Encoding.ASCII.GetString(buffer.Slice(position, lineLength));
-            var extension = sizeText.IndexOf(';', StringComparison.Ordinal);
-            if (extension >= 0)
-            {
-                sizeText = sizeText[..extension];
-            }
-
-            if (!int.TryParse(sizeText.Trim(), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var size)
-                || size < 0
-                || assembled.Length + size > MaxBodyBytes)
-            {
-                throw new HapProtocolException("The accessory sent a chunked response with an unusable chunk size.");
-            }
-
+            var size = ParseChunkSize(Encoding.ASCII.GetString(buffer.Slice(position, lineLength)), assembled.Length);
             position += lineLength + LineEnd.Length;
             if (size == 0)
             {

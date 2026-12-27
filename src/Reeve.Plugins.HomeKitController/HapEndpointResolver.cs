@@ -26,6 +26,7 @@ internal static class HapAdvertisementSelector
         var matches = candidates
             .Where(candidate => candidate.Addresses.Any(address =>
                 IPAddress.TryParse(address, out var parsed) && hostAddresses.Contains(parsed)))
+            .DistinctBy(candidate => (candidate.Id?.ToUpperInvariant(), candidate.Port))
             .ToList();
         return matches.Count == 1 ? matches[0] : null;
     }

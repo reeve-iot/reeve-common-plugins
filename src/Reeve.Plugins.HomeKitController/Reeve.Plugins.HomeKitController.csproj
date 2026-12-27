@@ -26,4 +26,13 @@
     <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)../Shared/ColorSpace.cs" Link="Shared/ColorSpace.cs" />
   </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant homekit_controller integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright The Home Assistant Authors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the mapping of HomeKit services and values onto devices, ported to C# and changed, in Reeve.Plugins.HomeKitController.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/homekit_controller" />
+  </ItemGroup>
 </Project>

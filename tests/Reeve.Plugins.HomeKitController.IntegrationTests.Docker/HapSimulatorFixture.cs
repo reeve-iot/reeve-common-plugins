@@ -12,6 +12,7 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
 {
     public const string SetupCode = "031-45-154";
     private const string PythonVariable = "HOMEKIT_SIM_PYTHON";
+    private const string ImageVariable = "HOMEKIT_SIM_IMAGE";
     private const int HapPort = 51826;
     private const int ControlPort = 8080;
 
@@ -142,14 +143,23 @@ public sealed class HapSimulatorFixture : IAsyncLifetime
 
     private async Task StartContainerAsync()
     {
-        image = new ImageFromDockerfileBuilder()
-            .WithDockerfileDirectory(SimulatorDirectory)
-            .WithDockerfile("Dockerfile")
-            .WithCleanUp(true)
-            .Build();
-        await image.CreateAsync().ConfigureAwait(false);
+        ContainerBuilder builder;
+        if (Environment.GetEnvironmentVariable(ImageVariable) is { Length: > 0 } prebuilt)
+        {
+            builder = new ContainerBuilder(prebuilt);
+        }
+        else
+        {
+            image = new ImageFromDockerfileBuilder()
+                .WithDockerfileDirectory(SimulatorDirectory)
+                .WithDockerfile("Dockerfile")
+                .WithCleanUp(true)
+                .Build();
+            await image.CreateAsync().ConfigureAwait(false);
+            builder = new ContainerBuilder(image);
+        }
 
-        container = new ContainerBuilder(image)
+        container = builder
             .WithEnvironment("HAP_PINCODE", SetupCode)
             .WithPortBinding(HapPort, assignRandomHostPort: true)
             .WithPortBinding(ControlPort, assignRandomHostPort: true)

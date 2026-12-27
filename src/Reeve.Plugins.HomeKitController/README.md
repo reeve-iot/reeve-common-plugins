@@ -1,0 +1,127 @@
+# HomeKit Device
+
+Pairs Reeve with a HomeKit accessory or bridge over the local network and controls it directly, as a HomeKit
+controller of its own. No Apple home hub, Apple account or cloud is involved: the plugin speaks the HomeKit
+Accessory Protocol over IP to the accessory, keeps one encrypted connection open, receives the changes the
+accessory pushes and sends commands back.
+
+One instance is one pairing: a single accessory, or a bridge with every accessory behind it. An accessory accepts
+one first pairing, so it must not be paired with Apple Home or another controller when Reeve pairs with it. Reset
+it, or remove it from the other controller, first.
+
+Only accessories that speak HomeKit over IP (Wi-Fi or Ethernet) are supported. Bluetooth LE and Thread accessories
+are not.
+
+## Requirements
+
+- An accessory or bridge that every Reeve backend replica can reach over TCP, since any replica may become the one
+  that connects.
+- The accessory's eight-digit setup code, printed on it or shown by it.
+- A Reeve host with Reeve SDK 1.15.0 support.
+
+## Installation
+
+Install **HomeKit Device** from the plugin marketplace in Reeve, where the official index lists it, then add an
+instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plugins/homekit-controller`.
+
+## Configuration
+
+| Key | Type | Required | Default | Meaning |
+|---|---|---|---|---|
+| `Host` | Text | yes | | The accessory's IP address or host name, without a scheme, path or port. An IPv4 address must be in plain dotted decimal form. |
+| `Port` | Integer | no | | The accessory's HomeKit TCP port, 1–65535. Empty means the port is looked up over mDNS before every connection. |
+| `PollIntervalSeconds` | Integer | no | `60` | How often every value is read again, besides the changes the accessory pushes. A value below 10 is raised to 10 with a warning. |
+
+Invalid configuration makes the instance NotConfigured with a message naming the problem; starting it never fails.
+
+Many accessories pick a new port whenever they restart and announce it over mDNS (`_hap._tcp`). Leave `Port` empty
+where multicast reaches the backend. Set it where it does not, for example across VLANs or when the backend runs in
+a container network, and give the accessory a fixed port if it offers one. With `Port` empty the plugin finds the
+accessory by the configured address before pairing and by its HomeKit identifier afterwards, and it always
+connects to the configured address.
+
+## Pairing and unpairing
+
+A new instance reports NotConfigured with "Not paired yet" until it is paired. Run the instance action **Pair
+accessory** and enter the setup code. The code is used for that one exchange and is not stored. The long-term keys
+the pairing produces are kept in the plugin's object storage, marked sensitive, and the accessory's devices appear
+within a few seconds.
+
+| Message | Meaning |
+|---|---|
+| "The accessory did not accept the setup code." | The code is wrong. The form asks again. Accessories block pairing after several wrong codes until they are restarted. |
+| "The accessory is already paired with another controller…" | Remove it from the other controller or reset it. |
+| "The accessory has blocked pairing after too many failed attempts…" | Restart or reset the accessory. |
+| "No HomeKit accessory for … answered an mDNS query…" | `Port` is empty and no announcement for the address was heard, or several accessories share the address. Set `Port`. |
+| "This instance is already paired." | Run **Unpair accessory** first. |
+
+**Unpair accessory** removes the pairing from the accessory, deletes the stored keys and removes the accessory's
+devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked:
+then the keys are deleted although the accessory was not told, and the accessory needs a factory reset before it
+can be paired again. Deleting the instance without unpairing leaves the pairing on the accessory in the same way.
+
+## Permissions
+
+| Permission | Required | Why |
+|---|---|---|
+| `storage` | yes | Keeps the pairing keys. Without it the instance reports NotConfigured and refuses to pair. |
+
+The plugin opens raw TCP connections and sends mDNS queries, neither of which is subject to the host's outbound
+HTTP host list.
+
+## Devices and capabilities
+
+Each supported service of an accessory becomes a device. Sensor services of one accessory become one sensor
+device, its outlets one outlet device with a channel per outlet, and its switches one switch device with a channel
+per switch. A capability is declared only when the service carries the characteristic, and is controllable only
+when the accessory allows writing it.
+
+| HomeKit service | Reeve device | Capabilities |
+|---|---|---|
+| Lightbulb | Light | on/off, brightness, colour (hue and saturation), colour temperature |
+| Outlet | Outlet | on/off per channel |
+| Switch | Switch | on/off per channel |
+| Thermostat | Climate | mode (off, heat, cool, auto), running state, current and target temperature, heating and cooling setpoint, current and target humidity |
+| Temperature, Humidity, Light, Motion, Contact, Occupancy, Leak, Air Quality and Carbon Dioxide Sensor | Sensor | temperature, humidity, illuminance, motion, contact, occupancy, leak, PM2.5, PM10, VOC, CO₂, tamper |
+| Smoke Sensor, Carbon Monoxide Sensor | Smoke and CO detector | smoke, carbon monoxide, CO level |
+| Lock Mechanism | Lock | locked, unlocked, locking, unlocking, jammed, unknown; lock and unlock |
+| Window Covering, Window | Cover | position, open, close, stop (when the accessory can hold), moving, tilt |
+| Garage Door Opener | Cover (garage) | open, close, opening, closing, stopped; no position |
+| Fan, Fan v2 | Fan | on/off, speed, oscillation, direction |
+| Valve | Valve | open/close, and whether water has followed the command |
+| Security System | Alarm control panel | disarmed, armed home, away and night, triggered; arm and disarm |
+| Battery | on the devices above | battery level and low battery, where the device type has them |
+
+Every device also carries the accessory's manufacturer, model and firmware revision as read-only properties
+(`homekit.manufacturer`, `homekit.model`, `homekit.firmwareRevision`). Covers add `homekit.obstructionDetected`,
+and an air quality sensor adds `homekit.airQuality`, the accessory's own five-step grade.
+
+A device's `sourceId` is `homekit:<accessory identifier>:<accessory number>:<service number>`, or `…:sensor`,
+`…:outlet`, `…:switch` and `…:smoke` for the merged devices. A channel number is the service's number on the
+accessory, so it does not change when the accessory adds or removes other services.
+
+Not supported: Bluetooth LE and Thread accessories, cameras and video doorbells, televisions and speakers,
+programmable switches and doorbell presses, heater coolers, humidifiers, air purifiers, irrigation systems and
+faucets, vendor-specific characteristics such as energy metering, and the identify action. An accessory with two
+sensor services of the same kind reports only the first. Services the plugin does not support are ignored and do
+not prevent the rest of the accessory from working.
+
+## Health
+
+| Status | Meaning |
+|---|---|
+| Healthy | Connected, and the last read succeeded within three poll intervals. A replica that does not hold the connection reports Healthy with a follower note. |
+| NotConfigured | The configuration is invalid, the `storage` permission is missing, or the instance is not paired yet. |
+| Degraded | Connecting, or the connection failed and is being retried; the message has the reason. |
+| Unhealthy | The accessory rejects the stored pairing. It was reset, or the pairing was removed from another controller. Run **Unpair accessory** with **Forget** ticked and pair again. |
+
+## Troubleshooting
+
+- **Devices go unavailable after the accessory restarts.** The accessory came back on another port. Leave `Port`
+  empty so it is looked up, or fix the accessory's port.
+- **Commands fail with "The accessory connection is not open".** The instance is not paired, is still connecting
+  or is reconnecting after a failure. The command was not sent.
+- **A command is refused with "does not support the capability".** The device does not have that capability, or
+  the accessory does not allow writing it. Nothing was written, not even the other values of the same command.
+- **A device disappears.** The accessory or bridge no longer lists it. The plugin reads the accessory's device list
+  on every connection and removes what is gone.

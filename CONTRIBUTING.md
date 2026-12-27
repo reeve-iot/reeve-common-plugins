@@ -28,13 +28,19 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
-The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
-need a Docker daemon and skip when none is reachable:
+The `*.IntegrationTests.Docker` suites (DLNA, ntfy and HomeKit) start real servers in containers with Testcontainers.
+They need a Docker daemon and skip when none is reachable:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
 ```
+
+The HomeKit suite builds its accessory simulator, a bridge on [HAP-python](https://github.com/ikalchev/HAP-python)
+under `Simulator/`, into an image, which installs HAP-python from PyPI. Two variables replace that build:
+`HOMEKIT_SIM_IMAGE` names an image built ahead of time from the same `Simulator/` directory, and `HOMEKIT_SIM_PYTHON`
+names a Python interpreter that has HAP-python installed, which runs the simulator as a process without Docker.
 
 Some tests drive real hardware or your own services and are skipped unless their variables are set:
 
@@ -157,6 +163,12 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The HomeKit plugin's protocol layer (pairing, session encryption, HTTP framing) is written from scratch against the
+protocol's public behaviour, with Ed25519 and X25519 from BouncyCastle.Cryptography (MIT), and its SRP exchange is
+checked against aiohomekit (Apache-2.0). Its mapping of services onto devices is ported from Home Assistant's
+`homekit_controller` integration (Apache-2.0). HAP-python (Apache-2.0) is its test-time simulator and ships in no
+artifact. HomeKitDotNet (AGPL-3.0) must not be read for or copied into the plugin.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

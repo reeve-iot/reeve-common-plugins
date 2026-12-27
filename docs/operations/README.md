@@ -39,6 +39,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
+| HomeKit Device | `homekit-controller` | [README](../../src/Reeve.Plugins.HomeKitController/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) |
