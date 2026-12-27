@@ -33,9 +33,7 @@ internal static class DenonAvrCommandTranslator
 
         if (reader.GetOpenEnumText("mediaplayer.source") is { } sourceName)
         {
-            var source = state.Sources.FindByName(sourceName) ?? throw new InvalidOperationException(
-                $"'{sourceName}' is not one of the sources of this zone: {string.Join(", ", state.Sources.Names)}.");
-            requests.Add(new DenonAvrRequest(DirectPath + (state.IsMain ? "SI" : "Z" + zone) + source.SelectCode));
+            requests.Add(Source(sourceName, state));
             if (state.IsMain) playback = DenonAvrPlaybackEffect.Resumed;
         }
 
@@ -58,6 +56,14 @@ internal static class DenonAvrCommandTranslator
         if (requests.Count == 0)
             throw new InvalidOperationException("The command carries no value a Denon or Marantz receiver accepts.");
         return new DenonAvrCommandPlan(requests, playback);
+    }
+
+    private static DenonAvrRequest Source(string requested, DenonAvrZoneState state)
+    {
+        var source = state.Sources.FindByName(requested) ?? throw new InvalidOperationException(
+            $"'{requested}' is not one of the sources of this zone: {string.Join(", ", state.Sources.Names)}.");
+        var prefix = state.IsMain ? "SI" : string.Create(CultureInfo.InvariantCulture, $"Z{state.Zone}");
+        return new DenonAvrRequest(DirectPath + prefix + source.SelectCode);
     }
 
     private static IEnumerable<DenonAvrRequest> SoundMode(string requested, DenonAvrZoneState state)

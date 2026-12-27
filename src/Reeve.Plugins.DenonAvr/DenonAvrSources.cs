@@ -91,9 +91,7 @@ internal sealed class DenonAvrSourceList
         foreach (var function in all)
         {
             if (!showDeleted && changes.Deleted.Contains(function.Function)) continue;
-            var name = changes.Renamed.TryGetValue(function.Function, out var renamed) && renamed.Length > 0
-                ? shared.Contains(renamed) ? function.Function : renamed
-                : function.DefaultName;
+            var name = NameOf(function, changes, shared);
             if (name.Length == 0) continue;
             var statusCode = mapFunctionNames
                 ? StatusCodeByFunction.GetValueOrDefault(function.Function, function.Function)
@@ -107,6 +105,13 @@ internal sealed class DenonAvrSourceList
         }
 
         return new DenonAvrSourceList(sources);
+    }
+
+    private static string NameOf(
+        DenonAvrSourceFunction function, DenonAvrSourceChanges changes, HashSet<string> shared)
+    {
+        if (!changes.Renamed.TryGetValue(function.Function, out var renamed) || renamed.Length == 0) return function.DefaultName;
+        return shared.Contains(renamed) ? function.Function : renamed;
     }
 
     public DenonAvrSource? FindByName(string name) => byName.GetValueOrDefault(name);
