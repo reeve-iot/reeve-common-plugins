@@ -1,0 +1,388 @@
+using System.Globalization;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cameras;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.Plugins.Reolink.Api;
+
+namespace Reeve.Plugins.Reolink;
+
+public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSource
+{
+    internal const string FollowerNote = "follower: another replica holds the connection to the device";
+
+    private const string SirenSuffix = "-siren";
+
+    private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly Guid _instanceId;
+    private readonly IPluginHostServices _host;
+    private readonly ILogger _logger;
+    private readonly IPluginConnectionOwnership? _ownership;
+    private readonly ReolinkConfig? _config;
+    private readonly string? _configError;
+    private readonly Lock _gate = new();
+
+    private CancellationTokenSource? _lifetime;
+    private Task? _worker;
+    private ReolinkApiClient? _api;
+    private IPluginConnectionLease? _lease;
+
+    private volatile bool _started;
+    private volatile bool _leader;
+    private volatile bool _following;
+    private volatile bool _describeNow;
+    private volatile string? _unavailable;
+    private volatile string? _problem;
+    private volatile string? _notice;
+
+    public ReolinkPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+    {
+        _instanceId = instanceId;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _logger = host.Logger;
+        _ownership = host.TryGet<IPluginConnectionOwnership>();
+        if (ReolinkConfig.TryRead(config, out var read, out var errors))
+        {
+            _config = read;
+        }
+        else
+        {
+            _configError = "Invalid Reolink configuration: " + string.Join(" ", errors);
+        }
+    }
+
+    public TimeSpan DetectionInterval { get; init; } = Reeve.Contracts.CameraMotionReporting.RepeatEvery;
+
+    public TimeSpan DescribeInterval { get; init; } = TimeSpan.FromSeconds(60);
+
+    public TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(10);
+
+    public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromSeconds(15);
+
+    public TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    public bool SupportsTypedCommands => true;
+
+    private string LeaseResourceId => $"reolink:{_instanceId}";
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (_config is null)
+        {
+            _logger.LogWarning("{Problem}", _configError);
+            return Task.CompletedTask;
+        }
+
+        if (_worker is not null)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (_host.TryGet<IHttpEgress>() is not { } egress)
+        {
+            _unavailable = "this plugin is not granted outbound HTTP (http.outbound), so it cannot reach the device";
+            _logger.LogWarning("The Reolink plugin is off: {Reason}.", _unavailable);
+            return Task.CompletedTask;
+        }
+
+        var options = new PluginHttpClientOptions
+        {
+            Timeout = RequestTimeout,
+            TrustedCertificates = _config.CertificateSha256 is { } thumbprint
+                ? new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [_config.Host] = new() { Sha256Thumbprints = [thumbprint] },
+                }
+                : null,
+        };
+        _api = new ReolinkApiClient(
+            egress.CreateHttpClient(options), _config.ApiEndpoint, _config.Username, _config.Password, Clock);
+
+        var lifetime = new CancellationTokenSource();
+        _lifetime = lifetime;
+        _started = true;
+        _worker = Task.Run(() => RunAsync(lifetime.Token), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _started = false;
+        var (lifetime, worker, api) = (_lifetime, _worker, _api);
+        (_lifetime, _worker, _api) = (null, null, null);
+        if (lifetime is null)
+        {
+            return;
+        }
+
+        await lifetime.CancelAsync().ConfigureAwait(false);
+        if (worker is not null)
+        {
+            await worker.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        if (api is not null)
+        {
+            await LogoutQuietlyAsync(api).ConfigureAwait(false);
+            api.Dispose();
+        }
+
+        await ReleaseLeaseAsync().ConfigureAwait(false);
+        lifetime.Dispose();
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
+
+    public PluginHealthReport GetHealth()
+    {
+        var now = Clock.GetUtcNow();
+        if (_config is null)
+        {
+            return new PluginHealthReport(PluginHealthStatus.NotConfigured, _configError, now);
+        }
+
+        if (_unavailable is { } unavailable)
+        {
+            return new PluginHealthReport(PluginHealthStatus.NotConfigured, $"The Reolink plugin is off: {unavailable}.", now);
+        }
+
+        if (!_started)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Unknown, "Not started.", now);
+        }
+
+        if (!_leader)
+        {
+            return _following
+                ? new PluginHealthReport(PluginHealthStatus.Healthy, FollowerNote, now)
+                : new PluginHealthReport(PluginHealthStatus.Unknown, "Starting.", now);
+        }
+
+        if (_problem is { } problem)
+        {
+            return new PluginHealthReport(PluginHealthStatus.Degraded, $"The device is not reachable: {problem}.", now);
+        }
+
+        return _notice is { } notice
+            ? new PluginHealthReport(PluginHealthStatus.Degraded, notice, now)
+            : new PluginHealthReport(PluginHealthStatus.Healthy, null, now);
+    }
+
+    public ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(
+        string deviceSourceId, CancellationToken cancellationToken = default)
+    {
+        if (_config is null || Parse(deviceSourceId) is not (var channel, false))
+        {
+            return ValueTask.FromResult<CameraPlaneIngest?>(null);
+        }
+
+        return ValueTask.FromResult<CameraPlaneIngest?>(
+            CameraPlaneIngest.Pull(_config.StreamAddress(channel), _config.Username, _config.Password));
+    }
+
+    public async Task TriggerResyncAsync(CancellationToken cancellationToken)
+    {
+        if (!_started)
+        {
+            return;
+        }
+
+        if (_leader || _ownership is null)
+        {
+            _describeNow = true;
+            return;
+        }
+
+        await _ownership.TriggerResyncOnHolderAsync(LeaseResourceId, cancellationToken).ConfigureAwait(false);
+    }
+
+    private (int Channel, bool Siren)? Parse(string deviceSourceId)
+    {
+        var prefix = $"reolink-{_instanceId}-ch";
+        if (!deviceSourceId.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var rest = deviceSourceId.AsSpan(prefix.Length);
+        var siren = rest.EndsWith(SirenSuffix, StringComparison.Ordinal);
+        var number = siren ? rest[..^SirenSuffix.Length] : rest;
+        return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var channel)
+            ? (channel, siren)
+            : null;
+    }
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TimeSpan delay;
+            try
+            {
+                if (!await TryPromoteAsync(ct).ConfigureAwait(false))
+                {
+                    delay = FollowerRetryInterval;
+                }
+                else if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
+                {
+                    _logger.LogWarning("Lost the lease on the Reolink device; a peer takes over.");
+                    _following = true;
+                    await ReleaseLeaseAsync().ConfigureAwait(false);
+                    continue;
+                }
+                else
+                {
+                    await _work.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        delay = await TickAsync(ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _work.Release();
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unexpected failure in the Reolink loop; trying again.");
+                delay = RetryInterval;
+            }
+
+            await Task.Delay(delay, Clock, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    private async Task<TimeSpan> TickAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (_describeNow || _hostState is null || Clock.GetUtcNow() >= _describeDue)
+            {
+                await DescribeAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await PollDetectionsAsync(ct).ConfigureAwait(false);
+            }
+
+            if (_problem is not null)
+            {
+                _logger.LogInformation("The Reolink device answers again.");
+                _problem = null;
+            }
+
+            return DetectionInterval;
+        }
+        catch (Exception ex) when (IsDeviceFault(ex, ct))
+        {
+            var reason = ex is ReolinkApiException ? ex.Message : $"it did not answer ({ex.GetType().Name})";
+            if (_problem != reason)
+            {
+                _logger.LogWarning("The Reolink device at {Host} is not reachable: {Reason}.", _config!.Host, reason);
+            }
+
+            _problem = reason;
+            _hostState = null;
+            await MarkAllOfflineAsync(ct).ConfigureAwait(false);
+            return RetryInterval;
+        }
+    }
+
+    private static bool IsDeviceFault(Exception ex, CancellationToken ct) =>
+        ex is ReolinkApiException or HttpRequestException
+        || (ex is OperationCanceledException && !ct.IsCancellationRequested);
+
+    private async Task<bool> TryPromoteAsync(CancellationToken ct)
+    {
+        if (_leader)
+        {
+            return true;
+        }
+
+        if (_ownership is not null)
+        {
+            try
+            {
+                _lease = await _ownership.TryAcquireAsync(LeaseResourceId, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Acquiring the lease on the Reolink device failed; retrying as a follower.");
+                _lease = null;
+            }
+
+            if (_lease is null)
+            {
+                _following = true;
+                return false;
+            }
+        }
+
+        ForgetPublished();
+        _leader = true;
+        _following = false;
+        return true;
+    }
+
+    private async Task<bool> StillOwnsLeaseAsync(CancellationToken ct)
+    {
+        if (_lease is not { } lease)
+        {
+            return true;
+        }
+
+        try
+        {
+            return await lease.IsStillOwnedAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The lease probe threw; treating that as a lost lease.");
+            return false;
+        }
+    }
+
+    private async Task ReleaseLeaseAsync()
+    {
+        _leader = false;
+        if (Interlocked.Exchange(ref _lease, null) is not { } lease)
+        {
+            return;
+        }
+
+        try
+        {
+            await lease.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Releasing the lease on the Reolink device threw.");
+        }
+    }
+
+    private async Task LogoutQuietlyAsync(ReolinkApiClient api)
+    {
+        using var timeout = new CancellationTokenSource(RequestTimeout);
+        try
+        {
+            await api.LogoutAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is ReolinkApiException or HttpRequestException or OperationCanceledException)
+        {
+            LogLogoutFailed(_logger, ex.Message);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Logging out of the Reolink device did not complete: {Reason}")]
+    private static partial void LogLogoutFailed(ILogger logger, string reason);
+}

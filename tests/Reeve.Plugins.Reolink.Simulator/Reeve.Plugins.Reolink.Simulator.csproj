@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Reeve.Plugins.Reolink.Simulator</RootNamespace>
+  </PropertyGroup>
+
+</Project>
