@@ -136,7 +136,7 @@ internal sealed partial class CameraSession(
 
     private async Task WatchCameraAsync(CancellationToken live)
     {
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             var (pause, canHurry) = await DescribeAsync(live).ConfigureAwait(false);
             _publish.Give();
@@ -272,7 +272,7 @@ internal sealed partial class CameraSession(
 
     private async Task WatchEventsAsync(CancellationToken live)
     {
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             if (EventService() is not { } service)
             {
@@ -280,44 +280,47 @@ internal sealed partial class CameraSession(
                 continue;
             }
 
-            var started = clock.GetTimestamp();
-            TimeSpan pause;
-            try
-            {
-                await FollowEventsAsync(service, live).ConfigureAwait(false);
-                pause = timings.Retry;
-            }
-            catch (OnvifAccessException ex)
-            {
-                LoseEvents(ex.Message);
-                LoseWhenRefused();
-                pause = timings.RefusedSignIn;
-            }
-            catch (OnvifException ex)
-            {
-                var lasted = _pulled && clock.GetElapsedTime(started) > timings.Retry;
-                LoseEvents(ex.Message, lasted);
-                if (ex is OnvifUnansweredException)
-                {
-                    LoseWhenRefused();
-                }
-
-                if (lasted || ex is OnvifUnansweredException)
-                {
-                    _describe.Give();
-                }
-
-                pause = lasted ? timings.QuickRetry : timings.Retry;
-            }
-            catch (Exception ex) when (!live.IsCancellationRequested)
-            {
-                LogUnexpected(logger, ex, "reading events");
-                LoseEvents($"reading them failed unexpectedly ({ex.GetType().Name}); the log has the reason");
-                pause = timings.Retry;
-            }
-
+            var pause = await FollowEventsUntilLostAsync(service, live).ConfigureAwait(false);
             _publish.Give();
             await Task.Delay(pause, clock, live).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<TimeSpan> FollowEventsUntilLostAsync(Uri service, CancellationToken live)
+    {
+        var started = clock.GetTimestamp();
+        try
+        {
+            await FollowEventsAsync(service, live).ConfigureAwait(false);
+            return timings.Retry;
+        }
+        catch (OnvifAccessException ex)
+        {
+            LoseEvents(ex.Message);
+            LoseWhenRefused();
+            return timings.RefusedSignIn;
+        }
+        catch (OnvifException ex)
+        {
+            var lasted = _pulled && clock.GetElapsedTime(started) > timings.Retry;
+            LoseEvents(ex.Message, lasted);
+            if (ex is OnvifUnansweredException)
+            {
+                LoseWhenRefused();
+            }
+
+            if (lasted || ex is OnvifUnansweredException)
+            {
+                _describe.Give();
+            }
+
+            return lasted ? timings.QuickRetry : timings.Retry;
+        }
+        catch (Exception ex) when (!live.IsCancellationRequested)
+        {
+            LogUnexpected(logger, ex, "reading events");
+            LoseEvents($"reading them failed unexpectedly ({ex.GetType().Name}); the log has the reason");
+            return timings.Retry;
         }
     }
 
@@ -408,7 +411,7 @@ internal sealed partial class CameraSession(
         var confirmed = clock.GetTimestamp();
         var unanswered = 0;
         DateTimeOffset? answered = null;
-        for (var round = 1; ; round = Math.Min(round + 1, FirstPulls + 1))
+        for (var round = 1; !live.IsCancellationRequested; round = Math.Min(round + 1, FirstPulls + 1))
         {
             var started = clock.GetTimestamp();
             var first = round <= FirstPulls && !IsSettled();
@@ -445,6 +448,8 @@ internal sealed partial class CameraSession(
                 await Task.Delay(rest, clock, live).ConfigureAwait(false);
             }
         }
+
+        live.ThrowIfCancellationRequested();
     }
 
     private bool NeedsConfirmation(DateTimeOffset? answered)
@@ -546,7 +551,7 @@ internal sealed partial class CameraSession(
 
     private async Task BeatAsync(CancellationToken live)
     {
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             await Task.Delay(timings.Beat, clock, live).ConfigureAwait(false);
             _publish.Give();
@@ -561,7 +566,7 @@ internal sealed partial class CameraSession(
             return;
         }
 
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             await Task.Delay(timings.LeaseProbe, clock, live).ConfigureAwait(false);
             try

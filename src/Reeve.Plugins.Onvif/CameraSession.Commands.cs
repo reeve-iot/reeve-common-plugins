@@ -139,7 +139,7 @@ internal sealed partial class CameraSession
 
     private async Task FollowMovesAsync(CancellationToken live)
     {
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             await _moved.WaitAsync(live).ConfigureAwait(false);
             try

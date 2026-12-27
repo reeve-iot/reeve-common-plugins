@@ -20,7 +20,7 @@ internal sealed partial class CameraSession
 
     private async Task PublishAsync(CancellationToken live)
     {
-        while (true)
+        while (!live.IsCancellationRequested)
         {
             await _publish.WaitAsync(live).ConfigureAwait(false);
             try
