@@ -40,6 +40,7 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | [Home Assistant](https://github.com/home-assistant/core) `homekit_controller` integration | the mapping of HomeKit services and values onto devices in `src/Reeve.Plugins.HomeKitController/Canonical`, ported to C# and changed | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [aiohomekit](https://github.com/Jc2k/aiohomekit) | the SRP client in `src/Reeve.Plugins.HomeKitController/Protocol/HapSrpClient.cs`, rewritten in C# from its `crypto/srp.py` and changed; Copyright 2019 aiohomekit team | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
+| [Home Assistant Core](https://github.com/home-assistant/core) `samsungtv` integration | the behaviour ported into `src/Reeve.Plugins.SamsungTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 
 The ESPHome licence puts only the project's C and C++ runtime under GPLv3; its protocol definitions are among the
 parts published under MIT.

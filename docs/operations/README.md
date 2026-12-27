@@ -45,6 +45,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
 | Reolink | `reolink` | [README](../../src/Reeve.Plugins.Reolink/README.md) |
+| Samsung Smart TV | `samsungtv` | [README](../../src/Reeve.Plugins.SamsungTv/README.md) |
 | HomeKit Device | `homekit-controller` | [README](../../src/Reeve.Plugins.HomeKitController/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
