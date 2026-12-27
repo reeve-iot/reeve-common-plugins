@@ -24,6 +24,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |
+| Reolink | `reolink` | input | a Reolink camera, doorbell or recorder over its local HTTP API; the picture through Reeve's media plane | [README](src/Reeve.Plugins.Reolink/README.md) |
 | HomeKit Device | `homekit-controller` | input | a HomeKit accessory or bridge over the HomeKit Accessory Protocol (IP, found by mDNS) | [README](src/Reeve.Plugins.HomeKitController/README.md) |
 | Frigate detections | `frigate-events` | input | a Frigate NVR over MQTT, reporting onto a camera already in Reeve | [README](src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | output | webhooks, email (SMTP) and mobile push (FCM, APNs) | [README](src/Reeve.Plugins.Notifications/README.md) |
