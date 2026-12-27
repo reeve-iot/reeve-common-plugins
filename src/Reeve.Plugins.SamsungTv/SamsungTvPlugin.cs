@@ -56,6 +56,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     private bool identified;
     private DateTimeOffset? learningSince;
     private DateTimeOffset askAgainAt;
+    private DateTimeOffset wakingUntil;
     private bool onlineReported;
     private bool refusedReported;
     private bool? notLetInReported;
@@ -70,6 +71,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     internal TimeSpan FramePowerOffPressInterval { get; set; } = TimeSpan.FromMilliseconds(100);
     internal TimeSpan PowerOffSettleTime { get; set; } = TimeSpan.FromSeconds(15);
     internal TimeSpan AskAgainInterval { get; set; } = TimeSpan.FromMinutes(5);
+    internal TimeSpan WakeTime { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan LearningTime { get; set; } = TimeSpan.FromMinutes(2);
     internal TimeSpan KeepAlive { get; set; } = TimeSpan.FromSeconds(20);
     internal Func<WebSocket, WebSocket>? WrapSocket { get; init; }
@@ -328,7 +330,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     private async Task<TvReading> ReadFromRemoteAsync(bool askNow, CancellationToken ct)
     {
-        if (!MayAsk(askNow)) return TvReading.NotLetIn;
+        if (!MayAsk(askNow || Clock.GetUtcNow() < wakingUntil)) return TvReading.NotLetIn;
         if (await EnsureChannelAsync(ct).ConfigureAwait(false)) return TvReading.On;
         if (IsRefused) return TvReading.Refused;
         return unanswered ? TvReading.NotLetIn : TvReading.RemoteSilent;
@@ -721,6 +723,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         {
             await WakeOnLan.SendAsync(mac, address, WakePort, ct).ConfigureAwait(false);
             powerOffUntil = null;
+            wakingUntil = Clock.GetUtcNow() + WakeTime;
         };
     }
 
@@ -761,7 +764,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (!await PressPowerAsync(ct).ConfigureAwait(false) && !await IsKnownToBeOffAsync(ct).ConfigureAwait(false))
                 throw new InvalidOperationException(
-                    $"{Subject} closed the connection before the power key was pressed long enough, and it does not tell that it is off. Send the command again if it stays on.");
+                    $"{Subject} closed the connection before the power key was pressed long enough, and it does not tell that it is off. It may still be switching off. Send the command again if it stays on.");
         }
         else await SendKeyAsync(SamsungTvProtocol.Click, "KEY_POWER", ct).ConfigureAwait(false);
         powerOffUntil = Clock.GetUtcNow() + PowerOffSettleTime;

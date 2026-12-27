@@ -81,7 +81,11 @@ and its health says that the TV does not answer or is in standby. The plugin ask
 command but switching on fails until it is on, with a message that says so.
 
 A TV that tells its `PowerState` is on when that says `on`. A TV that does not tell it is on while its remote
-control accepts a connection.
+control accepts a connection. When such a TV sleeps but still answers, and is then switched on with its own remote
+control, it can show as off for up to five minutes.
+
+A TV that loses its power without closing its connection shows as on for up to a minute. A key sent in that time is lost
+or arrives late, without an error.
 
 For 15 seconds after switching off, the TV counts as off and takes no key, because a key pressed while it shuts
 down would switch it on again. A Frame TV is switched off by 40 presses of the power key within four seconds and one

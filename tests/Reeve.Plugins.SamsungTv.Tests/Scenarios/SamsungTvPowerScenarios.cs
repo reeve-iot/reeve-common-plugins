@@ -329,6 +329,33 @@ public abstract class SamsungTvPowerScenarios(ISimulatedTv tv)
     }
 
     [Fact]
+    public async Task A_TV_without_a_power_state_that_Reeve_wakes_is_asked_at_every_poll_until_it_had_time_to_start()
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("reports_power_state", false)));
+        var config = await PairAsync(tv, wakeAddress: tv.Host);
+        config["token"] = "forgotten";
+        await tv.SetAsync(Settings(("pairing", "ignore"), ("pairing_timeout", 0.05)));
+        var clock = new SteppedClock();
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, clock: clock);
+        await StartAsync(plugin);
+
+        await SendAsync(plugin, Power(true));
+        LastState(host).IsOn.Should().BeFalse();
+        clock.Advance(TimeSpan.FromMinutes(2));
+        var asked = await tv.ConnectionsAsync();
+        await plugin.RefreshAsync(CancellationToken.None);
+        (await tv.ConnectionsAsync()).Should().Be(asked);
+
+        await SendAsync(plugin, Power(true));
+        await tv.SetAsync(Settings(("pairing", "accept")));
+        clock.Advance(TimeSpan.FromSeconds(10));
+        await plugin.RefreshAsync(CancellationToken.None);
+        LastState(host).IsOn.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Volume_and_mute_for_a_TV_in_standby_are_refused_even_when_its_volume_service_answers()
     {
         await tv.StartTestAsync();
