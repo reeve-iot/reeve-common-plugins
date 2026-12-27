@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Meross.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="meross_lan"
+                         License="MIT"
+                         Copyright="Copyright (c) 2020 Joakim Sørensen @ludeeus"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/meross_lan.txt"
+                         ShippedAs="the Meross device semantics ported into Reeve.Plugins.Meross.dll"
+                         Source="https://github.com/krahabb/meross_lan" />
+  </ItemGroup>
+</Project>
