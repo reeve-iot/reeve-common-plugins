@@ -464,6 +464,27 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
             Subject, "the command", cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
+    {
+        EnsureDevice(deviceSourceId);
+        if (!string.Equals(commandName, SendKeyCommand, StringComparison.Ordinal))
+            throw new NotSupportedException($"The Samsung TV plugin takes the raw command '{SendKeyCommand}' only.");
+        var keys = ReadKeys(payloadJson);
+        if (!IsFollower && await TryRunHeldAsync(async ct =>
+            {
+                for (var i = 0; i < keys.Count; i++)
+                {
+                    if (i > 0) await Task.Delay(KeyDelay, Clock, ct).ConfigureAwait(false);
+                    await SendKeyAsync(SamsungTvProtocol.Click, keys[i], ct).ConfigureAwait(false);
+                }
+            }, cancellationToken).ConfigureAwait(false))
+            return;
+
+        await HolderCommand.SendAsync(
+            ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, commandName, payloadJson, ct),
+            Subject, "the keys", cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<bool> TryRunHeldAsync(Func<CancellationToken, Task> run, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, cts!.Token);
@@ -503,27 +524,6 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         {
             LogRefreshFailed(logger, ex, instanceId);
         }
-    }
-
-    public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
-    {
-        EnsureDevice(deviceSourceId);
-        if (!string.Equals(commandName, SendKeyCommand, StringComparison.Ordinal))
-            throw new NotSupportedException($"The Samsung TV plugin takes the raw command '{SendKeyCommand}' only.");
-        var keys = ReadKeys(payloadJson);
-        if (!IsFollower && await TryRunHeldAsync(async ct =>
-            {
-                for (var i = 0; i < keys.Count; i++)
-                {
-                    if (i > 0) await Task.Delay(KeyDelay, Clock, ct).ConfigureAwait(false);
-                    await SendKeyAsync(SamsungTvProtocol.Click, keys[i], ct).ConfigureAwait(false);
-                }
-            }, cancellationToken).ConfigureAwait(false))
-            return;
-
-        await HolderCommand.SendAsync(
-            ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, commandName, payloadJson, ct),
-            Subject, "the keys", cancellationToken).ConfigureAwait(false);
     }
 
     internal static IReadOnlyList<string> ReadKeys(string payloadJson)
