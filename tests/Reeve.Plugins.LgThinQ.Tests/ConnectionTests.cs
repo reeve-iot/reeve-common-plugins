@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.LgThinQ.Api;
 using Reeve.Plugins.LgThinQ.Simulator;
 
 namespace Reeve.Plugins.LgThinQ.Tests;
@@ -279,6 +280,32 @@ public sealed class ConnectionTests
         rig.CallsTo("/certificate").Should().Be(2);
     }
 
+
+    [Fact]
+    public async Task A_push_server_outside_lgs_domains_is_not_contacted_and_the_appliances_are_still_read()
+    {
+        await using var rig = new Rig("hood") { IsPushServer = ThinQRegions.IsPushServer };
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Degraded && rig.Sink.CanonicalStateChanges.Count > 0, "the refused server");
+
+        rig.Health.Message.Should().Contain("localhost").And.Contain("only at each refresh");
+        rig.Cloud.Push.Connections.Should().Be(0);
+        rig.CallsTo("/client").Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("mqtts://a3phael99lf879-ats.iot.us-west-2.amazonaws.com:8883", true)]
+    [InlineData("mqtts://example-ats.iot.eu-west-1.amazonaws.com:8883", true)]
+    [InlineData("mqtts://example.ats.iot.cn-north-1.amazonaws.com.cn:8883", true)]
+    [InlineData("mqtts://push.lgthinq.com", true)]
+    [InlineData("mqtts://example-ats.iot.us-west-2.amazonaws.com.evil.example:8883", false)]
+    [InlineData("mqtts://bucket.s3.us-west-2.amazonaws.com", false)]
+    [InlineData("mqtts://evil-lgthinq.com", false)]
+    [InlineData("mqtts://a.iot.us-west-2.amazonaws.com@evil.example", false)]
+    [InlineData("mqtts://192.0.2.1:8883", false)]
+    public void Only_aws_iot_and_lgs_own_domain_count_as_push_servers(string address, bool expected) =>
+        ThinQRegions.IsPushServer(new Uri(address)).Should().Be(expected);
 
     [Fact]
     public async Task Without_the_push_connection_the_instance_is_degraded_and_still_reads_on_schedule()

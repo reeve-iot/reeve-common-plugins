@@ -84,6 +84,8 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
     internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+    internal Func<Uri, bool> IsPushServer { get; init; } = ThinQRegions.IsPushServer;
+
     internal Action? StepCompleted { get; init; }
 
     internal Action? Waiting { get; init; }
@@ -296,7 +298,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     {
         var identity = new ThinQClientIdentity(instanceId, host.TryGet<ISettingsStoreAccess>()!, host.DataProtector, Clock);
         var clientId = await identity.GetOrCreateAsync(ct).ConfigureAwait(false);
-        var api = new ThinQApi(http!, config!, clientId);
+        var api = new ThinQApi(http!, config!, clientId) { IsPushServer = IsPushServer };
         var held = new ThinQAccount(api, host.DeviceEvents, Wake, Clock, logger)
         {
             CommandSpacing = CommandSpacing,

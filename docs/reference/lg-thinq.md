@@ -58,7 +58,8 @@ LG's message text is not passed on; each known code has a text of the plugin's o
 
 ## Push connection
 
-LG pushes over MQTT 3.1.1 with TLS on the AWS IoT server that `/route` names. The plugin creates an RSA key, has LG sign a
+LG pushes over MQTT 3.1.1 with TLS on the AWS IoT server that `/route` names; an address outside AWS IoT and `lgthinq.com`
+is refused, and the appliances are then read at each refresh only. The plugin creates an RSA key, has LG sign a
 certificate for it, and connects with that certificate and the client id. The key and the certificate exist in memory only:
 they are requested at each start and never stored or logged. The session is persistent, so LG delivers what was published
 during a short interruption. When the server no longer knows the session, every state is read again, at most once in 15

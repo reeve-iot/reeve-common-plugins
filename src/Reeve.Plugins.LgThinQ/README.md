@@ -50,8 +50,10 @@ Invalid configuration makes the instance NotConfigured with a message naming the
 | `http.outbound` to `api-kic.lgthinq.com`, `api-aic.lgthinq.com` and `api-eic.lgthinq.com`, required | LG's three regional API servers. An instance uses the one of its country. |
 | `settings`, required | Keeps the client id by which LG knows this instance, encrypted. LG warns that creating many clients can get the calls blocked, so the id is created once and used from then on. |
 
-The push connection is a socket of the plugin's own and needs no permission. Its certificate is checked against the
-backend's trust.
+The plugin also opens one push connection, over which LG sends changes and notifications: MQTT over TLS, usually on port
+8883, to the server that LG's API names. It is a socket of the plugin's own, which the permissions do not cover. The plugin
+connects only to AWS IoT (`*.iot.<region>.amazonaws.com`) or a server under `lgthinq.com`, and checks its certificate
+against the backend's trust.
 
 ## Devices and capabilities
 
