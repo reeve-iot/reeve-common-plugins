@@ -40,7 +40,7 @@ internal sealed class FakeCompanion : ICompanionLink
         return Task.CompletedTask;
     }
 
-    private async Task StuckAsync(TaskCompletionSource reached, CancellationToken cancellationToken)
+    private static async Task StuckAsync(TaskCompletionSource reached, CancellationToken cancellationToken)
     {
         reached.TrySetResult();
         await Task.Delay(Timeout.Infinite, cancellationToken);

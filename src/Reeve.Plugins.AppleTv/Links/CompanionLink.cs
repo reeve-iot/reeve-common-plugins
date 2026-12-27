@@ -96,7 +96,6 @@ internal sealed class CompanionLink : ICompanionLink, ICompanionProtocolListener
         }
         catch (ProtocolException)
         {
-            return;
         }
     }
 
