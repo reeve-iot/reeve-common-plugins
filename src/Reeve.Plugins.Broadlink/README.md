@@ -12,7 +12,7 @@ One instance serves one device and creates one device in Reeve; three plugs are 
   from every Reeve backend replica, since any replica may become the one that talks to it.
 - A fixed IP address for the device. Reserve one on your router: the plugin does not search the network.
 - The device must not be locked. In the Broadlink app, open the device's properties and turn **Lock device** off.
-- A Reeve host with Reeve SDK 1.14.1 support.
+- A Reeve host with Reeve SDK 1.16.0 support.
 
 ## Installation
 
