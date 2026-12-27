@@ -8,6 +8,8 @@ namespace Reeve.Plugins.LgThinQ.Tests;
 
 internal sealed class Rig : IAsyncDisposable
 {
+    private LgThinQPlugin? plugin;
+
     public Rig(params string[] fixtures)
     {
         Cloud = new SimulatedThinQCloud();
@@ -16,7 +18,6 @@ internal sealed class Rig : IAsyncDisposable
         Cloud.Appliances.AddRange(fixtures.Select(Load));
         Ownership = new SimulatedOwnership(Signal);
         Host = new TestHost(Cloud, Signal, Settings, Ownership);
-        Plugin = Create(Host);
     }
 
     private int steps;
@@ -34,6 +35,10 @@ internal sealed class Rig : IAsyncDisposable
 
     public Guid InstanceId { get; } = Guid.NewGuid();
 
+    public TimeSpan ConfirmationDelay { get; init; } = TimeSpan.Zero;
+
+    public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromMilliseconds(5);
+
     public Dictionary<string, string> Config { get; } = new()
     {
         [LgThinQConfig.AccessTokenKey] = SimulatedThinQCloud.AccessToken,
@@ -43,7 +48,7 @@ internal sealed class Rig : IAsyncDisposable
 
     public TestHost Host { get; private set; }
 
-    public LgThinQPlugin Plugin { get; private set; }
+    public LgThinQPlugin Plugin => plugin ??= Create(Host);
 
     public SimulatedAppliance Appliance => Cloud.Appliances[0];
 
@@ -70,8 +75,8 @@ internal sealed class Rig : IAsyncDisposable
     {
         Clock = Clock,
         CommandSpacing = TimeSpan.Zero,
-        ConfirmationDelay = TimeSpan.Zero,
-        FollowerRetryInterval = TimeSpan.FromMilliseconds(5),
+        ConfirmationDelay = ConfirmationDelay,
+        FollowerRetryInterval = FollowerRetryInterval,
         StepCompleted = CountStep,
         Waiting = CountWait,
         RequestTimeout = TimeSpan.FromSeconds(10),
@@ -92,7 +97,7 @@ internal sealed class Rig : IAsyncDisposable
         await Signal.UntilAsync(() => Cloud.Push.ConnectedClient is null, "the old push connection closed");
         Volatile.Write(ref steps, 0);
         Host = new TestHost(Cloud, Signal, Settings, Ownership);
-        Plugin = Create(Host);
+        plugin = null;
     }
 
     public async Task StepAsync(TimeSpan time)

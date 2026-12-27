@@ -17,14 +17,16 @@ the calls that are due:
 | First step, then every `RefreshIntervalMinutes`, and on a resync | `GET /devices`; for an appliance that is new, and for all on a resync, `GET /devices/{id}/profile` and `GET /devices/energy/{id}/profile`; then `GET /devices/{id}/state` for each |
 | A new appliance | `POST /push/{id}/subscribe` and `POST /event/{id}/subscribe` |
 | Every 12 hours | `POST /event/{id}/subscribe` for each, because the plugin asks for subscriptions of 24 hours, the longest LG documents; after a failure again in an hour |
-| 10 s after a command | `GET /devices/{id}/state` of that appliance; commands in between share it |
+| 10 s after the last command of a burst | `GET /devices/{id}/state` of that appliance, unless LG has pushed the commanded values by then |
 | Once per start | `GET /route`, `POST /client` and `POST /client/certificate` for the push connection |
 | Once a day, for an appliance with an energy meter | three `GET /devices/energy/{id}/usage`; again after 6 hours when LG had no value for the day |
 
 Five supported appliances cost about 6 calls an hour at the default interval. No call is made for an unsupported type.
 
-A failure on LG's side for one appliance (HTTP 5xx, code 2000 or 2209, no answer) leaves the others alone and is tried again
-after 15 minutes. When it hits every appliance, or three in a row, the step ends and counts as a failure of LG.
+When LG answers a call for one appliance with an error or not in time, that costs this appliance only: the call for it is tried
+again after 15 minutes, doubling up to 1 hour, and at each refresh for its state, while the others are read and renewed on
+schedule. The health is Degraded and names the appliance and the reason. LG as a whole counts as failed when it cannot be
+reached or the device list fails.
 
 An unexpected error, such as the device store of Reeve being down, ends the connection. It is started again after 1 min,
 doubling up to 1 hour; the count starts over after a connection that lasted an hour.
@@ -63,14 +65,17 @@ during a short interruption. When the server no longer knows the session, every 
 minutes.
 
 A connection that lasted an hour is opened again at once when it closes. One that closed sooner, and one that could not be
-opened, waits 1 min, doubling up to 30 min; the wait starts over only after a connection that lasted an hour. Until then
-the health says that LG closes the connection early and names the likely cause, a second host with the same client id.
-Without a connection the instance is Degraded and depends on the refresh. After five refused attempts in a row a
+opened, waits 1 min, doubling up to 30 min; the wait starts over only after a connection that lasted an hour. The
+health says what is true now: Degraded while there is no connection, and Healthy once there is one, with the number of times
+it was closed in the last hour. Only when three connections in a row were closed within an hour of opening is it Degraded
+while connected, and names the likely cause, a second host with the same client id; that ends once a connection has lasted
+an hour. After five refused attempts in a row a
 certificate older than a day is dropped and a new one requested.
 
 Nothing is released at LG when an instance stops. LG's SDK deletes the client and the subscriptions on every stop; for
-five appliances that is 11 calls, and as many again to set them up at the next start, against a limit LG does not state. A
-plugin cannot tell a restart from the deletion of its instance, because the Reeve SDK has no call for the latter. Event
+five appliances that is 11 calls per stop. The plugin does not, because without the registered client the persistent session
+is gone too, and with it what LG would have delivered after a restart; and a plugin cannot tell a restart from the deletion
+of its instance, because the Reeve SDK has no call for the latter. Event
 subscriptions run out on their own; the client and the push subscriptions stay registered.
 
 | `pushType` | Effect |
@@ -86,7 +91,10 @@ it. The source time of a state is the time it was received; one replica holds th
 A command is translated completely before its first request, so a refused value sends nothing. Each request is a
 `POST /devices/{id}/control` with `x-conditional-control: true`, which has LG check the state of the appliance first.
 Requests of one command are 2 s apart. The state that Reeve shows comes only from LG: from its report, and from the reading
-10 s after the command. Until then the plugin remembers what LG accepted, only so that the next command starts from it.
+10 s after the command. A further command moves the reading, and a refresh in between waits for it, so that no state is read
+before the appliance has settled. Until then the plugin remembers what LG accepted, only so that the next command starts from
+it. A report that covers every commanded value saves the reading. For a washer or dryer, and for the target temperature of an
+air conditioner, the reading always follows, because LG reports those under other names than it takes them.
 
 | Canonical key | Request |
 |---|---|

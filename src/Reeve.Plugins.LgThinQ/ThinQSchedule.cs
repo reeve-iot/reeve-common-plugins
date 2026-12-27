@@ -50,11 +50,11 @@ internal sealed class ThinQSchedule(TimeSpan refreshInterval)
         }
     }
 
-    public void Refreshed(DateTimeOffset now, bool complete)
+    public void Refreshed(DateTimeOffset now)
     {
         lock (gate)
         {
-            nextRefresh = now + (complete ? refreshInterval : ShortestReread);
+            nextRefresh = now + refreshInterval;
             nextReread = now + ShortestReread;
             rereadRequested = false;
         }

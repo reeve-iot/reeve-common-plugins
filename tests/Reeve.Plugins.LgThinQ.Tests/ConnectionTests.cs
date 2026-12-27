@@ -218,7 +218,8 @@ public sealed class ConnectionTests
         await using var rig = new Rig("hood");
         rig.Cloud.Push.DropAfterSubscribing = true;
         await rig.Plugin.StartAsync(CancellationToken.None);
-        await rig.Signal.UntilAsync(() => rig.Health.Message?.Contains("same client id", StringComparison.Ordinal) == true, "the reason in the health");
+        await rig.Signal.UntilAsync(() => rig.Health.Message?.Contains("closed the connection", StringComparison.Ordinal) == true, "the closed connection in the health");
+        rig.Health.Message.Should().NotContain("same client id");
         rig.Health.Status.Should().Be(PluginHealthStatus.Degraded);
 
         for (var minute = 0; minute < 120; minute++)
@@ -229,10 +230,15 @@ public sealed class ConnectionTests
             }
 
             await rig.StepAsync(TimeSpan.FromMinutes(1));
+            await rig.Signal.UntilAsync(
+                () => rig.Host.Log.Lines.Count(line => line.Contains("connection was closed", StringComparison.Ordinal)) == rig.Cloud.Push.Connections,
+                "every connection seen as closed");
         }
 
         rig.Cloud.Push.Connections.Should().BeInRange(2, 12);
         rig.CallsTo("/state").Should().BeLessThan(16);
+        rig.Health.Should().BeEquivalentTo(new { Status = PluginHealthStatus.Degraded });
+        rig.Health.Message.Should().Contain("same client id");
         rig.Host.Log.Lines.Should().Contain(line => line.Contains("same client id", StringComparison.Ordinal));
     }
 
@@ -297,9 +303,94 @@ public sealed class ConnectionTests
         await rig.Plugin.StartAsync(CancellationToken.None);
 
         await rig.Signal.UntilAsync(() => rig.Sink.CanonicalStateChanges.Any(change => change.State is FanDevice)
-            && rig.Health.Message?.Contains("1 could not be read", StringComparison.Ordinal) == true, "the hood and the note");
+            && rig.Health.Message?.Contains(rig.Appliance.Alias, StringComparison.Ordinal) == true, "the hood and the name of the washer in the health");
+        rig.Health.Status.Should().Be(PluginHealthStatus.Degraded);
         rig.Cloud.ErrorFor = _ => null;
         await rig.PassAsync(TimeSpan.FromMinutes(16), () => rig.Sink.CanonicalStateChanges.Any(change => change.State is ApplianceDevice), "the washer soon after");
+    }
+
+    [Theory]
+    [InlineData("unreadable", 1)]
+    [InlineData("2000", 1)]
+    [InlineData("unreadable", 3)]
+    public async Task Appliances_whose_profile_keeps_failing_cost_the_others_nothing_in_any_refresh(string error, int failing)
+    {
+        await using var rig = new Rig([.. new[] { "washer", "air_purifier", "dehumidifier" }.Take(failing), "hood"]);
+        var broken = rig.Cloud.Appliances.Take(failing).ToList();
+        var hood = rig.Cloud.Appliances[^1];
+        rig.Cloud.PublishesReports = false;
+        rig.Cloud.ErrorFor = call => broken.Exists(appliance => call.Path == $"/devices/{appliance.Id}/profile") ? error : null;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.Sink.CanonicalStateChanges.Any(change => change.State is FanDevice), "the hood");
+
+        for (var hour = 1; hour <= 30; hour++)
+        {
+            await rig.StepAsync(TimeSpan.FromMinutes(61));
+        }
+
+        rig.CallsTo($"/devices/{hood.Id}/state").Should().BeGreaterThanOrEqualTo(30);
+        rig.CallsTo($"/event/{hood.Id}").Should().BeGreaterThanOrEqualTo(3);
+        rig.CallsTo($"/devices/{broken[0].Id}/profile").Should().BeInRange(20, 40);
+        foreach (var appliance in broken)
+        {
+            rig.Health.Message.Should().Contain(appliance.Alias);
+        }
+
+        hood.State["ventilation"]!["fanSpeed"] = 4;
+        await rig.StepAsync(TimeSpan.FromMinutes(61));
+        ((FanDevice)rig.Sink.CanonicalStateChanges.Last(change => change.State is FanDevice).State).Percent.Should().Be(80);
+    }
+
+    [Theory]
+    [InlineData("/state", "2000")]
+    [InlineData("/state", "unreadable")]
+    [InlineData("/push/", "2000")]
+    public async Task An_appliance_whose_other_calls_keep_failing_is_named_and_costs_the_others_nothing(string path, string error)
+    {
+        await using var rig = new Rig("washer", "hood");
+        rig.Cloud.ErrorFor = call => call.Path.Contains(path, StringComparison.Ordinal) && call.Path.Contains(rig.Appliance.Id, StringComparison.Ordinal) ? error : null;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.Health.Message?.Contains(rig.Appliance.Alias, StringComparison.Ordinal) == true, "the washer in the health");
+        var hood = rig.Cloud.Appliances[1];
+        for (var hour = 1; hour <= 5; hour++)
+        {
+            await rig.StepAsync(TimeSpan.FromMinutes(61));
+        }
+
+        rig.Health.Message.Should().Contain(rig.Appliance.Alias).And.NotContain(hood.Alias);
+        rig.CallsTo($"/devices/{hood.Id}/state").Should().BeGreaterThanOrEqualTo(6);
+        rig.Cloud.ErrorFor = _ => null;
+        await rig.PassAsync(TimeSpan.FromMinutes(61), () => rig.Health.Status == PluginHealthStatus.Healthy, "a healthy instance once it answers");
+        rig.Sink.CanonicalStateChanges.Should().Contain(change => change.DeviceSourceId == rig.Source);
+    }
+
+    [Fact]
+    public async Task After_one_closed_connection_the_instance_is_healthy_again_and_says_how_often_it_was_closed()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Cloud.Push.DropConnection();
+        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Degraded, "the closed connection");
+        await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.Cloud.Push.Connections == 2, "the second connection");
+        await rig.StepAsync(TimeSpan.Zero);
+
+        rig.Health.Status.Should().Be(PluginHealthStatus.Healthy);
+        rig.Health.Message.Should().Contain("closed 1 time(s) in the last hour").And.NotContain("client id");
+        await rig.StepAsync(TimeSpan.FromMinutes(61));
+        rig.Health.Message.Should().NotContain("closed");
+    }
+
+    [Fact]
+    public async Task After_an_outage_the_instance_is_healthy_as_soon_as_it_is_connected()
+    {
+        await using var rig = await Rig.StartedAsync("hood");
+        rig.Cloud.Push.RefuseConnections = true;
+        rig.Cloud.Push.DropConnection();
+        await rig.Signal.UntilAsync(() => rig.Health.Status == PluginHealthStatus.Degraded, "the closed connection");
+        await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.Health.Message?.Contains("is down", StringComparison.Ordinal) == true, "the refusal");
+
+        rig.Cloud.Push.RefuseConnections = false;
+        await rig.PassAsync(TimeSpan.FromMinutes(10), () => rig.Health.Status == PluginHealthStatus.Healthy, "a healthy instance");
+        rig.Cloud.Push.ConnectedClient.Should().NotBeNull();
     }
 
     [Fact]
@@ -437,6 +528,34 @@ public sealed class ConnectionTests
         rig.Ownership.Forwarded.Should().Equal(rig.Source);
         rig.Cloud.Calls().Should().BeEmpty();
         rig.Health.Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Theory]
+    [InlineData("drop")]
+    [InlineData("command")]
+    [InlineData("resync")]
+    public async Task A_replica_that_lost_the_lease_asks_for_it_again_at_its_interval_only(string cause)
+    {
+        await using var rig = new Rig("hood") { FollowerRetryInterval = TimeSpan.FromHours(1) };
+        await rig.StartAsync();
+        rig.Ownership.Grant = false;
+        var attempts = rig.Ownership.Attempts;
+        await (cause switch
+        {
+            "command" => rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 40)),
+            "resync" => rig.Plugin.TriggerResyncAsync(CancellationToken.None),
+            _ => Task.Run(rig.Cloud.Push.DropConnection),
+        });
+        await rig.Signal.UntilAsync(() => rig.Ownership.Released == 1 && rig.Ownership.Attempts > attempts, "the first attempt for the lost lease");
+
+        for (var wakes = 1; wakes <= 20; wakes++)
+        {
+            var before = rig.Ownership.Attempts;
+            rig.Plugin.Wake();
+            await rig.Signal.UntilAsync(() => rig.Ownership.Attempts > before, "one attempt for each wake");
+        }
+
+        rig.Ownership.Attempts.Should().BeLessThanOrEqualTo(attempts + 23);
     }
 
     [Fact]

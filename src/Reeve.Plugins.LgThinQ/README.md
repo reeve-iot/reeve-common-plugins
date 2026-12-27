@@ -87,11 +87,11 @@ A reading the appliance does not give is left without a value, never zero.
 |---|---|
 | NotConfigured | invalid configuration, or a permission is not granted |
 | Unknown | not started, or waiting for the first answer from LG |
-| Healthy | connected, with the number of appliances and the types that are not supported; or another replica holds the connection |
-| Degraded | LG cannot be reached, the call limit is used up, or the push connection is down or keeps being closed |
+| Healthy | connected, with the number of appliances, the types that are not supported, and how often the push connection was closed in the last hour; or another replica holds the connection |
+| Degraded | LG cannot be reached, the call limit is used up, the push connection is down or keeps being closed, or LG fails for single appliances, which are named |
 | Unhealthy | LG refuses the token, the API key, the country or the account, or the stored client id cannot be decrypted |
 
-Appliances that LG could not deliver a profile for are counted in the Healthy message; the others work meanwhile.
+An appliance that LG gives an error for does not affect the others.
 
 An appliance that LG has lost contact with is offline in Reeve. All are offline when LG's API has failed twice in a row
 and the push connection is down too.
@@ -115,7 +115,9 @@ and the push connection is down too.
 - After a command Reeve shows the old state until LG reports the new one, which takes up to about 10 seconds.
 - Stopping or deleting an instance releases nothing at LG. The event subscriptions run out within 24 hours; the
   registered client and the notification subscriptions stay. LG's documentation names no maximum number of clients. Add
-  an account once and keep the instance; every deleted and newly added instance leaves one more client behind.
+  an account once and keep the instance; every deleted and newly added instance leaves one more client behind. What stays
+  registered cannot be removed by hand through the plugin: LG's call for it, `DELETE /client`, needs the client id, which
+  the plugin stores encrypted and never shows.
 - Only one Reeve may run an instance. A restored backup running beside the original uses the same client id, and LG
   closes the push connection of one whenever the other connects.
 
@@ -130,7 +132,8 @@ and the push connection is down too.
 | Unhealthy: `The stored client id … cannot be decrypted …` | Reeve's encryption keys were lost or replaced. Restore them. Only if that is impossible, delete the instance and add it again: that registers one more client at LG, and LG warns that many clients can get the calls blocked, so do not repeat it. |
 | Degraded: `The account has used up the number of API calls LG allows …` or `LG does not allow this API call at the moment …` | The plugin makes no call for an hour, commands included, and then tries again; pushed changes still arrive. Raise `RefreshIntervalMinutes`, and check what else uses the same account. |
 | Degraded: `LG's push connection is down …` | The backend cannot reach LG's AWS IoT server on port 8883, or that server refused the certificate. Check the firewall. A certificate that is refused for a day is replaced, at most once a day; a restart of the instance does it at once. |
-| Degraded: `LG's push server closed the connection …` | Most likely another Reeve host runs the same instance, for example a restored backup. Stop one of them. The message goes away once a connection has lasted an hour. |
+| Degraded: `LG's push server closed the connection … times in a row …` | Most likely another Reeve host runs the same instance, for example a restored backup. Stop one of them. The message goes away once a connection has lasted an hour. |
+| Degraded: `… failed. … The other appliances are not affected.` | LG gives an error for the appliance named there. The plugin asks again by itself, at least once an hour. If it stays, check that the appliance works in the ThinQ app. |
 | A command fails with `Remote control is switched off at the appliance …` | Switch on remote start at the washer or dryer. |
 | A command fails with `… does not include control of appliances …` | Create a token with every feature selected. |
 | A command fails with `LG did not confirm the command …` or `It is not known whether …` | It may have been carried out. Look at the appliance before you repeat it. |
