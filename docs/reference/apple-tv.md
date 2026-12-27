@@ -50,6 +50,13 @@ confirms the command too. The volume shown is always the reported one.
 Commands run one after another. A typed command resolves every value before it sends the first. A replica without the
 lease forwards commands and resyncs to the holder and does not retry them.
 
+## Raw commands
+
+The raw commands are declared as writable unmapped properties without a value, so the host accepts them in
+`POST /api/devices/{id}/raw-properties`; `setShuffle` and `setRepeat` only with Now playing. The plugin receives the
+property name as the command name and the whole `properties` object as the payload. A request with several properties
+arrives as `composite` and is refused.
+
 ## Pairing
 
 A pairing lives in the memory of the replica that started it and holds a connection to the Apple TV. It ends when the

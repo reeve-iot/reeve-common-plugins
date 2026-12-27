@@ -107,6 +107,8 @@ internal sealed class ScriptedReceiver : FakeReceiver
 
     public string SoundMode { get; set; } = "Stereo";
 
+    public HashSet<string> IgnoredSoundModes { get; } = [];
+
     public bool HasZone2 { get; set; } = true;
 
     public string BluRayName { get; set; } = "Projector";
@@ -124,9 +126,19 @@ internal sealed class ScriptedReceiver : FakeReceiver
         if (path == "/goform/Deviceinfo.xml")
             return $"<Device_Info><CommApiVers>0301</CommApiVers><ModelName>{ModelName}</ModelName><MacAddress>{MacAddress}</MacAddress>"
                 + Capabilities(0) + Capabilities(1) + "</Device_Info>";
-        if (path.StartsWith("/goform/formiPhoneApp", StringComparison.Ordinal)) return "";
+        if (path.StartsWith("/goform/formiPhoneApp", StringComparison.Ordinal))
+        {
+            Select(request.PathAndQuery);
+            return "";
+        }
         if (path != "/goform/AppCommand.xml") return null;
         return new XElement("rx", CommandsOf(request.Body!).Select(Command)).ToString();
+    }
+
+    private void Select(string pathAndQuery)
+    {
+        var parts = pathAndQuery.Split("?MS");
+        if (parts.Length == 2 && !IgnoredSoundModes.Contains(parts[1])) SoundMode = parts[1];
     }
 
     private string Capabilities(int zone) =>

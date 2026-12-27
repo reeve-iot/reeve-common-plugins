@@ -104,6 +104,15 @@ opens a new one 30 s later, so replacing a dead connection takes up to about 90 
 | `mediaplayer.soundMode` | `GET /goform/formiPhoneAppDirect.xml?MS<mode>`; `ALL ZONE STEREO` is `MNZST ON`, and leaving it sends `MNZST OFF` first |
 | `mediaplayer.command` | `play`, `pause`, `stop`: `GET /goform/formiPhoneAppDirect.xml?NS9A`, `NS9B`, `NS9C`; `next`, `previous`: `POST /NetAudio/index.put.asp` with `PutNetAudioCommand/CurDown` or `CurUp` |
 
+A receiver acknowledges nothing, and ignores a sound mode it does not support. So for a sound mode that can be
+checked the plugin reads the sound mode just before sending it and again afterwards, every 500 ms for up to 3 s (10 s when the
+same command switches the zone on), and
+takes the command as carried out when the report names the requested mode or differs from the one before. `AUTO`,
+`STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not checked. An unchanged report that names the family
+of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`, `NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`,
+`DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure on a main zone in standby names standby as the cause, and a
+plugin stop during the reading reports the mode as sent but not confirmed.
+
 `<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
 transport. A command starts a reading, whether it succeeded or not.
 

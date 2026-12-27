@@ -90,18 +90,90 @@ public sealed class SonosCommandTests
     }
 
     [Theory]
-    [InlineData("701")]
-    [InlineData("711")]
-    [InlineData("712")]
-    public async Task A_transport_command_the_speaker_cannot_do_right_now_is_not_a_failure(string errorCode)
+    [InlineData(MediaPlayerCommandTokens.Play, "Play", "PLAYING")]
+    [InlineData(MediaPlayerCommandTokens.Play, "Play", "TRANSITIONING")]
+    [InlineData(MediaPlayerCommandTokens.Pause, "Pause", "PAUSED_PLAYBACK")]
+    [InlineData(MediaPlayerCommandTokens.Pause, "Pause", "STOPPED")]
+    [InlineData(MediaPlayerCommandTokens.Stop, "Stop", "STOPPED")]
+    public async Task A_refused_command_succeeds_when_the_speaker_is_already_there(string token, string action, string state)
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, member) = Grouped(test.Household);
+        coordinator.TransportState = state;
+        test.Household.UpnpErrors[action] = "701";
+
+        var send = () => test.Speaker(member).SendTypedCommandAsync(Command(token), default);
+
+        await send.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData(MediaPlayerCommandTokens.Play, "Play", "STOPPED", "refused to play")]
+    [InlineData(MediaPlayerCommandTokens.Pause, "Pause", "PLAYING", "refused to pause")]
+    [InlineData(MediaPlayerCommandTokens.Stop, "Stop", "PAUSED_PLAYBACK", "refused to stop")]
+    [InlineData(MediaPlayerCommandTokens.Next, "Next", "PLAYING", "refused to skip to the next track")]
+    [InlineData(MediaPlayerCommandTokens.Previous, "Previous", "PLAYING", "refused to go back to the previous track")]
+    public async Task A_refused_command_that_did_not_happen_fails_and_says_why(string token, string action, string state, string expected)
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, member) = Grouped(test.Household);
+        coordinator.TransportState = state;
+        test.Household.UpnpErrors[action] = "711";
+
+        var send = () => test.Speaker(member).SendTypedCommandAsync(Command(token), default);
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("'Kitchen'").And.Contain(expected).And.Contain("711");
+    }
+
+    [Fact]
+    public async Task A_refused_seek_fails_and_names_the_position()
     {
         await using var test = new SonosTestHost();
         var (coordinator, _) = Grouped(test.Household);
-        test.Household.UpnpErrors["Pause"] = errorCode;
+        test.Household.UpnpErrors["Seek"] = "711";
+
+        var send = () => test.Speaker(coordinator).SendTypedCommandAsync(
+            DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.position", 3725)), default);
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("refused to seek to 1:02:05").And.Contain("past the end of the track").And.Contain("does not allow seeking");
+    }
+
+    [Theory]
+    [InlineData("Next", "711", "refused to skip to the next track")]
+    [InlineData("SetMute", "800", "UPnP error 800")]
+    public async Task A_refusal_after_earlier_steps_says_how_far_the_command_got(string action, string code, string expected)
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, _) = Grouped(test.Household);
+        test.Household.UpnpErrors[action] = code;
+        var command = new DeviceCommand(DeviceType.MediaPlayer,
+        [
+            DeviceCommandValue.Number("mediaplayer.volume", 10),
+            action == "Next"
+                ? DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next)
+                : DeviceCommandValue.Toggle("mediaplayer.isMuted", true),
+        ]);
+
+        var send = () => test.Speaker(coordinator).SendTypedCommandAsync(command, default);
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("stopped after 1 of 2 steps").And.Contain(expected);
+    }
+
+    [Fact]
+    public async Task A_refused_command_whose_state_cannot_be_read_fails_and_says_so()
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, _) = Grouped(test.Household);
+        test.Household.UpnpErrors["Pause"] = "701";
+        test.Household.UpnpErrors["GetTransportInfo"] = "800";
 
         var send = () => test.Speaker(coordinator).SendTypedCommandAsync(Command(MediaPlayerCommandTokens.Pause), default);
 
-        await send.Should().NotThrowAsync();
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message
+            .Should().Contain("refused Pause").And.Contain("could not be read").And.Contain("UPnP error 800");
     }
 
     [Fact]
@@ -117,7 +189,7 @@ public sealed class SonosCommandTests
             DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.volume", 10)), default);
 
         (await pause.Should().ThrowAsync<SonosUpnpException>()).Which.ErrorCode.Should().Be("800");
-        await volume.Should().ThrowAsync<SonosUpnpException>("only transport transitions are forgiven");
+        await volume.Should().ThrowAsync<SonosUpnpException>("volume has no state that would excuse a refusal");
     }
 
     [Fact]
