@@ -35,7 +35,7 @@ internal sealed class MdnsHapEndpointResolver(IHapBrowser browser) : IHapEndpoin
             : await Dns.GetHostAddressesAsync(config.Host, cancellationToken).ConfigureAwait(false);
         var advertisements = await browser.BrowseAsync(cancellationToken).ConfigureAwait(false);
         var selected = Select(config.Host, hostAddresses, accessoryPairingId, advertisements);
-        return new HapEndpoint(config.Host, selected.Port, selected.HasAuthenticationCoprocessor);
+        return new HapEndpoint(config.Host, selected.Port, selected.HasAuthenticationCoprocessor, selected.Id);
     }
 
     private static HapAdvertisement Select(

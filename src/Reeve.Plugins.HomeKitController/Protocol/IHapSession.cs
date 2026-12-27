@@ -3,7 +3,7 @@ using Reeve.Plugins.HomeKitController.Model;
 
 namespace Reeve.Plugins.HomeKitController.Protocol;
 
-internal readonly record struct HapEndpoint(string Host, int Port, bool HasAuthenticationCoprocessor = false);
+internal readonly record struct HapEndpoint(string Host, int Port, bool HasAuthenticationCoprocessor = false, string? AnnouncedId = null);
 
 internal sealed record HapReading(
     IReadOnlyDictionary<HapCharacteristicId, HapValue> Values, IReadOnlySet<HapCharacteristicId> Unreachable);

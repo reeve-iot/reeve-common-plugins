@@ -72,6 +72,8 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     public KeyAnswer KeyAnswer { get; init; }
 
+    public bool RefusesUnpaired { get; init; }
+
     public Action? KeysReceived { get; set; }
 
     public int ReceivedKeys { get; private set; }
@@ -227,6 +229,12 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     private async Task<HapSecureChannel> PairVerifyAsync(NetworkStream stream, AccessoryRequest first)
     {
+        if (RefusesUnpaired)
+        {
+            await WriteTlvAsync(stream, new Tlv8().Add(TlvType.State, 2).Add(TlvType.Error, (byte)HapPairingError.Authentication));
+            throw new IOException("An unpaired accessory opens no session.");
+        }
+
         var peerPublic = Tlv8.Decode(first.Body).Get(TlvType.PublicKey)!;
         var (sessionPrivate, sessionPublic) = HapCrypto.GenerateExchangeKey();
         var shared = HapCrypto.Agree(sessionPrivate, peerPublic);

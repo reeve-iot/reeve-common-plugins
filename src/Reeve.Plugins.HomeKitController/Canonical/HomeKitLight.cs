@@ -84,13 +84,16 @@ internal sealed class HomeKitLight : HomeKitDevice
         var power = translation.Reader.GetToggle(IsOnKey);
         var level = translation.Reader.GetNumber(BrightnessKey);
         translation.Toggle(IsOnKey, on);
-        if (power is null && level <= 0 && brightness is { Writable: true })
+        var switchesOff = power is null && level <= 0 && brightness is { Writable: true } && on is { Writable: true };
+        if (switchesOff)
         {
             translation.Add(BrightnessKey, on, 0);
-            return translation.Complete();
+        }
+        else
+        {
+            translation.Number(BrightnessKey, brightness, percent => Math.Clamp(percent, 1, 100));
         }
 
-        translation.Number(BrightnessKey, brightness, percent => Math.Clamp(percent, 1, 100));
         translation.Number(ColorTemperatureKey, colorTemperature, kelvin => UnitConverters.KelvinToMireds(kelvin));
         if (translation.Reader.GetColor(ColorKey) is { } color)
         {
@@ -102,7 +105,7 @@ internal sealed class HomeKitLight : HomeKitDevice
         }
 
         var writes = translation.Complete();
-        return power is null && writes.Count > 0 && on is { Writable: true }
+        return power is null && !switchesOff && writes.Count > 0 && on is { Writable: true }
             ? [new HapWrite(on.Id, on.ToWire(1)), .. writes]
             : writes;
     }

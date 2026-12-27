@@ -608,7 +608,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
     }
 
     private static Task KeepUnconfirmedAsync(TestHost host) =>
-        Store(host).SaveAsync(HapPairing.Unconfirmed("controller-1", [4, 5, 6], [7, 8, 9]), CancellationToken.None);
+        Store(host).SaveAsync(HapPairing.Unconfirmed(null, "controller-1", [4, 5, 6], [7, 8, 9]), CancellationToken.None);
 
     [Fact]
     public async Task A_pairing_whose_confirmation_was_lost_is_withdrawn_by_unpair_without_a_reset()
@@ -633,17 +633,57 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task An_unconfirmed_pairing_the_accessory_never_took_is_forgotten_by_unpair()
+    private async Task<(ConfigFlowResult Result, HapPairing? Left)> UnpairUnfinishedAsync(ScriptedAccessory answering, string? keptId)
     {
         var host = Host();
-        await KeepUnconfirmedAsync(host);
-        connector.Always = () => throw new HapPairingException(HapPairingError.Authentication, "rejected");
+        await Store(host).SaveAsync(answering.Pairing with
+        {
+            AccessoryPairingId = keptId ?? string.Empty,
+            AccessoryPublicKey = [],
+            ControllerPrivateKey = HapCrypto.GenerateSigningKey().PrivateKey,
+        }, CancellationToken.None);
+        var plugin = Plugin(host, answering.Endpoint.Host);
+        plugin.Connector = new HapConnector(TimeSpan.FromSeconds(30));
+        plugin.EndpointResolver = new FakeResolver { Port = answering.Endpoint.Port };
 
-        var result = await RunAsync(Plugin(host), host, "unpair", []);
+        var result = await RunAsync(plugin, host, "unpair", []);
+        return (result, await Store(host).LoadAsync(CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(true, ScriptedAccessory.PairingId)]
+    [InlineData(false, null)]
+    public async Task An_unfinished_pairing_keeps_its_key_when_what_answers_cannot_be_told_from_a_stranger(bool unpaired, string? keptId)
+    {
+        await using var answering = new ScriptedAccessory { RefusesUnpaired = unpaired };
+
+        var (result, left) = await UnpairUnfinishedAsync(answering, keptId);
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("another accessory").And.Contain("Forget").And.Contain("reset");
+        left.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_unfinished_pairing_keeps_its_key_when_another_identifier_answers()
+    {
+        await using var answering = new ScriptedAccessory();
+
+        var (result, left) = await UnpairUnfinishedAsync(answering, "11:22:33:44:55:66");
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("Correct the accessory address").And.NotContain("Forget");
+        left.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task An_unfinished_pairing_the_right_accessory_never_took_is_cleared()
+    {
+        await using var answering = new ScriptedAccessory();
+
+        var (result, left) = await UnpairUnfinishedAsync(answering, "aa:bb:cc:dd:ee:ff");
 
         result.Should().BeOfType<ConfigFlowResult.Finish>();
-        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
+        left.Should().BeNull();
     }
 
     [Fact]
@@ -665,7 +705,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
     [Theory]
     [InlineData("{}")]
     [InlineData("not json")]
-    [InlineData("""{"AccessoryPairingId":"AA","ControllerPairingId":"c","ControllerPrivateKey":"BAUG","ControllerPublicKey":"BwgJ"}""")]
+    [InlineData("""{"AccessoryPublicKey":"BAUG","ControllerPairingId":"c","ControllerPrivateKey":"BAUG","ControllerPublicKey":"BwgJ"}""")]
     public async Task Forget_clears_a_stored_pairing_that_cannot_be_read(string stored)
     {
         var host = Host();

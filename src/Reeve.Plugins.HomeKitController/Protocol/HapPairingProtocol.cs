@@ -29,7 +29,7 @@ internal static class HapPairingProtocol
         }
 
         var (privateKey, publicKey) = HapCrypto.GenerateSigningKey();
-        var unconfirmed = HapPairing.Unconfirmed(controllerPairingId, privateKey, publicKey);
+        var unconfirmed = HapPairing.Unconfirmed(endpoint.AnnouncedId, controllerPairingId, privateKey, publicKey);
         cancellationToken.ThrowIfCancellationRequested();
         await keepUnconfirmed(unconfirmed).ConfigureAwait(false);
         try
@@ -86,9 +86,11 @@ internal static class HapPairingProtocol
         var verifyKey = HapCrypto.DeriveKey(shared, "Pair-Verify-Encrypt-Salt", "Pair-Verify-Encrypt-Info");
         var accessory = Tlv8.Decode(HapCrypto.Open(verifyKey, "PV-Msg02", start.Require(TlvType.EncryptedData, "encrypted data")));
 
+        var accessoryId = accessory.Require(TlvType.Identifier, "identifier");
+        RequireExpectedIdentifier(host, pairing, accessoryId);
         if (pairing.IsConfirmed)
         {
-            RequirePairedAccessory(host, pairing, accessory, accessorySessionPublic, sessionPublic);
+            RequirePairedKey(pairing, accessory, HapCrypto.Concat(accessorySessionPublic, accessoryId, sessionPublic));
         }
 
         var controllerId = Encoding.UTF8.GetBytes(pairing.ControllerPairingId);
@@ -97,27 +99,36 @@ internal static class HapPairingProtocol
             .Add(TlvType.Identifier, controllerId)
             .Add(TlvType.Signature, HapCrypto.Sign(pairing.ControllerPrivateKey, controllerInfo));
 
-        await ExchangeAsync(connection, host, "/pair-verify",
-            new Tlv8().Add(TlvType.State, 3).Add(TlvType.EncryptedData, HapCrypto.Seal(verifyKey, "PV-Msg03", inner.Encode())),
-            4, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ExchangeAsync(connection, host, "/pair-verify",
+                new Tlv8().Add(TlvType.State, 3).Add(TlvType.EncryptedData, HapCrypto.Seal(verifyKey, "PV-Msg03", inner.Encode())),
+                4, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HapPairingException ex) when (
+            ex.Error == HapPairingError.Authentication && !pairing.IsConfirmed && pairing.AccessoryPairingId.Length > 0)
+        {
+            throw new HapPairingNotHeldException("The accessory never took the pairing.", ex);
+        }
 
         connection.StartSecure(
             HapCrypto.DeriveKey(shared, "Control-Salt", "Control-Write-Encryption-Key"),
             HapCrypto.DeriveKey(shared, "Control-Salt", "Control-Read-Encryption-Key"));
     }
 
-    private static void RequirePairedAccessory(
-        string host, HapPairing pairing, Tlv8 accessory, byte[] accessorySessionPublic, byte[] sessionPublic)
+    private static void RequireExpectedIdentifier(string host, HapPairing pairing, byte[] accessoryId)
     {
-        var accessoryId = accessory.Require(TlvType.Identifier, "identifier");
-        if (!string.Equals(Encoding.UTF8.GetString(accessoryId), pairing.AccessoryPairingId, StringComparison.OrdinalIgnoreCase))
+        if (pairing.AccessoryPairingId.Length > 0
+            && !string.Equals(Encoding.UTF8.GetString(accessoryId), pairing.AccessoryPairingId, StringComparison.OrdinalIgnoreCase))
         {
             throw new HapOtherAccessoryException(
                 $"Another accessory than the paired one answers at {host}. Correct the accessory address and keep the pairing: " +
                 "the paired accessory still needs its keys.");
         }
+    }
 
-        var accessoryInfo = HapCrypto.Concat(accessorySessionPublic, accessoryId, sessionPublic);
+    private static void RequirePairedKey(HapPairing pairing, Tlv8 accessory, byte[] accessoryInfo)
+    {
         if (!HapCrypto.Verify(pairing.AccessoryPublicKey, accessoryInfo, accessory.Require(TlvType.Signature, "signature")))
         {
             throw new HapPairingException(HapPairingError.Authentication,

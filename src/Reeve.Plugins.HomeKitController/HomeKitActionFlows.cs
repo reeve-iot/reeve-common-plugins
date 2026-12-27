@@ -174,7 +174,7 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
             {
                 ["Success"] = true,
                 ["Description"] = removedOnAccessory
-                    ? "The pairing was removed from the accessory and the stored keys were deleted."
+                    ? "The accessory no longer holds the pairing, and the stored keys were deleted."
                     : "The stored keys were deleted. The accessory still holds the pairing and needs a factory reset before it can be paired again.",
             });
         }
@@ -202,14 +202,20 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
         try
         {
             var endpoint = await plugin.EndpointResolver
-                .ResolveAsync(config, pairing.IsConfirmed ? pairing.AccessoryPairingId : null, cancellationToken).ConfigureAwait(false);
+                .ResolveAsync(config, pairing.AccessoryPairingId is { Length: > 0 } id ? id : null, cancellationToken).ConfigureAwait(false);
             await using var session = await plugin.Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
             await session.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
             return null;
         }
-        catch (HapPairingException ex) when (!pairing.IsConfirmed && ex.Error == HapPairingError.Authentication)
+        catch (HapPairingNotHeldException)
         {
             return null;
+        }
+        catch (HapPairingException ex) when (!pairing.IsConfirmed && ex.Error == HapPairingError.Authentication)
+        {
+            return $"What answers at {config.Host} does not know the unfinished pairing. Either another accessory has this address now, " +
+                "or the accessory never took the pairing. Nothing was changed. Check the address first. If it is right, tick Forget to delete " +
+                "the stored key; an accessory that did take the pairing then needs a reset before it can be paired again.";
         }
         catch (HapOtherAccessoryException ex)
         {

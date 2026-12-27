@@ -228,4 +228,18 @@ public sealed class HomeKitDeviceCommandTests
         Device(Lamp("pr,ev")).Translate(DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", 60)))
             .Should().Equal(Write(12, 60));
     }
+
+    [Fact]
+    public void Level_zero_with_a_colour_turns_the_lamp_off_and_still_sets_the_colour()
+    {
+        var lamp = Device(With(HapServiceType.Lightbulb,
+            Hap.Char(Aid, 11, On, true, "bool"),
+            Hap.Char(Aid, 12, Brightness, 40, "int", "pr,pw,ev", 0, 100, 1),
+            Hap.Char(Aid, 13, Hue, 0, "float", "pr,pw,ev", 0, 360, 1),
+            Hap.Char(Aid, 14, Saturation, 0, "float", "pr,pw,ev", 0, 100, 1)));
+
+        lamp.Translate(new DeviceCommand(DeviceType.Light,
+            [DeviceCommandValue.Number("light.brightness", 0), DeviceCommandValue.Color("light.color", new ColorValue(0, 0, 255))]))
+            .Should().Equal(Write(11, false), Write(13, 240), Write(14, 100));
+    }
 }

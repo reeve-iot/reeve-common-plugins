@@ -9,6 +9,6 @@ internal sealed record HapPairing(
 {
     public bool IsConfirmed => AccessoryPublicKey.Length > 0;
 
-    public static HapPairing Unconfirmed(string controllerPairingId, byte[] privateKey, byte[] publicKey) =>
-        new(string.Empty, [], controllerPairingId, privateKey, publicKey);
+    public static HapPairing Unconfirmed(string? announcedId, string controllerPairingId, byte[] privateKey, byte[] publicKey) =>
+        new(announcedId ?? string.Empty, [], controllerPairingId, privateKey, publicKey);
 }

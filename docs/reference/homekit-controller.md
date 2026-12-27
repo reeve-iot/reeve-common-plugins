@@ -36,8 +36,11 @@ address and keep the pairing.
 
 The last pairing message makes the accessory store the controller's key. The plugin therefore stores that key first,
 marked as unconfirmed, and from then on finishes the exchange even when the dialog is closed. A refusal deletes the
-key again. When the answer is lost, the key stays: the instance opens no connection with it, and Unpair uses it to
-withdraw the pairing without checking the accessory's identity, which was never learned.
+key again. When the answer is lost, the key stays, with the identifier the accessory
+announced over mDNS if the port was looked up. The instance opens no connection with it, and Unpair uses it to withdraw
+the pairing. The accessory's long-term key was never learned, so its signature cannot be checked: only the pairing's
+own accessory accepts the controller's key. When what answers rejects that key, Unpair deletes it only if the accessory
+names the kept identifier; otherwise it could be a stranger, and the key stays until Forget is ticked.
 
 The Pair and Unpair actions open a short connection of their own from the replica the action runs on. They do not need
 the lease: an unpaired holder keeps no connection, and an accessory accepts several connections of one controller. The

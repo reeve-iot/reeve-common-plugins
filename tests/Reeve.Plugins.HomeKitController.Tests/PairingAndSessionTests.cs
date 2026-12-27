@@ -393,4 +393,14 @@ public sealed class PairingAndSessionTests
 
         (await subscribing).Should().Equal(new Dictionary<HapCharacteristicId, int> { [Second] = -70402 });
     }
+
+    [Fact]
+    public async Task The_identifier_the_accessory_announces_is_kept_with_the_unconfirmed_key()
+    {
+        await using var accessory = new ScriptedAccessory();
+
+        await connector.PairAsync(accessory.Endpoint with { AnnouncedId = "aa:bb:cc:dd:ee:ff" }, ScriptedAccessory.SetupCode, "controller-2", Keep, Cancel);
+
+        kept.Should().ContainSingle().Which.Should().Match<HapPairing>(key => !key.IsConfirmed && key.AccessoryPairingId == "aa:bb:cc:dd:ee:ff");
+    }
 }

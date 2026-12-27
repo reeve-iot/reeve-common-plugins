@@ -57,7 +57,8 @@ them, and the accessory's devices appear within a few seconds.
 | "The accessory has blocked pairing after too many failed attempts…" | Restart or reset the accessory. |
 | "No HomeKit accessory at … answered the mDNS query…" | `Port` is empty and no announcement for the address was heard. Set `Port` when multicast does not reach the backend. |
 | "Several HomeKit accessories answer at …" | `Port` is empty and more than one accessory announces the address, such as the child bridges of one server. Set `Port` to one of the ports the message lists. |
-| "The accessory did not confirm the pairing…" | The connection was lost at the last step, so the accessory may hold the pairing. Run **Unpair accessory** to withdraw it, then pair again. No reset is needed. |
+| "The accessory did not confirm the pairing…" | The connection was lost at the last step, so the accessory may hold the pairing. Run **Unpair accessory** to withdraw it, then pair again. A reset is needed only when Unpair cannot reach that accessory and the key is deleted with **Forget**. |
+| "What answers at … does not know the unfinished pairing…" | Another accessory has the address, or the accessory never took the pairing. Correct `Host` if the address is wrong. If it is right, tick **Forget**; an accessory that did take the pairing then needs a reset. |
 | "The accessory accepted the pairing, but its keys could not be stored…" | Reeve's object storage failed at the last step. Run **Unpair accessory**, then pair again. |
 | "This instance is already paired." | Run **Unpair accessory** first. |
 

@@ -42,8 +42,8 @@ internal sealed class HomeKitPairingStore(IObjectStorage storage, Guid instanceI
 
         return stored switch
         {
-            { AccessoryPairingId: null or "", AccessoryPublicKey: null or { Length: 0 } } =>
-                HapPairing.Unconfirmed(controllerId, privateKey, publicKey),
+            { AccessoryPublicKey: null or { Length: 0 } } =>
+                HapPairing.Unconfirmed(stored.AccessoryPairingId, controllerId, privateKey, publicKey),
             { AccessoryPairingId: { Length: > 0 } accessoryId, AccessoryPublicKey: { Length: > 0 } accessoryKey } =>
                 new HapPairing(accessoryId, accessoryKey, controllerId, privateKey, publicKey),
             _ => throw new InvalidOperationException(UnusableMessage),

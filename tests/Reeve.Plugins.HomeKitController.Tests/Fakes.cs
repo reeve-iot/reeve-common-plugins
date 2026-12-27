@@ -203,7 +203,7 @@ internal sealed class FakeConnector : IHapConnector
             throw StartFailure;
         }
 
-        await keepUnconfirmed(HapPairing.Unconfirmed(controllerPairingId, Pairing.ControllerPrivateKey, Pairing.ControllerPublicKey));
+        await keepUnconfirmed(HapPairing.Unconfirmed(endpoint.AnnouncedId, controllerPairingId, Pairing.ControllerPrivateKey, Pairing.ControllerPublicKey));
         Paired?.Invoke();
         return PairFailure is null ? Pairing : throw PairFailure;
     }

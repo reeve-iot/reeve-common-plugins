@@ -45,7 +45,7 @@ public sealed class EndpointResolverTests
             new HapAdvertisement([Address], 40001, OtherId),
             new HapAdvertisement(["192.0.2.41", "2001:db8::41"], 40002, PairedId, HasAuthenticationCoprocessor: true));
 
-        endpoint.Should().Be(new HapEndpoint("2001:db8::41", 40002, HasAuthenticationCoprocessor: true));
+        endpoint.Should().Be(new HapEndpoint("2001:db8::41", 40002, HasAuthenticationCoprocessor: true, PairedId));
     }
 
     [Theory]
