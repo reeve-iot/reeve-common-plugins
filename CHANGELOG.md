@@ -13,12 +13,15 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 - Home Assistant MQTT discovery: a component or device that is removed while its retained configs are being processed
   no longer comes back, and one that is added or announced again at that moment no longer goes missing.
+- Home Assistant MQTT discovery: a removal that Reeve fails to take is reported again, and a device whose configs keep
+  arriving no longer holds up the other devices.
 - Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
   closes the broker connection. The stop could fail and leave the connection open.
 - Home Assistant MQTT discovery: a supported template is no longer refused as unsupported on a busy host, which left the
   component without the value or command it covers.
 - Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
-  no longer fails after it went out, and one queued behind it no longer hangs.
+  no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
+  instance no longer fails.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

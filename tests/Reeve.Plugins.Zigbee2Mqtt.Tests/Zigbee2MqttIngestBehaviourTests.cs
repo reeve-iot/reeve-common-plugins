@@ -57,6 +57,22 @@ public sealed class Zigbee2MqttIngestBehaviourTests
     private static string Snapshot(params string[] entries) => "[" + string.Join(",", entries) + "]";
 
     [Fact]
+    public async Task Stops_that_overlap_the_disposal_end_without_an_error()
+    {
+        var instance = await StartAsync();
+        var closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        instance.Connection.CloseCompletion = closing.Task;
+
+        var first = instance.Plugin.StopAsync(default);
+        var disposal = instance.Plugin.DisposeAsync().AsTask();
+        var second = instance.Plugin.StopAsync(default);
+        closing.SetResult();
+
+        await Task.WhenAll(first, disposal, second).WaitAsync(TimeSpan.FromSeconds(5));
+        await instance.Plugin.Invoking(plugin => plugin.StartAsync(default)).Should().ThrowAsync<ObjectDisposedException>();
+    }
+
+    [Fact]
     public async Task Commands_under_way_when_the_plugin_is_disposed_run_to_their_end()
     {
         await using var instance = await StartAsync();

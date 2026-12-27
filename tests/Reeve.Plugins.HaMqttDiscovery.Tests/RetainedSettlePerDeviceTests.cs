@@ -108,10 +108,12 @@ public class RetainedSettlePerDeviceTests
     private static async Task RemovedMidFlushScenarioAsync()
     {
         var gate = new TaskCompletionSource();
+        var laterFlush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sink = Substitute.For<IDeviceEventSink>();
         sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
+                if (((TypedDiscoveredDevice)call[0]).SourceId == "later") laterFlush.SetResult();
                 if (((TypedDiscoveredDevice)call[0]).SourceId != "gone") return;
                 await gate.Task;
                 throw new OperationCanceledException();
@@ -131,8 +133,12 @@ public class RetainedSettlePerDeviceTests
         await plugin.ProcessMessageAsync("homeassistant/sensor/gone/config", Sensor("gone"), retained: true, default);
         clock.Advance(Seconds(2));
         await sink.Received(2).DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>());
-        await plugin.ProcessMessageAsync("homeassistant/sensor/gone/config", "{}", retained: false, default);
+        var removal = plugin.ProcessMessageAsync("homeassistant/sensor/gone/config", "{}", retained: false, default);
         gate.SetResult();
+        await removal;
+        await plugin.ProcessMessageAsync("homeassistant/sensor/later/config", Sensor("later"), retained: true, default);
+        clock.Advance(Seconds(2));
+        await laterFlush.Task.WaitAsync(Seconds(5));
 
         var described = await plugin.RedescribeDeviceAsync("gone", new RedescribeOptions(), default);
         described.Should().BeOfType<RedescribeResult.Unreachable>(described.ToString());

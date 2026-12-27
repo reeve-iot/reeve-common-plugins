@@ -13,6 +13,7 @@ internal sealed partial class HaComponentIntake(
     HaRetainedConfigBuffer retainedConfigs)
 {
     private readonly ILogger _logger = hostServices.Logger;
+    private readonly SemaphoreSlim _publishLock = new(1, 1);
 
     public HaRefusedCommandTopicLog RefusedCommandTopics { get; } = new(instanceId, hostServices.Logger);
 
@@ -39,21 +40,43 @@ internal sealed partial class HaComponentIntake(
             RefuseRenumberedDevices();
         }
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
-        if (!await PublishUntilCurrentAsync(deviceId, cancellationToken))
-            await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
+        await PublishCurrentAsync(ingest.Registry, deviceId, numbersSaved: true, cancellationToken);
     }
 
-    private async Task<bool> PublishUntilCurrentAsync(string deviceId, CancellationToken cancellationToken)
+    private async Task PublishOrRetryAsync(HaDeviceRegistry registry, string deviceId, CancellationToken cancellationToken)
     {
-        var registry = ingest.Registry;
-        TypedDiscoveredDevice? published = null;
-        while (true)
+        try
         {
-            registry.TryGetDiscoveredDevice(deviceId, out var current);
-            if (channelNumbers.IsRenumbered(deviceId) || ReferenceEquals(current, published)) return true;
-            if (current is null) return false;
-            await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
-            published = current;
+            await PublishCurrentAsync(registry, deviceId, numbersSaved: false, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "[HaDiscovery:{Id}] Failed to publish device {DeviceId}; it is published again later.", instanceId, HaLogText.Safe(deviceId));
+            retainedConfigs.HoldUntilPublished(deviceId);
+        }
+    }
+
+    private async Task PublishCurrentAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
+    {
+        await _publishLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (channelNumbers.IsRenumbered(deviceId)) return;
+            if (registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
+            {
+                if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
+                registry.OweRemovalOnceGone(deviceId);
+                await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
+            }
+            else if (registry.OwesRemoval(deviceId))
+            {
+                await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
+                registry.SettleRemoval(deviceId);
+            }
+        }
+        finally
+        {
+            _publishLock.Release();
         }
     }
 
@@ -79,8 +102,13 @@ internal sealed partial class HaComponentIntake(
     private async Task RemoveAsync(HaBufferedConfig config, CancellationToken cancellationToken)
     {
         retainedConfigs.ForgetRemovedComponent(config.Type, config.Node, config.Object);
-        var removal = ingest.Registry.RemoveComponent(config.Type, config.Node, config.Object);
-        if (removal.RemovedDeviceSourceId is { } gone) channelNumbers.StopAwaitingSave(gone);
+        var registry = ingest.Registry;
+        var removal = registry.RemoveComponent(config.Type, config.Node, config.Object);
+        if (removal.RemovedDeviceSourceId is { } gone)
+        {
+            registry.OweRemovalOnceGone(gone);
+            channelNumbers.StopAwaitingSave(gone);
+        }
         if (!removal.WasRemoved) return;
 
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
@@ -88,20 +116,16 @@ internal sealed partial class HaComponentIntake(
         {
             LogComponentRemovedWithDevice(_logger, instanceId, config.Type, config.Object, removal.RemovedDeviceSourceId);
             ingest.DeviceStates.TryRemove(removal.RemovedDeviceSourceId, out _);
-            await hostServices.DeviceEvents.DeviceRemovedAsync(removal.RemovedDeviceSourceId, cancellationToken);
-            await PublishAfterRemovalAsync(removal.RemovedDeviceSourceId, cancellationToken);
+            await PublishOrRetryAsync(registry, removal.RemovedDeviceSourceId, cancellationToken);
         }
         else if (removal.UpdatedDevice != null)
         {
             LogComponentRemovedDeviceUpdated(_logger, instanceId, config.Type, config.Object, removal.UpdatedDevice.SourceId);
             var saved = await TrySaveBeforeRemovalAsync(removal.UpdatedDevice.SourceId, config, cancellationToken);
             await UnsubscribeDroppedTopicsAsync(cancellationToken);
-            if (saved) await PublishAfterRemovalAsync(removal.UpdatedDevice.SourceId, cancellationToken);
+            if (saved) await PublishOrRetryAsync(registry, removal.UpdatedDevice.SourceId, cancellationToken);
         }
     }
-
-    private Task PublishAfterRemovalAsync(string deviceId, CancellationToken cancellationToken) =>
-        channelNumbers.HasUnsavedNumbers(deviceId) ? Task.CompletedTask : PublishUntilCurrentAsync(deviceId, cancellationToken);
 
     private async Task<bool> TrySaveBeforeRemovalAsync(string deviceId, HaBufferedConfig config, CancellationToken cancellationToken)
     {
@@ -144,7 +168,8 @@ internal sealed partial class HaComponentIntake(
 
     private async Task RegisterAsync(HaComponentConfig component, HaBufferedConfig config, bool fromRetainedFlush, CancellationToken cancellationToken)
     {
-        var result = ingest.Registry.AddOrUpdate(component);
+        var registry = ingest.Registry;
+        var result = registry.AddOrUpdate(component);
         if (result is null)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Ignored {ComponentType}/{ObjectId} of {DeviceId}: a device may have at most {PerDevice} components and an instance at most {Total}.",
@@ -175,8 +200,7 @@ internal sealed partial class HaComponentIntake(
             await UnsubscribeDroppedTopicsAsync(cancellationToken);
             if (!saved) return;
         }
-        if (channelNumbers.IsRenumbered(result.DeviceSourceId)) return;
-        await hostServices.DeviceEvents.DeviceDiscoveredAsync(result.DiscoveredDevice, cancellationToken);
+        await PublishOrRetryAsync(registry, result.DeviceSourceId, cancellationToken);
     }
 
     private void ReportRefusals(HaComponentConfig component, HaDeviceRegistry.RegistrationResult result, HaBufferedConfig config)
@@ -239,6 +263,7 @@ internal sealed partial class HaComponentIntake(
         foreach (var deviceId in channelNumbers.TakeRenumberedToRefuse())
         {
             ingest.Registry.Remove(deviceId);
+            ingest.Registry.SettleRemoval(deviceId);
             ingest.DeviceStates.TryRemove(deviceId, out _);
             LogRenumberedDeviceRefused(_logger, instanceId, HaLogText.Safe(deviceId));
         }

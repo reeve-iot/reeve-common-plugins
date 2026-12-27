@@ -51,8 +51,8 @@ from a settled flush, a retried flush, a live config or a component removal. A s
 cannot be saved stays buffered and the holder reports Degraded
 (`<n> device(s) wait for their channel numbers to be saved`); its state still flows with the unsaved numbers. A
 device stops counting toward Degraded once any save stores its numbers. A save or a publication that fails is retried
-on a backoff from 100 ms doubling to 30 s, and a retry that makes progress starts the backoff again. A failed
-publication does not change health.
+on a backoff from 100 ms doubling to 30 s, and a retry that makes progress starts the backoff again. A
+removal is retried the same way. A failed publication does not change health.
 
 A save by another writer of the map, such as a late save by the previous lease holder, can make the merge move a
 channel the holder already numbered, when the other writer stored a different number for it or took its number.
