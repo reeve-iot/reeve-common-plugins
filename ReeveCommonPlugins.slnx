@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Reeve.Plugins.BambuLab/Reeve.Plugins.BambuLab.csproj" />
+    <Project Path="src/Reeve.Plugins.Broadlink/Reeve.Plugins.Broadlink.csproj" />
     <Project Path="src/Reeve.Plugins.Cast/Reeve.Plugins.Cast.csproj" />
     <Project Path="src/Reeve.Plugins.CSharpScript/Reeve.Plugins.CSharpScript.csproj" />
     <Project Path="src/Reeve.Plugins.DLNA/Reeve.Plugins.DLNA.csproj" />
@@ -18,6 +19,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Reeve.Plugins.BambuLab.Tests/Reeve.Plugins.BambuLab.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Broadlink.Simulator/Reeve.Plugins.Broadlink.Simulator.csproj" />
+    <Project Path="tests/Reeve.Plugins.Broadlink.Tests/Reeve.Plugins.Broadlink.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.Cast.Tests/Reeve.Plugins.Cast.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.CSharpScript.Tests/Reeve.Plugins.CSharpScript.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.DLNA.Tests/Reeve.Plugins.DLNA.Tests.csproj" />

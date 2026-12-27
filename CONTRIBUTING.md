@@ -28,6 +28,9 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
+The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
+need nothing else.
+
 The `*.IntegrationTests.Docker` suites (DLNA and ntfy) start real servers in containers with Testcontainers. They
 need a Docker daemon and skip when none is reachable:
 
@@ -106,6 +109,7 @@ src/Reeve.Plugins.<Name>/             one plugin: its project, reeve-plugin.json
 src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
+tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
 Directory.Packages.props              every package version, including the Reeve SDK
@@ -169,6 +173,11 @@ The Bambu Lab plugin takes its printer model, print stage, nozzle and report fie
 and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
 (AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab
 certificate and pins the printer's own certificate instead.
+
+The Broadlink protocol layer and product table are ported from broadlink-async (MIT), and the polling, learning and
+reading rules from Home Assistant's Broadlink integration (Apache-2.0). The Broadlink simulator under `tests/` is
+written from the protocol description and shares no code with the plugin, so the two check each other; keep it that
+way.
 
 ## Proposing a change
 
