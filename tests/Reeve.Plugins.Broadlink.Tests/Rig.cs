@@ -26,7 +26,7 @@ internal sealed class Rig : IAsyncDisposable
 
     public RecordingDeviceEventSink Events => Host.DeviceEventSink;
 
-    public T Behaviour<T>() where T : DeviceBehaviour => (T)Simulated.Behaviour;
+    public T Behaviour<T>() where T : IDeviceBehaviour => (T)Simulated.Behaviour;
 
     public string SourceId => "broadlink-" + Convert.ToHexString(Simulated.Mac).ToLowerInvariant();
 

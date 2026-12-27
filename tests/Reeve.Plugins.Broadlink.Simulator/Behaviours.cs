@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace Reeve.Plugins.Broadlink.Simulator;
 
-public sealed class PlugBehaviour(PlugGeneration generation) : DeviceBehaviour
+public sealed class PlugBehaviour(PlugGeneration generation) : IDeviceBehaviour
 {
     public bool On { get; set; }
 
@@ -14,50 +14,70 @@ public sealed class PlugBehaviour(PlugGeneration generation) : DeviceBehaviour
 
     public List<bool> Switched { get; } = [];
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         if (generation == PlugGeneration.MeteredS3 && request.Length >= 10 && request[0] == 8 && request[2] == 254)
         {
-            var hundredths = ((long)Math.Round(Watts * 100)).ToString("D6", CultureInfo.InvariantCulture);
-            var reply = new byte[16];
-            reply[7] = Convert.ToByte(hundredths[..2], 16);
-            reply[6] = Convert.ToByte(hundredths[2..4], 16);
-            reply[5] = Convert.ToByte(hundredths[4..], 16);
-            return Outcome.Ok(reply);
+            return Outcome.Ok(DecimalMeter());
         }
 
         switch (request[0])
         {
             case 1:
-            {
-                var reply = new byte[16];
-                reply[0] = 1;
-                reply[4] = generation == PlugGeneration.NightLight
-                    ? (byte)((On ? 1 : 0) | (NightLight ? 2 : 0))
-                    : (byte)(On ? 1 : 0);
-                return Outcome.Ok(reply);
-            }
+                return Outcome.Ok(PowerState());
             case 2:
-                On = (request[4] & 1) != 0;
-                if (generation == PlugGeneration.NightLight)
-                {
-                    NightLight = (request[4] & 2) != 0;
-                }
-
-                Switched.Add(On);
+                Switch(request[4]);
                 return Outcome.Ok(new byte[16]);
             case 4 when generation == PlugGeneration.MeteredS2:
-            {
-                var milliwatts = (int)Math.Round(Watts * 1000);
-                var reply = new byte[16];
-                reply[4] = (byte)(milliwatts & 0xff);
-                reply[5] = (byte)(milliwatts >> 8 & 0xff);
-                reply[6] = (byte)(milliwatts >> 16 & 0xff);
-                return Outcome.Ok(reply);
-            }
+                return Outcome.Ok(BinaryMeter());
             default:
                 return Outcome.Refused(-4);
         }
+    }
+
+    private byte[] PowerState()
+    {
+        var state = On ? 1 : 0;
+        if (generation == PlugGeneration.NightLight && NightLight)
+        {
+            state |= 2;
+        }
+
+        var reply = new byte[16];
+        reply[0] = 1;
+        reply[4] = (byte)state;
+        return reply;
+    }
+
+    private void Switch(byte state)
+    {
+        On = (state & 1) != 0;
+        if (generation == PlugGeneration.NightLight)
+        {
+            NightLight = (state & 2) != 0;
+        }
+
+        Switched.Add(On);
+    }
+
+    private byte[] DecimalMeter()
+    {
+        var hundredths = ((long)Math.Round(Watts * 100)).ToString("D6", CultureInfo.InvariantCulture);
+        var reply = new byte[16];
+        reply[7] = Convert.ToByte(hundredths[..2], 16);
+        reply[6] = Convert.ToByte(hundredths[2..4], 16);
+        reply[5] = Convert.ToByte(hundredths[4..], 16);
+        return reply;
+    }
+
+    private byte[] BinaryMeter()
+    {
+        var milliwatts = (int)Math.Round(Watts * 1000);
+        var reply = new byte[16];
+        reply[4] = (byte)(milliwatts & 0xff);
+        reply[5] = (byte)(milliwatts >> 8 & 0xff);
+        reply[6] = (byte)(milliwatts >> 16 & 0xff);
+        return reply;
     }
 }
 
@@ -69,13 +89,13 @@ public enum PlugGeneration
     MeteredS3,
 }
 
-public sealed class JsonPlugBehaviour(bool lengthPrefixed) : DeviceBehaviour
+public sealed class JsonPlugBehaviour(bool lengthPrefixed) : IDeviceBehaviour
 {
     public JsonObject State { get; } = [];
 
     public List<string> Written { get; } = [];
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         var at = lengthPrefixed ? 2 : 0;
         if (request.Length < at + 12 || request[at] != 0xa5 || request[at + 1] != 0xa5 || request[at + 2] != 0x5a || request[at + 3] != 0x5a)
@@ -147,7 +167,7 @@ public sealed class JsonPlugBehaviour(bool lengthPrefixed) : DeviceBehaviour
     }
 }
 
-public sealed class StripBehaviour(bool metered) : DeviceBehaviour
+public sealed class StripBehaviour(bool metered) : IDeviceBehaviour
 {
     public int Sockets { get; set; }
 
@@ -161,7 +181,7 @@ public sealed class StripBehaviour(bool metered) : DeviceBehaviour
 
     public List<(int Mask, bool On)> Switched { get; } = [];
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         if (request.Length < 16 || request[2] != 0xa5 || request[3] != 0xa5 || request[4] != 0x5a || request[5] != 0x5a || request[7] != 0xc0)
         {
@@ -213,7 +233,7 @@ public sealed class StripBehaviour(bool metered) : DeviceBehaviour
     }
 }
 
-public sealed class ClimateSensorBehaviour : DeviceBehaviour
+public sealed class ClimateSensorBehaviour : IDeviceBehaviour
 {
     public double Temperature { get; set; }
 
@@ -225,7 +245,7 @@ public sealed class ClimateSensorBehaviour : DeviceBehaviour
 
     public byte Noise { get; set; }
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         if (request[0] != 1)
         {
@@ -246,7 +266,7 @@ public sealed class ClimateSensorBehaviour : DeviceBehaviour
     }
 }
 
-public sealed class ParticleSensorBehaviour : DeviceBehaviour
+public sealed class ParticleSensorBehaviour : IDeviceBehaviour
 {
     public ushort Temperature { get; set; }
 
@@ -258,7 +278,7 @@ public sealed class ParticleSensorBehaviour : DeviceBehaviour
 
     public ushort Pm1 { get; set; }
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         if (request.Length < 14 || BitConverter.ToUInt16(request, 0) != 12 || request[2] != 0xa5 || request[8] != 1)
         {
@@ -281,7 +301,7 @@ public sealed class ParticleSensorBehaviour : DeviceBehaviour
     }
 }
 
-public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, bool radio) : DeviceBehaviour
+public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, bool radio) : IDeviceBehaviour
 {
     private byte[]? heard;
     private bool sweeping;
@@ -290,7 +310,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
 
     public double Humidity { get; set; }
 
-    public string ListeningFor { get; private set; } = "nothing";
+    public ListeningMode ListeningFor { get; private set; } = ListeningMode.Nothing;
 
     public double? ListeningMegahertz { get; private set; }
 
@@ -304,7 +324,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
 
     public void Hear(byte[] code) => heard = code;
 
-    public override Outcome Handle(byte[] request)
+    public Outcome Handle(byte[] request)
     {
         var at = lengthPrefixed ? 2 : 0;
         var command = BitConverter.ToUInt32(request, at);
@@ -346,22 +366,22 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
             }
             case 0x02:
                 Transmitted.Add(lengthPrefixed ? data : TrimPadding(data));
-                ListeningFor = "nothing";
+                ListeningFor = ListeningMode.Nothing;
                 return Outcome.Ok([]);
             case 0x03:
-                ListeningFor = "infrared";
+                ListeningFor = ListeningMode.Infrared;
                 heard = HearsOnNextLearn;
                 return Outcome.Ok([]);
             case 0x04:
             {
-                if (ListeningFor == "nothing" || heard is null)
+                if (ListeningFor == ListeningMode.Nothing || heard is null)
                 {
                     return Outcome.Refused(-5);
                 }
 
                 var code = heard;
                 heard = null;
-                ListeningFor = "nothing";
+                ListeningFor = ListeningMode.Nothing;
                 return Outcome.Ok(code);
             }
             case 0x19 when radio:
@@ -377,7 +397,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
             }
             case 0x1b when radio:
                 sweeping = false;
-                ListeningFor = "radio";
+                ListeningFor = ListeningMode.Radio;
                 ListeningMegahertz = data.Length >= 4 && BitConverter.ToUInt32(data, 0) != 0
                     ? BitConverter.ToUInt32(data, 0) / 1000.0
                     : null;
@@ -385,7 +405,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
                 return Outcome.Ok([]);
             case 0x1e:
                 sweeping = false;
-                ListeningFor = "nothing";
+                ListeningFor = ListeningMode.Nothing;
                 return Outcome.Ok([]);
             case 0x24 when sensors == RemoteSensors.TemperatureAndHumidityHundredths:
             {
@@ -416,6 +436,13 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
         target[at] = unchecked((byte)(sbyte)(scaled / scale));
         target[at + 1] = unchecked((byte)(sbyte)(scaled % scale));
     }
+}
+
+public enum ListeningMode
+{
+    Nothing,
+    Infrared,
+    Radio,
 }
 
 public enum RemoteSensors

@@ -136,7 +136,7 @@ public sealed class RemoteTests
             rig.Context("learn-code", form, BroadlinkLearnActionFlow.StepForm), CancellationToken.None);
 
         first.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Contain("Press the button");
-        remote.ListeningFor.Should().Be("infrared");
+        remote.ListeningFor.Should().Be(ListeningMode.Infrared);
 
         remote.Hear(Convert.FromBase64String(Code));
         var second = await flow.SubmitAsync(
@@ -207,7 +207,7 @@ public sealed class RemoteTests
         var result = await LearnAsync(rig, new Dictionary<string, object?> { [BroadlinkLearnActionFlow.FieldName] = name });
 
         result.Should().BeOfType<ConfigFlowResult.Retry>();
-        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be("nothing");
+        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be(ListeningMode.Nothing);
     }
 
     [Fact]
@@ -249,11 +249,11 @@ public sealed class RemoteTests
         await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
         var flow = rig.Flow("learn-code");
         await flow.SubmitAsync(BroadlinkLearnActionFlow.StepForm, Form("tv.power"), rig.Context("learn-code"), CancellationToken.None);
-        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be("infrared");
+        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be(ListeningMode.Infrared);
 
         await flow.OnFlowEndedAsync("flow-1", ConfigFlowEndReason.Aborted, CancellationToken.None);
 
-        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be("nothing");
+        rig.Behaviour<RemoteBehaviour>().ListeningFor.Should().Be(ListeningMode.Nothing);
     }
 
     [Fact]

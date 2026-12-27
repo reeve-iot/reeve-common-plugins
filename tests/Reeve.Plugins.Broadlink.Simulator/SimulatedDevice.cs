@@ -20,7 +20,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     private byte[] sessionKey = FactoryKey;
     private uint sessionId;
 
-    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, DeviceBehaviour behaviour)
+    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, IDeviceBehaviour behaviour)
     {
         ProductId = productId;
         Mac = mac;
@@ -39,7 +39,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     public string Name { get; }
 
-    public DeviceBehaviour Behaviour { get; }
+    public IDeviceBehaviour Behaviour { get; }
 
     public bool Locked { get; set; }
 
@@ -95,12 +95,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
     {
         if (datagram.Length == 0x30 && datagram[0] == 0)
         {
-            if (datagram[0x26] == 1)
-            {
-                WatchdogFeeds++;
-            }
-
-            return datagram[0x26] == 6 ? Announce() : null;
+            return AnswerPlain(datagram[0x26]);
         }
 
         if (datagram.Length < 0x38 || datagram[0] != 0x5a || datagram[1] != 0xa5 || !ChecksumHolds(datagram, 0x20))
@@ -108,38 +103,49 @@ public sealed class SimulatedDevice : IAsyncDisposable
             return null;
         }
 
-        var command = datagram[0x26] | datagram[0x27] << 8;
         var counter = new[] { datagram[0x28], datagram[0x29] };
-        var claimedSession = BitConverter.ToUInt32(datagram, 0x30);
-        var body = datagram[0x38..];
-
-        if (command == 0x65)
+        return (datagram[0x26] | datagram[0x27] << 8) switch
         {
-            if (Locked)
-            {
-                return Envelope(0x3e9, counter, -1, [], FactoryKey);
-            }
+            0x65 => Authenticate(counter),
+            0x6a => Execute(datagram, counter),
+            _ => null,
+        };
+    }
 
-            AuthenticationCount++;
-            sessionId = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
-            sessionKey = RandomNumberGenerator.GetBytes(16);
-            var grant = new byte[0x20];
-            BitConverter.GetBytes(sessionId).CopyTo(grant, 0);
-            sessionKey.CopyTo(grant, 4);
-            return Envelope(0x3e9, counter, 0, grant, FactoryKey);
+    private byte[]? AnswerPlain(byte command)
+    {
+        if (command == 1)
+        {
+            WatchdogFeeds++;
         }
 
-        if (command != 0x6a)
+        return command == 6 ? Announce() : null;
+    }
+
+    private byte[] Authenticate(byte[] counter)
+    {
+        if (Locked)
         {
-            return null;
+            return Envelope(0x3e9, counter, -1, [], FactoryKey);
         }
 
-        if (sessionId == 0 || claimedSession != sessionId)
+        AuthenticationCount++;
+        sessionId = (uint)RandomNumberGenerator.GetInt32(1, int.MaxValue);
+        sessionKey = RandomNumberGenerator.GetBytes(16);
+        var grant = new byte[0x20];
+        BitConverter.GetBytes(sessionId).CopyTo(grant, 0);
+        sessionKey.CopyTo(grant, 4);
+        return Envelope(0x3e9, counter, 0, grant, FactoryKey);
+    }
+
+    private byte[]? Execute(byte[] datagram, byte[] counter)
+    {
+        if (sessionId == 0 || BitConverter.ToUInt32(datagram, 0x30) != sessionId)
         {
             return Envelope(0x3ee, counter, -7, [], sessionKey);
         }
 
-        var request = Crypt(body, sessionKey, encrypt: false);
+        var request = Crypt(datagram[0x38..], sessionKey, encrypt: false);
         if (((0xbeaf + request.Sum(b => b)) & 0xffff) != (datagram[0x34] | datagram[0x35] << 8))
         {
             return null;
@@ -245,7 +251,7 @@ public readonly record struct Outcome(short Error, byte[] Payload)
     public static Outcome Refused(short error) => new(error, []);
 }
 
-public abstract class DeviceBehaviour
+public interface IDeviceBehaviour
 {
-    public abstract Outcome Handle(byte[] request);
+    Outcome Handle(byte[] request);
 }
