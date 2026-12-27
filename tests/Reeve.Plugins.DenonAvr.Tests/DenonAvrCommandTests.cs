@@ -1,6 +1,7 @@
 using System.Net;
 using AwesomeAssertions;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.Plugins.DLNA.Tests;
 using Xunit;
 
 namespace Reeve.Plugins.DenonAvr.Tests;
@@ -61,6 +62,231 @@ public class DenonAvrCommandTests
             .Should().Equal("/goform/formiPhoneAppDirect.xml?MNZST OFF", "/goform/formiPhoneAppDirect.xml?MSSTEREO");
         (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "ALL ZONE STEREO")))
             .Should().Equal("/goform/formiPhoneAppDirect.xml?MNZST ON");
+    }
+
+    private static Task SelectAsync(ScriptedReceiver receiver, string mode) =>
+        SentAsync(receiver, "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", mode));
+
+    [Theory]
+    [InlineData("SUPER STADIUM", "Stereo")]
+    [InlineData("CLASSIC CONCERT", "Stereo")]
+    [InlineData("WIDE SCREEN", "Stereo")]
+    [InlineData("AURO3D", "Dolby Surround")]
+    [InlineData("AURO2DSURR", "Dolby Surround")]
+    [InlineData("STEREO", "MCH STEREO")]
+    [InlineData("DOLBY DIGITAL", "DTS Surround")]
+    public async Task A_sound_mode_the_receiver_ignores_fails_and_names_the_mode(string mode, string reported)
+    {
+        var receiver = new ScriptedReceiver { SoundMode = reported };
+        receiver.IgnoredSoundModes.Add(mode);
+
+        var act = () => SelectAsync(receiver, mode);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*did not switch to the sound mode '{mode}'*'{reported}'*");
+    }
+
+    [Theory]
+    [InlineData("AUTO", "Stereo")]
+    [InlineData("STANDARD", "Dolby Surround")]
+    [InlineData("MOVIE", "Stereo")]
+    [InlineData("MUSIC", "Stereo")]
+    [InlineData("GAME", "Stereo")]
+    [InlineData("ALL ZONE STEREO", "Stereo")]
+    [InlineData("DOLBY DIGITAL", "DOLBY D+PL2X C")]
+    [InlineData("DTS SURROUND", "DTS NEO:6 M")]
+    [InlineData("VIRTUAL", "MULTI IN + VIRTUAL:X")]
+    [InlineData("DIRECT", "MULTI CH DIRECT")]
+    [InlineData("PURE DIRECT", "MULTI CH PURE D")]
+    [InlineData("MCH STEREO", "MULTI CH STEREO")]
+    [InlineData("SUPER STADIUM", "SUPER STADIUM")]
+    [InlineData("DOLBY DIGITAL", "DTS HD+DSUR")]
+    [InlineData("DOLBY DIGITAL", "DTS-HD + DSUR")]
+    [InlineData("DOLBY DIGITAL", "DTS+DSUR")]
+    [InlineData("DTS SURROUND", "DOLBY D + NEURAL:X")]
+    [InlineData("DTS SURROUND", "DOLBY AUDIO-DD+ +NERUAL:X")]
+    [InlineData("DTS SURROUND", "DOLBY D+NEO:X M")]
+    [InlineData("DTS SURROUND", "MULTI IN + VIRTUAL:X")]
+    public async Task A_report_that_stays_the_same_is_accepted_where_it_proves_no_refusal(string mode, string reported)
+    {
+        var receiver = new ScriptedReceiver { SoundMode = reported };
+        receiver.IgnoredSoundModes.Add(mode);
+
+        var act = () => SelectAsync(receiver, mode);
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_sound_mode_reported_under_another_name_is_accepted_when_the_report_changed()
+    {
+        var receiver = new ScriptedReceiver { SoundMode = "Stereo" };
+        receiver.IgnoredSoundModes.Add("MATRIX");
+        receiver.Intercept = (request, _) =>
+        {
+            if (request.PathAndQuery.EndsWith("MSMATRIX", StringComparison.Ordinal)) receiver.SoundMode = "Neural";
+            return Task.FromResult<HttpResponseMessage?>(null);
+        };
+
+        var act = () => SelectAsync(receiver, "MATRIX");
+
+        await act.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_receiver_that_switches_a_moment_later_is_waited_for()
+    {
+        var receiver = new ScriptedReceiver { SoundMode = "Stereo" };
+        receiver.IgnoredSoundModes.Add("ROCK ARENA");
+        var (plugin, _) = await TestHost.StartAsync(receiver, TimeSpan.FromMinutes(1));
+        await using var _1 = plugin;
+        var readsAfterSelect = -1;
+        receiver.Intercept = (request, _) =>
+        {
+            if (request.PathAndQuery.EndsWith("MSROCK ARENA", StringComparison.Ordinal)) readsAfterSelect = 0;
+            else if (readsAfterSelect >= 0 && request.Body is { } body && body.Contains("GetSurroundModeStatus", StringComparison.Ordinal)
+                && ++readsAfterSelect == 3)
+                receiver.SoundMode = "ROCK ARENA";
+            return Task.FromResult<HttpResponseMessage?>(null);
+        };
+
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "ROCK ARENA")), default);
+
+        readsAfterSelect.Should().BeGreaterThanOrEqualTo(3);
+    }
+
+    [Fact]
+    public async Task A_sound_mode_that_cannot_be_read_back_says_that_it_may_have_been_set()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        var selected = false;
+        receiver.Intercept = (request, _) =>
+        {
+            if (request.PathAndQuery.EndsWith("MSMATRIX", StringComparison.Ordinal)) selected = true;
+            else if (selected && request.Body is not null) throw new HttpRequestException("broken");
+            return Task.FromResult<HttpResponseMessage?>(null);
+        };
+
+        var act = () => plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "MATRIX")), default);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*'MATRIX'*may have been*");
+    }
+
+    private static bool IsSoundModeRead(ReceivedRequest request) =>
+        request.Body is { } body && body.Contains("GetSurroundModeStatus", StringComparison.Ordinal)
+        && !body.Contains("GetAllZonePowerStatus", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(false, 3)]
+    [InlineData(true, 10)]
+    public async Task The_sound_mode_is_read_back_every_half_second_until_the_window_ends(bool powerOn, int seconds)
+    {
+        var clock = new ManualTimeProvider();
+        var receiver = new ScriptedReceiver { On = !powerOn };
+        receiver.IgnoredSoundModes.Add("ROCK ARENA");
+        var (plugin, _) = await TestHost.StartTimedAsync(receiver, clock);
+        await using var _1 = plugin;
+        receiver.ForgetRequests();
+        var values = new List<DeviceCommandValue> { DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "ROCK ARENA") };
+        if (powerOn) values.Add(DeviceCommandValue.Toggle("mediaplayer.isOn", true));
+
+        var send = plugin.SendDeviceCommandAsync("main", new DeviceCommand(DeviceType.MediaPlayer, values), default);
+        var started = clock.GetUtcNow();
+        var step = TimeSpan.FromMilliseconds(500);
+        for (var waited = step; waited <= TimeSpan.FromSeconds(seconds); waited += step)
+        {
+            await clock.WhenArmedAtAsync(started + waited);
+            send.IsCompleted.Should().BeFalse();
+            clock.Advance(step);
+        }
+
+        var act = () => send;
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*did not switch*ROCK ARENA*");
+        receiver.Requests.Count(IsSoundModeRead).Should().Be(seconds * 2 + 2);
+    }
+
+    [Fact]
+    public async Task A_sound_mode_ignored_in_standby_names_standby()
+    {
+        var receiver = new ScriptedReceiver { On = false };
+        receiver.IgnoredSoundModes.Add("MATRIX");
+
+        var act = () => SelectAsync(receiver, "MATRIX");
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'MATRIX'*main zone is in standby*");
+    }
+
+    [Fact]
+    public async Task A_stop_during_the_read_back_says_that_the_sound_mode_may_have_been_set()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        var reads = 0;
+        receiver.Intercept = async (request, _) =>
+        {
+            if (!IsSoundModeRead(request) || ++reads < 2) return null;
+            await plugin.StopAsync(CancellationToken.None);
+            throw new ObjectDisposedException(nameof(HttpClient));
+        };
+
+        var act = () => plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "MATRIX")), default);
+
+        (await act.Should().ThrowAsync<TimeoutException>()).Which.Message
+            .Should().Contain("sent but not confirmed").And.NotContain("disposed");
+    }
+
+    [Fact]
+    public async Task A_sound_mode_that_cannot_be_read_before_it_is_sent_is_not_sent()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        receiver.ForgetRequests();
+        receiver.Intercept = (request, _) => IsSoundModeRead(request)
+            ? throw new HttpRequestException("broken")
+            : Task.FromResult<HttpResponseMessage?>(null);
+
+        var act = () => plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "MATRIX")), default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*sound mode was not sent*Nothing was executed*");
+        receiver.Requests.Should().NotContain(r => r.PathAndQuery.Contains("MSMATRIX"));
+    }
+
+    [Theory]
+    [InlineData("ROCK ARENA", true)]
+    [InlineData("STEREO", false)]
+    public async Task An_older_receiver_is_read_back_through_its_status_documents(string reportedAfter, bool switched)
+    {
+        var receiver = new RecordedReceiver("AVR-3312", 80);
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        receiver.ForgetRequests();
+        var selected = false;
+        receiver.Intercept = (request, _) =>
+        {
+            selected |= request.PathAndQuery.EndsWith("MSROCK ARENA", StringComparison.Ordinal);
+            var file = Path.GetFileName(request.PathAndQuery.Split('?')[0]);
+            if (!selected || !file.StartsWith("formMainZone_", StringComparison.Ordinal))
+                return Task.FromResult<HttpResponseMessage?>(null);
+            var recorded = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Recorded", "AVR-3312-" + file))
+                .Replace("STEREO", reportedAfter, StringComparison.Ordinal);
+            return Task.FromResult<HttpResponseMessage?>(
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(recorded) });
+        };
+
+        var act = () => plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "ROCK ARENA")), default);
+
+        if (switched) await act.Should().NotThrowAsync();
+        else await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*still reports 'STEREO'*");
+        receiver.Requests.Should().Contain(r => r.PathAndQuery.Contains("formMainZone_MainZoneXmlStatus"))
+            .And.NotContain(r => r.Body != null && r.Body.Contains("GetSurroundModeStatus"));
     }
 
     [Fact]

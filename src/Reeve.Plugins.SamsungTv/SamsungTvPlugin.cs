@@ -22,6 +22,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     internal const string PairingRefusedIssue = "PAIRING_REFUSED";
     internal const string NotLetInIssue = "NOT_LET_IN";
     internal const string SendKeyCommand = "sendKey";
+    private const string CompositeCommand = "composite";
     internal const int FramePowerOffPresses = 40;
 
     private readonly Guid instanceId;
@@ -554,6 +555,8 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
     {
         EnsureDevice(deviceSourceId);
+        if (string.Equals(commandName, CompositeCommand, StringComparison.Ordinal))
+            throw new NotSupportedException($"The Samsung TV plugin takes one raw property at a time: send '{SendKeyCommand}' on its own.");
         if (!string.Equals(commandName, SendKeyCommand, StringComparison.Ordinal))
             throw new NotSupportedException($"The Samsung TV plugin takes the raw command '{SendKeyCommand}' only.");
         var keys = ReadKeys(payloadJson);
@@ -616,7 +619,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 
     internal static IReadOnlyList<string> ReadKeys(string payloadJson)
     {
-        const string shape = "The payload of sendKey is {\"key\":\"KEY_HOME\"} or {\"keys\":[\"KEY_1\",\"KEY_ENTER\"]}, with at most 32 keys.";
+        const string shape = "The payload of sendKey is {\"sendKey\":\"KEY_HOME\"} or {\"sendKey\":{\"keys\":[\"KEY_1\",\"KEY_ENTER\"]}}, with at most 32 keys.";
         JsonNode? payload;
         try
         {
@@ -628,11 +631,17 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var keys = new List<string>();
-        if (payload is JsonObject body)
+        switch ((payload as JsonObject)?[SendKeyCommand])
         {
-            if (body["key"] is JsonValue single) keys.Add(single.ToString());
-            if (body["keys"] is JsonArray many) keys.AddRange(many.Select(k => k?.ToString() ?? ""));
+            case JsonValue name when name.TryGetValue<string>(out var key):
+                keys.Add(key);
+                break;
+            case JsonObject body:
+                if (body["key"] is JsonValue single) keys.Add(single.ToString());
+                if (body["keys"] is JsonArray many) keys.AddRange(many.Select(k => k?.ToString() ?? ""));
+                break;
         }
+
         if (keys.Count is 0 or > 32) throw new InvalidOperationException(shape);
         if (keys.Find(k => !SamsungTvProtocol.IsKey(k)) is { } wrong)
             throw new InvalidOperationException($"'{wrong}' is not a key of a Samsung remote control. A key looks like KEY_HOME.");

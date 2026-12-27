@@ -129,7 +129,7 @@ public sealed class AppleTvPluginTests
         var companion = new FakeCompanion { Failure = new ProtocolException("No response received") };
         await using var plugin = await StartedAsync(host, companion, null);
 
-        var act = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"menu"}""", CancellationToken.None);
+        var act = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"menu"} }""", CancellationToken.None);
 
         await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*No response received*");
     }
@@ -165,10 +165,10 @@ public sealed class AppleTvPluginTests
 
         await plugin.SendDeviceCommandAsync(DeviceId, Commands.Position(-5), CancellationToken.None);
         await plugin.SendDeviceCommandAsync(DeviceId, Commands.Volume(150), CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"shuffle":false}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"repeat":"all"}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"direction":"forward"}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "appendText", """{"text":"film"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"setShuffle":{"shuffle":false} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"setRepeat":{"repeat":"all"} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"skip":{"direction":"forward"} }""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "appendText", """{"appendText":{"text":"film"} }""", CancellationToken.None);
 
         nowPlaying.Sent.Should().Equal("seek 0", "volume 100", "shuffle False", "repeat all", "forward");
         companion.Sent.Should().Equal("text film");
@@ -231,10 +231,61 @@ public sealed class AppleTvPluginTests
         }
     }
 
+    [Fact]
+    public async Task Text_and_playback_modes_can_be_written_as_plain_values()
+    {
+        using var host = new ObservedHost();
+        var nowPlaying = new FakeNowPlaying { Current = new NowPlaying(PlaybackPhase.Playing) };
+        var companion = new FakeCompanion { KeyboardFocused = true };
+        await using var plugin = await StartedAsync(host, companion, nowPlaying);
+
+        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"setShuffle":true}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"setRepeat":"track"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setText", """{"setText":"film"}""", CancellationToken.None);
+
+        nowPlaying.Sent.Should().Equal("shuffle True", "repeat track");
+        companion.Sent.Should().Equal("text film");
+    }
+
     [Theory]
-    [InlineData("sendKey", """{"key":"menu","hold":true}""", "hold Menu")]
-    [InlineData("launch", """{"app":"https://tv.apple.com/show/x"}""", "launch https://tv.apple.com/show/x")]
-    [InlineData("skip", """{"direction":"backward"}""", "skip -10")]
+    [InlineData("\"on\"", "shuffle True")]
+    [InlineData("\"off\"", "shuffle False")]
+    [InlineData("{\"shuffle\":\"off\"}", "shuffle False")]
+    [InlineData("false", "shuffle False")]
+    [InlineData("{\"shuffle\":true}", "shuffle True")]
+    public async Task Shuffle_is_switched_by_on_and_off_or_a_boolean(string value, string sent)
+    {
+        using var host = new ObservedHost();
+        var nowPlaying = new FakeNowPlaying { Current = new NowPlaying(PlaybackPhase.Playing) };
+        await using var plugin = await StartedAsync(host, new FakeCompanion(), nowPlaying);
+
+        await plugin.SendDeviceCommandAsync(
+            DeviceId, "setShuffle", "{\"setShuffle\":" + value + "}", CancellationToken.None);
+
+        nowPlaying.Sent.Should().Equal(sent);
+    }
+
+    [Fact]
+    public async Task Several_raw_properties_in_one_request_are_refused_with_what_to_do()
+    {
+        using var host = new ObservedHost();
+        var companion = new FakeCompanion();
+        await using var plugin = await StartedAsync(host, companion, null);
+
+        var act = () => plugin.SendDeviceCommandAsync(
+            DeviceId, "composite", """{"sendKey":"home","skip":"forward"}""", CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*one raw property at a time*");
+        companion.Sent.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("sendKey", """{"sendKey":{"key":"menu","hold":true} }""", "hold Menu")]
+    [InlineData("sendKey", """{"sendKey":"home"}""", "press Home")]
+    [InlineData("launch", """{"launch":{"app":"https://tv.apple.com/show/x"} }""", "launch https://tv.apple.com/show/x")]
+    [InlineData("launch", """{"launch":"com.apple.TVMusic"}""", "launch com.apple.TVMusic")]
+    [InlineData("skip", """{"skip":{"direction":"backward"} }""", "skip -10")]
+    [InlineData("skip", """{"skip":"forward"}""", "skip 10")]
     public async Task Raw_commands_reach_the_Companion_link(string name, string payload, string sent)
     {
         using var host = new ObservedHost();
@@ -248,14 +299,16 @@ public sealed class AppleTvPluginTests
 
     [Theory]
     [InlineData("sendKey", "{}")]
-    [InlineData("sendKey", """{"key":"siri"}""")]
+    [InlineData("sendKey", """{"key":"menu"}""")]
+    [InlineData("sendKey", """{"sendKey":"siri"}""")]
+    [InlineData("sendKey", """{"sendKey":{"key":"siri"} }""")]
     [InlineData("sendKey", "not json")]
     [InlineData("sendKey", """["menu"]""")]
-    [InlineData("skip", """{"direction":"up"}""")]
-    [InlineData("launch", """{"app":""}""")]
-    [InlineData("setText", """{"text":5}""")]
-    [InlineData("setShuffle", """{"shuffle":"yes"}""")]
-    [InlineData("setRepeat", """{"repeat":"once"}""")]
+    [InlineData("skip", """{"skip":"up"}""")]
+    [InlineData("launch", """{"launch":""}""")]
+    [InlineData("setText", """{"setText":5}""")]
+    [InlineData("setShuffle", """{"setShuffle":"yes"}""")]
+    [InlineData("setRepeat", """{"setRepeat":"once"}""")]
     public async Task A_raw_command_with_a_wrong_payload_is_refused(string name, string payload)
     {
         using var host = new ObservedHost();
@@ -346,7 +399,7 @@ public sealed class AppleTvPluginTests
         await FollowingAsync(second);
 
         await second.SendDeviceCommandAsync(DeviceId, Commands.Source("Netflix"), CancellationToken.None);
-        await second.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"home"}""", CancellationToken.None);
+        await second.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"home"} }""", CancellationToken.None);
         var published = firstHost.Recorded.CanonicalStateChanges.Count;
         await second.TriggerResyncAsync(CancellationToken.None);
         await firstHost.Signal.UntilAsync(() => firstHost.Recorded.CanonicalStateChanges.Count > published, "the resync");
@@ -545,7 +598,7 @@ public sealed class AppleTvPluginTests
         await firstHost.OnlineAsync(true);
         await follower.StartAsync(CancellationToken.None);
         var target = forwarded ? follower : holder;
-        var running = target.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"up"}""", CancellationToken.None);
+        var running = target.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"up"} }""", CancellationToken.None);
         await companion.Stuck.Task.WaitAsync(TimeSpan.FromSeconds(20));
         var waiting = holder.SendDeviceCommandAsync(DeviceId, Commands.Power(true), CancellationToken.None);
 
@@ -562,7 +615,7 @@ public sealed class AppleTvPluginTests
         var companion = new FakeCompanion { Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         await using var plugin = await StartedAsync(host, companion, null);
         using var caller = new CancellationTokenSource();
-        var running = plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"up"}""", caller.Token);
+        var running = plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"up"} }""", caller.Token);
         await companion.Stuck.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
         await caller.CancelAsync();
