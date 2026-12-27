@@ -226,7 +226,7 @@ internal static class ReolinkReader
 
         public IReadOnlyList<string> KeptCommands() => [.. replies.Keys.Where(IsKept)];
 
-        public IReadOnlySet<string> AnsweredCommands() => replies.Keys.Where(Has).ToHashSet(StringComparer.Ordinal);
+        public HashSet<string> AnsweredCommands() => replies.Keys.Where(Has).ToHashSet(StringComparer.Ordinal);
 
         public bool Has(string command) =>
             replies.TryGetValue(command, out var reply) && (reply.Succeeded || IsKept(command));
