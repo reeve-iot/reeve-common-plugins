@@ -123,8 +123,55 @@ public sealed class HomeAssistantComparisonTests
         state.Channels!.Select(channel => (channel.Label, channel.TargetTemperature, channel.TemperatureLevel)).Should().Equal(
             ("Top", Number("kimchi_refrigerator", "top_target_temperature"), null),
             ("Middle", null, Text("kimchi_refrigerator", "middle_target_temperature")));
+        rig.Described<DiscoveredApplianceDevice>().Channels!.SelectMany(channel => channel.Members!)
+            .Select(member => CanonicalPropertyKey.TryParseMember(member.StateKey, out _, out _, out _)).Should().Equal(true, true);
         rig.Described<DiscoveredApplianceDevice>().Channels![1].Members!.Single().AllowedValues
             .Should().Equal(Texts(Values("kimchi_refrigerator")["middle_target_temperature"]!["options"]));
+    }
+
+    [Fact]
+    public async Task A_refrigerator_has_the_target_temperature_and_range_lgs_library_gives_each_compartment()
+    {
+        await using var rig = await Rig.StartedAsync("refrigerator");
+
+        var state = rig.State<ApplianceDevice>();
+        state.DeviceClass.Should().Be("refrigerator");
+        state.Channels!.Select(channel => (channel.Label, channel.TargetTemperature)).Should().Equal(
+            ("Fridge", Number("refrigerator", "fridge_target_temperature")),
+            ("Freezer", Number("refrigerator", "freezer_target_temperature")));
+        rig.Described<DiscoveredApplianceDevice>().Channels!.SelectMany(channel => channel.Members!)
+            .Select(member => (member.Member, member.IsControllable, member.MinValue, member.MaxValue, member.Step)).Should().Equal(
+                Range("fridge_target_temperature"), Range("freezer_target_temperature"));
+
+        static (string, bool, double?, double?, double?) Range(string key) =>
+            ("targetTemperature", true, (double?)Values("refrigerator")[key]!["min"], (double?)Values("refrigerator")[key]!["max"], (double?)Values("refrigerator")[key]!["step"]);
+    }
+
+    [Fact]
+    public async Task A_refrigerator_reports_its_door_express_functions_and_filters_as_lgs_library_reads_them()
+    {
+        await using var rig = await Rig.StartedAsync("refrigerator");
+
+        rig.State<SensorDevice>(":door").ContactOpen.Should().Be(Text("refrigerator", "main_door_state") == "open");
+        rig.State<SwitchDevice>(":express").Channels.Select(channel => (channel.Label, channel.IsOn)).Should().Equal(
+            ("Express mode", Text("refrigerator", "express_mode") == "true"),
+            ("Quick freeze", Text("refrigerator", "rapid_freeze") == "true"),
+            ("Express cool", Text("refrigerator", "express_fridge") == "true"));
+        var state = rig.State<ApplianceDevice>();
+        foreach (var (property, key) in new[]
+        {
+            ("refrigeration.freshAirFilter", "fresh_air_filter"),
+            ("refrigeration.freshAirFilterRemainPercent", "fresh_air_filter_remain_percent"),
+            ("waterFilterInfo.usedTime", "used_time"),
+            ("waterFilterInfo.waterFilterState", "water_filter_state"),
+            ("waterFilterInfo.waterFilter1RemainPercent", "water_filter_1_remain_percent"),
+            ("ecoFriendly.ecoFriendlyMode", "eco_friendly_mode"),
+            ("powerSave.powerSaveEnabled", "power_save_enabled"),
+            ("sabbath.sabbathMode", "sabbath_mode"),
+        })
+        {
+            Property(state, property)!.ToLowerInvariant().Should().Be(Values("refrigerator")[key]!["value"]!.ToString(), property);
+        }
     }
 
     [Theory]
@@ -179,6 +226,11 @@ public sealed class HomeAssistantComparisonTests
         Add("hood", 0, DeviceType.Fan, "", DeviceCommandValue.Number("fan.percent", 60));
         Add("hood", 1, DeviceType.Fan, "", DeviceCommandValue.Toggle("fan.isOn", false));
         Add("hood", 2, DeviceType.Light, ":lamp", DeviceCommandValue.Number("light.brightness", 50));
+        Add("refrigerator", 0, DeviceType.Appliance, "", DeviceCommandValue.Number("appliance.channels[1].targetTemperature", 3));
+        Add("refrigerator", 1, DeviceType.Appliance, "", DeviceCommandValue.Number("appliance.channels[2].targetTemperature", -20));
+        Add("refrigerator", 2, DeviceType.Switch, ":express", DeviceCommandValue.Toggle("switch.channels[1].isOn", false));
+        Add("refrigerator", 3, DeviceType.Switch, ":express", DeviceCommandValue.Toggle("switch.channels[2].isOn", true));
+        Add("refrigerator", 4, DeviceType.Switch, ":express", DeviceCommandValue.Toggle("switch.channels[3].isOn", true));
         Add("washer", 0, DeviceType.Appliance, "", DeviceCommandValue.Enum("appliance.command", "start"));
         Add("washer", 1, DeviceType.Appliance, "", DeviceCommandValue.Enum("appliance.command", "stop"));
         Add("washer", 2, DeviceType.Appliance, "", DeviceCommandValue.Toggle("appliance.isOn", true));

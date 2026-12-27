@@ -64,6 +64,9 @@ What a device offers follows the profile LG publishes for the appliance. `<id>` 
 | Air purifier | Air purifier | `lg-thinq:<id>` | on and off; fan mode; LG's modes as presets; humidity, PM1, PM2.5, PM10, air quality |
 | Dehumidifier | Humidifier, class `dehumidifier` | `lg-thinq:<id>` | on and off; target and current humidity; LG's modes; read-only property: wind strength |
 | Cooker hood | Fan and Light | `lg-thinq:<id>` and `lg-thinq:<id>:lamp` | fan on, off and speed in percent; lamp on, off and brightness in percent |
+| Refrigerator | Appliance, class `refrigerator` | `lg-thinq:<id>` | target temperature of the fridge, the freezer and a convertible compartment; read-only properties: fresh air and water filters, eco-friendly mode, energy saving, Sabbath mode |
+| Refrigerator with a door sensor | Sensor | `lg-thinq:<id>:door` | door open |
+| Refrigerator with express functions | Switch | `lg-thinq:<id>:express` | express mode, quick freeze and express cool, each a channel |
 | Kimchi refrigerator | Appliance, class `refrigerator` | `lg-thinq:<id>` | read-only: target temperature or temperature level of each compartment, filters |
 | Washer, WashTower washer | Appliance, class `laundry_washer` | `lg-thinq:<id>`, and `lg-thinq:<id>:mini` for a mini washer | start and stop; power; state, phase, remaining time, error; read-only properties: remote control enabled, cycles |
 | Dryer, WashTower dryer | Appliance, class `laundry_dryer` | `lg-thinq:<id>` | as the washer |
@@ -101,12 +104,17 @@ and the push connection is down too.
 - No LG account and no real appliance was available when this plugin was written. It is tested against a simulated cloud
   with Home Assistant's recorded appliances; see the [reference page](../../docs/reference/lg-thinq.md#verification).
 - LG limits the number of API calls and does not publish the figure.
-- Not supported: refrigerators, wine cellars, ovens, cooktops, microwave ovens, dishwashers, the Styler, shoe care,
+- Not supported: wine cellars, ovens, cooktops, microwave ovens, dishwashers, the Styler, shoe care,
   robot and stick vacuum cleaners, humidifiers, the air purifying fan, ceiling fans, ventilators, system boilers, water
   heaters, water purifiers, home brew and plant cultivators, the WashTower that LG lists as one appliance, and the washer
   combo. The health message names the types your account has.
 - Not supported on an air conditioner: separate heating and cooling temperatures, timers, starting air cleaning, energy
   saving, the display light, and the wind directions other than the two swings.
+- A refrigerator reports the temperatures that are set, not those measured inside: LG's API has no measured ones. It has one
+  door reading for the whole appliance. The mode of the fresh air filter, eco-friendly mode, energy saving and Sabbath mode
+  are shown but not set.
+- Refrigerator support is built from LG's documentation and SDK without a recorded appliance; see
+  [what to check](../../docs/reference/lg-thinq.md#first-check-with-a-real-appliance).
 - Not supported on the others: timers and delayed start, the wind strength of a dehumidifier, and the choice of a washing
   or drying programme, which LG's API does not offer.
 - LG also offers values that Reeve neither shows nor sets: the total pollution figure, odour and the levels of single

@@ -10,7 +10,7 @@ internal sealed class KimchiRefrigeratorUnit : ThinQUnit
     private const string TargetTemperature = "targetTemperature";
     private const string TemperatureLevel = "temperatureLevel";
     private const string NumericMarker = "TEMPERATURE_NUMBER";
-    private const string ChannelPath = "appliance.channels";
+    private const string ChannelPath = "appliance";
 
     private static readonly Dictionary<string, (int Channel, string Label)> Compartments = new(StringComparer.Ordinal)
     {

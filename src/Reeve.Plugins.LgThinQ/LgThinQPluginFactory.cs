@@ -11,7 +11,7 @@ public sealed class LgThinQPluginFactory : IPluginFactory
 
     public string Description =>
         "Watches and controls the LG appliances of one ThinQ account through LG's official ThinQ Connect cloud API: " +
-        "air conditioners, air purifiers, dehumidifiers, hoods, kimchi refrigerators, washers and dryers. " +
+        "air conditioners, air purifiers, dehumidifiers, hoods, refrigerators, kimchi refrigerators, washers and dryers. " +
         "LG issues the access token for personal, non-commercial use.";
 
     public PluginCategory Category => PluginCategory.Input;
