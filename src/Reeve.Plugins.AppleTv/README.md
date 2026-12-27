@@ -85,7 +85,7 @@ Content-Type: application/json
 | `skip` | `"forward"` or `"backward"` | Skips by the interval the app prefers, or 15 seconds; without Now playing 10 seconds |
 | `launch` | `"com.apple.TVMusic"` | Opens an app by its bundle identifier, or a URL that an installed app handles |
 | `setText`, `appendText` | `"…"` | Replaces or extends the text of the focused text field; `""` with `setText` clears it |
-| `setShuffle` | `on` or `off` (`true` and `false` too) | Needs Now playing |
+| `setShuffle` | `"on"` or `"off"`; the API also takes the JSON values `true` and `false` | Needs Now playing |
 | `setRepeat` | `"off"`, `"track"` or `"all"` | Needs Now playing |
 
 A value may also be written as an object with the field `key`, `direction`, `app`, `text`, `shuffle` or `repeat`, for
