@@ -108,9 +108,6 @@ and the push connection is down too.
   combo. The health message names the types your account has.
 - Not supported on an air conditioner: separate heating and cooling temperatures, timers, starting air cleaning, energy
   saving, the display light, and the wind directions other than the two swings.
-- A refrigerator reports the temperatures that are set, not those measured inside: LG's API has no measured ones. It has one
-  door reading for the whole appliance. The mode of the fresh air filter, eco-friendly mode, energy saving and Sabbath mode
-  are shown but not set.
 - Not supported on the others: timers and delayed start, the wind strength of a dehumidifier, and the choice of a washing
   or drying programme, which LG's API does not offer.
 - LG also offers values that Reeve neither shows nor sets: the total pollution figure, odour and the levels of single

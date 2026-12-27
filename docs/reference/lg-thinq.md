@@ -150,17 +150,6 @@ The devices and values follow the `lg_thinq` integration, except that:
 
 ## Tests
 
-## What a refrigerator and a washer show
-
-| Appliance | In Reeve | At the appliance and in the ThinQ app |
-|---|---|---|
-| Both | the instance is Healthy with the number of appliances | each has its name from the ThinQ app; a change made at the appliance arrives over the push connection |
-| Refrigerator | an appliance with a target temperature for each compartment | the values and ranges of the app. A profile without `temperatureInUnits` gives no compartments |
-| Refrigerator | a sensor for the door | follows the door; one left open also sends the event `DOOR_IS_OPEN` |
-| Refrigerator | a switch with the express functions the model has | the same functions as in the app, in both directions |
-| Washer | `stopped` with the phase `power_off` when off, without a remaining time | during a programme `running`, a phase such as `rinsing` and a remaining time; at the end the event `WASHING_IS_COMPLETE` |
-| Washer | start, stop and power | start and stop need remote start switched on at the washer; the property "Remote control enabled" follows it. Switching on is reported as unconfirmed when LG answers 2302 |
-
 ## Tests
 
 The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
