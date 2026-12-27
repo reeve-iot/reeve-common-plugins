@@ -10,6 +10,8 @@ internal sealed record OnvifTimings
 
     public TimeSpan QuickRetry { get; init; } = TimeSpan.FromSeconds(1);
 
+    public TimeSpan DoubtfulSignIn { get; init; } = TimeSpan.FromMinutes(1);
+
     public TimeSpan RefusedSignIn { get; init; } = TimeSpan.FromMinutes(5);
 
     public TimeSpan Request { get; init; } = TimeSpan.FromSeconds(10);

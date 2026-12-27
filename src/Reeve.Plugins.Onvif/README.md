@@ -125,7 +125,7 @@ The action **Restart the camera** of the instance asks for a confirmation and th
 |---|---|
 | NotConfigured | the configuration is invalid, or `http.outbound` is not granted |
 | Degraded | the camera does not answer (`The camera is not reachable: …`), tried again every 10 seconds |
-| Degraded | the camera refuses the sign-in, tried again only every 5 minutes, because cameras lock an account after repeated wrong passwords; saving the configuration tries at once |
+| Degraded | the camera refuses the sign-in, tried again after a minute and then only every 5 minutes, because cameras lock an account after repeated wrong passwords; saving the configuration tries at once |
 | Degraded | another camera answers at the address (`Another camera answers at this address: …`) |
 | Degraded | the camera no longer reports its serial number; its devices go on working |
 | Degraded | the camera has no media profile, or not the one in `Profile`; the message lists the ones it has |

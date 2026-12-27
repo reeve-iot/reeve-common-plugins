@@ -37,10 +37,17 @@ sent once more if the offset moved by more than 2 seconds. A clock more than 150
 A camera that answers HTTP 401 with a digest challenge gets the request again with an HTTP digest (RFC 7616, MD5 or
 SHA-256, `qop=auth` or none) next to the token, and later requests carry one from the start. A challenge that offers
 only Basic is not answered. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and
-`FailedCheck` count as a refused sign-in. After one, the replica signs in again only after 5 minutes, for the
-description and the picture together. A refusal on the way to the picture holds only the picture. While events arrive,
-a camera that refuses the sign-in for its description stays online, and goes offline when it refuses them too or stops
-answering. The description is tried again after the same 5 minutes.
+`FailedCheck` count as a refused sign-in. Cameras refuse a right
+password now and then, so the first refusal is a doubt and the next one in a row counts.
+
+| Refused | After the first | After the next |
+|---|---|---|
+| the description while events arrive | the camera stays online and is asked again after a minute, or at once when the events break off | it stays online while events arrive, goes offline when it refuses them too or stops answering, and is asked again after 5 minutes |
+| the description otherwise | the camera and its picture are held for a minute | both are held for 5 minutes |
+| the picture | the picture is held for a minute | the picture is held for 5 minutes |
+| the events | they are asked for again after 10 seconds | they are asked for again after 5 minutes |
+
+A description that the camera accepts ends the first three.
 
 ### Addresses
 
@@ -97,7 +104,7 @@ The remaining lifetime is the difference of the two times the camera sends, so i
 half left, the subscription is renewed; one that the camera extends on every pull never is. Reference parameters of the
 subscription are sent back as headers. When a pull fails, the subscription is released and created again: after 1
 second when it had worked for more than 10 seconds, otherwise after 10 seconds, and after 5 minutes when the camera
-refused the sign-in for events. Stopping and losing the lease release it, within 3 seconds.
+refused the sign-in for events twice in a row. Stopping and losing the lease release it, within 3 seconds.
 
 ### Topics
 

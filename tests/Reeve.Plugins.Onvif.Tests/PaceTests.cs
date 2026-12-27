@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Reeve.Contracts;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Onvif.Simulator;
 using Xunit;
 
@@ -8,7 +9,7 @@ namespace Reeve.Plugins.Onvif.Tests;
 
 public class PaceTests
 {
-    private static readonly OnvifTimings Normal = new();
+    private static readonly OnvifTimings Normal = new() { DoubtfulSignIn = TimeSpan.FromSeconds(50) };
 
     private static async Task<(Rig Rig, ManualClock Clock)> StartAsync(Action<CameraModel> model)
     {
@@ -55,6 +56,9 @@ public class PaceTests
         var (rig, clock) = await StartAsync(c => c.Misbehaviours["GetProfiles"] = Misbehaviour.RefuseAccess);
         await using var _ = rig;
         await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "refuses the sign-in");
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.DoubtfulSignIn), "the pause of a doubt");
+        rig.Simulator.Count("GetServices").Should().Be(1);
+        clock.Advance(Normal.DoubtfulSignIn);
         await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
         var asked = rig.Simulator.Count("GetServices");
 
@@ -140,13 +144,127 @@ public class PaceTests
         rig.Host.Recorded.AvailabilityChanges.Should().OnlyContain(a => a.Online);
     }
 
+    [Theory]
+    [InlineData(Break.UnansweredPull)]
+    [InlineData(Break.Restart)]
+    [InlineData(Break.Outage)]
+    public async Task One_refused_description_and_a_break_cost_no_more_than_the_break(Break kind)
+    {
+        var (rig, clock) = await StartAsync(_ => { });
+        await using var _ = rig;
+        await DoubtTheSignInAsync(rig, clock);
+        rig.Simulator.Change(c => c.Misbehaviours.Clear());
+
+        if (kind == Break.UnansweredPull)
+        {
+            rig.Simulator.Change(c => c.Misbehaviours["PullMessages"] = Misbehaviour.HangUp);
+            rig.Simulator.Signal(Say.Crossing("Gate", 1));
+        }
+        else if (kind == Break.Restart)
+        {
+            rig.Simulator.Restart();
+        }
+        else
+        {
+            rig.Simulator.GoDown();
+        }
+
+        await PullUntilAsync(rig, clock,
+            () => clock.WaitsExactly(Normal.QuickRetry) || clock.WaitsExactly(Normal.Retry), "the pause after a break");
+        if (kind == Break.Outage)
+        {
+            await rig.UntilOnlineAsync(online: false);
+            await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "not reachable");
+            await rig.UntilAsync(() => clock.WaitsExactly(Normal.Retry), "the pause of a camera that is away");
+        }
+
+        rig.Simulator.ComeBack();
+        rig.Simulator.Change(c => c.Misbehaviours.Clear());
+        var back = clock.GetUtcNow();
+        while (rig.Simulator.CreatedSubscriptions < 2)
+        {
+            await rig.UntilAsync(() => rig.Simulator.CreatedSubscriptions >= 2
+                || clock.WaitsExactly(Normal.QuickRetry) || clock.WaitsExactly(Normal.Retry), "a new subscription");
+            clock.Advance(Normal.QuickRetry);
+            (clock.GetUtcNow() - back).Should().BeLessThan(Normal.DoubtfulSignIn / 2);
+        }
+
+        rig.Simulator.Signal(Say.Ring(false));
+        rig.Simulator.Signal(Say.Ring(true));
+
+        await PullUntilAsync(rig, clock, () => rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the ring");
+        rig.Availability(Rig.Camera).Should().BeTrue();
+        if (kind != Break.Outage)
+        {
+            rig.Host.Recorded.AvailabilityChanges.Should().OnlyContain(a => a.Online);
+        }
+    }
+
+    [Fact]
+    public async Task Refused_events_are_asked_for_again_soon_once_and_then_only_after_minutes()
+    {
+        var (rig, clock) = await StartAsync(_ => { });
+        await using var _ = rig;
+        await ListenAsync(rig, clock);
+        rig.Simulator.Change(c => c.Misbehaviours["PullMessages"] = Misbehaviour.RefuseAccess);
+        rig.Simulator.Signal(Say.Crossing("Gate", 1));
+
+        await PullUntilAsync(rig, clock, () => clock.WaitsExactly(Normal.Retry), "the pause of a doubt");
+        rig.Simulator.CreatedSubscriptions.Should().Be(1);
+        clock.Advance(Normal.Retry);
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
+
+        rig.Simulator.CreatedSubscriptions.Should().Be(2);
+        rig.Availability(Rig.Camera).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task One_refusal_holds_the_picture_of_a_follower_for_a_minute_and_a_second_one_for_longer()
+    {
+        ManualClock? clock = null;
+        await using var rig = await Rig.StartAsync(c => c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess, timings: Normal,
+            host: new TestHost().With<IPluginConnectionOwnership>(new FakeOwnership { Grant = false }),
+            clock: host => clock = new ManualClock(host.Signal));
+        var picture = () => rig.Plugin.GetPlaneIngestAsync(Rig.Camera).AsTask();
+
+        (await picture()).Should().BeNull();
+        clock!.Advance(Normal.DoubtfulSignIn);
+        (await picture()).Should().BeNull();
+        rig.Simulator.Change(c => c.Misbehaviours.Clear());
+        clock.Advance(Normal.DoubtfulSignIn);
+        (await picture()).Should().BeNull();
+        clock.Advance(Normal.RefusedSignIn);
+        (await picture()).Should().NotBeNull();
+
+        rig.Simulator.Change(c => c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
+        clock.Advance(Normal.RefusedSignIn);
+        (await picture()).Should().BeNull();
+        rig.Simulator.Change(c => c.Misbehaviours.Clear());
+        clock.Advance(Normal.DoubtfulSignIn);
+        (await picture()).Should().NotBeNull();
+    }
+
+    public enum Break
+    {
+        UnansweredPull,
+        Restart,
+        Outage,
+    }
+
     private static async Task RefuseTheDescriptionAsync(Rig rig, ManualClock clock)
+    {
+        await DoubtTheSignInAsync(rig, clock);
+        clock.Advance(Normal.DoubtfulSignIn);
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
+    }
+
+    private static async Task DoubtTheSignInAsync(Rig rig, ManualClock clock)
     {
         await ListenAsync(rig, clock);
         rig.Simulator.Change(c => c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
         await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
         await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "fails to tell its settings");
-        await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.DoubtfulSignIn), "the pause of a doubt");
     }
 
     private static async Task ListenAsync(Rig rig, ManualClock clock)

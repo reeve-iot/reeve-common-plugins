@@ -87,7 +87,9 @@ internal sealed partial class CameraMedia(
 
         try
         {
-            return await ReadChoiceAsync(cancellationToken).ConfigureAwait(false);
+            var choice = await ReadChoiceAsync(cancellationToken).ConfigureAwait(false);
+            signIn.AcceptedPicture();
+            return choice;
         }
         catch (OnvifAccessException)
         {

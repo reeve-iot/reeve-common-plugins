@@ -23,6 +23,7 @@ internal sealed partial class CameraSession(
     private readonly Queue<DeviceEventOccurredEvent> _waiting = new();
 
     private readonly Nudge _describe = new();
+    private readonly Nudge _broken = new();
     private readonly Nudge _subscribe = new();
     private readonly Nudge _publish = new();
     private readonly Nudge _moved = new();
@@ -37,6 +38,7 @@ internal sealed partial class CameraSession(
     private string? _problem;
     private string? _readingProblem;
     private bool _signInRefused;
+    private int _eventRefusals;
     private string? _eventsProblem;
     private string? _publishProblem;
 
@@ -138,11 +140,11 @@ internal sealed partial class CameraSession(
     {
         while (!live.IsCancellationRequested)
         {
-            var (pause, canHurry) = await DescribeAsync(live).ConfigureAwait(false);
+            var (pause, hurry) = await DescribeAsync(live).ConfigureAwait(false);
             _publish.Give();
-            if (canHurry)
+            if (hurry is not null)
             {
-                await _describe.WaitAsync(pause, clock, live).ConfigureAwait(false);
+                await hurry.WaitAsync(pause, clock, live).ConfigureAwait(false);
             }
             else
             {
@@ -151,12 +153,13 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private async Task<(TimeSpan Pause, bool CanHurry)> DescribeAsync(CancellationToken live)
+    private async Task<(TimeSpan Pause, Nudge? Hurry)> DescribeAsync(CancellationToken live)
     {
+        _broken.Take();
         if (signIn.DescriptionLeft is var left && left > TimeSpan.Zero)
         {
             Lose("The camera refused the sign-in a short while ago. Check the user name and the password.");
-            return (left, false);
+            return (left, null);
         }
 
         try
@@ -169,13 +172,14 @@ internal sealed partial class CameraSession(
 
             var camera = await _reader.DescribeAsync(
                 before, await memory.GetProfileAsync(live).ConfigureAwait(false), live).ConfigureAwait(false);
+            signIn.AcceptedDescription();
             var match = await memory.MatchAsync(camera.Information, live).ConfigureAwait(false);
             if (match == CameraMatch.Another)
             {
                 media.Forget();
                 Lose($"Another camera answers at this address: {OnvifCanonical.Name(camera.Information)}. Correct the address, or "
                     + (memory.Lasts ? "run the action 'Use the camera at this address now'." : "save the configuration again to use it."));
-                return (timings.Retry, true);
+                return (timings.Retry, _describe);
             }
 
             if (wantedProfile is null)
@@ -185,18 +189,18 @@ internal sealed partial class CameraSession(
 
             Accept(camera, match);
             media.Learn(camera);
-            signIn.Accepted();
-            return (camera.Incomplete ? timings.Retry : timings.Describe, true);
+            return (camera.Incomplete ? timings.Retry : timings.Describe, _describe);
         }
         catch (OnvifAccessException ex)
         {
-            if (!KeepWhileListening(ex.Message, signInRefused: true))
+            var isListening = KeepWhileListening(ex.Message, signInRefused: true);
+            var pause = signIn.RefusedDescription(isListening);
+            if (!isListening)
             {
-                signIn.RefusedDescription();
                 Lose(RefusedSignIn(ex.Message));
             }
 
-            return (timings.RefusedSignIn, false);
+            return (pause, isListening && !signIn.IsDescriptionRefused ? _broken : null);
         }
         catch (OnvifException ex)
         {
@@ -205,13 +209,13 @@ internal sealed partial class CameraSession(
                 Lose($"The camera is not reachable: {ex.Message}.");
             }
 
-            return (timings.Retry, true);
+            return (timings.Retry, _describe);
         }
         catch (Exception ex) when (!live.IsCancellationRequested)
         {
             LogUnexpected(logger, ex, "reading the camera");
             Lose($"Reading the camera failed unexpectedly ({ex.GetType().Name}); the log has the reason.");
-            return (timings.Retry, true);
+            return (timings.Retry, _describe);
         }
     }
 
@@ -296,17 +300,19 @@ internal sealed partial class CameraSession(
         }
         catch (OnvifAccessException ex)
         {
+            _eventRefusals = HasLasted(started) ? 1 : _eventRefusals + 1;
             LoseEvents(ex.Message);
             LoseWhenRefused();
-            return timings.RefusedSignIn;
+            return _eventRefusals > 1 ? timings.RefusedSignIn : timings.Retry;
         }
         catch (OnvifException ex)
         {
-            var lasted = _pulled && clock.GetElapsedTime(started) > timings.Retry;
+            var lasted = HasLasted(started);
             LoseEvents(ex.Message, lasted);
             if (ex is OnvifUnansweredException)
             {
                 LoseWhenRefused();
+                _broken.Give();
             }
 
             if (lasted || ex is OnvifUnansweredException)
@@ -323,6 +329,8 @@ internal sealed partial class CameraSession(
             return timings.Retry;
         }
     }
+
+    private bool HasLasted(long started) => _pulled && clock.GetElapsedTime(started) > timings.Retry;
 
     private Uri? EventService()
     {
@@ -361,7 +369,7 @@ internal sealed partial class CameraSession(
         string? refused;
         lock (_gate)
         {
-            refused = _signInRefused ? _readingProblem : null;
+            refused = _signInRefused && signIn.IsDescriptionRefused ? _readingProblem : null;
         }
 
         if (refused is not null)

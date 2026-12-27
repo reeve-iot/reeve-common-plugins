@@ -93,7 +93,7 @@ public sealed partial class OnvifPlugin
         var http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Pull + (Timings.Request * 2) });
         var client = new OnvifCameraClient(
             new OnvifSoapClient(http, _config.Endpoint, Clock.GetUtcNow, answersHttpDigest: true), _config.Endpoint, Timings.Request);
-        var signIn = new SignInPause(Clock, Timings.RefusedSignIn);
+        var signIn = new SignInPause(Clock, Timings.DoubtfulSignIn, Timings.RefusedSignIn);
         var media = new CameraMedia(client, _memory, signIn, _config.Endpoint, _config.Profile, http, _logger, Clock, Timings);
         var lifetime = new CancellationTokenSource();
         (_http, _client, _media, _lifetime) = (http, client, media, lifetime);

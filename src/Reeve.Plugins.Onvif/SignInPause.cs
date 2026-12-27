@@ -1,29 +1,82 @@
 namespace Reeve.Plugins.Onvif;
 
-internal sealed class SignInPause(TimeProvider clock, TimeSpan length)
+internal sealed class SignInPause(TimeProvider clock, TimeSpan whenDoubtful, TimeSpan whenRefused)
 {
-    private long _description;
-    private long _picture;
+    private readonly Lock _gate = new();
+    private readonly Side _description = new();
+    private readonly Side _picture = new();
 
-    public TimeSpan DescriptionLeft => Left(ref _description);
-
-    public bool HoldsPicture => DescriptionLeft > TimeSpan.Zero || Left(ref _picture) > TimeSpan.Zero;
-
-    public void RefusedDescription() => Interlocked.Exchange(ref _description, Until);
-
-    public void RefusedPicture() => Interlocked.Exchange(ref _picture, Until);
-
-    public void Accepted()
+    private sealed class Side
     {
-        Interlocked.Exchange(ref _description, 0);
-        Interlocked.Exchange(ref _picture, 0);
+        public int Refusals { get; set; }
+
+        public DateTimeOffset Until { get; set; }
     }
 
-    private long Until => (clock.GetUtcNow() + length).UtcTicks;
-
-    private TimeSpan Left(ref long until)
+    public TimeSpan DescriptionLeft
     {
-        var left = Interlocked.Read(ref until) - clock.GetUtcNow().UtcTicks;
-        return left > 0 ? TimeSpan.FromTicks(left) : TimeSpan.Zero;
+        get { lock (_gate) { return Left(_description); } }
     }
+
+    public bool HoldsPicture
+    {
+        get { lock (_gate) { return Left(_description) > TimeSpan.Zero || Left(_picture) > TimeSpan.Zero; } }
+    }
+
+    public bool IsDescriptionRefused
+    {
+        get { lock (_gate) { return IsRefused(_description); } }
+    }
+
+    public TimeSpan RefusedDescription(bool isListening)
+    {
+        lock (_gate)
+        {
+            var pause = Count(_description);
+            if (!isListening)
+            {
+                _description.Until = clock.GetUtcNow() + pause;
+            }
+
+            return pause;
+        }
+    }
+
+    public void RefusedPicture()
+    {
+        lock (_gate)
+        {
+            _picture.Until = clock.GetUtcNow() + Count(_picture);
+        }
+    }
+
+    public void AcceptedDescription()
+    {
+        lock (_gate)
+        {
+            Clear(_description);
+            Clear(_picture);
+        }
+    }
+
+    public void AcceptedPicture()
+    {
+        lock (_gate)
+        {
+            Clear(_picture);
+        }
+    }
+
+    private static bool IsRefused(Side side) => side.Refusals > 1;
+
+    private TimeSpan Count(Side side)
+    {
+        side.Refusals++;
+        return IsRefused(side) ? whenRefused : whenDoubtful;
+    }
+
+    private static void Clear(Side side) => (side.Refusals, side.Until) = (0, default);
+
+    private TimeSpan Left(Side side) =>
+        side.Until - clock.GetUtcNow() is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero;
 }
