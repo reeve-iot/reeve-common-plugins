@@ -50,6 +50,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     private string? notConfiguredReason;
     private string? condition;
     private bool connected;
+    private int failedAttempts;
 
     private volatile bool started;
     private volatile bool isLeader;
@@ -290,33 +291,12 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
     private async Task RunAsync(CancellationToken ct)
     {
-        var attempt = 0;
-
         while (!ct.IsCancellationRequested)
         {
             TimeSpan delay;
             try
             {
-                if (!await TryPromoteAsync(ct).ConfigureAwait(false))
-                {
-                    delay = Jitter(FollowerRetryInterval, 0.5);
-                }
-                else if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
-                {
-                    logger.LogWarning("Lost the printer connection lease; a peer takes the printer over.");
-                    await StepDownAsync().ConfigureAwait(false);
-                    continue;
-                }
-                else if (config!.CertificateSha256 is null)
-                {
-                    await ReportPresentedFingerprintAsync(ct).ConfigureAwait(false);
-                    delay = FingerprintProbeInterval;
-                }
-                else
-                {
-                    var steppedDown = await RunConnectionAsync(() => attempt = 0, ct).ConfigureAwait(false);
-                    delay = steppedDown ? TimeSpan.Zero : NextBackoff(ref attempt);
-                }
+                delay = await TakeTurnAsync(ct).ConfigureAwait(false);
             }
             catch (Exception) when (ct.IsCancellationRequested)
             {
@@ -325,13 +305,37 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             catch (Exception ex)
             {
                 var misconfigured = await OnConnectionFaultAsync(ex, ct).ConfigureAwait(false);
-                delay = misconfigured ? Backoff(ReconnectBackoffMax) : NextBackoff(ref attempt);
+                delay = misconfigured ? Backoff(ReconnectBackoffMax) : NextBackoff();
             }
 
             await Task.Delay(delay, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         await ReleaseLeaseAsync().ConfigureAwait(false);
+    }
+
+    private async Task<TimeSpan> TakeTurnAsync(CancellationToken ct)
+    {
+        if (!await TryPromoteAsync(ct).ConfigureAwait(false))
+        {
+            return Jitter(FollowerRetryInterval, 0.5);
+        }
+
+        if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
+        {
+            logger.LogWarning("Lost the printer connection lease; a peer takes the printer over.");
+            await StepDownAsync().ConfigureAwait(false);
+            return TimeSpan.Zero;
+        }
+
+        if (config!.CertificateSha256 is null)
+        {
+            await ReportPresentedFingerprintAsync(ct).ConfigureAwait(false);
+            return FingerprintProbeInterval;
+        }
+
+        await RunConnectionAsync(ct).ConfigureAwait(false);
+        return TimeSpan.Zero;
     }
 
     private async Task ReportPresentedFingerprintAsync(CancellationToken ct)
@@ -348,7 +352,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         }
     }
 
-    private async Task<bool> RunConnectionAsync(Action onStable, CancellationToken ct)
+    private async Task RunConnectionAsync(CancellationToken ct)
     {
         var queue = Channel.CreateUnbounded<WorkItem>(new UnboundedChannelOptions { SingleReader = true });
         BambuPrinterLink? opened = null;
@@ -370,7 +374,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             await opened.SendAsync(requests.GetVersion(), ct).ConfigureAwait(false);
             await opened.SendAsync(requests.PushAll(), ct).ConfigureAwait(false);
 
-            return await PumpAsync(queue.Reader, onStable, ct).ConfigureAwait(false);
+            await PumpAsync(queue.Reader, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -383,7 +387,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         }
     }
 
-    private async Task<bool> PumpAsync(ChannelReader<WorkItem> reader, Action onStable, CancellationToken ct)
+    private async Task PumpAsync(ChannelReader<WorkItem> reader, CancellationToken ct)
     {
         var pump = new PumpState(DateTimeOffset.UtcNow, LeaseProbeInterval);
 
@@ -396,11 +400,11 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
                 item = reader.TryRead(out var more) ? more : null;
             }
 
-            await PublishIfDueAsync(pump, onStable, ct).ConfigureAwait(false);
+            await PublishIfDueAsync(pump, ct).ConfigureAwait(false);
 
             if (DateTimeOffset.UtcNow >= pump.LeaseCheckAt && !await KeepsConnectionAsync(pump, ct).ConfigureAwait(false))
             {
-                return true;
+                return;
             }
         }
     }
@@ -436,7 +440,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         }
     }
 
-    private async Task PublishIfDueAsync(PumpState pump, Action onStable, CancellationToken ct)
+    private async Task PublishIfDueAsync(PumpState pump, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var versionKnown = modules is not null || now >= pump.ConnectedAt + VersionWait;
@@ -461,7 +465,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
             if (taken)
             {
-                onStable();
+                failedAttempts = 0;
             }
 
             pump.Dirty = false;
@@ -794,10 +798,10 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         await ReleaseLeaseAsync().ConfigureAwait(false);
     }
 
-    private TimeSpan NextBackoff(ref int attempt)
+    private TimeSpan NextBackoff()
     {
-        attempt++;
-        var exponent = Math.Min(attempt - 1, 16);
+        var exponent = Math.Min(failedAttempts, 16);
+        failedAttempts++;
         return Backoff(TimeSpan.FromTicks(ReconnectBackoffMin.Ticks << exponent));
     }
 

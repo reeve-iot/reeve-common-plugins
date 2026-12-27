@@ -63,13 +63,13 @@ internal static class BambuProjection
         if (snapshot.ChamberLight is { } lightOn)
         {
             var id = BambuDevices.ChamberLight(serial);
-            devices.Add(new LightDevice(BambuDevices.IdFor(id), id, $"{config.Name} chamber light", true, now, lightOn));
+            devices.Add(new LightDevice(Guid.Empty, id, $"{config.Name} chamber light", true, now, lightOn));
         }
 
         foreach (var fan in snapshot.Fans)
         {
             var id = BambuDevices.Fan(serial, fan.Fan);
-            devices.Add(new FanDevice(BambuDevices.IdFor(id), id, $"{config.Name} {BambuDevices.FanName(fan.Fan)}", true, now,
+            devices.Add(new FanDevice(Guid.Empty, id, $"{config.Name} {BambuDevices.FanName(fan.Fan)}", true, now,
                 IsOn: fan.Percent > 0, Percent: fan.Percent));
         }
 
@@ -81,7 +81,7 @@ internal static class BambuProjection
         if (snapshot.CameraUrl is not null)
         {
             var id = BambuDevices.Camera(serial);
-            devices.Add(new CameraDevice(BambuDevices.IdFor(id), id, $"{config.Name} camera", true, now));
+            devices.Add(new CameraDevice(Guid.Empty, id, $"{config.Name} camera", true, now));
         }
 
         return devices;
@@ -174,7 +174,7 @@ internal static class BambuProjection
 
         var id = BambuDevices.Printer(config.Serial);
         return new ApplianceDevice(
-            BambuDevices.IdFor(id), id, config.Name, true, now,
+            Guid.Empty, id, config.Name, true, now,
             OperationalState: OperationalState(snapshot.PrintStatus),
             Mode: BambuSpeedProfiles.Name(snapshot.SpeedLevel),
             Phase: snapshot.Stage,
@@ -238,7 +238,7 @@ internal static class BambuProjection
 
         var id = BambuDevices.Ams(config.Serial, ams.Id);
         return new SensorDevice(
-            BambuDevices.IdFor(id), id, $"{config.Name} {BambuDevices.AmsName(ams)}", true, now,
+            Guid.Empty, id, $"{config.Name} {BambuDevices.AmsName(ams)}", true, now,
             Temperature: ams.Temperature,
             Humidity: ams.Humidity,
             UnmappedProperties: new ValueList<CanonicalUnmappedProperty>(unmapped));

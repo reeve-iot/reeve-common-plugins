@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Reeve.Plugins.BambuLab.Protocol;
 
 namespace Reeve.Plugins.BambuLab.Canonical;
@@ -15,8 +13,6 @@ internal static class BambuDevices
     public static string Ams(string serial, int id) => $"bambu:{serial}:ams:{id}";
 
     public static string Camera(string serial) => $"bambu:{serial}:camera";
-
-    public static Guid IdFor(string sourceId) => new(MD5.HashData(Encoding.UTF8.GetBytes(sourceId)));
 
     public static string FanName(BambuFan fan) => fan switch
     {

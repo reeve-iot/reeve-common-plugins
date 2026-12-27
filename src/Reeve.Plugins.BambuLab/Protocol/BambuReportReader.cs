@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text.Json.Nodes;
 
@@ -57,6 +58,8 @@ internal static class BambuReportReader
     private const int SpoolSteady = 0x08;
     private const int LegacySpoolLoaded = 3;
 
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789ABCDEFabcdef");
+
     private static readonly HashSet<string> PrintStatuses = new(StringComparer.Ordinal)
     {
         "failed", "finish", "idle", "init", "pause", "prepare", "running", "slicing",
@@ -97,6 +100,9 @@ internal static class BambuReportReader
             Ams: new ValueList<AmsReading>(ReadAms(print)),
             CameraUrl: ReadCameraUrl(print));
     }
+
+    private static JsonNode? DeviceBlock(JsonObject print, string part, string member) =>
+        BambuJson.Child(print["device"], part, member);
 
     private static int? ReadStage(JsonObject print, string? gcodeState)
     {
@@ -160,7 +166,7 @@ internal static class BambuReportReader
 
     private static (double? Diameter, string? Type) ReadMountedNozzle(JsonObject print)
     {
-        if (BambuJson.Child(print["device"], "nozzle", "info") is not JsonArray nozzles)
+        if (DeviceBlock(print, "nozzle", "info") is not JsonArray nozzles)
         {
             return (BambuJson.Number(print["nozzle_diameter"]), BambuJson.NonEmptyText(print["nozzle_type"]));
         }
@@ -210,7 +216,7 @@ internal static class BambuReportReader
     private static List<TemperatureZone> ReadNozzles(JsonObject print)
     {
         var zones = new List<TemperatureZone>();
-        var extruders = BambuJson.Objects(BambuJson.Child(print["device"], "extruder", "info"))
+        var extruders = BambuJson.Objects(DeviceBlock(print, "extruder", "info"))
             .Select(e => (Id: BambuJson.Integer(e["id"]), Packed: BambuJson.Integer(e["temp"])))
             .Where(e => e.Id is 0 or 1 && e.Packed is not null)
             .ToList();
@@ -234,7 +240,7 @@ internal static class BambuReportReader
 
     private static TemperatureZone? ReadBed(JsonObject print)
     {
-        if (BambuJson.Integer(BambuJson.Child(print["device"], "bed", "info", "temp")) is { } packed)
+        if (BambuJson.Integer(BambuJson.Child(DeviceBlock(print, "bed", "info"), "temp")) is { } packed)
         {
             var (current, target) = Unpack(packed);
             return new TemperatureZone(BedChannel, "Bed", current, target, "M140", 120);
@@ -252,7 +258,7 @@ internal static class BambuReportReader
 
     private static TemperatureZone? ReadChamber(JsonObject print, string? model)
     {
-        if (BambuJson.Integer(BambuJson.Child(print["device"], "ctc", "info", "temp")) is { } packed)
+        if (BambuJson.Integer(BambuJson.Child(DeviceBlock(print, "ctc", "info"), "temp")) is { } packed)
         {
             var (current, target) = Unpack(packed);
             return new TemperatureZone(ChamberChannel, "Chamber", current, target, null, 0);
@@ -284,7 +290,7 @@ internal static class BambuReportReader
 
     private static List<FanReading> ReadFans(JsonObject print, string? model)
     {
-        var parts = BambuJson.Objects(BambuJson.Child(print["device"], "airduct", "parts"))
+        var parts = BambuJson.Objects(DeviceBlock(print, "airduct", "parts"))
             .Select(p => (Id: BambuJson.Integer(p["id"]), State: BambuJson.Integer(p["state"])))
             .Where(p => p.Id is not null)
             .ToDictionary(p => p.Id!.Value, p => p.State);
@@ -370,7 +376,7 @@ internal static class BambuReportReader
         return new TrayReading(
             id + 1,
             BambuJson.NonEmptyText(tray["tray_type"]),
-            color is { Length: >= 6 } && color.AsSpan(0, 6).IndexOfAnyExcept("0123456789ABCDEFabcdef") < 0
+            color is { Length: >= 6 } && color.AsSpan(0, 6).IndexOfAnyExcept(HexDigits) < 0
                 ? "#" + color[..6].ToUpperInvariant()
                 : null,
             BambuJson.IntegerIn(tray["remain"], 0, 100));

@@ -10,9 +10,6 @@ internal static class BambuJson
 
     public static JsonNode? Child(JsonNode? node, string first, string second) => Child(Child(node, first), second);
 
-    public static JsonNode? Child(JsonNode? node, string first, string second, string third) =>
-        Child(Child(node, first, second), third);
-
     public static IEnumerable<JsonObject> Objects(JsonNode? node) =>
         node is JsonArray array ? array.OfType<JsonObject>() : [];
 
@@ -42,7 +39,7 @@ internal static class BambuJson
     }
 
     public static int? Integer(JsonNode? node) =>
-        Number(node) is { } number && number is >= int.MinValue and <= int.MaxValue && Math.Floor(number) == number
+        Number(node) is { } number && number is >= int.MinValue and <= int.MaxValue && double.IsInteger(number)
             ? (int)number
             : null;
 
