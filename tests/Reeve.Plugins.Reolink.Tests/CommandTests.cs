@@ -138,6 +138,25 @@ public class CommandTests
     }
 
     [Fact]
+    public async Task A_command_whose_session_is_lost_halfway_says_how_much_was_carried_out()
+    {
+        await using var rig = await ReadyCameraAsync();
+        rig.Simulator.BeforeChange = () =>
+        {
+            rig.Simulator.LosesTheSessionAfter = 1;
+            return Task.CompletedTask;
+        };
+
+        var send = () => rig.SendAsync(Rig.Camera(), DeviceType.Camera,
+            DeviceCommandValue.Enum("camera.nightVisionIllumination", "off"), DeviceCommandValue.Toggle("camera.statusLight", false));
+
+        (await send.Should().ThrowAsync<TimeoutException>()).WithMessage("*1 of 2 parts*");
+        rig.Simulator.LosesTheSessionAfter = null;
+        rig.Simulator.Read(d => (d.Channels[0].InfraredState, d.Channels[0].StatusLed)).Should().Be(("Off", "On"));
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).NightVisionIllumination == "off", "what the device did");
+    }
+
+    [Fact]
     public async Task A_command_after_the_device_forgot_the_session_logs_in_and_runs()
     {
         await using var rig = await ReadyCameraAsync();

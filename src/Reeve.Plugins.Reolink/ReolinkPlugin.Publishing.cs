@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts;
 using Reeve.Plugins.Reolink.Api;
@@ -16,7 +17,8 @@ public sealed partial class ReolinkPlugin
     private const int FirstReadings = 3;
 
     private ReolinkHost? _hostState;
-    private int _firstReadings;
+    private readonly Dictionary<int, int> _incompleteReadings = [];
+    private readonly ConcurrentDictionary<string, bool> _strangers = new(StringComparer.Ordinal);
     private DateTimeOffset _describeDue;
     private DateTimeOffset _loginNotBefore;
 
@@ -34,7 +36,7 @@ public sealed partial class ReolinkPlugin
         _sirens.Clear();
         _known.Clear();
         _hostState = null;
-        _firstReadings = 0;
+        _incompleteReadings.Clear();
         _described = false;
     }
 
@@ -54,31 +56,41 @@ public sealed partial class ReolinkPlugin
             return;
         }
 
-        var kept = host.Channels.Where(c => c.Kept.Count > 0).ToList();
+        var partial = host.Channels.Any(c => c.Kept.Count > 0 || c.Missing.Count > 0);
         _device = host.Identity;
         _hostState = host;
-        _describeDue = Clock.GetUtcNow() + (kept.Count > 0 ? RetryInterval : DescribeInterval);
-        _notice = RtspNotice(host) ?? KeptNotice(kept);
+        _describeDue = Clock.GetUtcNow() + (partial ? RetryInterval : DescribeInterval);
+        _notice = RtspNotice(host) ?? PartialNotice(host.Channels);
 
         foreach (var gone in _known.Values.Where(known => host.Channels.All(c => c.Index != known.Index)).ToList())
         {
             await LoseAsync(gone, ct).ConfigureAwait(false);
         }
 
-        var waiting = host.Channels.Any(IsWaiting) && ++_firstReadings < FirstReadings;
+        var waiting = false;
         foreach (var channel in host.Channels)
         {
-            await PublishReadingAsync(channel, waiting, ct).ConfigureAwait(false);
+            var incomplete = IsFirstReadingIncomplete(channel);
+            waiting |= incomplete;
+            await PublishReadingAsync(channel, incomplete, ct).ConfigureAwait(false);
         }
 
         _describeNow |= waiting;
         _described |= !waiting;
     }
 
-    private bool IsWaiting(ReolinkChannel channel) =>
-        channel is { Online: true, Pending: true } && !_announced.ContainsKey(CameraId(channel.Index));
+    private bool IsFirstReadingIncomplete(ReolinkChannel channel)
+    {
+        if (!channel.Online || channel.Missing.Count == 0)
+        {
+            _incompleteReadings.Remove(channel.Index);
+            return false;
+        }
 
-    private async Task PublishReadingAsync(ReolinkChannel channel, bool waiting, CancellationToken ct)
+        return (_incompleteReadings[channel.Index] = _incompleteReadings.GetValueOrDefault(channel.Index) + 1) < FirstReadings;
+    }
+
+    private async Task PublishReadingAsync(ReolinkChannel channel, bool incomplete, CancellationToken ct)
     {
         if (!channel.Online)
         {
@@ -87,7 +99,7 @@ public sealed partial class ReolinkPlugin
         }
 
         _known[channel.Index] = channel;
-        if (waiting && IsWaiting(channel))
+        if (incomplete)
         {
             return;
         }
@@ -102,7 +114,15 @@ public sealed partial class ReolinkPlugin
     {
         _detections.Remove(channel.Index);
         await PublishAvailabilityAsync(channel, online: false, ct).ConfigureAwait(false);
-        _known.Remove(channel.Index);
+    }
+
+    private async Task ReportStrangersOfflineAsync(CancellationToken ct)
+    {
+        foreach (var sourceId in _strangers.Keys)
+        {
+            await SetAvailabilityAsync(sourceId, online: false, ct).ConfigureAwait(false);
+            _strangers.TryRemove(sourceId, out _);
+        }
     }
 
     private string? RtspNotice(ReolinkHost host)
@@ -117,11 +137,15 @@ public sealed partial class ReolinkPlugin
             : null;
     }
 
-    private static string? KeptNotice(List<ReolinkChannel> kept) =>
-        kept.Count == 0
-            ? null
-            : "The device failed to read some settings, and Reeve keeps the last known ones: "
-              + string.Join("; ", kept.Select(c => $"{c.Name}: {string.Join(", ", c.Kept)}")) + ".";
+    private static string? PartialNotice(IReadOnlyList<ReolinkChannel> channels)
+    {
+        var parts = channels.Where(c => c.Kept.Count > 0)
+            .Select(c => $"{c.Name} keeps the last known answer to {string.Join(", ", c.Kept)}")
+            .Concat(channels.Where(c => c.Missing.Count > 0)
+                .Select(c => $"{c.Name} is shown without what {string.Join(", ", c.Missing)} would tell"))
+            .ToList();
+        return parts.Count == 0 ? null : $"The device failed to read some settings: {string.Join("; ", parts)}.";
+    }
 
     private async Task PollDetectionsAsync(ReolinkApiClient api, CancellationToken ct)
     {

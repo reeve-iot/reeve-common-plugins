@@ -95,12 +95,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         var options = new PluginHttpClientOptions
         {
             Timeout = RequestTimeout,
-            TrustedCertificates = _config.CertificateSha256 is { } thumbprint
-                ? new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
-                {
-                    [_config.Host] = new() { Sha256Thumbprints = [thumbprint] },
-                }
-                : null,
+            TrustedCertificates = _config.CertificateSha256 is { } thumbprint ? Pinned(_config.Host, thumbprint) : null,
         };
         var api = new ReolinkApiClient(
             egress.CreateHttpClient(options), _config.ApiEndpoint, _config.Username, _config.Password, Clock);
@@ -111,6 +106,18 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         _started = true;
         _worker = Task.Run(() => RunAsync(api, lifetime.Token), CancellationToken.None);
         return Task.CompletedTask;
+    }
+
+    private static Dictionary<string, PluginTrustedCertificate> Pinned(string host, string thumbprint)
+    {
+        var certificate = new PluginTrustedCertificate { Sha256Thumbprints = [thumbprint] };
+        var pins = new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase) { [host] = certificate };
+        if (host.Contains(':'))
+        {
+            pins[$"[{host}]"] = certificate;
+        }
+
+        return pins;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -188,9 +195,14 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     public ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(
         string deviceSourceId, CancellationToken cancellationToken = default)
     {
-        if (_config is null || Parse(deviceSourceId) is not (var device, var channel, false)
-            || _otherDeviceAnswers || (_device is { } known && known != device))
+        if (_config is null || Parse(deviceSourceId) is not (var device, var channel, false) || _otherDeviceAnswers)
         {
+            return ValueTask.FromResult<CameraPlaneIngest?>(null);
+        }
+
+        if (_device is { } known && known != device)
+        {
+            _strangers[deviceSourceId] = true;
             return ValueTask.FromResult<CameraPlaneIngest?>(null);
         }
 
@@ -302,6 +314,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
                 await PollDetectionsAsync(api, ct).ConfigureAwait(false);
             }
 
+            await ReportStrangersOfflineAsync(ct).ConfigureAwait(false);
             _otherDeviceAnswers = false;
             if (_problem is not null)
             {
@@ -313,8 +326,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
         catch (ReolinkApiException ex)
         {
-            _otherDeviceAnswers = ex is ReolinkIdentityException;
-            var problem = _otherDeviceAnswers
+            _otherDeviceAnswers |= ex is ReolinkIdentityException;
+            var problem = ex is ReolinkIdentityException
                 ? $"Nothing is sent, because {ex.Message}. Correct the address, or save the configuration again to use the new device."
                 : $"The device is not reachable: {ex.Message}.";
             var known = _problem;

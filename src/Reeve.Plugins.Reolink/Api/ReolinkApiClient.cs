@@ -105,7 +105,11 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
         if (answered.Any(IsSessionUnknown))
         {
             _token = null;
-            throw new ReolinkApiException("the device does not accept the session it has just opened");
+            var done = answered.Count(reply => reply.Succeeded);
+            throw done == 0
+                ? new ReolinkApiException("the device does not accept the session it has just opened")
+                : new ReolinkUnansweredException(
+                    $"the session was lost after {done} of {requests.Length} parts of the request were carried out");
         }
 
         return answered.Count == requests.Length
@@ -214,8 +218,9 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
             throw new ReolinkApiException("the device reports no MAC address, so Reeve cannot tell it from another device");
         }
 
-        if (Identity is { } known && known != found)
+        if (Contradicts(reply))
         {
+            var known = Identity;
             await LogoutCoreAsync(cancellationToken).ConfigureAwait(false);
             throw new ReolinkIdentityException(
                 $"another device answers at this address: its MAC address is {found} and this instance knows {known}");
@@ -223,6 +228,19 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
         Identity = found;
         _recognised = true;
+    }
+
+    private bool Contradicts(ReolinkReply reply) =>
+        reply.Succeeded && MacOf(reply) is { } found && Identity is { } known && known != found;
+
+    public void Recheck(ReolinkReply localLink)
+    {
+        if (Contradicts(localLink))
+        {
+            _recognised = false;
+            throw new ReolinkIdentityException(
+                $"another device answers at this address: its MAC address is {MacOf(localLink)} and this instance knows {Identity}");
+        }
     }
 
     private static string? MacOf(ReolinkReply reply)
@@ -234,7 +252,6 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
     private async Task LoginAsync(CancellationToken cancellationToken)
     {
-
         var login = new ReolinkRequest("Login", new JsonObject
         {
             ["User"] = new JsonObject { ["userName"] = username, ["password"] = password },

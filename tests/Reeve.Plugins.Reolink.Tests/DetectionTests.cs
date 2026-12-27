@@ -184,6 +184,31 @@ public class DetectionTests
     }
 
     [Fact]
+    public async Task A_doorbell_that_reconnects_with_a_failing_reading_keeps_its_presses_and_capabilities()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Doorbell(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera());
+        rig.Simulator.Change(device => device.Channels[0].Online = false);
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilAsync(
+            () => rig.Host.Recorded.AvailabilityChanges.Last(a => a.DeviceSourceId == Rig.Camera()) is { Online: false }, "offline");
+        rig.Simulator.FailingCommands["GetEvents"] = -17;
+        rig.Simulator.FailingCommands["GetIsp"] = -17;
+        rig.Simulator.Change(device => device.Channels[0].Online = true);
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+        rig.Simulator.FailingCommands.Clear();
+        await rig.UntilAsync(() => rig.State<CameraDevice>(Rig.Camera()).Motion is false, "motion known again");
+
+        rig.Simulator.Change(device => device.Channels[0].VisitorPressed = true);
+
+        await rig.UntilAsync(
+            () => rig.Events(Rig.Camera(), DeviceEventTypeTokens.CameraDoorbellPressed).Count == 1, "the press");
+        rig.Host.Recorded.Discovered.OfType<DiscoveredCameraDevice>().Should()
+            .OnlyContain(camera => camera.Motion != null && camera.NightVision != null);
+    }
+
+    [Fact]
     public async Task Older_firmware_that_reports_detections_as_plain_numbers_is_understood()
     {
         var device = new SimulatedDevice

@@ -25,9 +25,12 @@ The picture needs no lease: `GetPlaneIngestAsync` answers on every replica from 
 After every login the plugin asks `GetLocalLink` for the MAC address before it sends anything else with the new session.
 The first answer after the instance starts or takes the lease is the identity of the device and part of every source id;
 a later login that finds another MAC address is logged out and nothing else is sent. A device swapped behind a live
-session does not know its token, so the next request leads to a login and the same check. The MAC address is the identity
-because Home Assistant identifies the device by it too, and a serial number is reported but nothing shows that it is
-unique. The picture is an exception on a replica that does not hold the device: it knows only the configured address, so
+session should not know its token, so that the next request leads to a login and the same check; should it accept the
+token, the full reading once a minute, which asks for the MAC address too, notices it. The MAC address is the identity
+because every device reports it with `GetLocalLink` and Home Assistant ties its configuration to it. Home Assistant
+builds its device and entity ids from the UID of `GetP2p` when the device reports one; the plugin does not, because not
+every device does, and an id must not change when it starts to. A serial number is reported too, but nothing shows that
+it is unique. The picture is an exception on a replica that does not hold the device: it knows only the configured address, so
 it can hand out the stream of the new device for a camera of the old one.
 
 `Login` returns a token and its lease time, and every later request carries the token in its query string. The
@@ -52,14 +55,17 @@ Once a minute, and on a resync, the holder reads the whole device:
 | `GetChannelstatus` | the channels, their names and whether a camera is connected |
 | `GetAbility` | which features each channel advertises |
 | `GetNetPort` | whether RTSP is on, and its port, for the health report |
+| `GetLocalLink` | the MAC address, compared with the one this instance knows |
 
 and, for each connected channel, `GetIsp`, `GetIrLights`, `GetWhiteLed`, `GetPowerLed`, `GetZoomFocus` with its
 range, `GetPtzPreset`, `GetEvents`, `GetMdState` and `GetAiState`. A command the channel does not know answers with
 response code −9 or −26, which reads as "not there". Any other error is not an absence: a setting the device has
 answered before keeps its capability and its last value, the health names it, and the device is read again after 10
-seconds. The same holds when one of the commands about the whole device fails. When the first reading of a channel fails
-with −8, −12, −13 or −17, the camera is declared once a later reading is complete, or after the third without what is
-missing. A channel the device no longer lists reads offline.
+seconds. This lasts through an outage and while a channel is offline. The same holds when one of the commands about the
+whole device fails. When a setting the plugin has never had fails with −8, −12, −13 or −17, the camera is declared once a
+later reading is complete, or after the third without what is missing; each channel counts its own readings, and a
+camera that reconnects or is connected later is treated the same. Until the setting is read, the health names it and the
+device is read again every 10 seconds. A channel the device no longer lists reads offline.
 
 A channel whose ability `battery` is above 0 is not asked for `GetWhiteLed`, `GetZoomFocus` and `GetPtzPreset`, which
 can wake its camera.

@@ -94,7 +94,12 @@ before it sends anything else. When another device answers, for example after a 
 the plugin sends it no command, reports the devices of the first one offline and becomes Degraded with
 `another device answers at this address`. Correct `Host`, or save the configuration again to use the new device. The new
 device gets devices of its own in Reeve; the old ones stay, with their history, until you delete them. The same happens
-when Reeve restarts, or another replica takes over, after the swap.
+when Reeve restarts, or another replica takes over, after the swap; the plugin has then not met the old devices, so each
+keeps its last state until somebody sends it a command or opens its picture, and reads offline from then on.
+
+With several replicas, one that does not hold the device cannot check which device answers. After a swap it can hand out
+the picture of the new device under an old camera, for as long as the address is not corrected or the old camera is not
+deleted. Delete the old cameras after a swap.
 
 A device can have different MAC addresses on its cable and on Wi-Fi, so moving it from one to the other can count as
 another device. A recorder is one device: a camera swapped on a channel of a recorder keeps the devices of that channel.
@@ -122,6 +127,7 @@ camera's motion unknown until the next one; a detection that starts in between a
 | Degraded | an unexpected failure, such as Reeve refusing a device (`The plugin failed unexpectedly …`); the log has the reason |
 | Degraded | RTSP is off on the device, or the device serves RTSP on another port than `RtspPort` |
 | Degraded | another device answers at the address, or the device does not report its MAC address |
+| Degraded | the device fails to read settings the plugin has never had (`… is shown without what … would tell`); the camera works without them, and the plugin asks again every 10 seconds |
 | Degraded | the device fails to read settings it has answered before (`… keeps the last known ones`); the cameras stay online with those values and the plugin asks again after 10 seconds |
 | Unknown | the plugin has started and the device has not answered yet |
 | Healthy | otherwise, including a replica that does not hold the device (`follower: …`) |

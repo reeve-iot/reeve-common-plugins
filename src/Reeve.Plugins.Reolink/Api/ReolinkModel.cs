@@ -38,7 +38,7 @@ internal sealed record ReolinkChannel(
 
     public IReadOnlyList<string> Kept { get; init; } = [];
 
-    public bool Pending { get; init; }
+    public IReadOnlyList<string> Missing { get; init; } = [];
 }
 
 internal sealed record ReolinkDetections(bool? Motion, IReadOnlySet<string> ActiveAi, bool Visitor)

@@ -40,7 +40,9 @@ internal static class ReolinkReader
             new ReolinkRequest("GetChannelstatus", []),
             new ReolinkRequest("GetAbility", new JsonObject { ["User"] = new JsonObject { ["userName"] = username } }),
             new ReolinkRequest("GetNetPort", []),
+            new ReolinkRequest("GetLocalLink", []),
         ], cancellationToken).ConfigureAwait(false);
+        api.Recheck(host[4]);
 
         var info = Required(host[0], "DevInfo");
         var status = host[1].Succeeded ? host[1].Value?["status"] as JsonArray : null;
@@ -145,13 +147,15 @@ internal static class ReolinkReader
             [InfraredCommand] = Advertises(ability, "ledControl"),
             [FloodlightCommand] = Advertises(ability, "floodLight") || Advertises(ability, "supportFLswitch"),
             [StatusLedCommand] = Advertises(ability, "powerLed") || Advertises(ability, "indicatorLight"),
+            [ZoomCommand] = Advertises(ability, "ptzType") || Advertises(ability, "supportDigitalZoom"),
+            [PresetCommand] = Advertises(ability, "ptzType"),
         };
         var source = Source(answers);
         var channel = new ReolinkChannel(index, name, Online: true, source, ReportsAi: answers.Has(AiCommand))
         {
             Answered = answers.AnsweredCommands(),
             Kept = answers.KeptCommands(),
-            Pending = answers.Pending(command => offers.GetValueOrDefault(command, true)),
+            Missing = answers.MissingCommands(command => offers.GetValueOrDefault(command, true)),
             HasSiren = Advertises(ability, "supportAudioAlarm") || Advertises(ability, "alarmAudio"),
         };
 
@@ -231,9 +235,13 @@ internal static class ReolinkReader
         public bool Has(string command) =>
             replies.TryGetValue(command, out var reply) && (reply.Succeeded || IsKept(command));
 
-        public bool Pending(Func<string, bool> offered) => replies.Any(answer =>
-            answer.Value.ResponseCode is Timeout or ReadFailed or WriteFailed or NotReceived
-            && !IsKept(answer.Key) && offered(answer.Key));
+        public IReadOnlyList<string> MissingCommands(Func<string, bool> offered) =>
+        [
+            .. replies.Where(answer =>
+                    answer.Value.ResponseCode is Timeout or ReadFailed or WriteFailed or NotReceived
+                    && !IsKept(answer.Key) && offered(answer.Key))
+                .Select(answer => answer.Key),
+        ];
 
         public ReolinkChannel Apply(
             string command, ReolinkChannel channel,

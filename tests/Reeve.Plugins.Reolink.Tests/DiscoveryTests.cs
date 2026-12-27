@@ -194,6 +194,36 @@ public class DiscoveryTests
 
         rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).NightVision.Should().BeNull();
         rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).Light.Should().NotBeNull();
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded);
+        rig.Plugin.GetHealth().Message.Should().Contain("without").And.Contain("GetIsp");
+
+        rig.Simulator.FailingCommands.Clear();
+
+        await rig.UntilAsync(() => rig.Discovered<DiscoveredCameraDevice>(Rig.Camera()).NightVision is not null, "night vision");
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_camera_connected_later_whose_first_reading_fails_in_part_is_declared_once_it_is_complete()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Nvr(), describeInterval: TimeSpan.FromMinutes(10));
+        await rig.UntilOnlineAsync(Rig.Camera(1));
+        int Readings() => rig.Simulator.Received.Count(r => r is { Command: "GetIsp", Param: """{"channel":2}""" });
+        rig.Simulator.CommandReceived += _ =>
+        {
+            if (Readings() == 2)
+            {
+                rig.Simulator.FailingCommands.Clear();
+            }
+        };
+        rig.Simulator.FailingCommands["GetIsp"] = -17;
+        rig.Simulator.Change(device => device.Channels[2].Online = true);
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilOnlineAsync(Rig.Camera(2));
+
+        rig.Host.Recorded.Discovered.OfType<DiscoveredCameraDevice>().Where(d => d.SourceId == Rig.Camera(2))
+            .Should().ContainSingle().Which.NightVision.Should().NotBeNull();
     }
 
     [Fact]

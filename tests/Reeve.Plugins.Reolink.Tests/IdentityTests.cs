@@ -96,6 +96,38 @@ public class IdentityTests
         device.Channels[0].SirenSounding.Should().BeFalse();
         (await rig.Plugin.GetPlaneIngestAsync(Rig.Camera())).Should().BeNull();
         (await rig.Plugin.GetPlaneIngestAsync(Rig.Camera(device: Other))).Should().NotBeNull();
+        foreach (var old in new[] { Rig.Camera(), Rig.Siren() })
+        {
+            await rig.UntilAsync(
+                () => rig.Host.Recorded.AvailabilityChanges.LastOrDefault(a => a.DeviceSourceId == old) is { Online: false }, $"{old} offline");
+        }
+    }
+
+    [Fact]
+    public async Task Another_device_that_takes_the_old_session_is_noticed_at_the_next_full_reading()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera());
+        await rig.UntilOnlineAsync(Rig.Camera());
+        var swappedIn = SimulatedDevice.Camera(OtherMac);
+
+        rig.Simulator.Replace(swappedIn, acceptsTheOldSessions: true);
+
+        await ReportsTheOtherDeviceAsync(rig, swappedIn);
+    }
+
+    [Fact]
+    public async Task The_picture_of_another_device_stays_withheld_when_it_then_refuses_the_login()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera());
+        await rig.UntilOnlineAsync(Rig.Camera());
+        var swappedIn = SimulatedDevice.Camera(OtherMac);
+        rig.Simulator.Replace(swappedIn);
+        await ReportsTheOtherDeviceAsync(rig, swappedIn);
+
+        rig.Simulator.RefusesLoginsWith = -5;
+        await rig.UntilAsync(() => rig.Plugin.GetHealth().Message?.Contains("no free session") is true, "the refused login");
+
+        (await rig.Plugin.GetPlaneIngestAsync(Rig.Camera())).Should().BeNull();
     }
 
     [Fact]

@@ -47,6 +47,10 @@ public sealed class ReolinkSimulator : IAsyncDisposable
         }
     }
 
+    public int? RefusesLoginsWith { get; set; }
+
+    public int? LosesTheSessionAfter { get; set; }
+
     public string? MalformedCommand { get; set; }
 
     public Func<Task>? BeforeChange { get; set; }
@@ -150,6 +154,11 @@ public sealed class ReolinkSimulator : IAsyncDisposable
             {
                 foreach (var command in commands.OfType<JsonObject>())
                 {
+                    if (replies.Count > 0 && replies.Count == LosesTheSessionAfter)
+                    {
+                        _tokens.Clear();
+                    }
+
                     replies.Add(Answer(command, token));
                 }
             }
@@ -224,6 +233,11 @@ public sealed class ReolinkSimulator : IAsyncDisposable
 
     private JsonObject Login(JsonObject param)
     {
+        if (RefusesLoginsWith is { } code)
+        {
+            return Failure("Login", code, "refused");
+        }
+
         var user = param["User"] as JsonObject;
         if (user?["userName"]?.GetValue<string>() != Device.Username
             || user["password"]?.GetValue<string>() != Device.Password)

@@ -222,6 +222,19 @@ public class ResilienceTests
     }
 
     [Fact]
+    public async Task The_fingerprint_of_an_ipv6_device_is_pinned_under_both_spellings()
+    {
+        await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), stopLimit: TimeSpan.FromMilliseconds(50), configure: c =>
+        {
+            c[ReolinkConfig.HostKey] = "2001:db8::10";
+            c[ReolinkConfig.UseHttpsKey] = "true";
+            c[ReolinkConfig.CertificateSha256Key] = new string('A', 64);
+        });
+
+        rig.Host.Egress.Requested!.TrustedCertificates!.Keys.Should().BeEquivalentTo("2001:db8::10", "[2001:db8::10]");
+    }
+
+    [Fact]
     public async Task Without_outbound_http_the_plugin_says_which_grant_is_missing()
     {
         await using var rig = await Rig.StartAsync(SimulatedDevice.Camera(), new TestHost(grantHttp: false));

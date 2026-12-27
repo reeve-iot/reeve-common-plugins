@@ -65,6 +65,7 @@ public sealed partial class ReolinkPlugin
     {
         if (_hostState is not null && device != _device)
         {
+            _strangers[siren ? ReolinkCanonical.SirenSourceId(_instanceId, device, index) : ReolinkCanonical.CameraSourceId(_instanceId, device, index)] = true;
             throw new InvalidOperationException(
                 $"This belongs to the device with the MAC address {device}, and another one answers at its address, so nothing was sent.");
         }
