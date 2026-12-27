@@ -21,6 +21,8 @@ public sealed class MadeUpRepository : IDisposable
         Project("tests/Both.IntegrationTests.Docker", Reference(@"..\..\src\Lamp\Lamp.csproj"), Reference(@"..\..\src\Lock\Lock.csproj"));
     }
 
+    public string Root => _root.FullName;
+
     public static string Compile(string path) => $"""<Compile Include="{path}" />""";
 
     public static string Reference(string path) => $"""<ProjectReference Include="{path}" />""";

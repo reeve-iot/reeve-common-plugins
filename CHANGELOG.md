@@ -11,6 +11,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ### Fixed
 
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
   Degraded.

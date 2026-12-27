@@ -83,6 +83,6 @@ public sealed class ProjectFile
             .Replace(@"\*\*", ".*", StringComparison.Ordinal)
             .Replace(@"\*", "[^/]*", StringComparison.Ordinal)
             .Replace(@"\?", "[^/]", StringComparison.Ordinal);
-        return new Regex($"^{pattern}{(known < 0 && !path.EndsWith('/') ? "$" : string.Empty)}", RegexOptions.CultureInvariant);
+        return new Regex($"^{pattern}{(known < 0 && !path.EndsWith('/') ? "$" : string.Empty)}", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     }
 }

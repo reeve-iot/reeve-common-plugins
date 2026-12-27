@@ -53,12 +53,13 @@ jobs:
         run: |
           set -euo pipefail
           last_green() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=$1&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty'
+            local event="$1"
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=$event&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty'
           }
           base=''
           everything=''
           if [ -n "$PLUGIN" ]; then
-            select=(plugin "$PLUGIN")
+            :
           elif [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             base=HEAD^1
           elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
@@ -71,17 +72,16 @@ jobs:
           else
             everything="Run started by $GITHUB_EVENT_NAME on $GITHUB_REF_NAME"
           fi
-          if [ -n "$base" ] && [ -z "$everything" ]; then
-            select=(changed "$base")
-            if ! git diff --quiet "$base" HEAD -- tools .github; then
-              everything="tools/ or .github/ changed since $base"
-            fi
+          if [ -n "$base" ] && [ -z "$everything" ] && ! git diff --quiet "$base" HEAD -- tools .github; then
+            everything="tools/ or .github/ changed since $base"
           fi
           if [ -n "$everything" ]; then
             echo "everything=true" >> "$GITHUB_OUTPUT"
             printf '### Every test runs\n\n%s.\n' "$everything" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$PLUGIN" ]; then
+            dotnet run --project tools/test-selection -c Release -- plugin "$PLUGIN"
           else
-            dotnet run --project tools/test-selection -c Release -- "${select[@]}"
+            git diff --name-only --no-renames -z "$base" HEAD | dotnet run --project tools/test-selection -c Release -- changed
           fi
 
   build-and-test:
@@ -141,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVERYTHING" = true ]; then
-            UNIT_TESTS="$(ls tests/*.Tests/*.Tests.csproj)"
+            UNIT_TESTS="$(find tests -name '*.Tests.csproj' | sort)"
           fi
           failed=''
           for project in $UNIT_TESTS; do
@@ -177,7 +177,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$EVERYTHING" = true ]; then
-            DOCKER_SUITES="$(ls tests/*.IntegrationTests.Docker/*.csproj)"
+            DOCKER_SUITES="$(find tests -name '*.IntegrationTests.Docker.csproj' | sort)"
           fi
           failed=''
           for project in $DOCKER_SUITES; do
