@@ -92,15 +92,15 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
     private void Start()
     {
-        if (started)
+        if (lifetime is not null)
         {
             return;
         }
 
-        lifetime = new CancellationTokenSource();
-        http = egress?.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Request });
         memory = new DeviceMemory(host.TryGet<IObjectStorageAccess>()?.Storage, instanceId, logger, Clock);
         scanner = new DeviceScanner(logger, Timings, Clock, MaxSearchAnswers);
+        http = egress?.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Request });
+        lifetime = new CancellationTokenSource();
         started = true;
         var token = lifetime.Token;
         scanLoop = Task.Run(() => RunScansAsync(token), CancellationToken.None);

@@ -28,8 +28,20 @@ internal sealed class HoldingEgress : IHttpEgress
     private HeldRequest? held;
     private Task? breaksAfter;
     private int requestsUntilHeld;
+    private int openClients;
 
-    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new(new Handler(this)) { Timeout = Timeout.InfiniteTimeSpan };
+    public Action? BeforeNextClient { get; set; }
+
+    public int OpenClients => Volatile.Read(ref openClients);
+
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
+    {
+        var before = BeforeNextClient;
+        BeforeNextClient = null;
+        before?.Invoke();
+        Interlocked.Increment(ref openClients);
+        return new HttpClient(new Handler(this)) { Timeout = Timeout.InfiniteTimeSpan };
+    }
 
     public HeldRequest Hold(int atRequest)
     {
@@ -65,6 +77,18 @@ internal sealed class HoldingEgress : IHttpEgress
 
     private sealed class Handler(HoldingEgress owner) : DelegatingHandler(new SocketsHttpHandler { UseProxy = false })
     {
+        private int disposed;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner.openClients);
+            }
+
+            base.Dispose(disposing);
+        }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var (hold, breaksAfter) = owner.Next();

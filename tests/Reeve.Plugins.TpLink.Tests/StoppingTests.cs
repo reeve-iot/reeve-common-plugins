@@ -48,6 +48,50 @@ public sealed class StoppingTests
     }
 
     [Fact]
+    public async Task A_second_start_that_runs_after_a_stop_was_asked_for_leaves_nothing_running()
+    {
+        var egress = new HoldingEgress();
+        await using var rig = new Rig([Rig.Simulate("p100")], egress: egress);
+        using var stopAsked = new ManualResetEventSlim();
+        var resumesAfterTheStop = new AsyncLocal<bool>(change =>
+        {
+            if (change is { ThreadContextChanged: true, CurrentValue: true })
+            {
+                stopAsked.Wait(TimeSpan.FromSeconds(15));
+            }
+        });
+        var second = Task.CompletedTask;
+        egress.BeforeNextClient = () =>
+        {
+            resumesAfterTheStop.Value = true;
+            second = rig.StartAsync();
+            resumesAfterTheStop.Value = false;
+        };
+
+        var first = rig.StartAsync();
+        second.IsCompleted.Should().BeFalse();
+        var stop = rig.Plugin.StopAsync(CancellationToken.None);
+        stopAsked.Set();
+        await Task.WhenAll(first, second, stop);
+
+        egress.OpenClients.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_start_that_failed_can_be_repeated()
+    {
+        var egress = new HoldingEgress { BeforeNextClient = () => throw new InvalidOperationException("no client") };
+        await using var rig = new Rig([Rig.Simulate("p100")], egress: egress);
+        await rig.Invoking(r => r.StartAsync()).Should().ThrowAsync<InvalidOperationException>().WithMessage("no client");
+
+        await rig.StartAsync();
+        await rig.HasStateAsync();
+        await rig.Plugin.StopAsync(CancellationToken.None);
+
+        egress.OpenClients.Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_unexpected_failure_at_one_address_ends_the_logins_at_the_others()
     {
         SimulatedDevice[] devices = [Rig.Simulate("p100"), Rig.Simulate("p100")];
