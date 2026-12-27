@@ -32,6 +32,10 @@ is left alone for 15 minutes, whatever port or model it announces, and at most e
 device in that time. A device that is found at another address is moved there only when it does not answer at its old
 one, so a stray answer cannot divert a device that is being served.
 
+A search reads at most 2048 answers on the port of the KLAP devices, unreadable ones included. When that many arrive,
+a KLAP answer may have been missed: no device without a login is taken from such a search, it does not count as one
+without a KLAP answer, and the health report names it. Devices that are already served stay served.
+
 A search runs at the start, every `ScanIntervalMinutes`, after a resync, and when a device goes offline, with at
 least 30 s between two searches. An answer that cannot be read is skipped.
 

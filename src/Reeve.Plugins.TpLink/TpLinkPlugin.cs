@@ -62,6 +62,8 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
 
     internal int MaxDevices { get; init; } = 128;
 
+    internal int MaxSearchAnswers { get; init; } = 2048;
+
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     internal Func<IReadOnlyList<IPAddress>> Broadcasts { get; init; } = DeviceScanner.LocalBroadcasts;
@@ -84,7 +86,7 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         lifetime = new CancellationTokenSource();
         http = egress?.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Request });
         memory = new DeviceMemory(host.TryGet<IObjectStorageAccess>()?.Storage, instanceId, logger, Clock);
-        scanner = new DeviceScanner(logger, Timings, Clock);
+        scanner = new DeviceScanner(logger, Timings, Clock, MaxSearchAnswers);
         started = true;
         var token = lifetime.Token;
         scanLoop = Task.Run(() => RunScansAsync(token), CancellationToken.None);
@@ -166,9 +168,9 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var known = workers.Values.ToList();
-        var problems = (limitProblem is { } limit ? [limit] : Enumerable.Empty<string>())
-            .Concat(known.Where(worker => worker.Problem is not null).Select(worker => $"{worker.Name}: {worker.Problem}"))
-            .Concat(addressProblems).ToList();
+        var problems = addressProblems
+            .Concat(limitProblem is { } limit ? [limit] : [])
+            .Concat(known.Where(worker => worker.Problem is not null).Select(worker => $"{worker.Name}: {worker.Problem}")).ToList();
         if (problems.Count == 0)
         {
             return new PluginHealthReport(
@@ -245,14 +247,16 @@ public sealed partial class TpLinkPlugin : IInputPlugin, IPluginDiagnostics
             }
 
             var targets = listed.SelectMany(entry => entry.Addresses).Concat(config.Searches ? Broadcasts() : []).Distinct().ToList();
-            var found = await scanner!.ScanAsync(targets, cancellationToken).ConfigureAwait(false);
-            await AdmitAsync(found, listed.SelectMany(entry => entry.Addresses).ToHashSet()).ConfigureAwait(false);
+            var (found, isComplete) = await scanner!.ScanAsync(targets, cancellationToken).ConfigureAwait(false);
+            await AdmitAsync(isComplete ? found : [.. found.Where(answers => answers.Klaps.Count > 0)], listed.SelectMany(entry => entry.Addresses).ToHashSet()).ConfigureAwait(false);
 
             var answered = found.SelectMany(answers => answers.All).Select(device => device.EndPoint.Address).ToHashSet();
             problems.AddRange(listed
                 .Where(entry => entry.Addresses.Count > 0 && !entry.Addresses.Any(address => answered.Contains(address) || IsServedAt(address)))
                 .Select(entry => $"{entry.Entry}: no TP-Link device answered."));
-            addressProblems = problems;
+            addressProblems = isComplete
+                ? problems
+                : [$"The last search was cut off after {MaxSearchAnswers} answers, so no device without a login is taken from it. Look for the source of the answers."];
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {

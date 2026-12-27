@@ -59,7 +59,10 @@ internal sealed partial class DeviceWorker(
 
     public string? Problem => online || problem is not { } reason
         ? null
-        : ignoredImpostor ? $"{reason} An answer without the KLAP login was ignored." : reason;
+        : string.Concat(
+            reason,
+            claim.HoldsAnswersBack ? $" More than {FoundAnswers.MaxKlaps} addresses answered for it with the KLAP login within {timings.UnusableRetry.TotalMinutes:0} minutes; the others are tried later." : null,
+            ignoredImpostor ? " An answer without the KLAP login was ignored." : null);
 
     public bool MayBeReplaced => failed && !proven;
 

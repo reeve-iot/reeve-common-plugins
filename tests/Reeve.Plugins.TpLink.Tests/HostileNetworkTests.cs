@@ -237,6 +237,70 @@ public sealed class HostileNetworkTests
     }
 
     [Fact]
+    public async Task Junk_that_hides_the_real_answer_leads_to_no_device_without_a_login()
+    {
+        await using var junk = new JunkSource(Loopback.Next(), perProbe: 60);
+        var (real, fake) = (Rig.Simulate("p100"), Rig.Simulate("hs100"));
+        real.AnswersAfter = junk.Sent;
+        await using var rig = new Rig([real, fake], broadcast: true, maxSearchAnswers: 50, junkFrom: junk.Address);
+        await rig.StartAsync();
+
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("cut off after 50 answers") == true, "the incomplete search is named", rig.Describe);
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        fake.Log.Entries.Should().OnlyContain(entry => entry.Contains("get_sysinfo"));
+        await rig.Invoking(r => r.SendAsync(Rig.Socket(1, true))).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
+        fake.Face.On.Should().BeFalse();
+        rig.StatesOf().Should().BeEmpty();
+
+        await junk.DisposeAsync();
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.HasStateAsync();
+        await rig.SendAsync(Rig.Socket(1, true));
+        real.Face.On.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task An_incomplete_search_does_not_count_as_one_without_a_klap_answer()
+    {
+        await using var junk = new JunkSource(Loopback.Next(), perProbe: 60);
+        junk.IsQuiet = true;
+        var (claimed, kasa) = (Unproven(1), Rig.Simulate("hs100"));
+        await using var rig = new Rig([claimed, kasa], broadcast: true, maxSearchAnswers: 50, junkFrom: junk.Address);
+        await rig.StartAsync();
+        await Wait.Until(() => claimed.Log.Greetings == 1, "the KLAP answer was tried", rig.Describe);
+        claimed.PowerOff();
+        junk.IsQuiet = false;
+
+        for (var search = 0; search < 5; search++)
+        {
+            var seen = junk.Probes;
+            await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+            await Wait.Until(() => junk.Probes >= seen + 3, "another search met the junk", rig.Describe);
+        }
+
+        rig.StatesOf().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task No_more_than_eight_new_addresses_are_tried_and_the_limit_is_named()
+    {
+        var first = Enumerable.Range(0, 7).Select(_ => Unproven(1)).ToList();
+        var second = Enumerable.Range(0, 8).Select(_ => Unproven(1)).ToList();
+        second.ForEach(device => device.PowerOff());
+        await using var rig = new Rig([.. first, .. second], broadcast: true);
+        await rig.StartAsync();
+        await Wait.Until(() => first.Sum(device => device.Log.Greetings) == 7, "seven addresses were tried", rig.Describe);
+        first.ForEach(device => device.PowerOff());
+        second.ForEach(device => device.PowerOn());
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await Wait.Until(() => rig.Plugin.GetHealth().Message?.Contains("More than 8 addresses") == true, "the limit is named", rig.Describe);
+        await AwaitSearchesAsync(rig, second[0], 2);
+        second.Sum(device => device.Log.Greetings).Should().Be(1);
+    }
+
+    [Fact]
     public async Task More_klap_answers_than_can_be_tried_are_refused_and_named()
     {
         var crowd = Enumerable.Range(0, 9).Select(_ => Unproven(1)).ToList();

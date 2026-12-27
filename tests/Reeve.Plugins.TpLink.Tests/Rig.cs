@@ -50,7 +50,7 @@ internal sealed class Rig : IAsyncDisposable
     public Rig(
         IReadOnlyList<SimulatedDevice> devices, Action<Dictionary<string, string>>? configure = null, IPluginConnectionOwnership? ownership = null,
         FakePluginHostServices? host = null, TimeProvider? clock = null, Func<Timings, Timings>? time = null, bool ownsDevices = true, bool broadcast = false,
-        int maxDevices = 128, bool refusable = false)
+        int maxDevices = 128, int maxSearchAnswers = 2048, IPAddress? junkFrom = null, bool refusable = false)
     {
         Devices = devices;
         this.ownsDevices = ownsDevices;
@@ -74,7 +74,8 @@ internal sealed class Rig : IAsyncDisposable
             Timings = time is null ? Quick : time(Quick),
             Clock = clock ?? TimeProvider.System,
             MaxDevices = maxDevices,
-            Broadcasts = () => [.. devices.Select(device => device.DiscoveryEndPoint.Address)],
+            MaxSearchAnswers = maxSearchAnswers,
+            Broadcasts = () => [.. devices.Select(device => device.DiscoveryEndPoint.Address), .. junkFrom is null ? [] : new[] { junkFrom }],
         };
     }
 

@@ -16,6 +16,17 @@ internal sealed class KlapClaim(TimeProvider clock, TimeSpan pause)
 
     public bool Stands => stands;
 
+    public bool HoldsAnswersBack
+    {
+        get
+        {
+            lock (gate)
+            {
+                return FreeAddresses() == 0 && candidates.Any(IsUntried);
+            }
+        }
+    }
+
     public bool Renew(FoundAnswers answers)
     {
         lock (gate)
@@ -51,15 +62,19 @@ internal sealed class KlapClaim(TimeProvider clock, TimeSpan pause)
         lock (gate)
         {
             var all = known is null || candidates.Any(candidate => candidate.EndPoint.Equals(known.EndPoint)) ? candidates : [known, .. candidates];
-            var due = all.Where(candidate => attempts.TryGetValue(candidate.EndPoint.Address, out var last) ? !last.IsPaused || IsOver(last) : IsNew(candidate)).ToList();
+            var admitted = all.Where(IsUntried).Select(candidate => candidate.EndPoint.Address).Distinct().Take(FreeAddresses()).ToHashSet();
+            var due = all.Where(candidate => attempts.TryGetValue(candidate.EndPoint.Address, out var last)
+                ? !last.IsPaused || IsOver(last)
+                : admitted.Contains(candidate.EndPoint.Address)).ToList();
             if (due.Count > 0)
             {
                 return (due, null);
             }
 
-            return (due, hasTooMany || all.Any(candidate => !attempts.ContainsKey(candidate.EndPoint.Address))
+            return (due, hasTooMany
                 ? $"More than {FoundAnswers.MaxKlaps} different answers with the KLAP login carry the MAC address of this device."
-                : all.Select(candidate => attempts[candidate.EndPoint.Address].Reason).FirstOrDefault() ?? "The device does not answer with the KLAP login any more.");
+                : attempts.Values.OrderByDescending(attempt => attempt.At).Select(attempt => attempt.Reason).FirstOrDefault()
+                    ?? "The device does not answer with the KLAP login any more.");
         }
     }
 
@@ -76,8 +91,11 @@ internal sealed class KlapClaim(TimeProvider clock, TimeSpan pause)
         }
     }
 
-    private bool IsNew(FoundDevice device) =>
-        !attempts.ContainsKey(device.EndPoint.Address) && attempts.Values.Count(attempt => !IsOver(attempt)) < FoundAnswers.MaxKlaps;
+    private bool IsNew(FoundDevice device) => IsUntried(device) && FreeAddresses() > 0;
+
+    private bool IsUntried(FoundDevice device) => !attempts.ContainsKey(device.EndPoint.Address);
+
+    private int FreeAddresses() => Math.Max(0, FoundAnswers.MaxKlaps - attempts.Values.Count(attempt => !IsOver(attempt)));
 
     private bool IsOver(Attempt attempt) => clock.GetUtcNow() - attempt.At >= pause;
 

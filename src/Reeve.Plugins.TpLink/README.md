@@ -92,6 +92,8 @@ The plugin decides by what the device reports, not by the model name.
 | `The device offers only the old Tapo login…` | Tapo firmware from before 2023. | Update the firmware, or accept the risk described under [The account](#the-account). |
 | `This device needs the e-mail and password…` | No account is configured. | Enter it. |
 | `<address>: no TP-Link device answered.` | Nothing answers the search at a listed address. | Check that the device is powered, the address is right and no firewall blocks the ports listed under [Requirements](#requirements). |
+| `The last search was cut off after 2048 answers…` | Something floods the search with answers. | Find the source of the answers. |
+| `…More than 8 addresses answered for it with the KLAP login within 15 minutes; the others are tried later.` | Many addresses answer in the name of the device. | Find the source of the answers. |
 | `More than 8 different answers with the KLAP login carry the MAC address of this device.` | Something on the network answers in the name of the device. | Find the source of the answers. |
 | `…An answer without the KLAP login was ignored.` | The device offers the KLAP login, or used it before, and something also answers under its MAC address without a login. | Solve the problem named before it, usually the account. Otherwise check what answers there. |
 | `All 128 places are taken…` | More devices answer than one instance serves. | List the wanted addresses and set the discovery mode to `Listed`, or look for the source of the answers when you have fewer devices. |

@@ -7,18 +7,20 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.TpLink.Discovery;
 
-internal sealed partial class DeviceScanner(ILogger logger, Timings timings, TimeProvider clock)
+internal sealed record ScanResult(IReadOnlyList<FoundAnswers> Found, bool IsComplete);
+
+internal sealed partial class DeviceScanner(ILogger logger, Timings timings, TimeProvider clock, int maxReplies)
 {
     private const int KasaPort = 9999;
     private static readonly int[] DiscoveryPorts = [20002, 20004];
     private const int Rounds = 3;
-    private const int MaxReplies = 512;
+    private const int ReceiveBufferSize = 1024 * 1024;
     private const int MaxBroadcasts = 16;
     private const int RsaKeySize = 2048;
 
     private readonly string publicKeyPem = CreatePublicKey();
 
-    public async Task<IReadOnlyList<FoundAnswers>> ScanAsync(IReadOnlyList<IPAddress> targets, CancellationToken cancellationToken)
+    public async Task<ScanResult> ScanAsync(IReadOnlyList<IPAddress> targets, CancellationToken cancellationToken)
     {
         var found = new ConcurrentDictionary<string, FoundAnswers>(StringComparer.Ordinal);
         var packet = new DiscoveryPacket(publicKeyPem);
@@ -27,12 +29,13 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
         using var window = new CancellationTokenSource(timings.ScanRepeat * (Rounds - 1) + timings.ScanQuiet, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, window.Token);
 
+        var proving = CollectAsync(tapo, packet.ReadReply, found, linked.Token);
         await Task.WhenAll(
             CollectAsync(kasa, DiscoveryPacket.ReadKasaReply, found, linked.Token),
-            CollectAsync(tapo, packet.ReadReply, found, linked.Token),
+            proving,
             SendAsync(kasa, tapo, packet.Probe, targets, linked.Token)).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return [.. found.Values];
+        return new ScanResult([.. found.Values], await proving.ConfigureAwait(false));
     }
 
     public static IReadOnlyList<IPAddress> LocalBroadcasts()
@@ -72,7 +75,7 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
 
     private static Socket Open()
     {
-        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true };
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true, ReceiveBufferSize = ReceiveBufferSize };
         socket.Bind(new IPEndPoint(IPAddress.Any, 0));
         return socket;
     }
@@ -112,11 +115,11 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
         }
     }
 
-    private static async Task CollectAsync(
+    private async Task<bool> CollectAsync(
         Socket socket, Func<byte[], IPEndPoint, FoundDevice?> read, ConcurrentDictionary<string, FoundAnswers> found, CancellationToken cancellationToken)
     {
         var buffer = new byte[ushort.MaxValue];
-        for (var received = 0; received < MaxReplies; received++)
+        for (var received = 0; received < maxReplies; received++)
         {
             try
             {
@@ -128,12 +131,14 @@ internal sealed partial class DeviceScanner(ILogger logger, Timings timings, Tim
             }
             catch (OperationCanceledException)
             {
-                return;
+                return true;
             }
             catch (SocketException)
             {
             }
         }
+
+        return false;
     }
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[tplink] a discovery probe to {Target} could not be sent: {Reason}")]
