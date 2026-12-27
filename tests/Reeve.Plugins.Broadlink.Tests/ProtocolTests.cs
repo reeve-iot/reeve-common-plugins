@@ -45,7 +45,7 @@ public sealed class ProtocolTests
     {
         var transport = new ScriptedTransport();
         transport.Respond = _ => transport.Sent.Count >= 3 ? [HelloReply()] : [];
-        await using var session = new BroadlinkSession(transport)
+        await using var session = new BroadlinkSession(() => transport)
         {
             ResendInterval = TimeSpan.FromMilliseconds(10), Timeout = TimeSpan.FromSeconds(10),
         };
@@ -59,7 +59,7 @@ public sealed class ProtocolTests
     [Fact]
     public async Task A_device_that_never_answers_ends_in_a_timeout_that_names_the_wait()
     {
-        await using var session = new BroadlinkSession(new ScriptedTransport())
+        await using var session = new BroadlinkSession(() => new ScriptedTransport())
         {
             ResendInterval = TimeSpan.FromMilliseconds(5), Timeout = TimeSpan.FromMilliseconds(40),
         };
@@ -73,7 +73,7 @@ public sealed class ProtocolTests
     public async Task A_datagram_that_is_no_hello_reply_is_ignored()
     {
         var transport = new ScriptedTransport { Respond = _ => [new byte[12], HelloReply()] };
-        await using var session = new BroadlinkSession(transport);
+        await using var session = new BroadlinkSession(() => transport);
 
         (await session.HelloAsync(CancellationToken.None)).DeviceType.Should().Be(0x2720);
     }
@@ -81,7 +81,7 @@ public sealed class ProtocolTests
     [Fact]
     public async Task A_caller_that_gives_up_cancels_the_wait_instead_of_timing_out()
     {
-        await using var session = new BroadlinkSession(new ScriptedTransport()) { Timeout = TimeSpan.FromSeconds(30) };
+        await using var session = new BroadlinkSession(() => new ScriptedTransport()) { Timeout = TimeSpan.FromSeconds(30) };
         using var cancel = new CancellationTokenSource();
 
         var pending = session.HelloAsync(cancel.Token);
