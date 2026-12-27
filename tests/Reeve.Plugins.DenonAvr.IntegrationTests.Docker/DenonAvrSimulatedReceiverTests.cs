@@ -15,27 +15,45 @@ public sealed class SimulatedReceiverCollection : ICollectionFixture<DenonAvrSim
 [Collection(SimulatedReceiverCollection.Name)]
 public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixture)
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+    private const int MoreThanTheReadingsOfAStart = 4;
 
-    private sealed class DirectEgress : IHttpEgress
+    private sealed class DirectEgress : DelegatingHandler, IHttpEgress
     {
-        public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
-            new() { Timeout = options?.Timeout ?? TimeSpan.FromSeconds(10) };
-    }
+        private readonly object gate = new();
+        private TaskCompletionSource? nextReading;
 
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + Patience;
-        while (DateTime.UtcNow < deadline)
+        public DirectEgress() : base(new HttpClientHandler())
         {
-            if (condition()) return;
-            await Task.Delay(50);
         }
-        condition().Should().BeTrue("the awaited condition did not become true within the timeout");
+
+        public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) =>
+            new(this, disposeHandler: false) { Timeout = options?.Timeout ?? TimeSpan.FromSeconds(10) };
+
+        public Task NextReadingAsync()
+        {
+            lock (gate)
+            {
+                nextReading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return nextReading.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            var response = await base.SendAsync(request, cancellationToken);
+            if (body.Contains("GetDeletedSource", StringComparison.Ordinal))
+                lock (gate) nextReading?.TrySetResult();
+            return response;
+        }
     }
 
     private static async Task<(DenonAvrPlugin Plugin, FakePluginHostServices Host)> StartAsync(
-        SimulatedReceiver receiver, params (string Key, string Value)[] settings)
+        SimulatedReceiver receiver, params (string Key, string Value)[] settings) =>
+        await StartAsync(receiver, new DirectEgress(), settings);
+
+    private static async Task<(DenonAvrPlugin Plugin, FakePluginHostServices Host)> StartAsync(
+        SimulatedReceiver receiver, DirectEgress egress, params (string Key, string Value)[] settings)
     {
         await receiver.ResetAsync();
         var config = new Dictionary<string, string>
@@ -46,7 +64,7 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
             ["PollIntervalSeconds"] = "3600",
         };
         foreach (var (key, value) in settings) config[key] = value;
-        var host = new FakePluginHostServices().With<IHttpEgress>(new DirectEgress());
+        var host = new FakePluginHostServices().With<IHttpEgress>(egress);
         var plugin = new DenonAvrPlugin(Guid.NewGuid(), config, host);
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
@@ -108,13 +126,37 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
     {
         fixture.SkipIfUnavailable();
         var receiver = fixture.Heos;
-        var (plugin, host) = await StartAsync(receiver, ("UseTelnet", "true"));
+        using var egress = new DirectEgress();
+        var (plugin, host) = await StartAsync(receiver, egress, ("UseTelnet", "true"));
         await using var _ = plugin;
-        await WaitUntilAsync(() => plugin.Receiver!.TelnetConnected);
+        await receiver.WhenTelnetConnectedAsync();
+
+        for (var volume = 40; volume < 40 + MoreThanTheReadingsOfAStart; volume++)
+        {
+            var read = egress.NextReadingAsync();
+            await receiver.PanelAsync($"MV{volume}");
+            await read;
+        }
 
         await receiver.PanelAsync("ZMON", "MV605", "SITV");
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        Latest(host, "main").Should().BeEquivalentTo(new { IsOn = true, Volume = 61, Source = "TV Audio" });
+    }
 
-        await WaitUntilAsync(() => Latest(host, "main") is { IsOn: true, Volume: 61, Source: "TV Audio" });
+    [Fact]
+    public async Task The_lowest_volume_reads_as_zero_and_a_zone_the_receiver_lacks_is_not_shown()
+    {
+        fixture.SkipIfUnavailable();
+        var receiver = fixture.StatusDocuments;
+        var (plugin, host) = await StartAsync(receiver, ("Zone3", "true"));
+        await using var _ = plugin;
+
+        await SendAsync(plugin, "main", DeviceCommandValue.Number("mediaplayer.volume", 0));
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+
+        Latest(host, "main").Volume.Should().Be(0);
+        host.DeviceEventSink.Discovered.Select(d => d.SourceId).Should().Equal("main", "zone2");
+        plugin.GetHealth().Message.Should().Contain("zone 3");
     }
 
     [Fact]
@@ -154,7 +196,7 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
         var (plugin, host) = await StartAsync(receiver);
         await using var _ = plugin;
 
-        host.DeviceEventSink.Discovered.Select(d => d.FriendlyName).Should().Equal("Attic", "Attic Zone2");
+        host.DeviceEventSink.Discovered.Select(d => d.FriendlyName).Should().Equal("Denon AVR", "Denon AVR Zone2");
         await SendAsync(plugin, "main", DeviceCommandValue.Toggle("mediaplayer.isOn", true));
         await SendAsync(plugin, "main", DeviceCommandValue.OpenEnum("mediaplayer.source", "SAT/CBL"));
         await SendAsync(plugin, "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "GAME"));

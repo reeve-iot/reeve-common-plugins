@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""A stateful simulator of a Denon or Marantz network AV receiver.
-
-It answers the receiver's local HTTP interface (the `/goform` XML documents and command URLs), the UPnP device
-description, and the line protocol on the telnet port, and it pushes telnet events when its state changes. It is written
-from the vendor's published control protocol and from responses recorded from real receivers; it shares no code with
-the plugin it is used to test. A separate control port lets a test read the state and act as the front panel.
-
-Standard library only.
-"""
-
 import argparse
 import json
 import re
@@ -121,6 +111,7 @@ class Receiver:
         self.track = 0
         self.reachable = True
         self.listeners = set()
+        self.telnet_connected = threading.Event()
         self.requests = []
 
     def source_by_select(self, code):
@@ -149,6 +140,12 @@ class Receiver:
     @staticmethod
     def decibel(volume):
         return volume - 80.0
+
+    def reported_volume(self, index):
+        volume = self.zones[index].volume
+        if volume == MIN_VOLUME:
+            return "--"
+        return f"{self.decibel(volume):.1f}" if index == 0 else f"{self.decibel(volume):.0f}"
 
     def set_power(self, index, on):
         zone = self.zones[index]
@@ -307,7 +304,7 @@ def app_command(receiver, name):
             f"<zone{i + 1}>{tag('source', receiver.status_source(z))}</zone{i + 1}>" for i, z in enumerate(zones))
     if name == "GetAllZoneVolume":
         return "".join(
-            f"<zone{i + 1}>{tag('volume', f'{receiver.decibel(z.volume):.1f}')}<state>variable</state>"
+            f"<zone{i + 1}>{tag('volume', receiver.reported_volume(i))}<state>variable</state>"
             f"<limit>OFF</limit><disptype>ABSOLUTE</disptype>{tag('dispvalue', z.volume)}</zone{i + 1}>"
             for i, z in enumerate(zones))
     if name == "GetAllZoneMuteStatus":
@@ -368,33 +365,43 @@ def SOURCE_DEFAULTS(receiver):
     return [{"func": s["func"], "name": defaults[s["func"]]} for s in receiver.sources]
 
 
-def status_lists(receiver):
+def status_lists(receiver, with_hidden):
     functions = "".join(tag("value", s["func"]) for s in receiver.sources)
     renames = "".join(f"<value>{tag('value', s['name'].ljust(12))}</value>" for s in receiver.sources)
     deletes = "".join(tag("value", "USE" if s["use"] else "DEL") for s in receiver.sources)
     return (f"<InputFuncList>{functions}</InputFuncList><RenameSource>{renames}</RenameSource>"
-            f"<SourceDelete>{deletes}</SourceDelete>")
+            + (f"<SourceDelete>{deletes}</SourceDelete>" if with_hidden else ""))
+
+
+def absent_zone_status():
+    return ('<?xml version="1.0" encoding="utf-8" ?>\n<item><Zone><value></value></Zone>'
+            f"{value('Power', '')}<InputFuncList></InputFuncList><RenameSource></RenameSource>"
+            f"{value('InputFuncSelect', '')}{value('MasterVolume', ' 0')}{value('Mute', '')}</item>")
 
 
 def zone_status(receiver, index):
     zone = receiver.zones[index]
     surround = value("SurrMode", receiver.surround.ljust(30)) if index == 0 else ""
-    power = receiver.device_power() if index == 0 else ("ON" if zone.on else "OFF")
     return ('<?xml version="1.0" encoding="utf-8" ?>\n<item><Zone><value></value></Zone>'
-            f"{value('Power', power)}{status_lists(receiver)}{value('InputFuncSelect', receiver.status_source(zone))}"
+            f"{value('Power', 'ON' if zone.on else 'OFF')}"
+            f"{status_lists(receiver, receiver.family != 'avr')}{value('InputFuncSelect', receiver.status_source(zone))}"
             f"<VolumeDisplay><value>Absolute</value></VolumeDisplay>{surround}"
-            f"{value('MasterVolume', f'{receiver.decibel(zone.volume):.1f}')}"
+            f"{value('MasterVolume', receiver.reported_volume(index))}"
             f"{value('Mute', 'on' if zone.mute else 'off')}</item>")
 
 
 def main_zone(receiver):
     zone = receiver.zones[0]
+    legacy = receiver.family == "avr"
+    source = receiver.source_by_select(zone.source)
+    selected = receiver.status_source(zone) if legacy or not source else source["name"]
+    name = "" if legacy else value("FriendlyName", receiver.name)
     return ('<?xml version="1.0" encoding="utf-8" ?>\n<item>'
-            f"{value('FriendlyName', receiver.name)}{value('Power', receiver.device_power())}"
-            f"{value('ZonePower', 'ON' if zone.on else 'OFF')}{status_lists(receiver)}"
-            f"{value('InputFuncSelect', receiver.status_source(zone))}"
+            f"{name}{value('Power', receiver.device_power())}"
+            f"{value('ZonePower', 'ON' if zone.on else 'OFF')}{status_lists(receiver, True) if legacy else ''}"
+            f"{value('InputFuncSelect', selected)}"
             f"{value('selectSurround', receiver.surround.ljust(30))}"
-            f"{value('MasterVolume', f'{receiver.decibel(zone.volume):.1f}')}"
+            f"{value('MasterVolume', receiver.reported_volume(0))}"
             f"{value('Mute', 'on' if zone.mute else 'off')}</item>")
 
 
@@ -501,8 +508,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/goform/formMainZone_MainZoneXml.xml":
             return main_zone(receiver)
         match = re.fullmatch(r"/goform/formZone([23])_Zone\1XmlStatus\.xml", path)
-        if match and int(match.group(1)) <= len(receiver.zones):
-            return zone_status(receiver, int(match.group(1)) - 1)
+        if match:
+            number = int(match.group(1))
+            return zone_status(receiver, number - 1) if number <= len(receiver.zones) else absent_zone_status()
         if path == "/goform/formNetAudio_StatusXml.xml":
             return network_audio(receiver)
         if path == "/NetAudio/index.put.asp" and method == "POST":
@@ -526,6 +534,8 @@ class Handler(BaseHTTPRequestHandler):
         receiver = self.receiver
         if method == "GET" and self.path == "/state":
             return self.send_body(json.dumps(receiver.snapshot()), content_type="application/json")
+        if method == "GET" and self.path == "/telnet":
+            return self.send_body("", 200 if receiver.telnet_connected.wait(20) else 504)
         if method == "POST" and self.path == "/panel":
             for line in body.splitlines():
                 receiver.apply(line)
@@ -561,6 +571,7 @@ class TelnetHandler(socketserver.BaseRequestHandler):
                 pass
 
         receiver.listeners.add(send)
+        receiver.telnet_connected.set()
         try:
             pending = b""
             while True:
@@ -579,6 +590,8 @@ class TelnetHandler(socketserver.BaseRequestHandler):
             return
         finally:
             receiver.listeners.discard(send)
+            if not receiver.listeners:
+                receiver.telnet_connected.clear()
 
 
 class TelnetServer(socketserver.ThreadingTCPServer):
@@ -595,7 +608,7 @@ def serve_http(receiver, bind, port, role):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description="A stateful simulator of a Denon or Marantz network AV receiver.")
     parser.add_argument("--bind", default="0.0.0.0")
     parser.add_argument("--family", choices=sorted(FAMILIES), default="avr-x-2016")
     parser.add_argument("--zones", type=int, choices=(1, 2, 3), default=2)

@@ -11,7 +11,7 @@ public sealed class SimulatedReceiver(IContainer container)
 {
     private const int ControlPort = 9099;
 
-    private readonly HttpClient control = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private readonly HttpClient control = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     public IContainer Container => container;
 
@@ -19,6 +19,12 @@ public sealed class SimulatedReceiver(IContainer container)
 
     public async Task<JsonElement> StateAsync() =>
         JsonElement.Parse(await control.GetStringAsync($"http://{Address}:{ControlPort}/state"));
+
+    public async Task WhenTelnetConnectedAsync()
+    {
+        using var response = await control.GetAsync($"http://{Address}:{ControlPort}/telnet");
+        response.EnsureSuccessStatusCode();
+    }
 
     public Task PanelAsync(params string[] commands) => PostAsync("/panel", string.Join('\n', commands));
 
