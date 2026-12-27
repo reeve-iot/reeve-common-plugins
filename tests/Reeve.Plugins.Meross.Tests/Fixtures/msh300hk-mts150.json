@@ -1,0 +1,330 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678912-Kpippo-msh300hk-mts150.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "msh300hk",
+    "subType": "un",
+    "version": "5.0.0",
+    "chipType": "MT7686",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "5.5.32",
+    "homekitVersion": "4.1",
+    "compileTime": "2023/10/11 11:31:05 GMT +08:00",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1699348685,
+    "timezone": "Europe/Rome",
+    "timeRule": [
+     [
+      1679792400,
+      7200,
+      1
+     ],
+     [
+      1698541200,
+      3600,
+      0
+     ],
+     [
+      1711846800,
+      7200,
+      1
+     ],
+     [
+      1729990800,
+      3600,
+      0
+     ],
+     [
+      1743296400,
+      7200,
+      1
+     ],
+     [
+      1761440400,
+      3600,
+      0
+     ],
+     [
+      1774746000,
+      7200,
+      1
+     ],
+     [
+      1792890000,
+      3600,
+      0
+     ],
+     [
+      1806195600,
+      7200,
+      1
+     ],
+     [
+      1824944400,
+      3600,
+      0
+     ],
+     [
+      1837645200,
+      7200,
+      1
+     ],
+     [
+      1856394000,
+      3600,
+      0
+     ],
+     [
+      1869094800,
+      7200,
+      1
+     ],
+     [
+      1887843600,
+      3600,
+      0
+     ],
+     [
+      1901149200,
+      7200,
+      1
+     ],
+     [
+      1919293200,
+      3600,
+      0
+     ],
+     [
+      1932598800,
+      7200,
+      1
+     ],
+     [
+      1950742800,
+      3600,
+      0
+     ],
+     [
+      1964048400,
+      7200,
+      1
+     ],
+     [
+      1982797200,
+      3600,
+      0
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "agvgaM9yldlrGDya",
+    "who": 1
+   }
+  },
+  "digest": {
+   "hub": {
+    "hubId": 3922155501,
+    "mode": 0,
+    "nvdmChl": 0,
+    "workChl": 1,
+    "curChl": 1,
+    "subdevice": [
+     {
+      "id": "03002B0E",
+      "status": 1,
+      "scheduleBMode": 6,
+      "onoff": 1,
+      "lastActiveTime": 1699348536,
+      "mts150": {
+       "mode": 1,
+       "currentSet": 210,
+       "updateMode": 1,
+       "updateTemp": 175,
+       "motorCurLocation": 248,
+       "motorStartCtr": 670,
+       "motorTotalPath": 66522
+      }
+     },
+     {
+      "id": "03004B5A",
+      "status": 1,
+      "scheduleBMode": 6,
+      "onoff": 1,
+      "lastActiveTime": 1699348681,
+      "mts150": {
+       "mode": 1,
+       "currentSet": 210,
+       "updateMode": 1,
+       "updateTemp": 210,
+       "motorCurLocation": 1296,
+       "motorStartCtr": 977,
+       "motorTotalPath": 111890
+      }
+     }
+    ]
+   }
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Hub.Online": {},
+  "Appliance.Hub.ToggleX": {},
+  "Appliance.Hub.SubdeviceList": {},
+  "Appliance.Hub.Battery": {},
+  "Appliance.Hub.Sensitivity": {},
+  "Appliance.Hub.PairSubDev": {},
+  "Appliance.Hub.Report": {},
+  "Appliance.Hub.Mts100.All": {},
+  "Appliance.Hub.Mts100.Temperature": {},
+  "Appliance.Hub.Mts100.ScheduleB": {
+   "scheduleUnitTime": 15
+  },
+  "Appliance.Hub.Mts100.Mode": {},
+  "Appliance.Hub.Mts100.Adjust": {},
+  "Appliance.Hub.Mts100.SuperCtl": {},
+  "Appliance.Hub.SubDevice.MotorAdjust": {},
+  "Appliance.Hub.SubDevice.Beep": {},
+  "Appliance.Hub.Sensor.All": {},
+  "Appliance.Hub.Sensor.WaterLeak": {},
+  "Appliance.Hub.Sensor.TempHum": {},
+  "Appliance.Hub.Sensor.Adjust": {},
+  "Appliance.Hub.Sensor.Motion": {},
+  "Appliance.Hub.Sensor.DoorWindow": {},
+  "Appliance.Hub.Sensor.Smoke": {},
+  "Appliance.Hub.Sensor.Alert": {}
+ },
+ "replies": {
+  "Appliance.Hub.Battery": {
+   "battery": [
+    {
+     "id": "03002B0E",
+     "value": 100
+    },
+    {
+     "id": "03004B5A",
+     "value": 100
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.All": {
+   "all": [
+    {
+     "id": "03002B0E",
+     "scheduleBMode": 6,
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1699352777
+     },
+     "togglex": {
+      "onoff": 1
+     },
+     "timeSync": {
+      "state": 1
+     },
+     "mode": {
+      "state": 3
+     },
+     "temperature": {
+      "room": 185,
+      "currentSet": 180,
+      "custom": 200,
+      "comfort": 210,
+      "economy": 180,
+      "away": 150,
+      "max": 350,
+      "min": 50,
+      "heating": 0,
+      "openWindow": 0,
+      "id": "03002B0E"
+     }
+    },
+    {
+     "id": "03004B5A",
+     "scheduleBMode": 6,
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1699352830
+     },
+     "togglex": {
+      "onoff": 1
+     },
+     "timeSync": {
+      "state": 1
+     },
+     "mode": {
+      "state": 1
+     },
+     "temperature": {
+      "room": 205,
+      "currentSet": 210,
+      "custom": 210,
+      "comfort": 210,
+      "economy": 180,
+      "away": 150,
+      "max": 350,
+      "min": 50,
+      "heating": 0,
+      "openWindow": 0,
+      "id": "03004B5A"
+     }
+    }
+   ]
+  },
+  "Appliance.Hub.Sensor.All": {
+   "all": []
+  }
+ },
+ "recordedGets": {
+  "Appliance.Hub.Battery": [
+   {
+    "battery": []
+   }
+  ],
+  "Appliance.Hub.Mts100.All": [
+   {
+    "all": []
+   }
+  ],
+  "Appliance.Hub.Sensor.All": [
+   {
+    "all": []
+   }
+  ]
+ },
+ "recordedSets": []
+}

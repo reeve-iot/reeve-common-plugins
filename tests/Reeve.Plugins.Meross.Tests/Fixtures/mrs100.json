@@ -1,0 +1,242 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U0123456789012345678901234567890A-Kpippo-mrs100-1631368847.json.txt",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "mrs100",
+    "subType": "un",
+    "version": "7.0.0",
+    "chipType": "rtl8710cm",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "7.6.10",
+    "homekitVersion": "4.1",
+    "compileTime": "2022/09/26-13:48:49",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1669224558,
+    "timezone": "Europe/Berlin",
+    "timeRule": [
+     [
+      1648342800,
+      7200,
+      1
+     ],
+     [
+      1667091600,
+      3600,
+      0
+     ],
+     [
+      1679792400,
+      7200,
+      1
+     ],
+     [
+      1698541200,
+      3600,
+      0
+     ],
+     [
+      1711846800,
+      7200,
+      1
+     ],
+     [
+      1729990800,
+      3600,
+      0
+     ],
+     [
+      1743296400,
+      7200,
+      1
+     ],
+     [
+      1761440400,
+      3600,
+      0
+     ],
+     [
+      1774746000,
+      7200,
+      1
+     ],
+     [
+      1792890000,
+      3600,
+      0
+     ],
+     [
+      1806195600,
+      7200,
+      1
+     ],
+     [
+      1824944400,
+      3600,
+      0
+     ],
+     [
+      1837645200,
+      7200,
+      1
+     ],
+     [
+      1856394000,
+      3600,
+      0
+     ],
+     [
+      1869094800,
+      7200,
+      1
+     ],
+     [
+      1887843600,
+      3600,
+      0
+     ],
+     [
+      1901149200,
+      7200,
+      1
+     ],
+     [
+      1919293200,
+      3600,
+      0
+     ],
+     [
+      1932598800,
+      7200,
+      1
+     ],
+     [
+      1950742800,
+      3600,
+      0
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "mnM5txXFxlvapoaV",
+    "who": 1
+   }
+  },
+  "digest": {
+   "triggerx": [],
+   "timerx": []
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1
+  },
+  "Appliance.Control.TriggerX": {},
+  "Appliance.RollerShutter.Position": {},
+  "Appliance.RollerShutter.State": {},
+  "Appliance.RollerShutter.Config": {},
+  "Appliance.RollerShutter.Adjust": {},
+  "Appliance.Digest.TriggerX": {},
+  "Appliance.Digest.TimerX": {}
+ },
+ "replies": {
+  "Appliance.RollerShutter.State": {
+   "state": [
+    {
+     "channel": 0,
+     "state": 0,
+     "stoppedBy": 1
+    }
+   ]
+  },
+  "Appliance.RollerShutter.Position": {
+   "position": [
+    {
+     "channel": 0,
+     "position": 95
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.RollerShutter.State": [
+   {
+    "state": []
+   }
+  ],
+  "Appliance.RollerShutter.Position": [
+   {
+    "position": []
+   }
+  ]
+ },
+ "recordedSets": [
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": 100
+    }
+   }
+  },
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": 0
+    }
+   }
+  },
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": -1
+    }
+   }
+  }
+ ]
+}

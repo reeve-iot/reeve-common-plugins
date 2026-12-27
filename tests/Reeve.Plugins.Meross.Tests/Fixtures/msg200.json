@@ -1,0 +1,286 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U0123456789012345678901234567891C-Kpippo-msg200.json.txt",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "msg200",
+    "subType": "us",
+    "version": "4.0.0",
+    "chipType": "MT7686",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "4.2.8",
+    "homekitVersion": "2.0.1",
+    "compileTime": "Nov 26 2021 15:47:15",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1714610375,
+    "timezone": "America/New_York",
+    "timeRule": [
+     [
+      1699164000,
+      -18000,
+      0
+     ],
+     [
+      1710054000,
+      -14400,
+      1
+     ],
+     [
+      1730613600,
+      -18000,
+      0
+     ],
+     [
+      1741503600,
+      -14400,
+      1
+     ],
+     [
+      1762063200,
+      -18000,
+      0
+     ],
+     [
+      1772953200,
+      -14400,
+      1
+     ],
+     [
+      1793512800,
+      -18000,
+      0
+     ],
+     [
+      1805007600,
+      -14400,
+      1
+     ],
+     [
+      1825567200,
+      -18000,
+      0
+     ],
+     [
+      1836457200,
+      -14400,
+      1
+     ],
+     [
+      1857016800,
+      -18000,
+      0
+     ],
+     [
+      1867906800,
+      -14400,
+      1
+     ],
+     [
+      1888466400,
+      -18000,
+      0
+     ],
+     [
+      1899356400,
+      -14400,
+      1
+     ],
+     [
+      1919916000,
+      -18000,
+      0
+     ],
+     [
+      1930806000,
+      -14400,
+      1
+     ],
+     [
+      1951365600,
+      -18000,
+      0
+     ],
+     [
+      1962860400,
+      -14400,
+      1
+     ],
+     [
+      1983420000,
+      -18000,
+      0
+     ],
+     [
+      1994310000,
+      -14400,
+      1
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "GCRtlngRL46dlOR3",
+    "who": 1
+   }
+  },
+  "digest": {
+   "togglex": [
+    {
+     "channel": 0,
+     "onoff": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 1,
+     "onoff": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 2,
+     "onoff": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 3,
+     "onoff": 0,
+     "lmTime": 0
+    }
+   ],
+   "triggerx": [
+    {
+     "channel": 1,
+     "id": "2222222222222222",
+     "count": 1
+    },
+    {
+     "channel": 2,
+     "id": "3333333333333333",
+     "count": 1
+    },
+    {
+     "channel": 3,
+     "id": "4444444444444444",
+     "count": 2
+    }
+   ],
+   "timerx": [],
+   "garageDoor": [
+    {
+     "channel": 1,
+     "doorEnable": 1,
+     "open": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 2,
+     "doorEnable": 1,
+     "open": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 3,
+     "doorEnable": 0,
+     "open": 1,
+     "lmTime": 0
+    }
+   ]
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.ToggleX": {},
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1,
+   "notify": [
+    "Appliance.GarageDoor.State"
+   ]
+  },
+  "Appliance.Control.TriggerX": {
+   "notify": [
+    "Appliance.GarageDoor.State"
+   ]
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.GarageDoor.State": {},
+  "Appliance.GarageDoor.MultipleConfig": {},
+  "Appliance.Digest.TriggerX": {},
+  "Appliance.Digest.TimerX": {}
+ },
+ "replies": {
+  "Appliance.Control.ToggleX": {
+   "channel": 0,
+   "togglex": {
+    "channel": 0,
+    "onoff": 0,
+    "lmTime": 0
+   }
+  },
+  "Appliance.GarageDoor.State": {
+   "state": [
+    {
+     "channel": 1,
+     "doorEnable": 1,
+     "open": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 2,
+     "doorEnable": 1,
+     "open": 0,
+     "lmTime": 0
+    },
+    {
+     "channel": 3,
+     "doorEnable": 0,
+     "open": 1,
+     "lmTime": 0
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.Control.ToggleX": [
+   {
+    "togglex": []
+   }
+  ],
+  "Appliance.GarageDoor.State": [
+   {
+    "state": {}
+   }
+  ]
+ },
+ "recordedSets": []
+}

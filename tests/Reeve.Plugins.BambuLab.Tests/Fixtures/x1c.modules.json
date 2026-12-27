@@ -1,0 +1,5 @@
+[
+  { "name": "ota", "project_name": "", "sw_ver": "01.08.02.00", "hw_ver": "OTA", "sn": "00M00A000000000" },
+  { "name": "rv1126", "project_name": "", "sw_ver": "00.00.28.61", "hw_ver": "AP05", "sn": "00M00A000000000" },
+  { "name": "ams/0", "project_name": "", "sw_ver": "00.00.06.49", "hw_ver": "AMS08", "sn": "00600A000000000" }
+]

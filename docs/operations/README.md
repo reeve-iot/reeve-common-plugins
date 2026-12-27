@@ -31,6 +31,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Plugin | `pluginTypeId` | Configuration |
 |---|---|---|
 | Apple TV | `apple-tv` | [README](../../src/Reeve.Plugins.AppleTv/README.md) |
+| Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | [README](../../src/Reeve.Plugins.DLNA/README.md) |
 | ESPHome | `esphome` | [README](../../src/Reeve.Plugins.ESPHome/README.md) |
@@ -38,6 +39,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Zigbee2MQTT | `zigbee2mqtt` | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
+| Meross | `meross` | [README](../../src/Reeve.Plugins.Meross/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |

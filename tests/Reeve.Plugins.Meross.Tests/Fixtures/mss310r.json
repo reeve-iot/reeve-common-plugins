@@ -1,0 +1,230 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U0123456789012345678901234567890E-Kpippo-mss310r-1676020598.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "mss310r",
+    "subType": "un",
+    "version": "2.0.0",
+    "chipType": "mt7682",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "2.1.4",
+    "compileTime": "2019/11/27 11:48:08 GMT +08:00",
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1676020572,
+    "timezone": "",
+    "timeRule": []
+   },
+   "online": {
+    "status": 0
+   }
+  },
+  "digest": {
+   "togglex": [
+    {
+     "channel": 0,
+     "onoff": 1,
+     "lmTime": 1676020509
+    }
+   ],
+   "triggerx": [],
+   "timerx": []
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.ToggleX": {},
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1
+  },
+  "Appliance.Control.TriggerX": {},
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.ConsumptionX": {},
+  "Appliance.Control.Electricity": {},
+  "Appliance.Control.ConsumptionConfig": {},
+  "Appliance.Digest.TriggerX": {},
+  "Appliance.Digest.TimerX": {}
+ },
+ "replies": {
+  "Appliance.Control.ConsumptionX": {
+   "consumptionx": [
+    {
+     "date": "2023-02-10",
+     "time": 1676020378,
+     "value": 0
+    },
+    {
+     "date": "2023-01-12",
+     "time": 1673567883,
+     "value": 41
+    },
+    {
+     "date": "2023-01-13",
+     "time": 1673654284,
+     "value": 39
+    },
+    {
+     "date": "2023-01-14",
+     "time": 1673740682,
+     "value": 36
+    },
+    {
+     "date": "2023-01-15",
+     "time": 1673827081,
+     "value": 36
+    },
+    {
+     "date": "2023-01-16",
+     "time": 1673913482,
+     "value": 36
+    },
+    {
+     "date": "2023-01-17",
+     "time": 1673999882,
+     "value": 41
+    },
+    {
+     "date": "2023-01-18",
+     "time": 1674086286,
+     "value": 23
+    },
+    {
+     "date": "2023-01-19",
+     "time": 1674125057,
+     "value": 24
+    },
+    {
+     "date": "2023-01-21",
+     "time": 1674337265,
+     "value": 4
+    },
+    {
+     "date": "2023-01-22",
+     "time": 1674422735,
+     "value": 1
+    },
+    {
+     "date": "2023-01-23",
+     "time": 1674518282,
+     "value": 12
+    },
+    {
+     "date": "2023-01-24",
+     "time": 1674604684,
+     "value": 37
+    },
+    {
+     "date": "2023-01-25",
+     "time": 1674691085,
+     "value": 21
+    },
+    {
+     "date": "2023-01-26",
+     "time": 1674777483,
+     "value": 15
+    },
+    {
+     "date": "2023-01-27",
+     "time": 1674863886,
+     "value": 23
+    },
+    {
+     "date": "2023-01-28",
+     "time": 1674917476,
+     "value": 7
+    }
+   ]
+  },
+  "Appliance.Control.Electricity": {
+   "electricity": {
+    "channel": 0,
+    "current": 0,
+    "voltage": 2162,
+    "power": 0,
+    "config": {
+     "voltageRatio": 188,
+     "electricityRatio": 100
+    }
+   }
+  },
+  "Appliance.Control.ToggleX": {
+   "channel": 0,
+   "togglex": {
+    "channel": 0,
+    "onoff": 1,
+    "lmTime": 1676020428
+   }
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.Control.ConsumptionX": [
+   {
+    "consumptionx": []
+   }
+  ],
+  "Appliance.Control.Electricity": [
+   {
+    "electricity": {}
+   }
+  ],
+  "Appliance.Control.ToggleX": [
+   {
+    "togglex": []
+   }
+  ]
+ },
+ "recordedSets": [
+  {
+   "namespace": "Appliance.Control.ToggleX",
+   "payload": {
+    "togglex": {
+     "channel": 0,
+     "onoff": 0
+    }
+   }
+  },
+  {
+   "namespace": "Appliance.Control.ToggleX",
+   "payload": {
+    "togglex": {
+     "channel": 0,
+     "onoff": 1
+    }
+   }
+  }
+ ]
+}

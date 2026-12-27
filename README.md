@@ -11,6 +11,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Plugin | `pluginTypeId` | Kind | Talks to | Docs |
 |---|---|---|---|---|
 | Apple TV | `apple-tv` | input | an Apple TV over its Companion and AirPlay 2 protocols | [README](src/Reeve.Plugins.AppleTv/README.md) |
+| Bambu Lab | `bambu-lab` | input | a Bambu Lab 3D printer over its local MQTT interface (TLS); the camera is served by Reeve's media plane | [README](src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | input | Chromecast and Nest devices over the Cast protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | input | UPnP media renderers (SSDP and SOAP) | [README](src/Reeve.Plugins.DLNA/README.md) |
 | ESPHome | `esphome` | input | ESPHome nodes over the native API, and BLE sensors through their Bluetooth proxy | [README](src/Reeve.Plugins.ESPHome/README.md) |
@@ -18,6 +19,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Zigbee2MQTT | `zigbee2mqtt` | input | a Zigbee2MQTT bridge through its MQTT broker | [README](src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | input | devices that announce themselves with Home Assistant MQTT discovery | [README](src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | input | a Midea air conditioner over its LAN protocol (TCP) | [README](src/Reeve.Plugins.MideaAc/README.md) |
+| Meross | `meross` | input | a Meross plug, switch, light, garage door opener, roller shutter, thermostat or hub over its local HTTP interface | [README](src/Reeve.Plugins.Meross/README.md) |
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |

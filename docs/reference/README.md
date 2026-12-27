@@ -7,6 +7,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | Internals | Plugin README | `pluginTypeId` |
 |---|---|---|
 | [Apple TV](apple-tv.md) | [README](../../src/Reeve.Plugins.AppleTv/README.md) | `apple-tv` |
+| [Bambu Lab](bambu-lab.md) | [README](../../src/Reeve.Plugins.BambuLab/README.md) | `bambu-lab` |
 | [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |
 | [DLNA / UPnP AV](dlna.md) | [README](../../src/Reeve.Plugins.DLNA/README.md) | `dlna` |
 | [ESPHome](esphome.md) | [README](../../src/Reeve.Plugins.ESPHome/README.md) | `esphome` |
@@ -14,6 +15,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Zigbee2MQTT](zigbee2mqtt.md) | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) | `zigbee2mqtt` |
 | [Home Assistant MQTT Discovery](ha-mqtt-discovery.md) | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) | `ha-mqtt-discovery` |
 | [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |
+| [Meross](meross.md) | [README](../../src/Reeve.Plugins.Meross/README.md) | `meross` |
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [Broadlink](broadlink.md) | [README](../../src/Reeve.Plugins.Broadlink/README.md) | `broadlink` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |

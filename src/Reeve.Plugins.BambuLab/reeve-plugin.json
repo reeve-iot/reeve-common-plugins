@@ -1,0 +1,11 @@
+{
+  "pluginTypeId": "bambu-lab",
+  "displayName": "Bambu Lab",
+  "description": "Add a Bambu Lab 3D printer on your local network to Reeve to follow and control a print, its temperatures, fans, light, filament system and camera.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.BambuLab.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": []
+}
