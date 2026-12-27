@@ -33,9 +33,11 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | [README](../../src/Reeve.Plugins.DLNA/README.md) |
+| Denon and Marantz AV receivers | `denonavr` | [README](../../src/Reeve.Plugins.DenonAvr/README.md) |
 | Sonos | `sonos` | [README](../../src/Reeve.Plugins.Sonos/README.md) |
 | ESPHome | `esphome` | [README](../../src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | [README](../../src/Reeve.Plugins.UniFi/README.md) |
+| UniFi Protect | `unifi-protect` | [README](../../src/Reeve.Plugins.UniFiProtect/README.md) |
 | Zigbee2MQTT | `zigbee2mqtt` | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
@@ -43,6 +45,9 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
+| Reolink | `reolink` | [README](../../src/Reeve.Plugins.Reolink/README.md) |
+| Samsung Smart TV | `samsungtv` | [README](../../src/Reeve.Plugins.SamsungTv/README.md) |
+| HomeKit Device | `homekit-controller` | [README](../../src/Reeve.Plugins.HomeKitController/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) |

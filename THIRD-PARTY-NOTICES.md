@@ -20,6 +20,11 @@ in `tools/third-party-notices/licenses/`, or states only a licence that needs a 
 The licence or copyright of such a package is declared by hand as a `ReeveThirdPartyPackageLicence` item in
 `Directory.Build.targets`.
 
+A package can carry work of others that its own licence file does not name, as `BouncyCastle.Cryptography` does. Each
+such work is declared as a `ReeveThirdPartyWork` item with `InPackage` and `InPackageVersion` in
+`Directory.Build.targets` and appears in every plugin that ships the package. A build that ships another version of the
+package fails until the new version has been reviewed.
+
 The package list cannot see work copied into this repository. Each such work is declared as a `ReeveThirdPartyWork`
 item in the csproj of the plugin it is compiled into, with its licence text in `tools/third-party-notices/licenses/`:
 
@@ -32,8 +37,20 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | [meross_lan](https://github.com/krahabb/meross_lan) | the Meross device semantics in `src/Reeve.Plugins.Meross`, and the recorded device answers under `tests/Reeve.Plugins.Meross.Tests/Fixtures` | MIT | [meross_lan.txt](tools/third-party-notices/licenses/meross_lan.txt) |
 | [Home Assistant](https://github.com/home-assistant/core) `sonos` integration | the media state, source and favourite handling in `src/Reeve.Plugins.Sonos` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [SoCo](https://github.com/SoCo/SoCo) | the reading of track metadata and music source URIs in `src/Reeve.Plugins.Sonos` | MIT | [SoCo.txt](tools/third-party-notices/licenses/SoCo.txt) |
+| [uiprotect](https://github.com/uilibs/uiprotect) | the sensor capability and event update rules in `src/Reeve.Plugins.UniFiProtect` | MIT | [uiprotect.txt](tools/third-party-notices/licenses/uiprotect.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) UniFi Protect integration | the choice of devices and the light behaviour in `src/Reeve.Plugins.UniFiProtect` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
+| [denonavr](https://github.com/ol-iver/denonavr) | the receiver source, sound mode and telnet event tables in `src/Reeve.Plugins.DenonAvr`; the recorded receiver responses in `tests/Reeve.Plugins.DenonAvr.Tests/Recorded`, which no artifact carries | MIT | [denonavr.txt](tools/third-party-notices/licenses/denonavr.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `denonavr` integration | the media player state and volume mapping in `src/Reeve.Plugins.DenonAvr` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `reolink` integration | the device and capability mapping in `src/Reeve.Plugins.Reolink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [reolink-aio](https://github.com/starkillerOG/reolink_aio), its HTTP API client only | the HTTP commands and replies in `src/Reeve.Plugins.Reolink/Api` | MIT | [reolink-aio.txt](tools/third-party-notices/licenses/reolink-aio.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) `homekit_controller` integration | the mapping of HomeKit services and values onto devices in `src/Reeve.Plugins.HomeKitController/Canonical`, ported to C# and changed | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
+| [aiohomekit](https://github.com/Jc2k/aiohomekit) | the SRP client in `src/Reeve.Plugins.HomeKitController/Protocol/HapSrpClient.cs`, rewritten in C# from its `crypto/srp.py` and changed; Copyright 2019 aiohomekit team | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
+| [Home Assistant Core](https://github.com/home-assistant/core) `samsungtv` integration | the behaviour ported into `src/Reeve.Plugins.SamsungTv` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 
 The ESPHome licence puts only the project's C and C++ runtime under GPLv3; its protocol definitions are among the
 parts published under MIT.
+
+reolink-aio states that its `baichuan` package is based on neolink, which is AGPL-3.0. Nothing from that package is
+used: the Reolink plugin speaks only the device's HTTP API.

@@ -9,9 +9,11 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Bambu Lab](bambu-lab.md) | [README](../../src/Reeve.Plugins.BambuLab/README.md) | `bambu-lab` |
 | [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |
 | [DLNA / UPnP AV](dlna.md) | [README](../../src/Reeve.Plugins.DLNA/README.md) | `dlna` |
+| [Denon and Marantz AV receivers](denonavr.md) | [README](../../src/Reeve.Plugins.DenonAvr/README.md) | `denonavr` |
 | [Sonos](sonos.md) | [README](../../src/Reeve.Plugins.Sonos/README.md) | `sonos` |
 | [ESPHome](esphome.md) | [README](../../src/Reeve.Plugins.ESPHome/README.md) | `esphome` |
 | [UniFi](unifi.md) | [README](../../src/Reeve.Plugins.UniFi/README.md) | `unifi` |
+| [UniFi Protect](unifi-protect.md) | [README](../../src/Reeve.Plugins.UniFiProtect/README.md) | `unifi-protect` |
 | [Zigbee2MQTT](zigbee2mqtt.md) | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) | `zigbee2mqtt` |
 | [Home Assistant MQTT Discovery](ha-mqtt-discovery.md) | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) | `ha-mqtt-discovery` |
 | [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |
@@ -19,6 +21,9 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [Broadlink](broadlink.md) | [README](../../src/Reeve.Plugins.Broadlink/README.md) | `broadlink` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
+| [Reolink](reolink.md) | [README](../../src/Reeve.Plugins.Reolink/README.md) | `reolink` |
+| [Samsung Smart TV](samsungtv.md) | [README](../../src/Reeve.Plugins.SamsungTv/README.md) | `samsungtv` |
+| [HomeKit Device](homekit-controller.md) | [README](../../src/Reeve.Plugins.HomeKitController/README.md) | `homekit-controller` |
 | [Frigate detections](frigate-events.md) | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) | `frigate-events` |
 | [Notifications](notifications.md) | [README](../../src/Reeve.Plugins.Notifications/README.md) | `notifications` |
 | [Discord Webhook](discord-webhook.md) | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) | `discord-webhook` |

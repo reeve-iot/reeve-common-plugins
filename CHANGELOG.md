@@ -13,6 +13,10 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
 
 ### Added
 
+- Denon and Marantz AV receivers (`denonavr`), a port of Home Assistant's `denonavr` integration: one instance per
+  receiver, with power, volume, mute and source for the main zone, zone 2 and zone 3, and the sound mode, what is
+  playing and the transport buttons in the main zone. State is polled over HTTP and, with pushed updates on, read at
+  once when the receiver reports a change over telnet.
 - Bambu Lab: a new plugin for Bambu Lab 3D printers on the local network. It reports the print (state, stage, remaining
   time, progress, layers), the nozzle, bed and chamber temperatures, the fans, the chamber light, the humidity and
   temperature of each filament system and its trays, and offers the camera of a printer with an RTSP stream to the media
@@ -23,13 +27,33 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
   radio codes with the RM universal remotes.
 - Meross: a new plugin that controls a Meross plug, switch, bulb, light strip, garage door opener, roller shutter,
   thermostat or hub with its valves and sensors over the device's local HTTP interface, without the Meross cloud.
+- Samsung Smart TV (`samsungtv`): a new plugin that controls a Samsung TV with Tizen from 2016 or later over the
+  home network. It pairs on the screen of the TV and shows it as a media player with power, volume, mute, apps and
+  playback keys; the raw command `sendKey` presses any key of the remote control.
 - Sonos (`sonos`): a new plugin that finds Sonos speakers over SSDP or from one static address and exposes each room as a
   media player with playback, volume, mute, seek, the line-in and TV inputs and the Sonos favourites as sources. Group,
   shuffle, repeat, album and battery are read-only vendor properties.
+- Reolink (`reolink`): a new plugin for Reolink cameras, doorbells and recorders over their local HTTP API. Every
+  connected channel becomes a Camera device whose picture the media plane pulls over RTSP, with motion, person,
+  vehicle, animal, face and package detections, doorbell presses, night vision, infrared lights, floodlight, status
+  light, zoom and presets. A camera with a siren also gets a Siren device.
+- UniFi Protect: a new plugin, `unifi-protect`, that brings the cameras, doorbells, floodlights and sensors of a UniFi
+  Protect console into Reeve through the console's integration API and an API key, with motion, smart
+  detections and doorbell rings. Live video and snapshots need a console certificate that Reeve trusts; the default
+  self-signed one gives no picture.
+- HomeKit Device (`homekit-controller`): a new plugin that pairs with a HomeKit accessory or bridge over the local
+  network and controls it directly, without an Apple home hub. Lights, outlets, switches, thermostats, sensors, smoke
+  and carbon monoxide detectors, locks, window coverings, garage doors, fans, valves and security systems become
+  Reeve devices. Bluetooth LE and Thread accessories are not supported.
 
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
+
+### Fixed
+
+- ESPHome: the notices file names the work of others inside `BouncyCastle.Cryptography`, such as JZlib and the bzip2
+  code of Apache Ant, with its licence texts.
 
 ## 1.6.0 - 2026-12-23
 
