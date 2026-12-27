@@ -86,9 +86,9 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public bool TelnetConnected => telnet?.Connected ?? false;
 
-    public IReadOnlyCollection<int> MissingZones
+    public IReadOnlyCollection<int> GetMissingZones()
     {
-        get { lock (missingZones) return missingZones.ToArray(); }
+        lock (missingZones) return missingZones.ToArray();
     }
 
     public IReadOnlyDictionary<int, DenonAvrZoneState> Zones => zones;

@@ -37,6 +37,7 @@ internal static partial class DenonAvrXml
     public const int MaxCommandsPerRequest = 5;
 
     private const string NowPlayingMarker = "Now Playing";
+    private const string ValueElement = "value";
 
     [GeneratedRegex("0210|0220|0250|0300|0301")]
     internal static partial Regex CommandApiVersions();
@@ -147,13 +148,13 @@ internal static partial class DenonAvrXml
             .ToArray();
         if (roots.Length == 0) return null;
 
-        string? Value(string name) => roots.Select(root => Text(root.Element(name)?.Element("value"))).FirstOrDefault(v => v is not null);
+        string? Value(string name) => roots.Select(root => Text(root.Element(name)?.Element(ValueElement))).FirstOrDefault(v => v is not null);
 
         var lists = roots.FirstOrDefault(root => root.Element("InputFuncList") is not null);
-        var functions = lists?.Element("InputFuncList")!.Elements("value").Select(v => v.Value.Trim()).ToArray() ?? [];
-        var renames = lists?.Element("RenameSource")?.Elements("value")
+        var functions = lists?.Element("InputFuncList")!.Elements(ValueElement).Select(v => v.Value.Trim()).ToArray() ?? [];
+        var renames = lists?.Element("RenameSource")?.Elements(ValueElement)
             .Select(v => (v.HasElements ? v.Elements().First().Value : v.Value).Trim()).ToArray() ?? [];
-        var deletes = lists?.Element("SourceDelete")?.Elements("value").Select(v => v.Value.Trim()).ToArray() ?? [];
+        var deletes = lists?.Element("SourceDelete")?.Elements(ValueElement).Select(v => v.Value.Trim()).ToArray() ?? [];
 
         var renamed = new Dictionary<string, string>(StringComparer.Ordinal);
         var deleted = new HashSet<string>(StringComparer.Ordinal);
@@ -178,7 +179,7 @@ internal static partial class DenonAvrXml
     public static DenonAvrNowPlaying? ParseNowPlaying(string xml)
     {
         if (ParseRoot(xml) is not { } root || root.Element("szLine") is not { } lines) return null;
-        var values = lines.Elements("value").Select(v => v.Value.Trim()).ToArray();
+        var values = lines.Elements(ValueElement).Select(v => v.Value.Trim()).ToArray();
         if (values.Length == 0 || !values[0].StartsWith(NowPlayingMarker, StringComparison.Ordinal))
             return new DenonAvrNowPlaying(false, null, null);
         return new DenonAvrNowPlaying(true, NonEmpty(values.ElementAtOrDefault(1)), NonEmpty(values.ElementAtOrDefault(2)));

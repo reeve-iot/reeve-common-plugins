@@ -226,9 +226,10 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
         if (!local.Online)
             return new PluginHealthReport(PluginHealthStatus.Degraded,
                 local.LastError ?? $"Waiting for the first answer of the receiver at {options!.Host}.", now);
-        if (local.MissingZones.Count > 0)
+        var missing = local.GetMissingZones();
+        if (missing.Count > 0)
             return new PluginHealthReport(PluginHealthStatus.Degraded,
-                $"The receiver reports no zone {string.Join(" or ", local.MissingZones.Order())}; turn the zone off in the configuration.", now);
+                $"The receiver reports no zone {string.Join(" or ", missing.Order())}; turn the zone off in the configuration.", now);
         return new PluginHealthReport(PluginHealthStatus.Healthy,
             $"{local.Profile?.FriendlyName} online, {local.Zones.Count} zone(s).", now);
     }

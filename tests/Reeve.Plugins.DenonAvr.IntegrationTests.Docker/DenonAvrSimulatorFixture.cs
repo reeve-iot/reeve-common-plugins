@@ -18,7 +18,7 @@ public sealed class SimulatedReceiver(IContainer container)
     public string Address => container.IpAddress;
 
     public async Task<JsonElement> StateAsync() =>
-        JsonDocument.Parse(await control.GetStringAsync($"http://{Address}:{ControlPort}/state")).RootElement;
+        JsonElement.Parse(await control.GetStringAsync($"http://{Address}:{ControlPort}/state"));
 
     public Task PanelAsync(params string[] commands) => PostAsync("/panel", string.Join('\n', commands));
 

@@ -13,6 +13,8 @@ internal sealed record DenonAvrSourceChanges(
 
 internal sealed class DenonAvrSourceList
 {
+    private const string InternetRadio = "Internet Radio";
+
     private static readonly Dictionary<string, string> StatusCodeByFunction = new(StringComparer.Ordinal)
     {
         ["TV AUDIO"] = "TV",
@@ -32,7 +34,7 @@ internal sealed class DenonAvrSourceList
     {
         ["Favorites"] = "FAVORITES",
         ["Flickr"] = "FLICKR",
-        ["Internet Radio"] = "IRADIO",
+        [InternetRadio] = "IRADIO",
         ["Media Server"] = "SERVER",
         ["Online Music"] = "NET",
         ["Spotify"] = "SPOTIFY",
@@ -42,15 +44,15 @@ internal sealed class DenonAvrSourceList
     {
         ["FAVORITES"] = "Favorites",
         ["FLICKR"] = "Flickr",
-        ["IRADIO"] = "Internet Radio",
-        ["IRP"] = "Internet Radio",
+        ["IRADIO"] = InternetRadio,
+        ["IRP"] = InternetRadio,
         ["SERVER"] = "Media Server",
         ["SPOTIFY"] = "Spotify",
     };
 
     private static readonly HashSet<string> NetworkAudioFunctions = new(StringComparer.Ordinal)
     {
-        "AirPlay", "Online Music", "Media Server", "iPod/USB", "Bluetooth", "Internet Radio", "Favorites",
+        "AirPlay", "Online Music", "Media Server", "iPod/USB", "Bluetooth", InternetRadio, "Favorites",
         "SpotifyConnect", "Flickr", "NET/USB", "Music Server", "NETWORK", "NET",
     };
 
