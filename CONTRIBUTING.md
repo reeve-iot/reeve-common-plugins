@@ -53,6 +53,7 @@ Some tests drive real hardware or your own services and are skipped unless their
 | DLNA, `RealDeviceDlnaE2ETests` | `DLNA_E2E_RENDERER_URL`, and `DLNA_E2E_MEDIA_URL` for playback |
 | ntfy, `LiveNtfyE2ETests` | `NTFY_E2E_SERVER_URL`, `NTFY_E2E_TOPIC`, optional `NTFY_E2E_TOKEN`, which must also be able to read the topic |
 | Midea, the real-device tests | `MIDEA_E2E_HOST`, `MIDEA_E2E_DEVICE_ID`, `MIDEA_E2E_TOKEN`, `MIDEA_E2E_KEY`; `MIDEA_E2E_ALLOW_WRITE=1` moves a setpoint and restores it, `MIDEA_E2E_ALLOW_CLOUD=1` fetches credentials from the cloud. The handshake test against a captured reply needs `MIDEA_TEST_TOKEN`, `MIDEA_TEST_KEY` and `MIDEA_TEST_HANDSHAKE_REPLY` |
+| Bambu Lab, `RealPrinterE2ETests` | `BAMBU_E2E_HOST`, `BAMBU_E2E_SERIAL`, `BAMBU_E2E_ACCESS_CODE`, `BAMBU_E2E_FINGERPRINT`, optional `BAMBU_E2E_PORT` (8883); `BAMBU_E2E_ALLOW_WRITE=1` switches the chamber light and restores it |
 | Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
 
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. One job builds the solution
@@ -182,6 +183,11 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 (MIT). The Meross device semantics are ported from meross_lan (MIT), whose recorded device traces are the fixtures
 of the Meross tests. The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
+
+The Bambu Lab plugin takes its printer model, print stage, nozzle and report field tables, the rules that read them
+and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
+(AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab
+certificate and pins the printer's own certificate instead.
 
 The Broadlink protocol layer and product table are ported from broadlink-async (MIT), and the polling, learning and
 reading rules from Home Assistant's Broadlink integration (Apache-2.0). The Broadlink simulator under `tests/` is

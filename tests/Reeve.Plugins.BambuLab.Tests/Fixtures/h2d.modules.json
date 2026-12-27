@@ -1,0 +1,4 @@
+[
+  { "name": "ota", "product_name": "Bambu Lab H2D", "sw_ver": "01.02.00.00", "hw_ver": "OTA", "sn": "0940AA000000000" },
+  { "name": "ahb", "product_name": "", "sw_ver": "00.00.01.10", "hw_ver": "AHB00", "sn": "0940AA000000000" }
+]
