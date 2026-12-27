@@ -6,9 +6,9 @@ detections, pan, tilt, zoom and presets; tamper detection, digital inputs and re
 The plugin hands the stream address to Reeve's shared media plane, which pulls the stream and serves it to viewers; the
 plugin itself never touches the video.
 
-Use this plugin for a camera that speaks ONVIF. The [RTSP Camera](../Reeve.Plugins.RtspCamera/README.md) plugin is for
-a camera with only an RTSP address, and the [Reolink](../Reeve.Plugins.Reolink/README.md) and
-[UniFi Protect](../Reeve.Plugins.UniFiProtect/README.md) plugins offer more for their devices than ONVIF does.
+Use this plugin for a camera that speaks ONVIF, and the [RTSP Camera](../Reeve.Plugins.RtspCamera/README.md) plugin for
+a camera with only an RTSP address. Reolink and UniFi Protect cameras have plugins of their own,
+[Reolink](../Reeve.Plugins.Reolink/README.md) and [UniFi Protect](../Reeve.Plugins.UniFiProtect/README.md).
 
 ## Requirements
 
@@ -76,6 +76,7 @@ and the camera.
 | Capability | Key | When | Notes |
 |---|---|---|---|
 | Picture | — | a media profile is found | pulled by the media plane over RTSP |
+| Still picture | — | the camera gives it without a sign-in | read by Reeve's snapshot proxy |
 | Motion | `camera.motion` | the camera lists or reports a motion event | read-only; on while any motion or intrusion rule of the camera reports it |
 | Pan, tilt | `camera.pan`, `camera.tilt` | the camera offers an absolute position | degrees on a nominal scale, as in the [RTSP Camera](../Reeve.Plugins.RtspCamera/README.md#pan-and-tilt) plugin |
 | Zoom | `camera.zoom` | the camera offers an absolute zoom position | 0–100 % of its range |
@@ -84,6 +85,9 @@ and the camera.
 | Tamper | `sensor.tamperDetected` | on the tamper sensor | |
 | Input | `sensor.contactOpen` | on an input | open means the input is active |
 | Relay | `switch.channels[0].isOn` | on an output | on means the output is active |
+
+The plugin connects only to the address in `Host`. From the addresses the camera names for its streams and events it
+takes the port and the path. The devices belong to the instance, so another camera at the same address continues them.
 
 A state the camera has not told is shown as unknown, never as "no motion" or "off". That holds after a start, after the
 camera restarts, and while its events do not work. A relay output has no state until the camera reports one or Reeve
@@ -119,19 +123,6 @@ The action **Restart the camera** of the instance asks for a confirmation and th
 
 While the camera does not answer, its devices read offline. Whether the media plane can pull the stream is not part of
 the health.
-
-## Limits
-
-- ONVIF over HTTPS is not supported.
-- The still picture is offered only when the camera gives it without a sign-in. Most ask for HTTP digest, which Reeve's
-  snapshot proxy does not speak; those show the live picture only.
-- Pan and tilt need an absolute position. A camera that only moves relatively offers its presets alone.
-- A stream or event address on another host is not followed: the plugin always uses the host in `Host`, and takes only
-  port and path from the camera. A recorder that hands out the addresses of its cameras therefore shows no picture;
-  add the cameras themselves.
-- An instance belongs to the address. Another camera at the same address takes over the devices.
-- No imaging settings, infrared, focus, wiper, audio, recordings, profile editing or event webhooks, and the camera's
-  clock is never set.
 
 ## Troubleshooting
 
