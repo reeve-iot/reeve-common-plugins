@@ -200,40 +200,37 @@ internal static class BroadlinkMapper
         return level is { } index && index >= 0 && index < names.Length ? names[index] : null;
     }
 
+    private static readonly (string Key, string Name, string[] Levels)[] Levels =
+    [
+        (BroadlinkKeys.Light, "Light", LightLevels),
+        (BroadlinkKeys.AirQuality, "Air quality", AirQualityLevels),
+        (BroadlinkKeys.Noise, "Noise", NoiseLevels),
+    ];
+
     private static List<DiscoveredUnmappedProperty>? LevelDescriptors(IReadOnlySet<string> metrics)
     {
-        var properties = new List<DiscoveredUnmappedProperty>();
-        AddLevel(BroadlinkKeys.Light, "Light", LightLevels);
-        AddLevel(BroadlinkKeys.AirQuality, "Air quality", AirQualityLevels);
-        AddLevel(BroadlinkKeys.Noise, "Noise", NoiseLevels);
+        var properties = Levels
+            .Where(level => metrics.Contains(level.Key))
+            .Select(level => new DiscoveredUnmappedProperty(
+                level.Key, level.Name, IsControllable: false, "enum", AllowedValues: level.Levels))
+            .ToList();
         return properties.Count > 0 ? properties : null;
-
-        void AddLevel(string key, string name, string[] levels)
-        {
-            if (metrics.Contains(key))
-            {
-                properties.Add(new DiscoveredUnmappedProperty(key, name, IsControllable: false, "enum", AllowedValues: levels));
-            }
-        }
     }
 
-    private static List<CanonicalUnmappedProperty> LevelStates(IReadOnlySet<string> metrics, BroadlinkReading reading)
+    private static List<CanonicalUnmappedProperty> LevelStates(IReadOnlySet<string> metrics, BroadlinkReading reading) =>
+        Levels
+            .Where(level => metrics.Contains(level.Key))
+            .Select(level => new CanonicalUnmappedProperty(
+                level.Key, UnmappedPropertyValueType.Enum, LevelName(level.Key, LevelOf(reading, level.Key)), level.Name,
+                AllowedValues: level.Levels))
+            .ToList();
+
+    private static int? LevelOf(BroadlinkReading reading, string key) => key switch
     {
-        var properties = new List<CanonicalUnmappedProperty>();
-        AddLevel(BroadlinkKeys.Light, "Light", LightLevels, reading.LightLevel);
-        AddLevel(BroadlinkKeys.AirQuality, "Air quality", AirQualityLevels, reading.AirQualityLevel);
-        AddLevel(BroadlinkKeys.Noise, "Noise", NoiseLevels, reading.NoiseLevel);
-        return properties;
-
-        void AddLevel(string key, string name, string[] levels, int? level)
-        {
-            if (metrics.Contains(key))
-            {
-                properties.Add(new CanonicalUnmappedProperty(
-                    key, UnmappedPropertyValueType.Enum, LevelName(key, level), name, AllowedValues: levels));
-            }
-        }
-    }
+        BroadlinkKeys.Light => reading.LightLevel,
+        BroadlinkKeys.AirQuality => reading.AirQualityLevel,
+        _ => reading.NoiseLevel,
+    };
 
     private static DiscoveredNumericFeature? Numeric(IReadOnlySet<string> metrics, string key, string name, string unit) =>
         metrics.Contains(key) ? new DiscoveredNumericFeature(key, name, IsControllable: false, Unit: unit) : null;

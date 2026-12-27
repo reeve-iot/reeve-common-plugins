@@ -24,6 +24,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
     private const double TemperatureGlitch = -7;
     private const double TemperatureGlitchTolerance = 3;
+    private const double TemperatureResolution = 0.01;
 
     private readonly Guid instanceId;
     private readonly IPluginHostServices host;
@@ -108,14 +109,11 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
     internal TimeSpan LearnPollInterval { get; set; } = TimeSpan.FromSeconds(1);
 
-    internal IReadOnlyCollection<string> CodeNames
+    internal IReadOnlyCollection<string> GetCodeNames()
     {
-        get
+        lock (healthGate)
         {
-            lock (healthGate)
-            {
-                return codes.Keys.ToArray();
-            }
+            return codes.Keys.ToArray();
         }
     }
 
@@ -558,11 +556,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     {
         var reading = Normalize(current.Family, await current.ReadAsync(ct).ConfigureAwait(false));
         var id = sourceId!;
-        string[] names;
-        lock (healthGate)
-        {
-            names = codes.Keys.ToArray();
-        }
+        var names = GetCodeNames();
 
         var before = metrics.Count;
         metrics.UnionWith(BroadlinkMapper.ReportedMetrics(current.Family, reading));
@@ -610,7 +604,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             return reading;
         }
 
-        if (temperature == TemperatureGlitch)
+        if (Math.Abs(temperature - TemperatureGlitch) < TemperatureResolution / 2)
         {
             if (lastTemperature is not { } previous)
             {

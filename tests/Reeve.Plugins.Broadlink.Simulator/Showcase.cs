@@ -4,7 +4,7 @@ namespace Reeve.Plugins.Broadlink.Simulator;
 
 public static class Showcase
 {
-    public static readonly byte[] LearnableCode = Convert.FromBase64String("JgAMAAABKJMTEhM3EwANBQ==");
+    public static byte[] LearnableCode() => Convert.FromBase64String("JgAMAAABKJMTEhM3EwANBQ==");
 
     public static IReadOnlyList<string> Kinds { get; } =
     [

@@ -17,7 +17,7 @@ foreach (var spec in args.Skip(1).Where(a => a != "--auto-learn"))
     var device = Showcase.Create(parts[0], IPAddress.Parse(parts[1]), port);
     if (autoLearn && device.Behaviour is RemoteBehaviour remote)
     {
-        remote.HearsOnNextLearn = Showcase.LearnableCode;
+        remote.HearsOnNextLearn = Showcase.LearnableCode();
         remote.HeldRadioMegahertz = 433.92;
     }
 

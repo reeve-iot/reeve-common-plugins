@@ -28,7 +28,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
         Behaviour = behaviour;
         udp = new UdpClient(new IPEndPoint(address, port));
         EndPoint = (IPEndPoint)udp.Client.LocalEndPoint!;
-        loop = Task.Run(ServeAsync);
+        loop = Task.Run(ServeAsync, stop.Token);
     }
 
     public IPEndPoint EndPoint { get; }
@@ -213,7 +213,17 @@ public sealed class SimulatedDevice : IAsyncDisposable
         return transform.TransformFinalBlock(data, 0, data.Length);
     }
 
-    private static bool ChecksumHolds(byte[] packet, int at)
+    private static bool ChecksumHolds(byte[] packet, int at) =>
+        ChecksumWithout(packet, at) == (packet[at] | packet[at + 1] << 8);
+
+    private static void WriteChecksum(byte[] packet, int at)
+    {
+        var sum = ChecksumWithout(packet, at);
+        packet[at] = (byte)(sum & 0xff);
+        packet[at + 1] = (byte)(sum >> 8);
+    }
+
+    private static int ChecksumWithout(byte[] packet, int at)
     {
         var sum = 0xbeaf;
         for (var i = 0; i < packet.Length; i++)
@@ -224,16 +234,7 @@ public sealed class SimulatedDevice : IAsyncDisposable
             }
         }
 
-        return (sum & 0xffff) == (packet[at] | packet[at + 1] << 8);
-    }
-
-    private static void WriteChecksum(byte[] packet, int at)
-    {
-        packet[at] = 0;
-        packet[at + 1] = 0;
-        var sum = 0xbeaf + packet.Sum(b => b);
-        packet[at] = (byte)(sum & 0xff);
-        packet[at + 1] = (byte)(sum >> 8 & 0xff);
+        return sum & 0xffff;
     }
 }
 

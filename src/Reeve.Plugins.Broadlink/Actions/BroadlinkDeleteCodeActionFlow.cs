@@ -20,7 +20,7 @@ internal sealed class BroadlinkDeleteCodeActionFlow(BroadlinkPlugin plugin) : II
         [
             new PluginConfigField(FieldName, "Code name", PluginConfigFieldType.Text,
                 Required: true, Sensitive: false, DefaultValue: null,
-                Description: Describe(plugin.CodeNames)),
+                Description: Describe(plugin.GetCodeNames())),
         ],
         description: "The code is removed from this remote in Reeve. A workflow that still sends it will fail.");
 

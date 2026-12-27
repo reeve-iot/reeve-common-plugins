@@ -8,6 +8,7 @@ internal sealed class BroadlinkDevice(BroadlinkSession session, BroadlinkFamily 
 {
     private const byte Read = 1;
     private const byte Write = 2;
+    private const long AbsentMeter = -1;
 
     private const uint RemoteUpdate = 0x01;
     private const uint RemoteSend = 0x02;
@@ -175,12 +176,12 @@ internal sealed class BroadlinkDevice(BroadlinkSession session, BroadlinkFamily 
             await session.RequestAsync(BroadlinkPayloads.JsonRequest(family, flag, json), cancellationToken).ConfigureAwait(false));
 
     private static bool Flag(JsonObject state, string key) =>
-        state[key] is JsonValue value && value.TryGetValue<double>(out var number)
+        state[key] is JsonValue value && value.TryGetValue<long>(out var number)
             ? number != 0
-            : throw new BroadlinkProtocolException($"The device state has no numeric '{key}'.");
+            : throw new BroadlinkProtocolException($"The device state has no whole number '{key}'.");
 
     private static double? Thousandths(JsonObject state, string key) =>
-        state[key] is JsonValue value && value.TryGetValue<double>(out var number) && number != -1
+        state[key] is JsonValue value && value.TryGetValue<long>(out var number) && number != AbsentMeter
             ? number / 1000.0
             : null;
 }
