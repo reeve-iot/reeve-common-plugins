@@ -39,7 +39,8 @@ SHA-256, `qop=auth` or none) next to the token, and later requests carry one fro
 only Basic is not answered. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and
 `FailedCheck` count as a refused sign-in. After one, the replica signs in again only after 5 minutes, for the
 description and the picture together. A refusal on the way to the picture holds only the picture. While events arrive,
-a refused description is tried again after a minute.
+a camera that refuses the sign-in for its description stays online, and goes offline when it refuses them too or stops
+answering. The description is tried again after the same 5 minutes.
 
 ### Addresses
 
@@ -165,7 +166,7 @@ Every value of a command is checked before anything is sent.
 | `camera.ptzPreset` | `GotoPreset`; refused together with a position |
 | `switch.channels[0].isOn` | `SetRelayOutputState` |
 | action `replace-camera` | none; see [Identity](#identity) |
-| action `restart-camera` | `GetDeviceInformation` for the serial number, then `SystemReboot`, from the replica that got it; not sent to another camera |
+| action `restart-camera` | `GetDeviceInformation` for the serial number, then `SystemReboot`, from the replica that got it; not sent to another camera, nor when the question for the serial number is not answered |
 
 After a move the position is read every 500 milliseconds, at most 60 times, until the camera rests. A command the camera
 refuses fails with its reason. One that was sent and not answered fails as possibly executed. Neither is repeated,

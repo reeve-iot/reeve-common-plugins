@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Reeve.Contracts;
 using Reeve.PluginAbstractions;
 using Reeve.Plugins.Onvif.Simulator;
 using Xunit;
@@ -64,6 +65,72 @@ public class PaceTests
         rig.Simulator.Count("GetServices").Should().Be(asked);
         clock.Advance(TimeSpan.FromSeconds(1));
         await rig.UntilCalledAsync("GetServices", asked + 1);
+    }
+
+    [Fact]
+    public async Task A_refused_sign_in_is_not_repeated_for_minutes_while_events_arrive()
+    {
+        var (rig, clock) = await StartAsync(_ => { });
+        await using var _ = rig;
+        await RefuseTheDescriptionAsync(rig, clock);
+        var asked = rig.Simulator.Count("GetServices");
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        for (var minute = 1; minute < 5; minute++)
+        {
+            clock.Advance(Normal.Describe);
+            rig.Simulator.Signal(Say.Crossing("Gate", minute));
+            await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.Raw).Count == minute + 1, "an event");
+            await rig.UntilAsync(() => clock.WaitsExactly(Normal.PullSpacing), "the pause after a pull");
+        }
+
+        rig.Simulator.Count("GetServices").Should().Be(asked);
+        rig.Availability(Rig.Camera).Should().BeTrue();
+        clock.Advance(Normal.Describe);
+        await rig.UntilCalledAsync("GetServices", asked + 1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_camera_that_refused_the_sign_in_goes_offline_when_its_events_end_too(bool answers)
+    {
+        var (rig, clock) = await StartAsync(_ => { });
+        await using var _ = rig;
+        await RefuseTheDescriptionAsync(rig, clock);
+        var asked = rig.Simulator.Count("GetServices");
+
+        if (answers)
+        {
+            rig.Simulator.Change(c => c.Misbehaviours["PullMessages"] = Misbehaviour.RefuseAccess);
+        }
+        else
+        {
+            rig.Simulator.GoDown();
+        }
+
+        clock.Advance(Normal.PullSpacing);
+
+        await rig.UntilOnlineAsync(online: false);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "refuses the sign-in");
+        rig.Simulator.Count("GetServices").Should().Be(asked);
+    }
+
+    private static async Task RefuseTheDescriptionAsync(Rig rig, ManualClock clock)
+    {
+        while (rig.Availability(Rig.Camera) is not true)
+        {
+            await rig.UntilAsync(() => rig.Availability(Rig.Camera) is true || clock.WaitsExactly(Normal.PullSpacing), "the next pull");
+            clock.Advance(Normal.PullSpacing);
+        }
+
+        rig.Simulator.Signal(Say.Crossing("Gate", 0));
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.Raw).Count == 1, "an event");
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.PullSpacing), "the pause after a pull");
+        rig.Simulator.Change(c => c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "fails to tell its settings");
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
     }
 
     [Fact]

@@ -36,6 +36,7 @@ internal sealed partial class CameraSession(
     private DateTimeOffset _settleBy;
     private string? _problem;
     private string? _readingProblem;
+    private bool _signInRefused;
     private string? _eventsProblem;
     private string? _publishProblem;
 
@@ -189,13 +190,12 @@ internal sealed partial class CameraSession(
         }
         catch (OnvifAccessException ex)
         {
-            if (KeepWhileListening(ex.Message))
+            if (!KeepWhileListening(ex.Message, signInRefused: true))
             {
-                return (timings.Describe, true);
+                signIn.RefusedDescription();
+                Lose(RefusedSignIn(ex.Message));
             }
 
-            signIn.RefusedDescription();
-            Lose($"The camera refuses the sign-in: {ex.Message}. Check the user name and the password.");
             return (timings.RefusedSignIn, false);
         }
         catch (OnvifException ex)
@@ -215,7 +215,10 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private bool KeepWhileListening(string reason)
+    private static string RefusedSignIn(string reason) =>
+        $"The camera refuses the sign-in: {reason}. Check the user name and the password.";
+
+    private bool KeepWhileListening(string reason, bool signInRefused = false)
     {
         lock (_gate)
         {
@@ -224,7 +227,7 @@ internal sealed partial class CameraSession(
                 return false;
             }
 
-            _readingProblem = reason;
+            (_readingProblem, _signInRefused) = (reason, signInRefused);
             return true;
         }
     }
@@ -241,7 +244,7 @@ internal sealed partial class CameraSession(
             }
 
             (_camera, _online, _problem, _unproven) = (camera, true, null, match == CameraMatch.Unproven);
-            _readingProblem = null;
+            (_readingProblem, _signInRefused) = (null, false);
         }
 
         if (returned)
@@ -287,12 +290,18 @@ internal sealed partial class CameraSession(
             catch (OnvifAccessException ex)
             {
                 LoseEvents(ex.Message);
+                LoseWhenRefused();
                 pause = timings.RefusedSignIn;
             }
             catch (OnvifException ex)
             {
                 var lasted = _pulled && clock.GetElapsedTime(started) > timings.Retry;
                 LoseEvents(ex.Message, lasted);
+                if (ex is OnvifUnansweredException)
+                {
+                    LoseWhenRefused();
+                }
+
                 if (lasted || ex is OnvifUnansweredException)
                 {
                     _describe.Give();
@@ -342,6 +351,20 @@ internal sealed partial class CameraSession(
         }
 
         LogEventsLost(logger, reason);
+    }
+
+    private void LoseWhenRefused()
+    {
+        string? refused;
+        lock (_gate)
+        {
+            refused = _signInRefused ? _readingProblem : null;
+        }
+
+        if (refused is not null)
+        {
+            Lose(RefusedSignIn(refused));
+        }
     }
 
     private async Task FollowEventsAsync(Uri service, CancellationToken live)

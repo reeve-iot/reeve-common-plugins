@@ -186,6 +186,19 @@ public class InteractionTests
     }
 
     [Fact]
+    public async Task A_restart_says_that_nothing_was_sent_when_the_camera_does_not_tell_who_it_is()
+    {
+        await using var rig = await Rig.StartAsync(timings: Rig.Fast with { Request = TimeSpan.FromSeconds(1) });
+        await rig.UntilOnlineAsync();
+        rig.Simulator.Change(c => c.Misbehaviours["GetDeviceInformation"] = Misbehaviour.NoAnswer);
+
+        var result = await RunAsync(rig, "restart-camera");
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("nothing was sent").And.NotContain("may be restarting");
+        rig.Simulator.Count("SystemReboot").Should().Be(0);
+    }
+
+    [Fact]
     public async Task Accepting_a_camera_while_none_answers_keeps_the_list_of_devices()
     {
         var storage = TestHost.NewStorage();

@@ -216,7 +216,17 @@ public sealed partial class OnvifPlugin
     private async Task RestartCameraAsync(CancellationToken cancellationToken)
     {
         var client = _client ?? throw new InvalidOperationException(NotRunning);
-        if (await _memory.MatchAsync(client, cancellationToken).ConfigureAwait(false) == CameraMatch.Another)
+        CameraMatch match;
+        try
+        {
+            match = await _memory.MatchAsync(client, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OnvifUnansweredException ex)
+        {
+            throw new InvalidOperationException($"It did not answer the question for its serial number, so nothing was sent: {ex.Message}.", ex);
+        }
+
+        if (match == CameraMatch.Another)
         {
             throw new InvalidOperationException("Another camera answers at this address, so nothing was sent.");
         }
