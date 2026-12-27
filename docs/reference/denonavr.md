@@ -104,6 +104,15 @@ opens a new one 30 s later, so replacing a dead connection takes up to about 90 
 | `mediaplayer.soundMode` | `GET /goform/formiPhoneAppDirect.xml?MS<mode>`; `ALL ZONE STEREO` is `MNZST ON`, and leaving it sends `MNZST OFF` first |
 | `mediaplayer.command` | `play`, `pause`, `stop`: `GET /goform/formiPhoneAppDirect.xml?NS9A`, `NS9B`, `NS9C`; `next`, `previous`: `POST /NetAudio/index.put.asp` with `PutNetAudioCommand/CurDown` or `CurUp` |
 
+A receiver acknowledges nothing, and ignores a sound mode it does not support. So for a sound mode that can be
+checked the plugin reads the sound mode just before sending it and again afterwards, every 500 ms for up to 3 s (10 s when the
+same command switches the zone on), and
+takes the command as carried out when the report names the requested mode or differs from the one before. `AUTO`,
+`STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not checked. An unchanged report that names the family
+of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`, `NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`,
+`DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure on a main zone in standby names standby as the cause, and a
+plugin stop during the reading reports the mode as sent but not confirmed.
+
 `<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
 transport. A command starts a reading, whether it succeeded or not.
 
@@ -111,10 +120,9 @@ A command is refused without being sent while the receiver is offline, or when t
 [Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at
 the address and the first failed reading, except within the second for which a check is reused.
 
-What a receiver answers to a command that worked is not known from any recording, and denonavr ignores it, so any
-success status counts, except the receiver's own `Document Error` page. A refusal, a receiver that cannot be reached and
-a command stopped because this replica lost the lease say how many steps were sent. A timeout, or a connection that
-breaks before the answer, says that the command may have been executed.
+Any success status of a command counts, as in denonavr, except the receiver's own `Document Error` page. A refusal, a
+receiver that cannot be reached and a command stopped because this replica lost the lease say how many steps were sent.
+A timeout, or a connection that breaks before the answer, says that the command may have been executed.
 
 ## Origin
 
@@ -122,9 +130,9 @@ The source, sound mode and telnet event tables are ported from [denonavr](https:
 (MIT), and the state and volume mapping from Home Assistant's `denonavr` integration (Apache-2.0); see
 [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
 
-## Assumptions
+## Taken from denonavr
 
-No recording settles these points; the plugin and the simulator follow denonavr:
+On these points the plugin and the simulator follow denonavr:
 
 - `formiPhoneAppPower.xml?1+PowerStandby` puts only the main zone into standby. denonavr uses it as the counterpart of
   the telnet command `ZMOFF`, and the same URL with 2 and 3 for the other zones. A receiver that goes into standby as a

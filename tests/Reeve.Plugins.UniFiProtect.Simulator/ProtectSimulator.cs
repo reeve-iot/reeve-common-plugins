@@ -107,6 +107,8 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
     public HeldRequests HeldStreams { get; } = new();
 
+    public bool SilentStreams { get; set; }
+
     public bool HoldLists { get; set; }
 
     public bool HoldLightReads { get; set; }
@@ -424,6 +426,11 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
         try
         {
+            if (SilentStreams)
+            {
+                await _stopped.Task.WaitAsync(context.RequestAborted);
+            }
+
             var buffer = new byte[1024];
             while (socket.State == WebSocketState.Open)
             {

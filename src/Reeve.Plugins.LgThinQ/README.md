@@ -101,28 +101,16 @@ An appliance that LG gives an error for does not affect the others.
 An appliance that LG has lost contact with is offline in Reeve. All are offline when LG's API has failed twice in a row
 and the push connection is down too.
 
-## Limits
+## Operation
 
-- LG limits the number of API calls and does not publish the figure.
-- Not supported: wine cellars, ovens, cooktops, microwave ovens, dishwashers, the Styler, shoe care,
-  robot and stick vacuum cleaners, humidifiers, the air purifying fan, ceiling fans, ventilators, system boilers, water
-  heaters, water purifiers, home brew and plant cultivators, the WashTower that LG lists as one appliance, and the washer
-  combo. The health message names the types your account has.
-- Not supported on an air conditioner: separate heating and cooling temperatures, timers, starting air cleaning, energy
-  saving, the display light, and the wind directions other than the two swings.
-- Not supported on the others: timers and delayed start, the wind strength of a dehumidifier, and the choice of a washing
-  or drying programme, which LG's API does not offer.
-- LG also offers values that Reeve neither shows nor sets: the total pollution figure, odour and the levels of single
-  particle sizes, the numbered wind steps, the time a cycle takes in total, the detergent setting, and every timer.
+- Run an instance on one Reeve at a time. Before you start a restored backup, stop the original.
+- Add an LG account once and keep the instance. Each new instance registers one more client at LG, and LG warns that many
+  clients can get the calls blocked.
+- After an instance is stopped or deleted, its client and notification subscriptions stay registered at LG; event
+  subscriptions run out within 24 hours.
 - Temperatures are read and set in Celsius.
-- After a command Reeve shows the old state until LG reports the new one, which takes up to about 10 seconds.
-- Stopping or deleting an instance releases nothing at LG. The event subscriptions run out within 24 hours; the
-  registered client and the notification subscriptions stay. LG's documentation names no maximum number of clients. Add
-  an account once and keep the instance; every deleted and newly added instance leaves one more client behind. What stays
-  registered cannot be removed by hand through the plugin: LG's call for it, `DELETE /client`, needs the client id, which
-  the plugin stores encrypted and never shows.
-- Only one Reeve may run an instance. A restored backup running beside the original uses the same client id, and LG
-  closes the push connection of one whenever the other connects.
+- After a command Reeve shows the new state when LG reports it, within about 10 seconds.
+- Keep `RefreshIntervalMinutes` at its default: LG pushes changes as they happen, and the refresh only repeats them.
 
 ## Troubleshooting
 
@@ -140,7 +128,7 @@ and the push connection is down too.
 | A command fails with `Remote control is switched off at the appliance …` | Switch on remote start at the washer or dryer. |
 | A command fails with `… does not include control of appliances …` | Create a token with every feature selected. |
 | A command fails with `LG did not confirm the command …` or `It is not known whether …` | It may have been carried out. Look at the appliance before you repeat it. |
-| An appliance is missing | Its type is not supported (see the health message), or it is not in the LG ThinQ app of this account. A new appliance appears at the next refresh, or at once with Resync. |
+| An appliance is missing | Check that it is in the LG ThinQ app of this account; the health message names every type of the account that the plugin does not handle. A new appliance appears at the next refresh, or at once with Resync. |
 
 ## How it works
 

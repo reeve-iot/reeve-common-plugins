@@ -15,6 +15,7 @@ internal sealed class ProtectApiClient : IDisposable
     private readonly Uri _apiBase;
     private readonly string _console;
     private readonly string _apiKey;
+    private readonly bool _pinned;
 
     public ProtectApiClient(HttpClient http, ProtectConfiguration configuration)
     {
@@ -22,6 +23,7 @@ internal sealed class ProtectApiClient : IDisposable
         _apiBase = configuration.ApiBase;
         _console = configuration.BaseUri.Authority;
         _apiKey = configuration.ApiKey;
+        _pinned = configuration.PinnedCertSha256 is not null;
         if (_http.MaxResponseContentBufferSize > MaxResponseBytes)
         {
             _http.MaxResponseContentBufferSize = MaxResponseBytes;
@@ -125,7 +127,10 @@ internal sealed class ProtectApiClient : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            throw new ProtectApiException($"The console at {_console} could not be reached for {what}: {Innermost(ex)}", ex, mayHaveRun: !FailedBeforeSending(ex));
+            throw new ProtectApiException(
+                ProtectTransport.CertificateRefusal(ex, _console, _pinned)
+                ?? $"The console at {_console} could not be reached for {what}: {ProtectTransport.Cause(ex)}",
+                ex, mayHaveRun: !FailedBeforeSending(ex));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
@@ -169,16 +174,6 @@ internal sealed class ProtectApiClient : IDisposable
         {
             return null;
         }
-    }
-
-    private static string Innermost(Exception exception)
-    {
-        while (exception.InnerException is { } inner)
-        {
-            exception = inner;
-        }
-
-        return exception.Message;
     }
 
     public void Dispose() => _http.Dispose();

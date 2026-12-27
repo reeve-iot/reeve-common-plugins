@@ -73,11 +73,8 @@ while connected, and names the likely cause, a second host with the same client 
 an hour. After five refused attempts in a row a
 certificate older than a day is dropped and a new one requested.
 
-Nothing is released at LG when an instance stops. LG's SDK deletes the client and the subscriptions on every stop; for
-five appliances that is 11 calls per stop. The plugin does not, because without the registered client the persistent session
-is gone too, and with it what LG would have delivered after a restart; and a plugin cannot tell a restart from the deletion
-of its instance, because the Reeve SDK has no call for the latter. Event
-subscriptions run out on their own; the client and the push subscriptions stay registered.
+The client and the push subscriptions stay registered at LG across a stop, so that the persistent session delivers after a
+restart what happened in between. Event subscriptions run out on their own.
 
 | `pushType` | Effect |
 |---|---|

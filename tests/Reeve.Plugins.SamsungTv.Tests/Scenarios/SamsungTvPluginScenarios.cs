@@ -29,7 +29,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
 
     private static Task PressAsync(SamsungTvPlugin plugin, params string[] keys) =>
         plugin.SendDeviceCommandAsync(
-            DeviceId, "sendKey", $$"""{"keys":[{{string.Join(',', keys.Select(k => $"\"{k}\""))}}]}""", CancellationToken.None);
+            DeviceId, "sendKey", $$$"""{"sendKey":{"keys":[{{{string.Join(',', keys.Select(k => $"\"{k}\""))}}}]}}""", CancellationToken.None);
 
     [Fact]
     public async Task A_TV_that_is_on_is_reported_with_its_power_volume_and_sources()
@@ -159,8 +159,8 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         await using var _ = plugin;
         using var __ = host;
 
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"keys":["KEY_1","KEY_2","KEY_ENTER"]}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"keys":["KEY_1","KEY_2","KEY_ENTER"]}}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
 
         (await tv.KeysAsync(4)).Should().Equal("Click:KEY_1", "Click:KEY_2", "Click:KEY_ENTER", "Click:KEY_HOME");
     }
@@ -309,7 +309,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeTrue();
         await tv.SetAsync(Settings(("power", "on")));
 
-        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
+        var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_HOME"}}""", CancellationToken.None);
         await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not accept Reeve*");
         await plugin.TriggerResyncAsync(CancellationToken.None);
 
@@ -418,7 +418,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
 
         await follower.SendDeviceCommandAsync(
             DeviceId, Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), CancellationToken.None);
-        await follower.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_MENU"}""", CancellationToken.None);
+        await follower.SendDeviceCommandAsync(DeviceId, "sendKey", """{"sendKey":{"key":"KEY_MENU"}}""", CancellationToken.None);
 
         (await tv.KeysAsync(2)).Should().Equal("Click:KEY_PAUSE", "Click:KEY_MENU");
         shared.HolderCalls.Should().Be(2);
