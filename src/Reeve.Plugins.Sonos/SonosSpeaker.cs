@@ -201,7 +201,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             throw new InvalidDataException("The speaker is bonded to another speaker and is no longer a room of its own.");
 
         EnsureStillHere(topology, self);
-        return new GroupView(self, group, self.Uid == group.CoordinatorUid ? description.BaseUrl : CoordinatorUrl(topology, group));
+        return new GroupView(self, group, self.Uid == group.CoordinatorUid ? description.BaseUrl : LocateCoordinator(topology, group));
     }
 
     private void EnsureStillHere(SonosTopology topology, SonosZoneMember self)
@@ -221,7 +221,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 $"The household places another speaker at the address of '{description.RoomName}'. Nothing was sent, because either could answer.");
     }
 
-    private static Uri CoordinatorUrl(SonosTopology topology, SonosZoneGroup group)
+    private static Uri LocateCoordinator(SonosTopology topology, SonosZoneGroup group)
     {
         if (group.Coordinator is not { } coordinator)
             throw new InvalidDataException("The zone group state does not say where the group coordinator is.");
