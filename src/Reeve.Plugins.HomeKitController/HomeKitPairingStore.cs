@@ -5,13 +5,13 @@ using Reeve.Plugins.HomeKitController.Protocol;
 
 namespace Reeve.Plugins.HomeKitController;
 
-internal sealed class HomeKitPairingStore(IObjectStorage storage)
+internal sealed class HomeKitPairingStore(IObjectStorage storage, Guid instanceId)
 {
-    private const string Key = "pairing";
+    private readonly string key = $"pairing-{instanceId:N}";
 
     public async Task<HapPairing?> LoadAsync(CancellationToken cancellationToken)
     {
-        var bytes = await storage.GetBytesAsync(Key, cancellationToken).ConfigureAwait(false);
+        var bytes = await storage.GetBytesAsync(key, cancellationToken).ConfigureAwait(false);
         if (bytes is null || bytes.Length == 0)
         {
             return null;
@@ -46,10 +46,10 @@ internal sealed class HomeKitPairingStore(IObjectStorage storage)
                 ControllerPublicKey = pairing.ControllerPublicKey,
             },
             HomeKitStorageJson.Default.StoredPairing);
-        return storage.PutBytesAsync(Key, payload, new PutOptions(Sensitive: true), cancellationToken);
+        return storage.PutBytesAsync(key, payload, new PutOptions(Sensitive: true), cancellationToken);
     }
 
-    public Task DeleteAsync(CancellationToken cancellationToken) => storage.DeleteAsync(Key, cancellationToken);
+    public Task DeleteAsync(CancellationToken cancellationToken) => storage.DeleteAsync(key, cancellationToken);
 }
 
 internal sealed class StoredPairing

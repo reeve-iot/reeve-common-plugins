@@ -1,8 +1,10 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Actions;
 using Reeve.PluginAbstractions.Configuration;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Plugins.HomeKitController.Model;
 using Reeve.Plugins.HomeKitController.Protocol;
 using static Reeve.Plugins.HomeKitController.Model.HapCharacteristicType;
@@ -19,6 +21,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
     private readonly List<HomeKitControllerPlugin> plugins = [];
     private readonly List<TestHost> hosts = [];
     private readonly FakeConnector connector = new();
+    private TimeSpan pollInterval = TimeSpan.FromHours(1);
 
     private static HapAccessory Lamp() => Hap.Accessory(2, "Lamp", Hap.Service(2, 10, HapServiceType.Lightbulb,
         Hap.Char(2, 11, On, false, "bool"),
@@ -36,37 +39,45 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         return host;
     }
 
-    private HomeKitControllerPlugin Plugin(TestHost host, string address = "192.0.2.40")
+    private static readonly Guid Instance = Guid.Parse("11111111-2222-3333-4444-555555555555");
+
+    private HomeKitControllerPlugin Plugin(TestHost host, string address = "192.0.2.40", Guid? instance = null)
     {
-        var plugin = new HomeKitControllerPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["Host"] = address, ["Port"] = "51826" }, host)
+        var plugin = new HomeKitControllerPlugin(instance ?? Instance, new Dictionary<string, string> { ["Host"] = address, ["Port"] = "51826" }, host)
         {
             Connector = connector,
             EndpointResolver = new FakeResolver(),
             FollowerRetryInterval = TimeSpan.FromMilliseconds(5),
             UnpairedRetryInterval = TimeSpan.FromMilliseconds(5),
             RejectedRetryInterval = TimeSpan.FromMilliseconds(5),
-            PollIntervalOverride = TimeSpan.FromMilliseconds(20),
+            LeaseProbeInterval = TimeSpan.FromMilliseconds(5),
+            PollIntervalOverride = pollInterval,
             Backoff = _ => TimeSpan.FromMilliseconds(5),
         };
         plugins.Add(plugin);
         return plugin;
     }
 
-    private static Task PairedAsync(TestHost host) =>
-        new HomeKitPairingStore(host.Storage).SaveAsync(FakeConnector.Pairing, CancellationToken.None);
+    private static HomeKitPairingStore Store(TestHost host, Guid? instance = null) => new(host.Storage, instance ?? Instance);
 
-    private async Task<(HomeKitControllerPlugin Plugin, FakeSession Session)> ConnectedAsync(TestHost host)
+    private static Task PairedAsync(TestHost host) =>
+        Store(host).SaveAsync(FakeConnector.Pairing, CancellationToken.None);
+
+    private async Task<(HomeKitControllerPlugin Plugin, FakeSession Session)> ConnectedAsync(
+        TestHost host, Action<HomeKitControllerPlugin>? configure = null)
     {
         await PairedAsync(host);
         var session = Bridge();
         connector.Sessions.Enqueue(() => session);
         var plugin = Plugin(host);
+        configure?.Invoke(plugin);
         await plugin.StartAsync(CancellationToken.None);
         await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count >= 2, "The first state of both devices");
         return (plugin, session);
     }
 
-    private static Task<ConfigFlowResult> RunAsync(HomeKitControllerPlugin plugin, TestHost host, string actionId, Dictionary<string, object?> answers)
+    private static Task<ConfigFlowResult> RunAsync(
+        HomeKitControllerPlugin plugin, TestHost host, string actionId, Dictionary<string, object?> answers, CancellationToken cancellationToken = default)
     {
         var flow = plugin.InstanceActionFlows.Single(candidate => candidate.ActionId == actionId);
         return flow.SubmitAsync(flow.StartStep.Id, answers, new InstanceActionContext
@@ -77,7 +88,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
             ActionId = actionId,
             PriorStepAnswers = new Dictionary<string, IReadOnlyDictionary<string, object?>>(),
             HostServices = host,
-        }, CancellationToken.None);
+        }, cancellationToken);
     }
 
     public async ValueTask DisposeAsync()
@@ -138,7 +149,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
 
         result.Should().BeOfType<ConfigFlowResult.Finish>();
         connector.SetupCodes.Should().Equal("031-45-154");
-        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
         host.Sink.Discovered.Select(device => device.SourceId).Should().BeEquivalentTo(LampId, MotionId);
         session.Subscribed.Should().Contain([LampOn, Motion]);
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
@@ -170,7 +181,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         var result = await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
 
         result.Should().BeOfType<ConfigFlowResult.Retry>();
-        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeNull();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -215,6 +226,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
     [Fact]
     public async Task A_poll_publishes_a_change_that_no_event_announced_and_stays_silent_otherwise()
     {
+        pollInterval = TimeSpan.FromMilliseconds(5);
         var host = Host();
         var (_, session) = await ConnectedAsync(host);
         host.Sink.Reset();
@@ -318,7 +330,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         var health = plugin.GetHealth();
         health.Status.Should().Be(PluginHealthStatus.Unhealthy);
         health.Message.Should().Contain("Unpair");
-        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().NotBeNull();
     }
 
     [Fact]
@@ -367,7 +379,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
 
         result.Should().BeOfType<ConfigFlowResult.Finish>();
         removal.RemovedPairings.Should().Equal(FakeConnector.Pairing.ControllerPairingId);
-        (await new HomeKitPairingStore(host.Storage).LoadAsync(CancellationToken.None)).Should().BeNull();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
         host.Sink.Removed.Should().BeEquivalentTo(LampId, MotionId);
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
     }
@@ -378,7 +390,7 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         var host = Host();
         await PairedAsync(host);
         var plugin = Plugin(host);
-        var store = new HomeKitPairingStore(host.Storage);
+        var store = Store(host);
 
         var refused = await RunAsync(plugin, host, "unpair", []);
         var kept = await store.LoadAsync(CancellationToken.None);
@@ -388,5 +400,174 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         kept.Should().NotBeNull();
         forgotten.Should().BeOfType<ConfigFlowResult.Finish>();
         (await store.LoadAsync(CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Each_instance_keeps_the_pairing_of_its_own_accessory()
+    {
+        var host = Host();
+        var other = Guid.Parse("99999999-2222-3333-4444-555555555555");
+        var bridge = FakeConnector.Pairing with { AccessoryPairingId = "11:22:33:44:55:66", ControllerPairingId = "controller-2" };
+        await PairedAsync(host);
+        await Store(host, other).SaveAsync(bridge, CancellationToken.None);
+
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
+        await Store(host).DeleteAsync(CancellationToken.None);
+        (await Store(host, other).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(bridge);
+    }
+
+    [Fact]
+    public async Task A_second_instance_pairs_although_the_first_is_paired()
+    {
+        var host = Host();
+        await PairedAsync(host);
+        var second = Plugin(host, "192.0.2.41", Guid.Parse("99999999-2222-3333-4444-555555555555"));
+
+        var result = await RunAsync(second, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        result.Should().BeOfType<ConfigFlowResult.Finish>();
+    }
+
+    [Fact]
+    public async Task The_pairing_keys_are_stored_as_sensitive()
+    {
+        var host = Host();
+        await PairedAsync(host);
+
+        host.Objects.Keys.Should().ContainSingle().Which.Should().Match(key => host.Objects.GetSensitiveFlag(key) == true);
+    }
+
+    [Fact]
+    public async Task Closing_the_dialog_after_the_accessory_paired_still_keeps_the_keys()
+    {
+        var host = Host();
+        var plugin = Plugin(host);
+        using var dialog = new CancellationTokenSource();
+        connector.Paired = dialog.Cancel;
+
+        await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" }, dialog.Token);
+
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
+    }
+
+    [Fact]
+    public async Task Keys_that_cannot_be_stored_end_the_pairing_with_what_to_do_about_the_accessory()
+    {
+        var host = Host();
+        host.Storage = Substitute.For<IObjectStorage>();
+        host.Storage.GetBytesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<byte[]?>(null));
+        host.Storage.PutBytesAsync(Arg.Any<string>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<PutOptions?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("disk full")));
+
+        var result = await RunAsync(Plugin(host), host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        result.Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("disk full").And.Contain("Reset the accessory");
+    }
+
+    [Fact]
+    public async Task Neither_the_setup_code_nor_the_keys_reach_the_log()
+    {
+        var host = Host();
+        connector.Sessions.Enqueue(() => throw new HapProtocolException("The accessory closed the connection."));
+        connector.Always = Bridge;
+        var plugin = Plugin(host);
+        await plugin.StartAsync(CancellationToken.None);
+
+        await RunAsync(plugin, host, "pair", new() { ["SetupCode"] = "031-45-154" });
+        await host.Changed.UntilAsync(() => host.Sink.CanonicalStateChanges.Count >= 2, "The first state of both devices");
+
+        var log = string.Join('\n', host.LogLines);
+        log.Should().Contain("retrying").And.NotContain("031-45-154").And.NotContain("03145154");
+        log.Should().NotContain(Convert.ToBase64String(FakeConnector.Pairing.ControllerPrivateKey));
+    }
+
+    [Fact]
+    public async Task A_pairing_removed_on_another_replica_ends_the_open_connection_and_removes_the_devices()
+    {
+        var host = Host();
+        await ConnectedAsync(host);
+
+        await Store(host).DeleteAsync(CancellationToken.None);
+        await host.Changed.UntilAsync(() => host.Sink.Removed.Count == 2, "The removal of both devices");
+
+        host.Sink.Removed.Should().BeEquivalentTo(LampId, MotionId);
+    }
+
+    [Fact]
+    public async Task A_fenced_lease_closes_the_connection_at_once_and_without_marking_the_devices_offline()
+    {
+        var ownership = new FakeOwnership();
+        var host = Host(ownership: ownership);
+        var (plugin, session) = await ConnectedAsync(host, configured => configured.LeaseProbeInterval = TimeSpan.FromHours(1));
+
+        ownership.Fence();
+        await session.Disposed.CountAsync(1, "The closing of the connection");
+        await ownership.Attempts.CountAsync(2, "The next lease attempt");
+
+        host.Sink.AvailabilityChanges.Should().BeEmpty();
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_device_the_bridge_cannot_reach_is_unavailable_until_it_answers_again()
+    {
+        pollInterval = TimeSpan.FromMilliseconds(5);
+        var host = Host();
+        var (_, session) = await ConnectedAsync(host);
+        host.Sink.Reset();
+
+        session.SetUnreachable(LampOn, true);
+        await host.Changed.UntilAsync(() => host.Sink.AvailabilityChanges.Count > 0, "The lamp going unavailable");
+        var reads = session.Reads.Count;
+        await session.Reads.CountAsync(reads + 2, "Two more polls");
+        var whileUnreachable = host.Sink.CanonicalStateChanges.Count;
+        session.SetUnreachable(LampOn, false);
+        await host.Changed.UntilAsync(() => host.States<LightDevice>().Any(), "The lamp coming back");
+
+        whileUnreachable.Should().Be(0);
+        host.Sink.AvailabilityChanges.Select(change => (change.DeviceSourceId, change.Online)).Should().Equal((LampId, false));
+        host.States<LightDevice>().Single().Online.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_read_older_than_three_intervals_makes_the_instance_degraded()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero));
+        var host = Host();
+        var (plugin, _) = await ConnectedAsync(host, configured => configured.Clock = clock);
+
+        clock.Now += TimeSpan.FromHours(3);
+        var before = plugin.GetHealth().Status;
+        clock.Now += TimeSpan.FromSeconds(1);
+
+        before.Should().Be(PluginHealthStatus.Healthy);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
+    [Fact]
+    public async Task Health_names_why_the_connection_ended()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host, configured => configured.Backoff = _ => TimeSpan.FromHours(1));
+
+        session.Break(new HapProtocolException("An encrypted message from the accessory failed its authentication check."));
+        await host.Changed.UntilAsync(() => host.Sink.AvailabilityChanges.Count == 2, "Both devices going unavailable");
+
+        plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Degraded && health.Message!.Contains("failed its authentication check"));
+    }
+
+    [Fact]
+    public async Task Stopping_closes_the_connection_and_releases_the_lease()
+    {
+        var ownership = new FakeOwnership();
+        var host = Host(ownership: ownership);
+        var (plugin, session) = await ConnectedAsync(host);
+
+        await plugin.StopAsync(CancellationToken.None);
+
+        session.Disposed.Count.Should().BePositive();
+        ownership.Released.Count.Should().Be(1);
+        host.Sink.AvailabilityChanges.Should().BeEmpty();
     }
 }

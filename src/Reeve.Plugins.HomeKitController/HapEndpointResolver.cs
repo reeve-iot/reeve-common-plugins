@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Reeve.Plugins.HomeKitController.Protocol;
 using Zeroconf;
@@ -9,34 +10,19 @@ internal interface IHapEndpointResolver
     Task<HapEndpoint> ResolveAsync(HomeKitConfig config, string? accessoryPairingId, CancellationToken cancellationToken);
 }
 
-internal sealed record HapAdvertisement(IReadOnlyList<string> Addresses, int Port, string? Id);
-
-internal static class HapAdvertisementSelector
+internal interface IHapBrowser
 {
-    public static HapAdvertisement? Select(
-        IEnumerable<HapAdvertisement> advertisements, IReadOnlyCollection<IPAddress> hostAddresses, string? accessoryPairingId)
-    {
-        var candidates = advertisements.ToList();
-        if (accessoryPairingId is not null)
-        {
-            return candidates.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, accessoryPairingId, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var matches = candidates
-            .Where(candidate => candidate.Addresses.Any(address =>
-                IPAddress.TryParse(address, out var parsed) && hostAddresses.Contains(parsed)))
-            .DistinctBy(candidate => (candidate.Id?.ToUpperInvariant(), candidate.Port))
-            .ToList();
-        return matches.Count == 1 ? matches[0] : null;
-    }
+    Task<IReadOnlyList<HapAdvertisement>> BrowseAsync(CancellationToken cancellationToken);
 }
 
-internal sealed class MdnsHapEndpointResolver : IHapEndpointResolver
+internal sealed record HapAdvertisement(IReadOnlyList<string> Addresses, int Port, string? Id, bool HasAuthenticationCoprocessor = false)
 {
-    private const string ServiceType = "_hap._tcp.local.";
-    private static readonly TimeSpan ScanTime = TimeSpan.FromSeconds(3);
+    public bool IsAt(IReadOnlyCollection<IPAddress> hostAddresses) =>
+        Addresses.Any(address => IPAddress.TryParse(address, out var parsed) && hostAddresses.Contains(parsed));
+}
 
+internal sealed class MdnsHapEndpointResolver(IHapBrowser browser) : IHapEndpointResolver
+{
     public async Task<HapEndpoint> ResolveAsync(HomeKitConfig config, string? accessoryPairingId, CancellationToken cancellationToken)
     {
         if (config.Port is { } port)
@@ -47,30 +33,73 @@ internal sealed class MdnsHapEndpointResolver : IHapEndpointResolver
         var hostAddresses = IPAddress.TryParse(config.Host, out var literal)
             ? [literal]
             : await Dns.GetHostAddressesAsync(config.Host, cancellationToken).ConfigureAwait(false);
+        var advertisements = await browser.BrowseAsync(cancellationToken).ConfigureAwait(false);
+        var selected = Select(config.Host, hostAddresses, accessoryPairingId, advertisements);
+        return new HapEndpoint(config.Host, selected.Port, selected.HasAuthenticationCoprocessor);
+    }
 
-        var hosts = await ZeroconfResolver.ResolveAsync(ServiceType, ScanTime, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var advertisements = new List<HapAdvertisement>();
-        foreach (var host in hosts)
+    private static HapAdvertisement Select(
+        string host, IPAddress[] hostAddresses, string? accessoryPairingId, IReadOnlyList<HapAdvertisement> advertisements)
+    {
+        var candidates = accessoryPairingId is null
+            ? advertisements
+            : advertisements.Where(candidate => string.Equals(candidate.Id, accessoryPairingId, StringComparison.OrdinalIgnoreCase)).ToList();
+        var here = candidates.Where(candidate => candidate.IsAt(hostAddresses)).DistinctBy(candidate => candidate.Port).ToList();
+        if (here.Count == 1)
         {
-            foreach (var service in host.Services.Values)
-            {
-                string? id = null;
-                foreach (var record in service.Properties)
-                {
-                    if (record.TryGetValue("id", out var value))
-                    {
-                        id = value;
-                    }
-                }
+            return here[0];
+        }
 
-                advertisements.Add(new HapAdvertisement(host.IPAddresses, service.Port, id));
+        if (here.Count > 1)
+        {
+            var ports = string.Join(", ", here.Select(candidate => candidate.Port.ToString(CultureInfo.InvariantCulture)).Order(StringComparer.Ordinal));
+            throw new InvalidOperationException(
+                $"Several HomeKit accessories answer at {host}, on ports {ports}. Set the Port field to the one this instance is for.");
+        }
+
+        if (accessoryPairingId is not null && candidates.Count > 0)
+        {
+            throw new InvalidOperationException(
+                $"The paired accessory is no longer at {host}; it announces itself at {string.Join(", ", candidates.SelectMany(candidate => candidate.Addresses).Distinct())}. " +
+                "Change the accessory address.");
+        }
+
+        throw new InvalidOperationException(
+            $"No HomeKit accessory at {host} answered the mDNS query. If multicast does not reach this backend, set the Port field.");
+    }
+}
+
+internal sealed class ZeroconfHapBrowser : IHapBrowser
+{
+    private const string ServiceType = "_hap._tcp.local.";
+    private const string IdProperty = "id";
+    private const string FeatureFlagsProperty = "ff";
+    private const int AuthenticationCoprocessorFlag = 1;
+    private static readonly TimeSpan ScanTime = TimeSpan.FromSeconds(3);
+
+    public async Task<IReadOnlyList<HapAdvertisement>> BrowseAsync(CancellationToken cancellationToken)
+    {
+        var hosts = await ZeroconfResolver.ResolveAsync(ServiceType, ScanTime, cancellationToken: cancellationToken).ConfigureAwait(false);
+        return hosts.SelectMany(host => host.Services.Values
+            .Where(service => service.Name == ServiceType)
+            .Select(service => Read(host.IPAddresses, service))).ToList();
+    }
+
+    internal static HapAdvertisement Read(IReadOnlyList<string> addresses, IService service) =>
+        new(addresses, service.Port, Property(service, IdProperty),
+            int.TryParse(Property(service, FeatureFlagsProperty), NumberStyles.None, CultureInfo.InvariantCulture, out var flags)
+            && (flags & AuthenticationCoprocessorFlag) != 0);
+
+    private static string? Property(IService service, string name)
+    {
+        foreach (var record in service.Properties)
+        {
+            if (record.TryGetValue(name, out var value))
+            {
+                return value;
             }
         }
 
-        var selected = HapAdvertisementSelector.Select(advertisements, hostAddresses, accessoryPairingId)
-            ?? throw new InvalidOperationException(
-                $"No HomeKit accessory for {config.Host} answered an mDNS query for {ServiceType} " +
-                "Multicast may not reach this backend, or several accessories share the address: set the Port field.");
-        return new HapEndpoint(config.Host, selected.Port);
+        return null;
     }
 }

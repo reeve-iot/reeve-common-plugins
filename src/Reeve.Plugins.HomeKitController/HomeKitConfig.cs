@@ -11,6 +11,7 @@ internal sealed record HomeKitConfig(string Host, int? Port, TimeSpan PollInterv
     public const string PollIntervalField = "PollIntervalSeconds";
     public const int DefaultPollSeconds = 60;
     public const int MinimumPollSeconds = 10;
+    public const int MaximumPollSeconds = 3600;
 
     public static HomeKitConfig Parse(IReadOnlyDictionary<string, string> config, ILogger logger)
     {
@@ -43,6 +44,11 @@ internal sealed record HomeKitConfig(string Host, int? Port, TimeSpan PollInterv
             if (!int.TryParse(pollText, NumberStyles.None, CultureInfo.InvariantCulture, out pollSeconds))
             {
                 throw new ArgumentException("The poll interval must be a whole number of seconds.");
+            }
+
+            if (pollSeconds > MaximumPollSeconds)
+            {
+                throw new ArgumentException($"The poll interval must be at most {MaximumPollSeconds} seconds.");
             }
 
             if (pollSeconds < MinimumPollSeconds)

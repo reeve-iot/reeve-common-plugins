@@ -30,45 +30,54 @@ internal sealed class HapSrpClient
 
     private readonly byte[] identity;
     private readonly byte[] password;
-    private readonly BigInteger privateKey;
+    private readonly Func<byte[]> drawPrivateKey;
+    private byte[]? publicKey;
     private byte[]? sessionKey;
     private byte[]? clientProof;
 
-    public HapSrpClient(string identity, string password, ReadOnlySpan<byte> privateKey)
+    public HapSrpClient(string identity, string password, Func<byte[]> drawPrivateKey)
     {
         this.identity = Encoding.UTF8.GetBytes(identity);
         this.password = Encoding.UTF8.GetBytes(password);
-        this.privateKey = new BigInteger(privateKey, isUnsigned: true, isBigEndian: true);
-        PublicKey = Pad(BigInteger.ModPow(Generator, this.privateKey, Modulus));
+        this.drawPrivateKey = drawPrivateKey;
     }
 
     public HapSrpClient(string identity, string password)
-        : this(identity, password, RandomNumberGenerator.GetBytes(32))
+        : this(identity, password, () => RandomNumberGenerator.GetBytes(32))
     {
     }
 
-    public byte[] PublicKey { get; }
+    public byte[] PublicKey => publicKey ?? throw new InvalidOperationException("The SRP exchange has not produced a public key yet.");
 
     public byte[] SessionKey => sessionKey ?? throw new InvalidOperationException("The SRP exchange has not produced a session key yet.");
 
     public byte[] ComputeProof(ReadOnlySpan<byte> salt, ReadOnlySpan<byte> serverPublicKey)
     {
         var serverPublic = new BigInteger(serverPublicKey, isUnsigned: true, isBigEndian: true);
-        if (serverPublic.IsZero || (serverPublic % Modulus).IsZero)
+        if (serverPublicKey.Length > GroupSize || (serverPublic % Modulus).IsZero)
         {
             throw new HapProtocolException("The accessory sent an invalid SRP public key.");
         }
 
         var paddedServerPublic = Pad(serverPublic);
         var multiplier = Number(Hash(Pad(Modulus), Pad(Generator)));
-        var scramble = Number(Hash(PublicKey, paddedServerPublic));
         var secret = Number(Hash(salt.ToArray(), Hash(identity, ":"u8.ToArray(), password)));
-
         var verifierTerm = multiplier * BigInteger.ModPow(Generator, secret, Modulus) % Modulus;
         var baseValue = ((serverPublic - verifierTerm) % Modulus + Modulus) % Modulus;
-        var premaster = BigInteger.ModPow(baseValue, privateKey + scramble * secret, Modulus);
 
-        sessionKey = Hash(Pad(premaster));
+        byte[] ownPublic;
+        byte[] premaster;
+        do
+        {
+            var privateKey = Number(drawPrivateKey());
+            ownPublic = Pad(BigInteger.ModPow(Generator, privateKey, Modulus));
+            var scramble = Number(Hash(ownPublic, paddedServerPublic));
+            premaster = Pad(BigInteger.ModPow(baseValue, privateKey + scramble * secret, Modulus));
+        }
+        while (HasLeadingZero(ownPublic) || HasLeadingZero(premaster));
+
+        publicKey = ownPublic;
+        sessionKey = Hash(premaster);
 
         var modulusHash = Hash(Pad(Modulus));
         var generatorHash = Hash(Generator.ToByteArray(isUnsigned: true, isBigEndian: true));
@@ -78,7 +87,7 @@ internal sealed class HapSrpClient
             group[i] = (byte)(modulusHash[i] ^ generatorHash[i]);
         }
 
-        clientProof = Hash(group, Hash(identity), salt.ToArray(), PublicKey, paddedServerPublic, sessionKey);
+        clientProof = Hash(group, Hash(identity), salt.ToArray(), publicKey, paddedServerPublic, sessionKey);
         return clientProof;
     }
 
@@ -93,14 +102,11 @@ internal sealed class HapSrpClient
         return CryptographicOperations.FixedTimeEquals(expected, serverProof);
     }
 
+    private static bool HasLeadingZero(byte[] number) => number[0] == 0;
+
     private static byte[] Pad(BigInteger value)
     {
         var bytes = value.ToByteArray(isUnsigned: true, isBigEndian: true);
-        if (bytes.Length >= GroupSize)
-        {
-            return bytes;
-        }
-
         var padded = new byte[GroupSize];
         bytes.CopyTo(padded, GroupSize - bytes.Length);
         return padded;

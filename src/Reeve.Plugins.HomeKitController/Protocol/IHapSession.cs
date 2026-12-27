@@ -3,19 +3,20 @@ using Reeve.Plugins.HomeKitController.Model;
 
 namespace Reeve.Plugins.HomeKitController.Protocol;
 
-internal readonly record struct HapEndpoint(string Host, int Port);
+internal readonly record struct HapEndpoint(string Host, int Port, bool HasAuthenticationCoprocessor = false);
+
+internal sealed record HapReading(
+    IReadOnlyDictionary<HapCharacteristicId, HapValue> Values, IReadOnlySet<HapCharacteristicId> Unreachable);
 
 internal readonly record struct HapWrite(HapCharacteristicId Id, HapValue Value);
 
 internal interface IHapSession : IAsyncDisposable
 {
-    Task Closed { get; }
-
     ChannelReader<IReadOnlyDictionary<HapCharacteristicId, HapValue>> Events { get; }
 
     Task<IReadOnlyList<HapAccessory>> GetAccessoriesAsync(CancellationToken cancellationToken);
 
-    Task<IReadOnlyDictionary<HapCharacteristicId, HapValue>> ReadAsync(
+    Task<HapReading> ReadAsync(
         IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken);
 
     Task WriteAsync(IReadOnlyCollection<HapWrite> writes, CancellationToken cancellationToken);

@@ -9,7 +9,7 @@ internal sealed class HapConnector(TimeSpan timeout) : IHapConnector
     public async Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
     {
         await using var connection = await HapConnection.OpenAsync(endpoint.Host, endpoint.Port, timeout, cancellationToken).ConfigureAwait(false);
-        return await HapPairingProtocol.PairSetupAsync(connection, endpoint.Host, setupCode, controllerPairingId, cancellationToken)
+        return await HapPairingProtocol.PairSetupAsync(connection, endpoint, setupCode, controllerPairingId, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -44,8 +44,6 @@ internal sealed class HapClient : IHapSession
         pump = Task.Run(PumpEventsAsync);
     }
 
-    public Task Closed => connection.Closed;
-
     public ChannelReader<IReadOnlyDictionary<HapCharacteristicId, HapValue>> Events => events.Reader;
 
     public async Task<IReadOnlyList<HapAccessory>> GetAccessoriesAsync(CancellationToken cancellationToken)
@@ -59,10 +57,11 @@ internal sealed class HapClient : IHapSession
         return HapAccessoryDatabase.Parse(response.Body);
     }
 
-    public async Task<IReadOnlyDictionary<HapCharacteristicId, HapValue>> ReadAsync(
+    public async Task<HapReading> ReadAsync(
         IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
     {
         var values = new Dictionary<HapCharacteristicId, HapValue>();
+        var unreachable = new HashSet<HapCharacteristicId>();
         foreach (var batch in ids.Chunk(IdsPerRequest))
         {
             var target = "/characteristics?id=" + string.Join(',', batch.Select(id => id.ToString()));
@@ -78,10 +77,14 @@ internal sealed class HapClient : IHapSession
                 {
                     values[id] = read;
                 }
+                else if (status == HapStatus.UnableToCommunicate)
+                {
+                    unreachable.Add(id);
+                }
             }
         }
 
-        return values;
+        return new HapReading(values, unreachable);
     }
 
     public async Task WriteAsync(IReadOnlyCollection<HapWrite> writes, CancellationToken cancellationToken)
@@ -207,8 +210,9 @@ internal sealed class HapClient : IHapSession
                 }
             }
         }
-        catch (HapProtocolException)
+        catch (HapProtocolException ex)
         {
+            events.Writer.TryComplete(ex);
         }
         finally
         {
@@ -225,10 +229,12 @@ internal sealed class HapClient : IHapSession
 
 internal static class HapStatus
 {
+    public const int UnableToCommunicate = -70402;
+
     public static string Describe(int status) => status switch
     {
         -70401 => "the request was denied for lack of privileges",
-        -70402 => "the accessory could not reach the device behind it",
+        UnableToCommunicate => "the accessory could not reach the device behind it",
         -70403 => "the resource is busy, try again",
         -70404 => "the characteristic is read-only",
         -70405 => "the characteristic is write-only",

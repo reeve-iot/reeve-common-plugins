@@ -6,13 +6,16 @@ internal static class HapPairingProtocol
 {
     private const string SrpIdentity = "Pair-Setup";
     private const byte MethodPairSetup = 0;
+    private const byte MethodPairSetupWithAuthentication = 1;
     private const byte MethodRemovePairing = 4;
 
     public static async Task<HapPairing> PairSetupAsync(
-        HapConnection connection, string host, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
+        HapConnection connection, HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
     {
+        var host = endpoint.Host;
+        var method = endpoint.HasAuthenticationCoprocessor ? MethodPairSetupWithAuthentication : MethodPairSetup;
         var start = await ExchangeAsync(connection, host, "/pair-setup",
-            new Tlv8().Add(TlvType.State, 1).Add(TlvType.Method, MethodPairSetup), 2, cancellationToken).ConfigureAwait(false);
+            new Tlv8().Add(TlvType.State, 1).Add(TlvType.Method, method), 2, cancellationToken).ConfigureAwait(false);
 
         var srp = new HapSrpClient(SrpIdentity, setupCode);
         var proof = srp.ComputeProof(start.Require(TlvType.Salt, "salt"), start.Require(TlvType.PublicKey, "SRP public key"));

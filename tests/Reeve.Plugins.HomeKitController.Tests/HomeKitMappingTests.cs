@@ -275,4 +275,16 @@ public sealed class HomeKitMappingTests
         descriptor.State.AllowedValues.Should().Equal(AlarmControlPanelStateTokens.ArmedAway, AlarmControlPanelStateTokens.Disarmed);
         trigger.Should().Throw<NotSupportedException>();
     }
+
+    [Theory]
+    [InlineData(0, ClimateRunningStateTokens.Idle)]
+    [InlineData(1, ClimateRunningStateTokens.Heat)]
+    public void A_thermostat_that_is_switched_off_is_idle_whatever_it_claims_to_be_doing(int target, string expected)
+    {
+        var accessory = Hap.Accessory(6, "Radiator", Hap.Service(6, 10, HapServiceType.Thermostat,
+            Hap.Char(6, 11, CurrentHeatingCoolingState, 1, perms: "pr,ev"),
+            Hap.Char(6, 12, TargetHeatingCoolingState, target)));
+
+        State<ClimateDevice>(accessory).RunningState.Should().Be(expected);
+    }
 }

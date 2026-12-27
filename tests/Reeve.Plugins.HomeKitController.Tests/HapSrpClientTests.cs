@@ -41,7 +41,7 @@ public sealed class HapSrpClientTests
         "c4bb20d09da5016a8f485471774bf820";
 
     private static HapSrpClient Client(string setupCode = "031-45-154") =>
-        new("Pair-Setup", setupCode, Convert.FromHexString(ClientPrivateKey));
+        new("Pair-Setup", setupCode, () => Convert.FromHexString(ClientPrivateKey));
 
     [Fact]
     public void The_exchange_matches_the_one_aiohomekit_computes_for_the_same_inputs()
@@ -71,6 +71,31 @@ public sealed class HapSrpClientTests
     public void A_server_key_that_is_a_multiple_of_the_modulus_is_refused()
     {
         var act = () => Client().ComputeProof(Convert.FromHexString(Salt), new byte[HapSrpClient.GroupSize]);
+
+        act.Should().Throw<HapProtocolException>();
+    }
+
+    [Fact]
+    public void Keys_whose_leading_zero_byte_accessories_hash_differently_are_drawn_again()
+    {
+        var drawn = new Queue<string>(
+        [
+            "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e2065",
+            "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1fd6",
+            ClientPrivateKey,
+        ]);
+        var client = new HapSrpClient("Pair-Setup", "031-45-154", () => Convert.FromHexString(drawn.Dequeue()));
+
+        var proof = client.ComputeProof(Convert.FromHexString(Salt), Convert.FromHexString(ServerPublicKey));
+
+        drawn.Should().BeEmpty();
+        Convert.ToHexStringLower(proof).Should().Be(ExpectedClientProof);
+    }
+
+    [Fact]
+    public void A_server_key_longer_than_the_group_is_refused()
+    {
+        var act = () => Client().ComputeProof(Convert.FromHexString(Salt), [1, .. Convert.FromHexString(ServerPublicKey)]);
 
         act.Should().Throw<HapProtocolException>();
     }

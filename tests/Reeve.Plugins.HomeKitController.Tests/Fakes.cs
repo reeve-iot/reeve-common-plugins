@@ -68,7 +68,6 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
 {
     private readonly Channel<IReadOnlyDictionary<HapCharacteristicId, HapValue>> events =
         Channel.CreateUnbounded<IReadOnlyDictionary<HapCharacteristicId, HapValue>>();
-    private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Dictionary<HapCharacteristicId, HapValue> Values { get; } = accessories
         .SelectMany(accessory => accessory.Services).SelectMany(service => service.Characteristics)
@@ -87,18 +86,22 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
 
     public Exception? WriteFailure { get; set; }
 
-    public Task Closed => closed.Task;
+    public HashSet<HapCharacteristicId> Unreachable { get; } = [];
 
     public ChannelReader<IReadOnlyDictionary<HapCharacteristicId, HapValue>> Events => events.Reader;
 
     public Task<IReadOnlyList<HapAccessory>> GetAccessoriesAsync(CancellationToken cancellationToken) => Task.FromResult(accessories);
 
-    public Task<IReadOnlyDictionary<HapCharacteristicId, HapValue>> ReadAsync(
+    public Task<HapReading> ReadAsync(
         IReadOnlyCollection<HapCharacteristicId> ids, CancellationToken cancellationToken)
     {
-        IReadOnlyDictionary<HapCharacteristicId, HapValue> result = ids.Where(Values.ContainsKey).ToDictionary(id => id, id => Values[id]);
-        Reads.Raise();
-        return Task.FromResult(result);
+        lock (Unreachable)
+        {
+            var values = ids.Where(id => Values.ContainsKey(id) && !Unreachable.Contains(id)).ToDictionary(id => id, id => Values[id]);
+            var unanswered = ids.Where(Unreachable.Contains).ToHashSet();
+            Reads.Raise();
+            return Task.FromResult(new HapReading(values, unanswered));
+        }
     }
 
     public Task WriteAsync(IReadOnlyCollection<HapWrite> writes, CancellationToken cancellationToken)
@@ -135,11 +138,15 @@ internal sealed class FakeSession(IReadOnlyList<HapAccessory> accessories) : IHa
         events.Writer.TryWrite(new Dictionary<HapCharacteristicId, HapValue> { [id] = value });
     }
 
-    public void Break()
+    public void SetUnreachable(HapCharacteristicId id, bool isUnreachable)
     {
-        events.Writer.TryComplete();
-        closed.TrySetResult();
+        lock (Unreachable)
+        {
+            _ = isUnreachable ? Unreachable.Add(id) : Unreachable.Remove(id);
+        }
     }
+
+    public void Break(Exception? reason = null) => events.Writer.TryComplete(reason);
 
     public ValueTask DisposeAsync()
     {
@@ -159,6 +166,8 @@ internal sealed class FakeConnector : IHapConnector
 
     public Exception? PairFailure { get; set; }
 
+    public Action? Paired { get; set; }
+
     public List<string> SetupCodes { get; } = [];
 
     public Signal Connects { get; } = new();
@@ -166,6 +175,7 @@ internal sealed class FakeConnector : IHapConnector
     public Task<HapPairing> PairAsync(HapEndpoint endpoint, string setupCode, string controllerPairingId, CancellationToken cancellationToken)
     {
         SetupCodes.Add(setupCode);
+        Paired?.Invoke();
         return PairFailure is null ? Task.FromResult(Pairing) : Task.FromException<HapPairing>(PairFailure);
     }
 
@@ -193,13 +203,30 @@ internal sealed class FakeResolver : IHapEndpointResolver
         Task.FromResult(new HapEndpoint(config.Host, config.Port ?? 51826));
 }
 
+internal sealed class FakeClock(DateTimeOffset now) : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
 internal sealed class FakeOwnership : IPluginConnectionOwnership
 {
+    private readonly CancellationTokenSource lost = new();
+
+    public void Fence()
+    {
+        Grant = false;
+        lost.Cancel();
+    }
+
     public bool Grant { get; set; } = true;
 
     public bool Owned { get; set; } = true;
 
     public Signal Attempts { get; } = new();
+
+    public Signal Released { get; } = new();
 
     public List<(string Resource, string Device, DeviceCommand Command)> Forwarded { get; } = [];
 
@@ -222,19 +249,56 @@ internal sealed class FakeOwnership : IPluginConnectionOwnership
     {
         public string ResourceId { get; } = resourceId;
 
+        public CancellationToken Lost => owner.lost.Token;
+
         public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(owner.Owned);
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            owner.Released.Raise();
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+internal sealed class RecordingLogger : ILogger
+{
+    private readonly List<string> lines = [];
+
+    public IReadOnlyList<string> Lines
+    {
+        get
+        {
+            lock (lines)
+            {
+                return [.. lines];
+            }
+        }
+    }
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        lock (lines)
+        {
+            lines.Add($"{logLevel} {formatter(state, exception)} {exception}");
+        }
     }
 }
 
 internal sealed class TestHost : IPluginHostServices, IDeviceEventSink, IObjectStorageAccess, IDisposable
 {
-    private readonly FakePluginHostServices inner = new();
+    private readonly RecordingLogger log = new();
+    private readonly FakePluginHostServices inner;
     private readonly bool grantStorage;
 
     public TestHost(bool grantStorage = true, FakeOwnership? ownership = null)
     {
+        inner = new FakePluginHostServices(log);
+        Storage = inner.InMemoryObjectStorage;
         this.grantStorage = grantStorage;
         Ownership = ownership;
     }
@@ -247,7 +311,11 @@ internal sealed class TestHost : IPluginHostServices, IDeviceEventSink, IObjectS
 
     public RecordingAuditWriter Audit => inner.AuditWriter;
 
-    public IObjectStorage Storage => inner.InMemoryObjectStorage;
+    public FakePluginHostServices.FakeObjectStorage Objects => inner.InMemoryObjectStorage;
+
+    public IObjectStorage Storage { get; set; }
+
+    public IReadOnlyList<string> LogLines => log.Lines;
 
     public IPluginAuditSink AuditSink => inner.AuditSink;
 

@@ -31,6 +31,8 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private readonly SemaphoreSlim stateLock = new(1, 1);
     private readonly Dictionary<HapCharacteristicId, HapValue> values = [];
+    private readonly HashSet<HapCharacteristicId> unreachable = [];
+    private readonly HashSet<string> offline = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> announced = new(StringComparer.Ordinal);
     private IReadOnlyList<HomeKitDevice> devices = [];
 
@@ -69,7 +71,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
         if (hostServices.TryGet<IObjectStorageAccess>()?.Storage is { } storage)
         {
-            store = new HomeKitPairingStore(storage);
+            store = new HomeKitPairingStore(storage, instanceId);
         }
 
         actionFlows =
@@ -91,7 +93,11 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     internal IHapConnector Connector { get; set; } = new HapConnector(TimeSpan.FromSeconds(10));
 
-    internal IHapEndpointResolver EndpointResolver { get; set; } = new MdnsHapEndpointResolver();
+    internal IHapEndpointResolver EndpointResolver { get; set; } = new MdnsHapEndpointResolver(new ZeroconfHapBrowser());
+
+    internal TimeProvider Clock { get; set; } = TimeProvider.System;
+
+    internal TimeSpan LeaseProbeInterval { get; set; } = TimeSpan.FromSeconds(15);
 
     internal TimeSpan FollowerRetryInterval { get; set; } = TimeSpan.FromSeconds(15);
 
@@ -176,7 +182,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     public PluginHealthReport GetHealth()
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = Clock.GetUtcNow();
         if (config is null || store is null)
         {
             return new PluginHealthReport(PluginHealthStatus.NotConfigured, ConfigError, now);
@@ -365,6 +371,20 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private async Task ServeAsync(HapPairing pairing, CancellationToken cancellationToken)
     {
+        var lost = lease?.Lost ?? CancellationToken.None;
+        using var tenure = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lost);
+        try
+        {
+            await HoldConnectionAsync(pairing, tenure.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (lost.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            LogLeaseLost(logger, ex);
+        }
+    }
+
+    private async Task HoldConnectionAsync(HapPairing pairing, CancellationToken cancellationToken)
+    {
         var endpoint = await EndpointResolver.ResolveAsync(config!, pairing.AccessoryPairingId, cancellationToken).ConfigureAwait(false);
         var opened = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
         pairingRejected = false;
@@ -390,6 +410,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             [
                 PumpEventsAsync(opened, serving.Token),
                 PollLoopAsync(opened, serving.Token),
+                WatchLeaseAsync(serving.Token),
                 WatchPairingAsync(pairing, serving.Token),
             ];
             var first = await Task.WhenAny(loops).ConfigureAwait(false);
@@ -414,15 +435,40 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         while (true)
         {
             var changed = pairingChanged.Token;
-            var stored = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
-            if (stored?.ControllerPairingId != pairing.ControllerPairingId || stored.AccessoryPairingId != pairing.AccessoryPairingId)
+            await WaitAsync(UnpairedRetryInterval, changed, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await IsStillStoredAsync(pairing, cancellationToken).ConfigureAwait(false))
             {
                 return;
             }
-
-            await WaitAsync(Timeout.InfiniteTimeSpan, changed, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
         }
+    }
+
+    private async Task<bool> IsStillStoredAsync(HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var stored = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
+            return stored is not null
+                && stored.ControllerPairingId == pairing.ControllerPairingId
+                && stored.AccessoryPairingId == pairing.AccessoryPairingId;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "The stored pairing could not be read; keeping the open accessory connection.");
+            return true;
+        }
+    }
+
+    private async Task WatchLeaseAsync(CancellationToken cancellationToken)
+    {
+        do
+        {
+            await Task.Delay(LeaseProbeInterval, cancellationToken).ConfigureAwait(false);
+        }
+        while (await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false));
+
+        LogLeaseLost(logger, null);
     }
 
     private async Task PumpEventsAsync(IHapSession current, CancellationToken cancellationToken)
@@ -440,12 +486,6 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         while (true)
         {
             await Task.Delay(PollIntervalOverride ?? config!.PollInterval, cancellationToken).ConfigureAwait(false);
-            if (!await StillOwnsLeaseAsync(cancellationToken).ConfigureAwait(false))
-            {
-                logger.LogWarning("Lost the connection lease; closing the accessory connection so a peer can take over.");
-                return;
-            }
-
             await RefreshAsync(current, publishAll: false, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -454,11 +494,11 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     {
         var ids = devices.SelectMany(device => device.Watched).Select(characteristic => characteristic.Id).Distinct().ToList();
         var read = await current.ReadAsync(ids, cancellationToken).ConfigureAwait(false);
-        lastSuccessfulRead = DateTimeOffset.UtcNow;
+        lastSuccessfulRead = Clock.GetUtcNow();
         lastError = null;
         failing = false;
         failedAttempts = 0;
-        await ApplyAsync(read, publishAll, cancellationToken).ConfigureAwait(false);
+        await ApplyAsync(read.Values, publishAll, cancellationToken, read.Unreachable).ConfigureAwait(false);
     }
 
     private async Task AdoptAsync(HapPairing pairing, IReadOnlyList<HapAccessory> accessories, CancellationToken cancellationToken)
@@ -468,6 +508,8 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         {
             var mapped = HomeKitDeviceMapper.Map(pairing.AccessoryPairingId, accessories);
             values.Clear();
+            unreachable.Clear();
+            offline.Clear();
             foreach (var characteristic in accessories.SelectMany(accessory => accessory.Services).SelectMany(service => service.Characteristics))
             {
                 if (characteristic.Readable && characteristic.InitialValue.Kind != HapValueKind.Null)
@@ -506,35 +548,22 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             FormattableString.Invariant(
                 $"{characteristic.Id}:{characteristic.Type}:{characteristic.Writable}:{characteristic.MinValue}:{characteristic.MaxValue}:{characteristic.MinStep}:{(characteristic.ValidValues is null ? "" : string.Join(',', characteristic.ValidValues))}")));
 
-    private async Task ApplyAsync(IReadOnlyDictionary<HapCharacteristicId, HapValue> changes, bool publishAll, CancellationToken cancellationToken)
+    private async Task ApplyAsync(
+        IReadOnlyDictionary<HapCharacteristicId, HapValue> changes, bool publishAll, CancellationToken cancellationToken,
+        IReadOnlySet<HapCharacteristicId>? unanswered = null)
     {
         await stateLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var changedIds = new HashSet<HapCharacteristicId>();
-            foreach (var (id, value) in changes)
-            {
-                if (!values.TryGetValue(id, out var known) || known != value)
-                {
-                    values[id] = value;
-                    changedIds.Add(id);
-                }
-            }
+            var changedIds = Remember(changes);
+            unreachable.ExceptWith(changes.Keys);
+            unreachable.UnionWith(unanswered ?? new HashSet<HapCharacteristicId>());
 
             var snapshot = new HapValues(values);
-            var observedAt = DateTimeOffset.UtcNow;
+            var observedAt = Clock.GetUtcNow();
             foreach (var device in devices)
             {
-                if (!publishAll && !device.Watched.Any(characteristic => changedIds.Contains(characteristic.Id)))
-                {
-                    continue;
-                }
-
-                if (device.BuildState(snapshot, online: true, observedAt) is { } state)
-                {
-                    await hostServices.DeviceEvents.DeviceStateChangedAsync(device.SourceId, state, rawVendorPayload: null, cancellationToken)
-                        .ConfigureAwait(false);
-                }
+                await PublishAsync(device, snapshot, observedAt, publishAll, changedIds, cancellationToken).ConfigureAwait(false);
             }
 
             if (publishAll)
@@ -545,6 +574,44 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         finally
         {
             stateLock.Release();
+        }
+    }
+
+    private HashSet<HapCharacteristicId> Remember(IReadOnlyDictionary<HapCharacteristicId, HapValue> changes)
+    {
+        var changedIds = new HashSet<HapCharacteristicId>();
+        foreach (var (id, value) in changes)
+        {
+            if (!values.TryGetValue(id, out var known) || known != value)
+            {
+                values[id] = value;
+                changedIds.Add(id);
+            }
+        }
+
+        return changedIds;
+    }
+
+    private async Task PublishAsync(
+        HomeKitDevice device, HapValues snapshot, DateTimeOffset observedAt, bool publishAll,
+        HashSet<HapCharacteristicId> changedIds, CancellationToken cancellationToken)
+    {
+        if (device.Watched.Any(characteristic => unreachable.Contains(characteristic.Id)))
+        {
+            if (offline.Add(device.SourceId))
+            {
+                await hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, false, cancellationToken).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        var returned = offline.Remove(device.SourceId);
+        if ((publishAll || returned || device.Watched.Any(characteristic => changedIds.Contains(characteristic.Id)))
+            && device.BuildState(snapshot, online: true, observedAt) is { } state)
+        {
+            await hostServices.DeviceEvents.DeviceStateChangedAsync(device.SourceId, state, rawVendorPayload: null, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -561,6 +628,8 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
             devices = [];
             values.Clear();
+            unreachable.Clear();
+            offline.Clear();
         }
         finally
         {
@@ -585,7 +654,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
             reportedUnavailable = true;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "Could not report the accessory's devices unavailable.");
         }
@@ -646,7 +715,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             {
                 await currentLease.DisposeAsync().ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex)
             {
                 logger.LogWarning(ex, "Releasing the connection lease failed.");
             }
@@ -691,6 +760,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connected to the HomeKit accessory at {Host}:{Port} with {Devices} devices.")]
     private static partial void LogConnected(ILogger logger, string host, int port, int devices);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Lost the connection lease; the accessory connection is closed so a peer can take over.")]
+    private static partial void LogLeaseLost(ILogger logger, Exception? exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The HomeKit accessory at {Host} rejected the stored pairing.")]
     private static partial void LogPairingRejected(ILogger logger, string host);

@@ -52,11 +52,15 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
             var endpoint = await plugin.EndpointResolver.ResolveAsync(config, accessoryPairingId: null, cancellationToken).ConfigureAwait(false);
             var pairing = await plugin.Connector.PairAsync(endpoint, setupCode, Guid.NewGuid().ToString(), cancellationToken)
                 .ConfigureAwait(false);
-            await store.SaveAsync(pairing, cancellationToken).ConfigureAwait(false);
+            if (await TryStoreAsync(store, pairing).ConfigureAwait(false) is { } problem)
+            {
+                return new ConfigFlowResult.Error(problem);
+            }
+
+            plugin.NotifyPairingChanged();
             await context.HostServices.AuditSink.WriteAsync(
                 "HomeKitAccessoryPaired", "PluginInstance", actorUserId: context.UserId,
                 metadata: new { accessory = pairing.AccessoryPairingId }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            plugin.NotifyPairingChanged();
 
             return new ConfigFlowResult.Finish(new Dictionary<string, object?>
             {
@@ -71,6 +75,20 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new ConfigFlowResult.Error($"Pairing failed: {ex.Message}");
+        }
+    }
+
+    private static async Task<string?> TryStoreAsync(HomeKitPairingStore store, HapPairing pairing)
+    {
+        try
+        {
+            await store.SaveAsync(pairing, CancellationToken.None).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"The accessory accepted the pairing, but its keys could not be stored: {ex.Message} " +
+                "Reset the accessory's HomeKit pairing before pairing again.";
         }
     }
 }
@@ -130,12 +148,12 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
                 removedOnAccessory = false;
             }
 
-            await store.DeleteAsync(cancellationToken).ConfigureAwait(false);
+            await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+            plugin.NotifyPairingChanged();
             await context.HostServices.AuditSink.WriteAsync(
                 "HomeKitAccessoryUnpaired", "PluginInstance", actorUserId: context.UserId,
                 metadata: new { accessory = pairing.AccessoryPairingId, removedOnAccessory }, cancellationToken: cancellationToken)
                 .ConfigureAwait(false);
-            plugin.NotifyPairingChanged();
 
             return new ConfigFlowResult.Finish(new Dictionary<string, object?>
             {

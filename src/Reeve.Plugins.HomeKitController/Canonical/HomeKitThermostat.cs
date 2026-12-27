@@ -15,9 +15,11 @@ internal sealed class HomeKitThermostat : HomeKitDevice
     private const string CoolingSetpointKey = "climate.coolingSetpoint";
     private const string TargetHumidityKey = "climate.targetHumidity";
 
+    private const int TargetOff = 0;
+
     private static readonly (int Wire, string Token)[] Modes =
     [
-        (0, ClimateModeTokens.SystemOff),
+        (TargetOff, ClimateModeTokens.SystemOff),
         (1, ClimateModeTokens.Heat),
         (2, ClimateModeTokens.Cool),
         (3, ClimateModeTokens.Auto),
@@ -78,9 +80,9 @@ internal sealed class HomeKitThermostat : HomeKitDevice
     public override CanonicalDevice? BuildState(HapValues values, bool online, DateTimeOffset observedAt) =>
         CanonicalDeviceBuilder.Climate(Id, SourceId, Name).Online(online).LastUpdated(observedAt)
             .WithMode(ModeToken(values.Int(targetState)))
-            .WithRunningState(values.Int(currentState) switch
+            .WithRunningState((values.Int(targetState) == TargetOff ? TargetOff : values.Int(currentState)) switch
             {
-                0 => ClimateRunningStateTokens.Idle,
+                TargetOff => ClimateRunningStateTokens.Idle,
                 1 => ClimateRunningStateTokens.Heat,
                 2 => ClimateRunningStateTokens.Cool,
                 _ => null,

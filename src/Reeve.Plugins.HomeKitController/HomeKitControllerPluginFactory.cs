@@ -27,7 +27,7 @@ public sealed class HomeKitControllerPluginFactory : IPluginFactory
 
         new PluginConfigField(HomeKitConfig.PollIntervalField, "Poll interval (s)", PluginConfigFieldType.Integer,
             Required: false, Sensitive: false, DefaultValue: "60",
-            Description: "How often every value is read again, besides the changes the accessory pushes. Minimum 10 s; a lower value is raised to 10 s."),
+            Description: "How often every value is read again, besides the changes the accessory pushes. 10 to 3600 s; a lower value is raised to 10 s."),
     ];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>

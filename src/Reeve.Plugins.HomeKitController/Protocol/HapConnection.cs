@@ -11,6 +11,7 @@ internal sealed class HapConnection : IAsyncDisposable
     private readonly TimeSpan requestTimeout;
     private readonly SemaphoreSlim requestGate = new(1, 1);
     private readonly CancellationTokenSource closing = new();
+    private readonly CancellationToken closed;
     private readonly Channel<HapMessage> events = Channel.CreateUnbounded<HapMessage>();
     private readonly List<byte> raw = [];
     private readonly List<byte> plain = [];
@@ -27,6 +28,7 @@ internal sealed class HapConnection : IAsyncDisposable
         this.host = host;
         this.requestTimeout = requestTimeout;
         this.owner = owner;
+        closed = closing.Token;
     }
 
     public static async Task<HapConnection> OpenAsync(string host, int port, TimeSpan timeout, CancellationToken cancellationToken)
@@ -56,8 +58,6 @@ internal sealed class HapConnection : IAsyncDisposable
 
     public ChannelReader<HapMessage> Events => events.Reader;
 
-    public Task Closed => reader ?? Task.CompletedTask;
-
     public async Task<HapMessage> ExchangePlainAsync(byte[] request, CancellationToken cancellationToken)
     {
         if (secure is not null)
@@ -65,7 +65,7 @@ internal sealed class HapConnection : IAsyncDisposable
             throw new InvalidOperationException("The connection is already encrypted.");
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closing.Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closed);
         timeout.CancelAfter(requestTimeout);
         try
         {
@@ -85,6 +85,7 @@ internal sealed class HapConnection : IAsyncDisposable
                 }
 
                 plain.AddRange(readBuffer.AsSpan(0, read));
+                RefuseOversizedMessage();
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -108,7 +109,7 @@ internal sealed class HapConnection : IAsyncDisposable
     {
         var channel = secure ?? throw new InvalidOperationException("The connection is not encrypted yet.");
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closing.Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, closed);
         timeout.CancelAfter(requestTimeout);
         try
         {
@@ -123,21 +124,24 @@ internal sealed class HapConnection : IAsyncDisposable
         {
             var completion = new TaskCompletionSource<HapMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = completion;
+            timeout.Token.ThrowIfCancellationRequested();
             var frame = channel.Encrypt(HapHttp.BuildRequest(method, target, host, contentType, body));
             await stream.WriteAsync(frame, timeout.Token).ConfigureAwait(false);
             return await completion.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            if (closing.IsCancellationRequested)
+            var alreadyClosed = closed.IsCancellationRequested;
+            await CloseAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (alreadyClosed)
             {
                 throw new HapProtocolException("The connection to the accessory is closed.");
             }
 
-            await closing.CancelAsync().ConfigureAwait(false);
             throw new TimeoutException($"The accessory did not answer {method} {PathOf(target)} within {requestTimeout.TotalSeconds:0} s.");
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             throw new HapProtocolException("The connection to the accessory broke while sending a request.", ex);
         }
@@ -159,9 +163,9 @@ internal sealed class HapConnection : IAsyncDisposable
         Exception? failure = null;
         try
         {
-            while (!closing.IsCancellationRequested)
+            while (!closed.IsCancellationRequested)
             {
-                var read = await stream.ReadAsync(readBuffer, closing.Token).ConfigureAwait(false);
+                var read = await stream.ReadAsync(readBuffer, closed).ConfigureAwait(false);
                 if (read == 0)
                 {
                     failure = new HapProtocolException("The accessory closed the connection.");
@@ -181,11 +185,19 @@ internal sealed class HapConnection : IAsyncDisposable
             failure = ex as HapProtocolException ?? new HapProtocolException("The connection to the accessory broke.", ex);
         }
 
-        events.Writer.TryComplete();
-        pending?.TrySetException(failure ?? new HapProtocolException("The connection to the accessory was closed."));
-        if (Volatile.Read(ref disposed) == 0)
+        failure ??= new HapProtocolException("The connection to the accessory was closed.");
+        events.Writer.TryComplete(failure);
+        pending?.TrySetException(failure);
+        await CloseAsync().ConfigureAwait(false);
+    }
+
+    private Task CloseAsync() => Volatile.Read(ref disposed) == 0 ? closing.CancelAsync() : Task.CompletedTask;
+
+    private void RefuseOversizedMessage()
+    {
+        if (plain.Count > HapHttp.MaxMessageBytes)
         {
-            await closing.CancelAsync().ConfigureAwait(false);
+            throw new HapProtocolException("The accessory sent a message larger than the plugin accepts.");
         }
     }
 
@@ -209,6 +221,8 @@ internal sealed class HapConnection : IAsyncDisposable
                 pending?.TrySetResult(message);
             }
         }
+
+        RefuseOversizedMessage();
     }
 
     public async ValueTask DisposeAsync()
@@ -234,7 +248,5 @@ internal sealed class HapConnection : IAsyncDisposable
         }
 
         events.Writer.TryComplete();
-        closing.Dispose();
-        requestGate.Dispose();
     }
 }

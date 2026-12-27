@@ -10,6 +10,8 @@ internal static class HapHttp
     public const string PairingContentType = "application/pairing+tlv8";
     public const string JsonContentType = "application/hap+json";
 
+    public const int MaxMessageBytes = 2 * MaxBodyBytes;
+
     private const int MaxHeaderBytes = 16 * 1024;
     private const int MaxBodyBytes = 8 * 1024 * 1024;
 
