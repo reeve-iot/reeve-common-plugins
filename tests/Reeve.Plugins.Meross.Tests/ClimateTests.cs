@@ -1,0 +1,100 @@
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+
+namespace Reeve.Plugins.Meross.Tests;
+
+public sealed class ClimateTests
+{
+    [Fact]
+    public async Task A_thermostat_that_is_off_reports_its_recorded_temperatures()
+    {
+        await using var rig = await Rig.StartedAsync("mts200");
+
+        var described = rig.Described<DiscoveredClimateDevice>();
+        described.TargetTemperature!.MinValue.Should().Be(5);
+        described.TargetTemperature.MaxValue.Should().Be(35);
+        described.Mode!.AllowedValues.Should().Equal(ClimateModeTokens.SystemOff, ClimateModeTokens.Heat);
+
+        var state = rig.State<ClimateDevice>();
+        state.Mode.Should().Be(ClimateModeTokens.SystemOff);
+        state.RunningState.Should().Be(ClimateRunningStateTokens.Idle);
+        state.CurrentTemperature.Should().Be(17.7);
+        state.TargetTemperature.Should().Be(15.5);
+        state.Preset.Should().Be(ClimatePresetTokens.Sleep);
+        state.SetpointMin.Should().Be(5);
+        state.SetpointMax.Should().Be(35);
+    }
+
+    [Fact]
+    public async Task A_thermostat_in_manual_mode_reports_the_manual_preset()
+    {
+        await using var rig = await Rig.StartedAsync("mts200b");
+
+        var state = rig.State<ClimateDevice>();
+        state.Mode.Should().Be(ClimateModeTokens.Heat);
+        state.Preset.Should().Be(ClimatePresetTokens.Manual);
+        state.TargetTemperature.Should().Be(21);
+    }
+
+    [Fact]
+    public async Task A_target_temperature_switches_the_thermostat_to_manual_in_one_message()
+    {
+        await using var rig = await Rig.StartedAsync("mts200");
+
+        await rig.Plugin.SendDeviceCommandAsync(
+            Rig.Root,
+            new DeviceCommand(DeviceType.Climate,
+            [
+                DeviceCommandValue.Enum("climate.mode", ClimateModeTokens.Heat),
+                DeviceCommandValue.Number("climate.targetTemperature", 22.5),
+            ]),
+            CancellationToken.None);
+
+        var change = rig.Device.Sets.Should().ContainSingle().Subject.Payload["mode"]![0]!;
+        change["onoff"]!.GetValue<int>().Should().Be(1);
+        change["mode"]!.GetValue<int>().Should().Be(4);
+        change["manualTemp"]!.GetValue<int>().Should().Be(225);
+
+        var state = rig.State<ClimateDevice>();
+        state.Mode.Should().Be(ClimateModeTokens.Heat);
+        state.TargetTemperature.Should().Be(22.5);
+        state.Preset.Should().Be(ClimatePresetTokens.Manual);
+    }
+
+    [Fact]
+    public async Task A_preset_selects_the_temperature_the_thermostat_stores_for_it()
+    {
+        await using var rig = await Rig.StartedAsync("mts200");
+
+        await rig.SendAsync(DeviceCommandValue.Enum("climate.preset", ClimatePresetTokens.Comfort), DeviceType.Climate);
+
+        var state = rig.State<ClimateDevice>();
+        state.Preset.Should().Be(ClimatePresetTokens.Comfort);
+        state.TargetTemperature.Should().Be(20);
+        state.Mode.Should().Be(ClimateModeTokens.Heat);
+    }
+
+    [Fact]
+    public async Task A_thermostat_following_its_schedule_reports_no_preset()
+    {
+        var rig = new Rig("mts200");
+        await using var _ = rig;
+        rig.Device.Change((state, _) => state["thermostat"]!["mode"]![0]!["mode"] = 3);
+
+        await rig.StartAsync();
+
+        rig.State<ClimateDevice>().Preset.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_preset_the_thermostat_lacks_is_refused()
+    {
+        await using var rig = await Rig.StartedAsync("mts200");
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Enum("climate.preset", ClimatePresetTokens.Boost), DeviceType.Climate);
+
+        await act.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+    }
+}

@@ -1,0 +1,392 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678911-Kpippo-msh300hk-ms200-gs559-1681998143.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "msh300hk",
+    "subType": "un",
+    "version": "4.0.0",
+    "chipType": "MT7686",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "4.5.23",
+    "homekitVersion": "4.1",
+    "compileTime": "2022/11/09 10:32:59 GMT +08:00",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1681998122,
+    "timezone": "Europe/Vienna",
+    "timeRule": [
+     [
+      1667091600,
+      3600,
+      0
+     ],
+     [
+      1679792400,
+      7200,
+      1
+     ],
+     [
+      1698541200,
+      3600,
+      0
+     ],
+     [
+      1711846800,
+      7200,
+      1
+     ],
+     [
+      1729990800,
+      3600,
+      0
+     ],
+     [
+      1743296400,
+      7200,
+      1
+     ],
+     [
+      1761440400,
+      3600,
+      0
+     ],
+     [
+      1774746000,
+      7200,
+      1
+     ],
+     [
+      1792890000,
+      3600,
+      0
+     ],
+     [
+      1806195600,
+      7200,
+      1
+     ],
+     [
+      1824944400,
+      3600,
+      0
+     ],
+     [
+      1837645200,
+      7200,
+      1
+     ],
+     [
+      1856394000,
+      3600,
+      0
+     ],
+     [
+      1869094800,
+      7200,
+      1
+     ],
+     [
+      1887843600,
+      3600,
+      0
+     ],
+     [
+      1901149200,
+      7200,
+      1
+     ],
+     [
+      1919293200,
+      3600,
+      0
+     ],
+     [
+      1932598800,
+      7200,
+      1
+     ],
+     [
+      1950742800,
+      3600,
+      0
+     ],
+     [
+      1964048400,
+      7200,
+      1
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "c4YiAlsM2AocNkIA",
+    "who": 1
+   }
+  },
+  "digest": {
+   "hub": {
+    "hubId": 3919571004,
+    "mode": 0,
+    "nvdmChl": 0,
+    "workChl": 7,
+    "curChl": 7,
+    "subdevice": [
+     {
+      "id": "160020100486",
+      "status": 1,
+      "onoff": 0,
+      "lastActiveTime": 1681998061,
+      "doorWindow": {
+       "status": 1,
+       "lmTime": 1681998061
+      }
+     },
+     {
+      "id": "0300DF01",
+      "status": 1,
+      "scheduleBMode": 6,
+      "onoff": 1,
+      "lastActiveTime": 1681998052,
+      "mts150": {
+       "mode": 1,
+       "currentSet": 150,
+       "updateMode": 1,
+       "updateTemp": 230,
+       "motorCurLocation": 0,
+       "motorStartCtr": 229,
+       "motorTotalPath": 27864
+      }
+     },
+     {
+      "id": "28004811B776",
+      "status": 1,
+      "lastActiveTime": 1681997644,
+      "smokeAlarm": {
+       "status": 170,
+       "lmTime": 1681997644,
+       "interConn": 0
+      }
+     }
+    ]
+   }
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Hub.Online": {},
+  "Appliance.Hub.ToggleX": {},
+  "Appliance.Hub.SubdeviceList": {},
+  "Appliance.Hub.Battery": {},
+  "Appliance.Hub.Sensitivity": {},
+  "Appliance.Hub.PairSubDev": {},
+  "Appliance.Hub.Mts100.All": {},
+  "Appliance.Hub.Mts100.Temperature": {},
+  "Appliance.Hub.Mts100.ScheduleB": {
+   "scheduleUnitTime": 15
+  },
+  "Appliance.Hub.Mts100.Mode": {},
+  "Appliance.Hub.Mts100.Adjust": {},
+  "Appliance.Hub.Mts100.SuperCtl": {},
+  "Appliance.Hub.SubDevice.MotorAdjust": {},
+  "Appliance.Hub.SubDevice.Beep": {},
+  "Appliance.Hub.Sensor.All": {},
+  "Appliance.Hub.Sensor.WaterLeak": {},
+  "Appliance.Hub.Sensor.TempHum": {},
+  "Appliance.Hub.Sensor.Adjust": {},
+  "Appliance.Hub.Sensor.Motion": {},
+  "Appliance.Hub.Sensor.DoorWindow": {},
+  "Appliance.Hub.Sensor.Smoke": {},
+  "Appliance.Hub.Sensor.Alert": {}
+ },
+ "replies": {
+  "Appliance.Hub.Sensor.All": {
+   "all": [
+    {
+     "id": "160020100486",
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1681998061
+     },
+     "doorWindow": {
+      "status": 1,
+      "lmTime": 1681998061
+     }
+    },
+    {
+     "id": "28004811B776",
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1681997644
+     },
+     "smokeAlarm": {
+      "status": 170,
+      "lmtime": 1681997644,
+      "interConn": 0
+     }
+    }
+   ]
+  },
+  "Appliance.Hub.ToggleX": {
+   "togglex": [
+    {
+     "id": "160020100486",
+     "onoff": 0
+    },
+    {
+     "id": "0300DF01",
+     "onoff": 1
+    },
+    {
+     "id": "28004811B776",
+     "onoff": 1
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.All": {
+   "all": [
+    {
+     "id": "0300DF01",
+     "scheduleBMode": 6,
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1681998052
+     },
+     "togglex": {
+      "onoff": 1
+     },
+     "timeSync": {
+      "state": 1
+     },
+     "mode": {
+      "state": 1
+     },
+     "temperature": {
+      "room": 230,
+      "currentSet": 150,
+      "custom": 210,
+      "comfort": 150,
+      "economy": 180,
+      "away": 150,
+      "max": 350,
+      "min": 50,
+      "heating": 0,
+      "openWindow": 0,
+      "id": "0300DF01"
+     }
+    }
+   ]
+  },
+  "Appliance.Hub.Battery": {
+   "battery": [
+    {
+     "id": "160020100486",
+     "value": 100
+    },
+    {
+     "id": "0300DF01",
+     "value": 100
+    },
+    {
+     "id": "28004811B776",
+     "value": 100
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.Temperature": {
+   "temperature": [
+    {
+     "room": 225,
+     "currentSet": 150,
+     "custom": 210,
+     "comfort": 150,
+     "economy": 180,
+     "away": 150,
+     "max": 350,
+     "min": 50,
+     "heating": 0,
+     "openWindow": 0,
+     "id": "0300DF01"
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.Mode": {
+   "mode": [
+    {
+     "id": "0300DF01",
+     "state": 1
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.Hub.Sensor.All": [
+   {
+    "all": []
+   }
+  ],
+  "Appliance.Hub.ToggleX": [
+   {
+    "toggleX": []
+   }
+  ],
+  "Appliance.Hub.Mts100.All": [
+   {
+    "all": []
+   }
+  ],
+  "Appliance.Hub.Battery": [
+   {
+    "battery": []
+   }
+  ],
+  "Appliance.Hub.Mts100.Temperature": [
+   {
+    "temperature": []
+   }
+  ],
+  "Appliance.Hub.Mts100.Mode": [
+   {
+    "mode": []
+   }
+  ]
+ },
+ "recordedSets": []
+}

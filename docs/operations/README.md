@@ -37,6 +37,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Zigbee2MQTT | `zigbee2mqtt` | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
+| Meross | `meross` | [README](../../src/Reeve.Plugins.Meross/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |

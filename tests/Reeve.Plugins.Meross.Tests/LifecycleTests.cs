@@ -1,0 +1,200 @@
+using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAuthoring.TestKit;
+
+namespace Reeve.Plugins.Meross.Tests;
+
+public sealed class LifecycleTests
+{
+    [Fact]
+    public async Task The_device_is_asked_at_the_address_the_owner_typed()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+
+        rig.Device.Addresses.Should().OnlyContain(address => address == new Uri("http://192.0.2.20/config"));
+    }
+
+    [Fact]
+    public async Task A_wrong_key_is_reported_without_repeating_it()
+    {
+        var rig = new Rig("mss310r", key: "not-the-key");
+        await using var _ = rig;
+
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded
+            && rig.Plugin.GetHealth().Message!.Contains("key"), "the key is reported as rejected");
+
+        rig.Plugin.GetHealth().Message.Should().NotContain("not-the-key");
+        rig.Sink.Discovered.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_device_that_needs_encryption_is_refused_with_the_reason()
+    {
+        var rig = new Rig("mss110-encrypted");
+        await using var _ = rig;
+
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Message?.Contains("encrypted") == true, "the refusal is reported");
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        rig.Sink.Discovered.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("em06")]
+    [InlineData("mts960")]
+    public async Task A_device_type_without_a_supported_function_is_refused_by_name(string fixture)
+    {
+        var rig = new Rig(fixture);
+        await using var _ = rig;
+
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Message?.Contains(fixture) == true, "the device type is named");
+
+        rig.Sink.Discovered.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Without_the_http_permission_the_plugin_names_it()
+    {
+        var rig = new Rig("mss310r", grantHttp: false);
+        await using var _ = rig;
+
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        var health = rig.Plugin.GetHealth();
+        health.Status.Should().Be(PluginHealthStatus.NotConfigured);
+        health.Message.Should().Contain("http.outbound");
+    }
+
+    [Fact]
+    public async Task A_wrong_configuration_is_reported_instead_of_thrown()
+    {
+        using var host = new FakePluginHostServices();
+        await using var plugin = new MerossPlugin(Guid.NewGuid(), new Dictionary<string, string> { ["Host"] = "http://x/y" }, host);
+
+        await plugin.StartAsync(CancellationToken.None);
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
+    }
+
+    [Fact]
+    public async Task A_device_that_stops_answering_goes_offline_and_comes_back()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+
+        rig.Device.Unreachable = true;
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Rig.Root, Online: false }),
+            "the plug is reported unavailable");
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+
+        var published = rig.Sink.CanonicalStateChanges.Count;
+        rig.Device.Unreachable = false;
+        await rig.Eventually(() => rig.Sink.CanonicalStateChanges.Count > published, "the plug is published again");
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the plugin is healthy again");
+
+        rig.State<OutletDevice>().Online.Should().BeTrue();
+        rig.Sink.Discovered.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_reply_the_device_cut_off_degrades_the_plugin_with_the_reason()
+    {
+        var rig = new Rig("msh300") { Device = { CutRepliesAt = 900 } };
+        await using var _ = rig;
+
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        await rig.Eventually(() => rig.Plugin.GetHealth().Message?.Contains("cut off") == true, "the cut reply is reported");
+    }
+
+    [Fact]
+    public async Task A_command_before_the_first_answer_is_refused()
+    {
+        var rig = new Rig("mss310r") { Device = { Unreachable = true } };
+        await using var _ = rig;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task A_command_the_device_cannot_be_reached_for_fails()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.Unreachable = true;
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<Exception>().WithMessage("*could not be reached*");
+    }
+
+    [Fact]
+    public async Task A_resync_announces_the_device_again()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        await rig.Eventually(() => rig.Sink.Discovered.Count == 2, "the plug is announced again");
+    }
+
+    [Fact]
+    public async Task Only_the_replica_that_holds_the_lease_asks_the_device()
+    {
+        var shared = new SharedOwnership();
+        var leader = new Rig("mss310r", ownership: shared.ForReplica());
+        var follower = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var a = leader;
+        await using var b = follower;
+
+        await leader.Plugin.StartAsync(CancellationToken.None);
+        await leader.Eventually(() => leader.Sink.CanonicalStateChanges.Count > 0, "the leader publishes");
+        await follower.Plugin.StartAsync(CancellationToken.None);
+        var attempts = shared.AcquireAttempts;
+        await follower.Eventually(() => shared.AcquireAttempts >= attempts + 3, "the follower retries the lease");
+
+        follower.Device.Requests.Should().BeEmpty();
+        var health = follower.Plugin.GetHealth();
+        health.Status.Should().Be(PluginHealthStatus.Healthy);
+        health.Message.Should().Contain("follower");
+    }
+
+    [Fact]
+    public async Task A_replica_that_loses_the_lease_stops_asking_and_does_not_mark_the_device_offline()
+    {
+        var shared = new SharedOwnership();
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.StartAsync();
+
+        shared.TakeOver("192.0.2.20");
+        await rig.Eventually(() => !rig.Plugin.IsLeader, "the replica steps down");
+        var asked = rig.Device.Requests.Count;
+        var attempts = shared.AcquireAttempts;
+        await rig.Eventually(() => shared.AcquireAttempts >= attempts + 3, "the replica retries the lease");
+
+        rig.Device.Requests.Count.Should().Be(asked);
+        rig.Sink.AvailabilityChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_replica_that_failed_and_then_lost_the_device_to_a_peer_is_a_healthy_follower()
+    {
+        var shared = new SharedOwnership();
+        var rig = new Rig("mss310r", ownership: shared.ForReplica());
+        await using var _ = rig;
+        await rig.StartAsync();
+
+        rig.Device.Unreachable = true;
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failure is reported");
+        shared.TakeOver("192.0.2.20");
+
+        await rig.Eventually(() => rig.Plugin.GetHealth().Message?.Contains("follower") == true, "the replica follows");
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+}

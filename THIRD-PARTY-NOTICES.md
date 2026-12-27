@@ -26,6 +26,7 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | Component | Used in | Licence | Licence text |
 |---|---|---|---|
 | [msmart-ng](https://github.com/mill1000/midea-msmart) | the Midea protocol implementation in `src/Reeve.Plugins.MideaAc` | MIT | [msmart-ng.txt](tools/third-party-notices/licenses/msmart-ng.txt) |
+| [meross_lan](https://github.com/krahabb/meross_lan) | the Meross device semantics in `src/Reeve.Plugins.Meross`, and the recorded device answers under `tests/Reeve.Plugins.Meross.Tests/Fixtures` | MIT | [meross_lan.txt](tools/third-party-notices/licenses/meross_lan.txt) |
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
 
