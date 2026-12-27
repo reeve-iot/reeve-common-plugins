@@ -220,4 +220,30 @@ public sealed class ReadingTests
         rig.Events.AvailabilityChanges.Last().Should().Be(new Reeve.PluginAuthoring.TestKit.DeviceAvailabilityChange(rig.SourceId, true));
         await Wait.Until(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the plugin is healthy");
     }
+
+    [Fact]
+    public async Task An_rm4_whose_sensor_cable_is_unplugged_reads_as_absent_instead_of_zero()
+    {
+        await using var rig = await (await Rig.StartAsync("rm4pro")).ConnectedAsync();
+        var remote = rig.Behaviour<RemoteBehaviour>();
+
+        remote.Temperature = 0;
+        await Wait.Until(() => rig.LastState is SensorDevice { Temperature: 0 }, "freezing point is a reading");
+        remote.Humidity = 0;
+        await Wait.Until(() => rig.LastState is SensorDevice { Humidity: null }, "the unplugged cable is noticed");
+
+        rig.LastState.Should().BeOfType<SensorDevice>().Which.Temperature.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_resync_announces_the_device_again_without_waiting_for_the_next_poll()
+    {
+        await using var rig = await (await Rig.StartAsync(
+            "sp2", configure: plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1))).ConnectedAsync();
+
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        rig.Events.Discovered.Should().HaveCount(2);
+        rig.Events.CanonicalStateChanges.Should().HaveCount(2);
+    }
 }

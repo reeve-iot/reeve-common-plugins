@@ -24,7 +24,7 @@ public sealed class BroadlinkPluginFactory : IPluginFactory
 
         new PluginConfigField(BroadlinkConfig.PollIntervalKey, "Poll interval (s)", PluginConfigFieldType.Integer,
             Required: false, Sensitive: false, DefaultValue: null,
-            Description: "Empty = 10 s for the A1 and A2 sensors and 60 s for every other device. Minimum 5 s; a lower value is raised to 5 s."),
+            Description: "Empty = 10 s for the A1 and A2 sensors and 60 s for every other device. Minimum 5 s; a lower value is raised to 5 s. Maximum 120 s."),
 
         new PluginConfigField(BroadlinkConfig.PortKey, "Port", PluginConfigFieldType.Integer,
             Required: false, Sensitive: false, DefaultValue: "80",
