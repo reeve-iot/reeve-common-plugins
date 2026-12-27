@@ -64,7 +64,7 @@ public sealed class SonosProtocolTests
         var group = topology.GroupOf("RINCON_2")!;
         group.CoordinatorUid.Should().Be("RINCON_1");
         group.Coordinator!.BaseUrl.Should().Be(new Uri("http://192.0.2.10:1400"));
-        group.VisibleMembersCoordinatorFirst.Select(m => m.ZoneName).Should().Equal("Living Room", "Kitchen");
+        group.VisibleMembersCoordinatorFirst().Select(m => m.ZoneName).Should().Equal("Living Room", "Kitchen");
         topology.VisibleMembers.Select(m => m.Uid).Should().BeEquivalentTo("RINCON_1", "RINCON_2", "RINCON_4");
         topology.GroupOf("RINCON_9").Should().BeNull("a satellite is not a member of its own");
     }

@@ -11,7 +11,7 @@ internal sealed record SonosZoneGroup(string CoordinatorUid, IReadOnlyList<Sonos
 {
     public SonosZoneMember? Coordinator => Members.FirstOrDefault(m => m.Uid == CoordinatorUid);
 
-    public IReadOnlyList<SonosZoneMember> VisibleMembersCoordinatorFirst =>
+    public IReadOnlyList<SonosZoneMember> VisibleMembersCoordinatorFirst() =>
         Members.Where(m => !m.Invisible).OrderBy(m => m.Uid == CoordinatorUid ? 0 : 1).ToList();
 }
 

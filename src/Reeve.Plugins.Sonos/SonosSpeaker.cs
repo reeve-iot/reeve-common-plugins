@@ -128,7 +128,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         await RefreshFavoritesAsync(forceFavorites, ct);
         await RefreshBatteryAsync(ct);
 
-        var members = view.Group.VisibleMembersCoordinatorFirst;
+        var members = view.Group.VisibleMembersCoordinatorFirst();
         var reading = new SonosReading(
             view.Self.ZoneName.Length > 0 ? view.Self.ZoneName : description.RoomName,
             volume, muted,

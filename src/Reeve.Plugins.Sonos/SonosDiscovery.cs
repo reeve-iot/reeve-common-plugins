@@ -39,7 +39,7 @@ internal sealed partial class SonosDiscovery(
 
     internal static Uri? StaticLocation(string entry)
     {
-        if (!Uri.TryCreate($"http://{entry}", UriKind.Absolute, out var uri)) return null;
+        if (!Uri.TryCreate($"{Uri.UriSchemeHttp}{Uri.SchemeDelimiter}{entry}", UriKind.Absolute, out var uri)) return null;
         if (uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0) return null;
 
         var typedHost = entry.StartsWith('[') ? entry[..(entry.IndexOf(']') + 1)] : entry.Split(':')[0];
