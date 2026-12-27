@@ -39,6 +39,8 @@ internal sealed class Rig : IAsyncDisposable
 
     public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromMilliseconds(5);
 
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
     public Func<Uri, bool> IsPushServer { get; init; } = server => server.IsLoopback;
 
     public Dictionary<string, string> Config { get; } = new()
@@ -82,7 +84,7 @@ internal sealed class Rig : IAsyncDisposable
         IsPushServer = IsPushServer,
         StepCompleted = CountStep,
         Waiting = CountWait,
-        RequestTimeout = TimeSpan.FromSeconds(10),
+        RequestTimeout = RequestTimeout,
     };
 
     public async Task StartAsync()

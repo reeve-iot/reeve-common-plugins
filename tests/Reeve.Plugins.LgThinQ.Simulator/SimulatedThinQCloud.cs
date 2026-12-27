@@ -31,6 +31,8 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
     public Func<SimulatedCall, string?> ErrorFor { get; set; } = _ => null;
 
+    public Func<SimulatedCall, Task> Delay { get; set; } = _ => Task.CompletedTask;
+
     public bool Unreachable { get; set; }
 
     public bool PublishesReports { get; set; } = true;
@@ -83,6 +85,8 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
             calls.Add(call);
         }
 
+        Changed?.Invoke();
+        await Delay(call).WaitAsync(cancellationToken);
         var (status, answer) = HeaderRefusal(request) is { } refused ? Error(refused)
             : ErrorFor(call) is { } injected ? Error(injected)
             : await RouteAsync(call, request.RequestUri);

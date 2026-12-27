@@ -5,9 +5,9 @@ Configuration, devices and troubleshooting are in the [plugin README](../../src/
 ## Connection model
 
 Only the replica that holds the connection-ownership lease `lg-thinq-account` of the instance talks to LG. The others
-retry the acquire every 45 s plus up to 45 s of jitter. The holder probes the lease every minute; when it is lost, the
-holder closes the push connection without marking devices offline. A command or a resync on another replica is forwarded
-to the holder and never retried.
+retry the acquire every 45 s plus up to 45 s of jitter. The holder probes the lease every minute, and between appliances
+when a round takes longer than 20 s; when it is lost, the holder closes the push connection without marking devices
+offline. A command or a resync on another replica is forwarded to the holder and never retried.
 
 The holder works in steps, one a minute, or at once after a resync, a command or a closed push connection. A step makes only
 the calls that are due:
@@ -25,7 +25,7 @@ Five supported appliances cost about 6 calls an hour at the default interval. No
 
 When LG answers a call for one appliance with an error or not in time, that costs this appliance only: the call for it is tried
 again after 15 minutes, doubling up to 1 hour, and at each refresh for its state, while the others are read and renewed on
-schedule. The health is Degraded and names the appliance and the reason. LG as a whole counts as failed when it cannot be
+schedule. The health is Degraded and names the appliance and the reason; a failed renewal of its events counts too. LG as a whole counts as failed when it cannot be
 reached or the device list fails.
 
 An unexpected error, such as the device store of Reeve being down, ends the connection. It is started again after 1 min,
@@ -88,6 +88,9 @@ The message is read both bare, as Home Assistant's integration receives it, and 
 it. The source time of a state is the time it was received; one replica holds the connection, so one time is passed.
 
 ## Commands
+
+Commands for one appliance run one after the other; they wait neither for another appliance nor for a reading. A reading that
+began before a command is discarded, and a report pushed during a reading is laid over its answer.
 
 A command is translated completely before its first request, so a refused value sends nothing. Each request is a
 `POST /devices/{id}/control` with `x-conditional-control: true`, which has LG check the state of the appliance first.
