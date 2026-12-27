@@ -15,10 +15,6 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   plugs and power strips and reports their meters, reads the A1 and A2 sensors, and sends and learns infrared and
   radio codes with the RM universal remotes.
 
-### Changed
-
-- Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0.
-
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
