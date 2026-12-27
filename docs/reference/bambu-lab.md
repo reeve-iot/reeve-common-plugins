@@ -13,10 +13,17 @@ and stops publishing without marking the devices offline, since the new owner pu
 the lease is probed before anything is marked offline, for the same reason. Stop closes the
 connection and releases the lease.
 
+Connecting, logging in and subscribing together may take 15 s. The lease is probed on the same interval while
+connecting and between attempts, so a replica that lost it steps down then too.
+
 A dropped connection, or a printer that sends no report for 5 minutes, marks every device offline and reconnects
 with exponential backoff from 2 s, capped at 40 s plus up to 50 % jitter. A refused access code, a certificate other
 than the configured one and an unsupported device are retried at the cap only, because nothing changes until the
 configuration does. The lease is kept while reconnecting.
+
+A new holder does not know what an earlier one announced, so it treats every `sourceId` this plugin can have as
+possibly online: the printer, the light, the fans, the camera and each AMS id. When it cannot connect it marks them all
+offline, and with the first state it marks those offline that the printer does not have.
 
 A state that the host refuses is published again after 2 s, and the instance is Degraded until it is taken. The
 printer connection stays open meanwhile.
@@ -38,8 +45,9 @@ starts, so the access code never leaves the host. The plugin ships no Bambu Lab 
 
 The X1 family repeats its full state about every second. The P1 and A1 families send only what changed. The plugin
 therefore keeps one merged copy of the `print` object per connection: objects are merged member by member, arrays
-of objects that carry an `id` or a `node` are merged element by element, and anything else is replaced. A tray that
-arrives with nothing but its `id` is an emptied slot and replaces the old one. The copy is
+of objects that carry an `id` or a `node` are merged element by element, and anything else is replaced. A tray whose
+`state` says it holds no spool, or that arrives with nothing but its `id`, loses everything but those two fields, so a
+later spool does not show the old one. The copy is
 dropped with the connection, so an AMS that was unplugged disappears at the next reconnect.
 
 ## State mapping
@@ -84,8 +92,10 @@ leaves its capability without a value.
 | `light.isOn` | `system` command `ledctrl` for `chamber_light`, and `chamber_light2` where reported |
 
 Every value of a command is translated before the first request is sent, so a command with a value the printer
-cannot take sends nothing. A command returns when its requests are sent; the printer's state report shows the
-outcome. A request the printer answers with a failure is logged.
+cannot take sends nothing. The answer to a request carries the same
+`sequence_id` and a `result`. The plugin waits up to 3 s for it: a `result` that starts with `fail` fails the command
+with the `reason`, a connection that closes first makes it a `TimeoutException`, and silence counts as sent. The
+recordings of ha-bambulab hold no answers to commands, and that integration does not wait for any.
 
 ## Camera
 

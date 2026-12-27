@@ -15,7 +15,7 @@ public sealed class BambuCommandTranslatorTests
     private static List<JsonObject> Translate(string fixture, string sourceId, DeviceType type, params DeviceCommandValue[] values) =>
         BambuCommandTranslator
             .Translate(Config, Fixture.Snapshot(fixture), new BambuRequests(), sourceId, new DeviceCommand(type, values))
-            .Select(json => JsonNode.Parse(json)!.AsObject())
+            .Select(request => JsonNode.Parse(request.Payload)!.AsObject())
             .ToList();
 
     [Theory]
@@ -175,6 +175,6 @@ public sealed class BambuCommandTranslatorTests
             Config, snapshot, new BambuRequests(), BambuDevices.ChamberLight(Fixture.Serial),
             DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle(BambuKeys.LightIsOn, false)));
 
-        sent.Select(json => (string?)JsonNode.Parse(json)!["system"]!["led_node"]).Should().Equal("chamber_light", "chamber_light2");
+        sent.Select(request => (string?)JsonNode.Parse(request.Payload)!["system"]!["led_node"]).Should().Equal("chamber_light", "chamber_light2");
     }
 }

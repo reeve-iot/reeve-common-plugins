@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -33,6 +34,7 @@ internal sealed class BambuPrinterLink : IAsyncDisposable
 
     private readonly IMqttClient client;
     private readonly string requestTopic;
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<string?>> unanswered = new(StringComparer.Ordinal);
     private int closing;
 
     private BambuPrinterLink(IMqttClient client, string requestTopic)
@@ -73,6 +75,7 @@ internal sealed class BambuPrinterLink : IAsyncDisposable
             {
                 if (Parse(args.ApplicationMessage.Payload) is { } report)
                 {
+                    link.TakeAnswer(report);
                     onReport(report);
                 }
 
@@ -80,15 +83,26 @@ internal sealed class BambuPrinterLink : IAsyncDisposable
             };
             client.DisconnectedAsync += args =>
             {
+                link.AbandonAnswers();
                 if (Volatile.Read(ref link.closing) == 0)
                 {
-                    onClosed(args.Exception?.Message ?? args.ReasonString ?? args.Reason.ToString());
+                    onClosed(args.Exception?.GetBaseException().Message ?? args.ReasonString ?? args.Reason.ToString());
                 }
 
                 return Task.CompletedTask;
             };
 
-            await link.OpenAsync(options, $"device/{config.Serial}/report", config.Serial, ct).ConfigureAwait(false);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(timeout);
+            try
+            {
+                await link.OpenAsync(options, $"device/{config.Serial}/report", config.Serial, limit.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                throw new TimeoutException($"The printer did not answer the connection within {timeout.TotalSeconds:0} s.", ex);
+            }
+
             return link;
         }
         catch (Exception) when (presented is not null
@@ -104,11 +118,53 @@ internal sealed class BambuPrinterLink : IAsyncDisposable
         }
     }
 
-    public async Task SendAsync(string payload, CancellationToken ct)
+    public async Task CommandAsync(IReadOnlyList<BambuRequest> commands, TimeSpan answerWait, CancellationToken ct)
+    {
+        if (!client.IsConnected)
+        {
+            throw new InvalidOperationException("The printer is not connected, so the command was not sent.");
+        }
+
+        var answers = commands
+            .Select(command => (command.Command, Answer: unanswered.GetOrAdd(
+                command.Sequence, _ => new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously)).Task))
+            .ToList();
+        try
+        {
+            foreach (var command in commands)
+            {
+                await SendAsync(command, ct).ConfigureAwait(false);
+            }
+
+            await Task.WhenAll(answers.Select(a => a.Answer)).WaitAsync(answerWait, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!answers.Exists(a => a.Answer.IsFaulted))
+        {
+        }
+        finally
+        {
+            foreach (var command in commands)
+            {
+                unanswered.TryRemove(command.Sequence, out _);
+            }
+        }
+
+        foreach (var (name, answer) in answers.Where(a => a.Answer.IsCompletedSuccessfully))
+        {
+            if (answer.Result is { } refusal)
+            {
+                throw new InvalidOperationException(
+                    $"The printer refused the '{name}' command: {refusal.TrimEnd('.')}."
+                    + (commands.Count > 1 ? " Another part of the command may have been carried out." : string.Empty));
+            }
+        }
+    }
+
+    public async Task SendAsync(BambuRequest request, CancellationToken ct)
     {
         var message = new MqttApplicationMessageBuilder()
             .WithTopic(requestTopic)
-            .WithPayload(payload)
+            .WithPayload(request.Payload)
             .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtMostOnce)
             .Build();
         var result = await client.PublishAsync(message, ct).ConfigureAwait(false);
@@ -139,6 +195,29 @@ internal sealed class BambuPrinterLink : IAsyncDisposable
         }
 
         client.Dispose();
+    }
+
+    private void TakeAnswer(JsonObject report)
+    {
+        var body = report["print"] as JsonObject ?? report["system"] as JsonObject;
+        if (body is not null
+            && BambuJson.Text(body["result"]) is { } result
+            && BambuJson.Text(body["sequence_id"]) is { } sequence
+            && unanswered.TryGetValue(sequence, out var answer))
+        {
+            answer.TrySetResult(result.StartsWith("fail", StringComparison.OrdinalIgnoreCase)
+                ? BambuJson.NonEmptyText(body["reason"]) ?? "no reason given"
+                : null);
+        }
+    }
+
+    private void AbandonAnswers()
+    {
+        foreach (var answer in unanswered.Values)
+        {
+            answer.TrySetException(new TimeoutException(
+                "The connection to the printer closed before it answered the command. It may have been carried out."));
+        }
     }
 
     private async Task OpenAsync(MqttClientOptions options, string reportTopic, string serial, CancellationToken ct)

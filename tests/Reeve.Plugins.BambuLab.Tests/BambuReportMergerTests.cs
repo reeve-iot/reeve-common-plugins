@@ -63,6 +63,35 @@ public sealed class BambuReportMergerTests
     }
 
     [Fact]
+    public void A_spool_put_in_after_one_was_taken_out_does_not_show_the_old_one()
+    {
+        var state = Fixture.Print("x1c");
+
+        foreach (var tray in new[] { """{"id":"0","state":11}""", """{"id":"0","state":10}""", """{"id":"0","state":11}""" })
+        {
+            BambuReportMerger.MergeReport(
+                state, JsonNode.Parse("""{"ams":{"ams":[{"id":"0","tray":[TRAY]}]}}""".Replace("TRAY", tray))!.AsObject());
+        }
+
+        BambuReportReader.Read(state, null).Ams.Single().Trays.Single(t => t.Slot == 1)
+            .Should().Be(new TrayReading(1, null, null, null));
+    }
+
+    [Fact]
+    public void A_tray_that_calls_itself_empty_holds_no_filament()
+    {
+        var state = Fixture.Print("x1c");
+        var update = JsonNode.Parse(
+            """{"ams":{"ams":[{"id":"0","tray":[{"id":"0","tray_type":"Empty","tray_info_idx":"","tray_color":"00000000","remain":0}]}]}}""")!
+            .AsObject();
+
+        BambuReportMerger.MergeReport(state, update);
+
+        BambuReportReader.Read(state, null).Ams.Single().Trays.Single(t => t.Slot == 1)
+            .Should().Be(new TrayReading(1, null, null, null));
+    }
+
+    [Fact]
     public void A_tray_state_of_a_loaded_spool_keeps_what_the_slot_holds()
     {
         var state = Fixture.Print("x1c");

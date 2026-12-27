@@ -51,12 +51,12 @@ internal static class BambuReportReader
     public const int ChamberChannel = 2;
     public const int LeftNozzleChannel = 3;
 
+    private const string NoColor = "00000000";
     private const int IdleStage = 255;
     private const long SignatureRequiredFlag = 0x20000000;
     private const int AuthorizationControlFlag = 0x10;
-    private const int SpoolPresent = 0x01;
-    private const int SpoolSteady = 0x08;
-    private const int LegacySpoolLoaded = 3;
+    private const int DriestHumidityLevel = 1;
+    private const int WettestHumidityLevel = 5;
 
     private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789ABCDEFabcdef");
 
@@ -338,7 +338,7 @@ internal static class BambuReportReader
                 id,
                 RackModel(BambuJson.Text(unit["info"])),
                 BambuJson.IntegerIn(unit["humidity_raw"], 1, 100),
-                BambuJson.IntegerIn(unit["humidity"], 1, 5),
+                ReadHumidityLevel(unit["humidity"]),
                 temperature is > 0 and <= 100 ? temperature : null,
                 new ValueList<TrayReading>(trays)));
         }
@@ -357,8 +357,10 @@ internal static class BambuReportReader
             }
             : null;
 
-    private static bool HoldsSpool(int state) =>
-        (state & SpoolPresent) != 0 && (state <= LegacySpoolLoaded ? state == LegacySpoolLoaded : (state & SpoolSteady) != 0);
+    private static int? ReadHumidityLevel(JsonNode? raw) =>
+        BambuJson.IntegerIn(raw, DriestHumidityLevel, WettestHumidityLevel) is { } level
+            ? DriestHumidityLevel + WettestHumidityLevel - level
+            : null;
 
     private static TrayReading? ReadTray(JsonObject tray)
     {
@@ -367,7 +369,7 @@ internal static class BambuReportReader
             return null;
         }
 
-        if (BambuJson.Integer(tray["state"]) is { } state && !HoldsSpool(state))
+        if (!BambuTrays.HoldsSpool(tray))
         {
             return new TrayReading(id + 1, null, null, null);
         }
@@ -375,8 +377,8 @@ internal static class BambuReportReader
         var color = BambuJson.Text(tray["tray_color"]);
         return new TrayReading(
             id + 1,
-            BambuJson.NonEmptyText(tray["tray_type"]),
-            color is { Length: >= 6 } && color.AsSpan(0, 6).IndexOfAnyExcept(HexDigits) < 0
+            BambuTrays.Material(tray),
+            color is { Length: >= 6 } and not NoColor && color.AsSpan(0, 6).IndexOfAnyExcept(HexDigits) < 0
                 ? "#" + color[..6].ToUpperInvariant()
                 : null,
             BambuJson.IntegerIn(tray["remain"], 0, 100));

@@ -38,6 +38,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     private readonly Dictionary<string, TypedDiscoveredDevice> announced = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CanonicalDevice> published = new(StringComparer.Ordinal);
     private readonly HashSet<string> onlineDevices = new(StringComparer.Ordinal);
+    private readonly HashSet<string> unverifiedDevices = new(StringComparer.Ordinal);
 
     private CancellationTokenSource? lifetimeCts;
     private Task? workerTask;
@@ -55,7 +56,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     private volatile bool started;
     private volatile bool isLeader;
     private volatile bool following;
-    private volatile bool resyncRequested;
+    private int resyncRequested;
     private volatile BambuPrinterLink? link;
     private volatile PrinterSnapshot? current;
     private volatile ChannelWriter<WorkItem>? work;
@@ -99,6 +100,8 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     internal TimeSpan FingerprintProbeInterval { get; set; } = TimeSpan.FromSeconds(60);
 
     internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
+    internal TimeSpan AnswerWait { get; set; } = TimeSpan.FromSeconds(3);
 
     internal TimeSpan SilenceLimit { get; set; } = TimeSpan.FromMinutes(5);
 
@@ -184,7 +187,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             return;
         }
 
-        resyncRequested = true;
+        Volatile.Write(ref resyncRequested, 1);
         work?.TryWrite(new WorkItem(WorkKind.Resync, null, null));
     }
 
@@ -217,11 +220,8 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             throw new InvalidOperationException("The printer is not connected, so the command was not sent.");
         }
 
-        var payloads = BambuCommandTranslator.Translate(config, snapshot, requests, deviceSourceId, command);
-        foreach (var payload in payloads)
-        {
-            await openLink.SendAsync(payload, cancellationToken).ConfigureAwait(false);
-        }
+        var commands = BambuCommandTranslator.Translate(config, snapshot, requests, deviceSourceId, command);
+        await openLink.CommandAsync(commands, AnswerWait, cancellationToken).ConfigureAwait(false);
     }
 
     public ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(string deviceSourceId, CancellationToken cancellationToken = default)
@@ -308,10 +308,61 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
                 delay = misconfigured ? Backoff(ReconnectBackoffMax) : NextBackoff();
             }
 
-            await Task.Delay(delay, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await RestAsync(delay, ct).ConfigureAwait(false);
         }
 
         await ReleaseLeaseAsync().ConfigureAwait(false);
+    }
+
+    private async Task RestAsync(TimeSpan delay, CancellationToken ct)
+    {
+        while (delay > TimeSpan.Zero && !ct.IsCancellationRequested)
+        {
+            var slice = isLeader ? Min(delay, LeaseProbeInterval) : delay;
+            await Task.Delay(slice, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            delay -= slice;
+            if (delay > TimeSpan.Zero && isLeader && !ct.IsCancellationRequested && !await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task<BambuPrinterLink?> ConnectWhileOwnedAsync(Channel<WorkItem> queue, CancellationToken ct)
+    {
+        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var connecting = BambuPrinterLink.ConnectAsync(
+            config!,
+            report => queue.Writer.TryWrite(new WorkItem(WorkKind.Report, report, null)),
+            reason => queue.Writer.TryWrite(new WorkItem(WorkKind.Closed, null, reason)),
+            ConnectTimeout,
+            abandon.Token);
+
+        BambuPrinterLink? opened = null;
+        try
+        {
+            while (await Task.WhenAny(connecting, Task.Delay(LeaseProbeInterval, abandon.Token)).ConfigureAwait(false) != connecting)
+            {
+                if (!await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
+                {
+                    return null;
+                }
+
+                ct.ThrowIfCancellationRequested();
+            }
+
+            opened = await connecting.ConfigureAwait(false);
+            return opened;
+        }
+        finally
+        {
+            await abandon.CancelAsync().ConfigureAwait(false);
+            await ((Task)connecting).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (opened is null && connecting.IsCompletedSuccessfully)
+            {
+                await connecting.Result.DisposeAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task<TimeSpan> TakeTurnAsync(CancellationToken ct)
@@ -350,6 +401,8 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
                 $"{BambuLabConfig.FormatFingerprint(fingerprint)}. Check that this address is your printer, then enter the " +
                 "fingerprint as the certificate fingerprint to connect.";
         }
+
+        await MarkOfflineAsync(ct).ConfigureAwait(false);
     }
 
     private async Task RunConnectionAsync(CancellationToken ct)
@@ -358,12 +411,11 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         BambuPrinterLink? opened = null;
         try
         {
-            opened = await BambuPrinterLink.ConnectAsync(
-                config!,
-                report => queue.Writer.TryWrite(new WorkItem(WorkKind.Report, report, null)),
-                reason => queue.Writer.TryWrite(new WorkItem(WorkKind.Closed, null, reason)),
-                ConnectTimeout,
-                ct).ConfigureAwait(false);
+            opened = await ConnectWhileOwnedAsync(queue, ct).ConfigureAwait(false);
+            if (opened is null)
+            {
+                return;
+            }
 
             print = new JsonObject();
             modules = null;
@@ -451,8 +503,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
         try
         {
-            var force = resyncRequested;
-            resyncRequested = false;
+            var force = Interlocked.Exchange(ref resyncRequested, 0) == 1;
             var taken = false;
             try
             {
@@ -460,7 +511,10 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             }
             finally
             {
-                resyncRequested |= force && !taken;
+                if (force && !taken)
+                {
+                    Volatile.Write(ref resyncRequested, 1);
+                }
             }
 
             if (taken)
@@ -581,7 +635,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
         foreach (var descriptor in BambuProjection.Describe(config!, snapshot))
         {
-            if (force || !announced.TryGetValue(descriptor.SourceId, out var known) || !known.Equals(descriptor))
+            if (force || !announced.TryGetValue(descriptor.SourceId, out var known) || !DeviceEquality.Same(known, descriptor))
             {
                 await host.DeviceEvents.DeviceDiscoveredAsync(descriptor, ct).ConfigureAwait(false);
                 announced[descriptor.SourceId] = descriptor;
@@ -592,7 +646,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         foreach (var state in states)
         {
             var comparable = state with { LastUpdateUtc = null };
-            if (force || !published.TryGetValue(state.SourceId, out var known) || !known.Equals(comparable))
+            if (force || !published.TryGetValue(state.SourceId, out var known) || !DeviceEquality.Same(known, comparable))
             {
                 await host.DeviceEvents.DeviceStateChangedAsync(state.SourceId, state, rawVendorPayload: null, ct)
                     .ConfigureAwait(false);
@@ -609,10 +663,12 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             }
         }
 
-        foreach (var gone in onlineDevices.Where(id => !present.Contains(id)).ToList())
+        unverifiedDevices.ExceptWith(present);
+        foreach (var gone in onlineDevices.Where(id => !present.Contains(id)).Concat(unverifiedDevices).ToList())
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(gone, false, ct).ConfigureAwait(false);
             onlineDevices.Remove(gone);
+            unverifiedDevices.Remove(gone);
             published.Remove(gone);
         }
 
@@ -628,6 +684,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
     private async Task<bool> OnConnectionFaultAsync(Exception ex, CancellationToken ct)
     {
+        var reason = ex is TimeoutException ? ex.Message : ex.GetBaseException().Message;
         string? misconfiguration = ex switch
         {
             BambuCertificateMismatchException mismatch =>
@@ -650,7 +707,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         }
         else
         {
-            logger.LogWarning("The printer connection failed: {Reason} Reconnecting with backoff.", ex.Message);
+            logger.LogWarning("The printer connection failed: {Reason} Reconnecting with backoff.", reason);
         }
 
         lock (healthGate)
@@ -658,7 +715,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             connected = false;
             notConfiguredReason = misconfiguration;
             condition = misconfiguration is null
-                ? $"No connection to the printer at {config!.Endpoint}: {ex.Message}"
+                ? $"No connection to the printer at {config!.Endpoint}: {reason}"
                 : null;
         }
 
@@ -672,12 +729,13 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
     private async Task MarkOfflineAsync(CancellationToken ct)
     {
-        foreach (var sourceId in onlineDevices.ToList())
+        foreach (var sourceId in onlineDevices.Concat(unverifiedDevices).ToList())
         {
             try
             {
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, false, ct).ConfigureAwait(false);
                 onlineDevices.Remove(sourceId);
+                unverifiedDevices.Remove(sourceId);
             }
             catch (OperationCanceledException)
             {
@@ -719,6 +777,8 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         announced.Clear();
         published.Clear();
         onlineDevices.Clear();
+        unverifiedDevices.Clear();
+        unverifiedDevices.UnionWith(BambuDevices.EveryPossible(config!.Serial));
         lock (healthGate)
         {
             connected = false;

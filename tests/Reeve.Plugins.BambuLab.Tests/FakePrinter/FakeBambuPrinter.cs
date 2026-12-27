@@ -20,6 +20,8 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     private readonly Task acceptLoop;
     private int handshakes;
     private int logins;
+    private int unansweredLogins;
+    private int unansweredSubscriptions;
     private int sequence;
 
     public FakeBambuPrinter(string serial, string accessCode, JsonObject print, JsonArray modules)
@@ -48,6 +50,16 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
 
     public bool AcceptsLogins { get; set; } = true;
 
+    public bool AnswersLogins { get; set; } = true;
+
+    public bool AnswersSubscriptions { get; set; } = true;
+
+    public bool AnswersCommands { get; set; } = true;
+
+    public bool DropsOnCommand { get; set; }
+
+    public string? CommandRefusal { get; set; }
+
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
     public string Fingerprint => certificate.GetCertHashString(HashAlgorithmName.SHA256);
@@ -55,6 +67,10 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     public int Handshakes => Volatile.Read(ref handshakes);
 
     public int Logins => Volatile.Read(ref logins);
+
+    public int UnansweredLogins => Volatile.Read(ref unansweredLogins);
+
+    public int UnansweredSubscriptions => Volatile.Read(ref unansweredSubscriptions);
 
     public int Subscribers
     {
@@ -222,6 +238,10 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
             case MqttWire.ConnectType when !AcceptsLogins:
                 return false;
 
+            case MqttWire.ConnectType when !AnswersLogins:
+                Interlocked.Increment(ref unansweredLogins);
+                return true;
+
             case MqttWire.ConnectType:
                 var login = MqttWire.ParseConnect(packet.Body);
                 var accepted = login.Username == "bblp" && login.Password == AccessCode;
@@ -233,6 +253,10 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
                 }
 
                 return accepted;
+
+            case MqttWire.SubscribeType when !AnswersSubscriptions:
+                Interlocked.Increment(ref unansweredSubscriptions);
+                return true;
 
             case MqttWire.SubscribeType when session.LoggedIn:
                 var (subscribeId, topic) = MqttWire.ParseSubscribe(packet.Body);
@@ -261,17 +285,44 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
 
     private async Task AnswerAsync(JsonObject request)
     {
+        JsonObject? commandAnswer;
         JsonObject? answer;
         lock (gate)
         {
             requests.Add((JsonObject)request.DeepClone());
-            answer = Answer(request);
+            commandAnswer = AnswerCommand(request);
+            answer = commandAnswer is not null && CommandRefusal is not null ? null : Answer(request);
+        }
+
+        if (commandAnswer is not null && DropsOnCommand)
+        {
+            DropConnections();
+            return;
+        }
+
+        if (commandAnswer is not null && AnswersCommands)
+        {
+            await BroadcastAsync(commandAnswer);
         }
 
         if (answer is not null)
         {
             await BroadcastAsync(answer);
         }
+    }
+
+    private JsonObject? AnswerCommand(JsonObject request)
+    {
+        var section = request["print"] is not null ? "print" : request["system"] is not null ? "system" : null;
+        if (section is null)
+        {
+            return null;
+        }
+
+        var body = (JsonObject)request[section]!.DeepClone();
+        body["result"] = CommandRefusal is null ? "success" : "failed";
+        body["reason"] = CommandRefusal ?? "success";
+        return new JsonObject { [section] = body };
     }
 
     private JsonObject? Answer(JsonObject request)

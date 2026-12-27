@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 
 namespace Reeve.Plugins.BambuLab;
 
@@ -76,7 +77,24 @@ internal sealed record BambuLabConfig(
                 "The printer's IPv4 address must be written as four plain decimal numbers, such as 192.0.2.10.");
         }
 
+        if (address is not null)
+        {
+            RefuseSharedAddress(address);
+        }
+
         return value;
+    }
+
+    private static void RefuseSharedAddress(IPAddress address)
+    {
+        var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        var multicast = plain.IsIPv6Multicast
+                        || (plain.AddressFamily == AddressFamily.InterNetwork && plain.GetAddressBytes()[0] is >= 224 and <= 239);
+        if (multicast || plain.Equals(IPAddress.Any) || plain.Equals(IPAddress.IPv6Any) || plain.Equals(IPAddress.Broadcast))
+        {
+            throw new ArgumentException(
+                "The printer's address must be the address of one device, not a multicast, broadcast or unspecified address.");
+        }
     }
 
     private static string ParseIpv6(string value)
@@ -88,6 +106,7 @@ internal sealed record BambuLabConfig(
                 "The printer's address must be a host name or an IP address, without a scheme, a port, a path or a zone.");
         }
 
+        RefuseSharedAddress(address);
         return address.ToString();
     }
 

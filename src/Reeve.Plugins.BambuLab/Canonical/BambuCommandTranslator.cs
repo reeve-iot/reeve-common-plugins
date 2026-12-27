@@ -6,7 +6,7 @@ namespace Reeve.Plugins.BambuLab.Canonical;
 
 internal static class BambuCommandTranslator
 {
-    public static IReadOnlyList<string> Translate(
+    public static IReadOnlyList<BambuRequest> Translate(
         BambuLabConfig config, PrinterSnapshot snapshot, BambuRequests requests, string deviceSourceId, DeviceCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -45,7 +45,7 @@ internal static class BambuCommandTranslator
         throw new InvalidOperationException($"Device '{deviceSourceId}' of this printer takes no commands, so nothing was sent.");
     }
 
-    private static string Printer(PrinterSnapshot snapshot, BambuRequests requests, DeviceCommandValue value)
+    private static BambuRequest Printer(PrinterSnapshot snapshot, BambuRequests requests, DeviceCommandValue value)
     {
         if (value.Key == BambuKeys.Command && value.Kind == CapabilityKind.Enum)
         {
@@ -82,7 +82,7 @@ internal static class BambuCommandTranslator
         throw Unsupported(value);
     }
 
-    private static string TargetTemperature(BambuRequests requests, TemperatureZone zone, double degrees)
+    private static BambuRequest TargetTemperature(BambuRequests requests, TemperatureZone zone, double degrees)
     {
         if (zone.SetGcode is null)
         {
@@ -101,7 +101,7 @@ internal static class BambuCommandTranslator
         return requests.Gcode($"{zone.SetGcode} S{whole.ToString(CultureInfo.InvariantCulture)}");
     }
 
-    private static IEnumerable<string> Light(PrinterSnapshot snapshot, BambuRequests requests, DeviceCommandValue value)
+    private static IEnumerable<BambuRequest> Light(PrinterSnapshot snapshot, BambuRequests requests, DeviceCommandValue value)
     {
         if (value.Key != BambuKeys.LightIsOn || value.Kind != CapabilityKind.Toggle || value.BoolValue is not { } on)
         {
@@ -115,7 +115,7 @@ internal static class BambuCommandTranslator
         }
     }
 
-    private static string Fan(BambuRequests requests, BambuFan fan, DeviceCommand command)
+    private static BambuRequest Fan(BambuRequests requests, BambuFan fan, DeviceCommand command)
     {
         bool? on = null;
         double? percent = null;

@@ -49,7 +49,7 @@ public sealed class BambuReportReaderTests
 
         ams.Id.Should().Be(0);
         ams.Humidity.Should().Be(23);
-        ams.HumidityIndex.Should().Be(4);
+        ams.HumidityIndex.Should().Be(2);
         ams.Temperature.Should().Be(27.5);
         ams.Trays.Should().BeEquivalentTo(
         [
@@ -80,7 +80,7 @@ public sealed class BambuReportReaderTests
 
         ams.Temperature.Should().BeNull();
         ams.Humidity.Should().BeNull();
-        ams.HumidityIndex.Should().Be(5);
+        ams.HumidityIndex.Should().Be(1);
     }
 
     [Fact]

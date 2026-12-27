@@ -143,7 +143,7 @@ public sealed class BambuProjectionTests
         ams.FriendlyName.Should().Be("Printer AMS 1");
         ams.Humidity.Should().Be(23);
         ams.Temperature.Should().Be(27.5);
-        Unmapped(ams, BambuKeys.HumidityIndex).Should().Be("4");
+        Unmapped(ams, BambuKeys.HumidityIndex).Should().Be("2");
         Unmapped(ams, BambuKeys.TrayMaterial(1)).Should().Be("PLA");
         Unmapped(ams, BambuKeys.TrayColor(1)).Should().Be("#FFFF00");
         Unmapped(ams, BambuKeys.TrayRemaining(1)).Should().Be("80");
@@ -186,8 +186,53 @@ public sealed class BambuProjectionTests
         var firstStates = BambuProjection.Map(Config, Fixture.Snapshot("x1c"), Now);
         var secondStates = BambuProjection.Map(Config, Fixture.Snapshot("x1c"), Now);
 
-        first.Should().Equal(second);
-        firstStates.Should().Equal(secondStates);
+        first.Zip(second).Should().OnlyContain(pair => DeviceEquality.Same(pair.First, pair.Second));
+        firstStates.Zip(secondStates).Should().OnlyContain(pair => DeviceEquality.Same(pair.First, pair.Second));
+    }
+
+    [Theory]
+    [InlineData("x1c")]
+    [InlineData("h2d")]
+    public void What_reeve_keeps_holds_no_type_of_the_plugin(string fixture)
+    {
+        var snapshot = Fixture.Snapshot(fixture);
+        var kept = new HashSet<object>(ReferenceEqualityComparer.Instance);
+
+        foreach (var device in BambuProjection.Describe(Config, snapshot).Concat<object>(BambuProjection.Map(Config, snapshot, Now)))
+        {
+            Collect(device, kept);
+        }
+
+        kept.Select(o => o.GetType()).Where(t => t.Assembly == typeof(BambuLabPlugin).Assembly).Should().BeEmpty();
+        kept.OfType<Reeve.PluginAbstractions.DiscoveredChannelMember>().Should().NotBeEmpty();
+    }
+
+    private static void Collect(object? value, HashSet<object> seen)
+    {
+        if (value is null or string || value.GetType().IsPrimitive || !seen.Add(value))
+        {
+            return;
+        }
+
+        if (value is System.Collections.IEnumerable items)
+        {
+            foreach (var item in items)
+            {
+                Collect(item, seen);
+            }
+
+            return;
+        }
+
+        if (value.GetType().Namespace?.StartsWith("Reeve", StringComparison.Ordinal) != true)
+        {
+            return;
+        }
+
+        foreach (var property in value.GetType().GetProperties().Where(p => p.GetIndexParameters().Length == 0))
+        {
+            Collect(property.GetValue(value), seen);
+        }
     }
 
     [Fact]
@@ -198,7 +243,7 @@ public sealed class BambuProjectionTests
         print["big_fan1_speed"] = "15";
         var after = BambuProjection.Map(Config, BambuReportReader.Read(print, Fixture.Modules("x1c")), Now);
 
-        var changed = before.Zip(after).Where(pair => !pair.First.Equals(pair.Second)).Select(pair => pair.First.SourceId);
+        var changed = before.Zip(after).Where(pair => !DeviceEquality.Same(pair.First, pair.Second)).Select(pair => pair.First.SourceId);
 
         changed.Should().Equal("bambu:00M00A000000000:fan:auxiliary");
     }

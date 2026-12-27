@@ -29,7 +29,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | | Host name or IP address of the printer, without a scheme, a port or a path. An IPv4 address is four plain decimal numbers; an IPv6 address carries no zone. |
+| `Host` | Text | yes | | Host name or IP address of the printer, without a scheme, a port or a path. An IPv4 address is four plain decimal numbers; an IPv6 address carries no zone. Multicast, broadcast and unspecified addresses are refused. |
 | `Serial` | Text | yes | | The printer's serial number, 8 to 32 letters and digits. |
 | `AccessCode` | Password | yes | | The LAN access code. The printer makes a new one when its LAN access is reset. |
 | `CertificateSha256` | Text | no | | SHA-256 fingerprint of the printer's TLS certificate, 64 hexadecimal digits with or without colons. |
@@ -113,7 +113,8 @@ and chamber fans are declared for every printer except the A1 family, which has 
 ### Filament systems
 
 Each AMS is a sensor with `humidity` (%) and `temperature` (°C) where the unit measures them. The vendor properties
-are `bambu.humidityIndex` (the 1–5 level older units report instead of a percentage) and, for each slot,
+are `bambu.humidityIndex` (the level from 1, dry, to 5, wet, as Bambu Lab's apps show it; the printer itself counts the
+other way round) and, for each slot,
 `bambu.tray<n>.material`, `bambu.tray<n>.color` (`#RRGGBB`) and `bambu.tray<n>.remaining` (%). An empty slot has no
 values. A temperature of exactly 0 °C is what a unit without a sensor reports, and is read as no value. The units built
 into the H3C and P3C (AMS 3H and AMS 3P) measure per zone, which the plugin does not read, so they report their slots
@@ -147,7 +148,15 @@ liveview turned off reports no stream and gets no camera.
 | Healthy, "Read-only: the printer accepts only signed commands…" | Developer Mode is off | Turn on LAN Only Mode and Developer Mode to control the printer |
 | Healthy, "follower — another replica holds the printer connection" | Another backend replica is connected | Nothing; see [replicas](../../docs/operations/configuration.md#replicas) |
 
-A command the printer cannot take is refused with a message that says so and that nothing was sent. A command the
-printer rejects after it was sent is logged as a warning with the printer's reason.
+A command the printer cannot take is refused with a message that says so and that nothing was sent. After sending, the
+plugin waits up to 3 s for the printer's answer:
+
+- The printer refuses it: the command fails with the printer's reason.
+- The connection closes first: the command is reported as unconfirmed, since it may have been carried out.
+- No answer: the command counts as sent, because it is not known that every printer answers every command. The state the
+  printer reports next shows whether it took effect.
+
+A printer that loses power says nothing, so for up to about 45 s, until the connection is found dead, a command can
+still count as sent.
 
 How the plugin works inside is in [Bambu Lab internals](../../docs/reference/bambu-lab.md).

@@ -4,6 +4,8 @@ namespace Reeve.Plugins.BambuLab.Canonical;
 
 internal static class BambuDevices
 {
+    private static readonly int[] PossibleAmsIds = [0, 1, 2, 3, 16, 32, 36, .. Enumerable.Range(128, 8)];
+
     public static string Printer(string serial) => $"bambu:{serial}";
 
     public static string ChamberLight(string serial) => $"bambu:{serial}:chamber-light";
@@ -13,6 +15,15 @@ internal static class BambuDevices
     public static string Ams(string serial, int id) => $"bambu:{serial}:ams:{id}";
 
     public static string Camera(string serial) => $"bambu:{serial}:camera";
+
+    public static IEnumerable<string> EveryPossible(string serial) =>
+    [
+        Printer(serial),
+        ChamberLight(serial),
+        .. Enum.GetValues<BambuFan>().Select(fan => Fan(serial, fan)),
+        .. PossibleAmsIds.Select(id => Ams(serial, id)),
+        Camera(serial),
+    ];
 
     public static string FanName(BambuFan fan) => fan switch
     {

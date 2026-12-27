@@ -161,6 +161,170 @@ public sealed class BambuLabPluginTests
             "the bed reports its new target");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_command_the_printer_refuses_fails_with_its_reason(bool light)
+    {
+        await using var printer = Fixture.Printer("x1c");
+        using var host = new FakePluginHostServices();
+        await using var plugin = await StartedAsync(printer, host);
+        printer.CommandRefusal = "mqtt message verify failed";
+
+        var send = () => light ? SwitchLightAsync(plugin) : PauseAsync(plugin);
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*refused*mqtt message verify failed*");
+    }
+
+    [Fact]
+    public async Task A_command_the_printer_does_not_answer_counts_as_sent()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.AnswersCommands = false;
+        using var host = new FakePluginHostServices();
+        await using var plugin = await StartedAsync(printer, host);
+        plugin.AnswerWait = Fast;
+
+        await PauseAsync(plugin);
+
+        printer.RequestsNamed("print", "pause").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_command_whose_connection_drops_before_the_answer_is_unconfirmed()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        using var host = new FakePluginHostServices();
+        await using var plugin = await StartedAsync(printer, host);
+        printer.DropsOnCommand = true;
+
+        var send = () => PauseAsync(plugin);
+
+        (await send.Should().ThrowAsync<TimeoutException>()).WithMessage("*may have been carried out*");
+    }
+
+    private static Task PauseAsync(BambuLabPlugin plugin) => plugin.SendDeviceCommandAsync(
+        PrinterId,
+        DeviceCommand.Single(DeviceType.Appliance, DeviceCommandValue.Enum(BambuKeys.Command, ApplianceCommandTokens.Pause)),
+        CancellationToken.None);
+
+    private static Task SwitchLightAsync(BambuLabPlugin plugin) => plugin.SendDeviceCommandAsync(
+        LightId, DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle(BambuKeys.LightIsOn, false)),
+        CancellationToken.None);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_printer_that_stops_answering_while_connecting_is_reported_and_tried_again(bool atLogin)
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.AnswersLogins = !atLogin;
+        printer.AnswersSubscriptions = atLogin;
+        using var host = new FakePluginHostServices();
+        await using var plugin = NewPlugin(printer, host);
+        plugin.ConnectTimeout = TimeSpan.FromMilliseconds(500);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => printer.UnansweredLogins + printer.UnansweredSubscriptions >= 2, "the plugin tries again");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        plugin.GetHealth().Message.Should().Contain("did not answer");
+        plugin.ConnectTimeout = TimeSpan.FromSeconds(15);
+        printer.AnswersLogins = true;
+        printer.AnswersSubscriptions = true;
+
+        await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.Healthy, "the plugin connects");
+    }
+
+    [Fact]
+    public async Task A_replica_that_loses_the_lease_while_connecting_steps_down()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.AnswersLogins = false;
+        var shared = new SharedOwnership();
+        using var host = new FakePluginHostServices().With<IPluginConnectionOwnership>(shared.ForReplica());
+        await using var plugin = NewPlugin(printer, host);
+        plugin.ConnectTimeout = TimeSpan.FromHours(1);
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => printer.UnansweredLogins == 1, "the plugin waits for the login");
+
+        shared.TakeOver("bambu:00M00A000000000");
+
+        await Wait.Until(() => plugin.GetHealth().Message == BambuLabPlugin.FollowerNote, "the plugin follows");
+    }
+
+    [Fact]
+    public async Task A_replica_that_loses_the_lease_between_attempts_steps_down()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.AcceptsLogins = false;
+        var shared = new SharedOwnership();
+        using var host = new FakePluginHostServices().With<IPluginConnectionOwnership>(shared.ForReplica());
+        await using var plugin = NewPlugin(printer, host);
+        plugin.ReconnectBackoffMin = TimeSpan.FromHours(1);
+        plugin.ReconnectBackoffMax = TimeSpan.FromHours(2);
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the first attempt failed");
+
+        shared.TakeOver("bambu:00M00A000000000");
+
+        await Wait.Until(() => plugin.GetHealth().Message == BambuLabPlugin.FollowerNote, "the plugin follows");
+    }
+
+    [Fact]
+    public async Task A_new_instance_that_finds_the_printer_off_marks_its_devices_offline()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        using var host = new FakePluginHostServices();
+        List<string> announced;
+        await using (var before = await StartedAsync(printer, host))
+        {
+            announced = host.DeviceEventSink.Discovered.Select(d => d.SourceId).ToList();
+        }
+
+        printer.AcceptsLogins = false;
+        await using var after = NewPlugin(printer, host);
+        await after.StartAsync(CancellationToken.None);
+
+        await Wait.Until(
+            () => announced.All(id => host.DeviceEventSink.Availability(id) == false), "every announced device goes offline");
+    }
+
+    [Fact]
+    public async Task A_new_instance_marks_a_device_the_printer_no_longer_has_offline()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        using var host = new FakePluginHostServices();
+        await using (await StartedAsync(printer, host))
+        {
+        }
+
+        printer.Print["ipcam"]!["rtsp_url"] = "disable";
+        await using var after = await StartedAsync(printer, host);
+
+        host.DeviceEventSink.Availability(CameraId).Should().BeFalse();
+        host.DeviceEventSink.Availability(LightId).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_port_nobody_listens_on_is_reported_as_refused()
+    {
+        int port;
+        await using (var gone = Fixture.Printer("x1c"))
+        {
+            port = gone.Port;
+        }
+
+        await using var printer = Fixture.Printer("x1c");
+        using var host = new FakePluginHostServices();
+        await using var plugin = NewPlugin(
+            printer, host, s => s[BambuLabConfigKeys.Port] = port.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failure is reported");
+
+        plugin.GetHealth().Message.Should().Contain("refused").And.NotContain("Unspecified");
+    }
+
     [Fact]
     public async Task A_command_before_the_printer_is_connected_is_refused()
     {
@@ -259,7 +423,8 @@ public sealed class BambuLabPluginTests
         printer.DropConnections();
 
         await Wait.Until(
-            () => host.DeviceEventSink.AvailabilityChanges.Count(c => !c.Online) == 7, "all seven devices go offline");
+            () => host.DeviceEventSink.Discovered.All(d => host.DeviceEventSink.Availability(d.SourceId) == false),
+            "all seven devices go offline");
         await Wait.Until(() => printer.Logins > logins, "the plugin reconnects");
         await Wait.Until(() => host.DeviceEventSink.Availability(PrinterId) == true, "the printer is online again");
         await Wait.Until(() => host.DeviceEventSink.Availability(CameraId) == true, "the camera is online again");
@@ -524,7 +689,8 @@ public sealed class BambuLabPluginTests
 
         await Wait.Until(() => printer.Subscribers == 0, "the plugin closes the connection");
         await Wait.Until(() => plugin.GetHealth().Message == BambuLabPlugin.FollowerNote, "the plugin follows");
-        host.DeviceEventSink.AvailabilityChanges.Should().OnlyContain(c => c.Online);
+        host.DeviceEventSink.AvailabilityChanges.Where(c => c.DeviceSourceId is PrinterId or LightId or CameraId)
+            .Should().NotBeEmpty().And.OnlyContain(c => c.Online);
     }
 
     [Fact]
@@ -542,7 +708,8 @@ public sealed class BambuLabPluginTests
         printer.DropConnections();
 
         await Wait.Until(() => plugin.GetHealth().Message == BambuLabPlugin.FollowerNote, "the plugin follows");
-        host.DeviceEventSink.AvailabilityChanges.Should().OnlyContain(c => c.Online);
+        host.DeviceEventSink.AvailabilityChanges.Where(c => c.DeviceSourceId is PrinterId or LightId or CameraId)
+            .Should().NotBeEmpty().And.OnlyContain(c => c.Online);
     }
 
     [Fact]

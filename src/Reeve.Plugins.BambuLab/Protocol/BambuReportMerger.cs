@@ -28,7 +28,7 @@ internal static class BambuReportMerger
             }
         }
 
-        return changed;
+        return BambuTrays.ClearEmptied(target) || changed;
     }
 
     private static bool Merge(JsonObject target, JsonObject update)

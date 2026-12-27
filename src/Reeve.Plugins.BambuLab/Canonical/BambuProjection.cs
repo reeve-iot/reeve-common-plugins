@@ -10,16 +10,16 @@ internal static class BambuProjection
     private const string Number = "number";
     private const string Text = "string";
 
-    private static readonly ValueList<string> PrintStatuses =
-        new(["idle", "init", "prepare", "slicing", "running", "pause", "finish", "failed"]);
+    private static readonly string[] PrintStatuses =
+        ["idle", "init", "prepare", "slicing", "running", "pause", "finish", "failed"];
 
-    private static readonly ValueList<string> OperationalStates = new(
+    private static readonly string[] OperationalStates =
     [
         ApplianceOperationalStateTokens.Stopped, ApplianceOperationalStateTokens.Running, ApplianceOperationalStateTokens.Paused,
-    ]);
+    ];
 
-    private static readonly ValueList<string> Commands = new(
-        [ApplianceCommandTokens.Pause, ApplianceCommandTokens.Resume, ApplianceCommandTokens.Stop]);
+    private static readonly string[] Commands =
+        [ApplianceCommandTokens.Pause, ApplianceCommandTokens.Resume, ApplianceCommandTokens.Stop];
 
     public static IReadOnlyList<TypedDiscoveredDevice> Describe(BambuLabConfig config, PrinterSnapshot snapshot)
     {
@@ -118,13 +118,13 @@ internal static class BambuProjection
             Command: controllable ? new DiscoveredEnumFeature(BambuKeys.Command, "Command", IsControllable: true, Commands) : null,
             Mode: snapshot.SpeedLevel is null
                 ? null
-                : new DiscoveredEnumFeature(BambuKeys.Mode, "Speed", controllable, new ValueList<string>(BambuSpeedProfiles.All)),
+                : new DiscoveredEnumFeature(BambuKeys.Mode, "Speed", controllable, BambuSpeedProfiles.All),
             Phase: new DiscoveredTextFeature(BambuKeys.Phase, "Stage", IsControllable: false),
             RemainingTime: new DiscoveredNumericFeature(BambuKeys.RemainingTime, "Remaining time", IsControllable: false, Unit: "s"),
             Error: new DiscoveredTextFeature(BambuKeys.Error, "Error", IsControllable: false),
-            UnmappedProperties: new ValueList<DiscoveredUnmappedProperty>(unmapped))
+            UnmappedProperties: unmapped.ToArray())
         {
-            Channels = new ValueList<DiscoveredApplianceChannel>(snapshot.Zones.Select(zone => DescribeZone(zone, controllable))),
+            Channels = snapshot.Zones.Select(zone => DescribeZone(zone, controllable)).ToArray(),
         };
     }
 
@@ -145,7 +145,7 @@ internal static class BambuProjection
                 MinValue: writable ? 0 : null, MaxValue: writable ? zone.Maximum : null, Step: writable ? 1 : null));
         }
 
-        return new DiscoveredApplianceChannel(zone.Channel, zone.Label) { Members = new ValueList<DiscoveredChannelMember>(members) };
+        return new DiscoveredApplianceChannel(zone.Channel, zone.Label) { Members = members.ToArray() };
     }
 
     private static ApplianceDevice MapPrinter(BambuLabConfig config, PrinterSnapshot snapshot, DateTimeOffset now)
@@ -180,10 +180,11 @@ internal static class BambuProjection
             Phase: snapshot.Stage,
             RemainingTime: snapshot.RemainingMinutes is { } minutes ? (int)Math.Min(minutes * 60L, 259200) : null,
             Error: snapshot.PrintError,
-            UnmappedProperties: new ValueList<CanonicalUnmappedProperty>(unmapped))
+            UnmappedProperties: unmapped.ToArray())
         {
-            Channels = new ValueList<ApplianceChannel>(snapshot.Zones.Select(zone =>
-                new ApplianceChannel(zone.Channel, zone.Label) { CurrentTemperature = zone.Current, TargetTemperature = zone.Target })),
+            Channels = snapshot.Zones.Select(zone =>
+                new ApplianceChannel(zone.Channel, zone.Label) { CurrentTemperature = zone.Current, TargetTemperature = zone.Target })
+                .ToArray(),
         };
     }
 
@@ -218,7 +219,7 @@ internal static class BambuProjection
             Humidity: ams.Humidity is null
                 ? null
                 : new DiscoveredNumericFeature(BambuKeys.SensorHumidity, "Humidity", IsControllable: false),
-            UnmappedProperties: new ValueList<DiscoveredUnmappedProperty>(unmapped));
+            UnmappedProperties: unmapped.ToArray());
     }
 
     private static SensorDevice MapAms(BambuLabConfig config, AmsReading ams, DateTimeOffset now)
@@ -241,7 +242,7 @@ internal static class BambuProjection
             Guid.Empty, id, $"{config.Name} {BambuDevices.AmsName(ams)}", true, now,
             Temperature: ams.Temperature,
             Humidity: ams.Humidity,
-            UnmappedProperties: new ValueList<CanonicalUnmappedProperty>(unmapped));
+            UnmappedProperties: unmapped.ToArray());
     }
 
     private static CanonicalUnmappedProperty Numeric(string key, double? value, string name, string? unit = null) =>
