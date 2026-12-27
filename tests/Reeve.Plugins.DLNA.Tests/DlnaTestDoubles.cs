@@ -35,10 +35,19 @@ internal sealed class TimingOutHttpEgress : IHttpEgress
 
 internal sealed class FakeLease(string resourceId) : IPluginConnectionLease
 {
-    private bool lost;
+    private readonly TaskCompletionSource<bool> silence = new();
+    private volatile bool lost;
+    private volatile bool hanging;
+    private int probes;
     public string ResourceId => resourceId;
+    public int Probes => Volatile.Read(ref probes);
     public void SetLost() => lost = true;
-    public Task<bool> IsStillOwnedAsync(CancellationToken ct = default) => Task.FromResult(!lost);
+    public void Hang() => hanging = true;
+    public Task<bool> IsStillOwnedAsync(CancellationToken ct = default)
+    {
+        Interlocked.Increment(ref probes);
+        return hanging ? silence.Task.WaitAsync(ct) : Task.FromResult(!lost);
+    }
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 

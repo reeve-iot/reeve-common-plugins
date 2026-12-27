@@ -14,6 +14,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private const int UnknownVolumeMax = 0;
 
     internal static readonly TimeSpan CheckLifetime = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
 
     private readonly RendererDescription desc;
     private readonly DlnaSoapInvoker soap;
@@ -166,8 +167,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
                 return;
             }
 
-            logger.LogWarning(ex, "[dlna:{Src}] poll failed; marking offline", desc.Udn);
-            await MarkOfflineAsync(ct);
+            await MarkOfflineAsync(ex, ct);
         }
     }
 
@@ -198,10 +198,16 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
         return (local, ti);
     }
 
-    private async Task MarkOfflineAsync(CancellationToken ct)
+    private async Task MarkOfflineAsync(Exception cause, CancellationToken ct)
     {
         online = false;
-        if (!await StillOwnedAsync(ct)) return;
+        if (!await StillOwnedAsync(ct))
+        {
+            LogLeftToNewHolder(logger, cause, desc.Udn);
+            return;
+        }
+
+        logger.LogWarning(cause, "[dlna:{Src}] poll failed; marking offline", desc.Udn);
         try
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, false, ct);
@@ -214,6 +220,9 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private async Task PublishAsync(DlnaStateInputs reading, string? rawPayload, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        online = true;
+        if (announcedOnline is not true && !await StillOwnedAsync(ct)) return;
+
         await EmitDiscoveryOnceAsync(ct);
         var canonical = DlnaStateMapper.Map(Guid.Empty, desc.Udn, desc.FriendlyName, reading);
         LastState = canonical.State;
@@ -222,7 +231,6 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, true, ct);
             announcedOnline = true;
         }
-        online = true;
         await host.DeviceEvents.DeviceStateChangedAsync(desc.Udn, canonical, rawPayload, ct);
     }
 
@@ -275,7 +283,9 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
         if (lease is null) return true;
         try
         {
-            return await lease.IsStillOwnedAsync(ct);
+            using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
+            using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+            return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -364,6 +374,9 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[dlna:{Src}] another device answers at the address of this renderer; it stays offline.")]
     private static partial void LogOtherDevice(ILogger logger, string src);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; the lease is lost, so its new holder reports the renderer")]
+    private static partial void LogLeftToNewHolder(ILogger logger, Exception exception, string src);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string src);

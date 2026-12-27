@@ -4,11 +4,12 @@ Configuration, capabilities and troubleshooting are in the [plugin README](../..
 
 ## Connection model
 
-Each renderer of an instance is polled by one replica only: the one holding that instance's
-connection-ownership lease for the renderer, whose resource id is the renderer's UDN. A replica refused the
-lease retries every 10–15 s until it wins it, static renderers included. The holder probes the lease every 30 s;
-a lost lease, or a probe that throws, stops the poll loop, releases the lease and puts the renderer
-back on the retry schedule. On a single-replica host the plugin always polls.
+Each renderer of an instance is polled by one replica only: the one holding that instance's connection-ownership lease
+for the renderer, whose resource id is the renderer's UDN. A replica refused the lease retries every 10–15 s until it
+wins it, static renderers included. The holder probes the lease every 30 s; a lost lease, or a probe that throws or
+does not answer within 3 s, stops the poll loop, releases the lease and puts the renderer back on the retry schedule.
+The holder also probes the lease before it reports a renderer online or offline, and leaves the report to the new
+holder when the lease is lost. On a single-replica host the plugin always polls.
 
 Discovery runs on every replica every `ScanIntervalMinutes`: the SSDP search (in `Both`), with a 3 s listening
 window, and a fetch of each static URL whose renderer this replica does not poll or cannot reach. A renderer that the
@@ -55,6 +56,6 @@ for renderers that double-encode it.
 The device is declared, with its capability descriptor, on the first successful poll; volume and mute are declared
 only when RenderingControl exists.
 
-A failed poll marks the renderer offline, also when no poll has succeeded yet, unless the lease turns out to be lost:
-then the new holder reports it. Further failures of an offline renderer are logged at debug level. A lease that
-cannot be released is logged, the teardown goes on, and the lease expires by itself.
+A failed poll marks the renderer offline, also when no poll has succeeded yet. Further failures of an offline renderer
+are logged at debug level. A lease that cannot be released is logged, the teardown goes on, and the lease expires by
+itself.
