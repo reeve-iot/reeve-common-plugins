@@ -19,6 +19,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   no longer reports it offline over its new holder.
 - DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
   from reconnecting.
+- Sonos: a replica that lost a speaker no longer reports it offline over its new holder.
 
 ### Security
 
