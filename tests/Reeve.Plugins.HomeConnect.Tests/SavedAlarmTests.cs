@@ -173,7 +173,7 @@ public sealed class SavedAlarmTests
     public async Task Damaged_alarms_are_named_in_the_health_and_the_appliances_still_work(string damaged)
     {
         await using var rig = await Rig.StartAsync(
-            ["FridgeFreezer"], rig => rig.Settings.Values[Key(rig)] = JsonDocument.Parse(damaged).RootElement, connect: false);
+            ["FridgeFreezer"], rig => rig.Settings.Values[Key(rig)] = JsonElement.Parse(damaged), connect: false);
 
         await rig.Until(() => rig.ReportedOnline(rig.Id("FridgeFreezer")) == true, "the appliance");
 

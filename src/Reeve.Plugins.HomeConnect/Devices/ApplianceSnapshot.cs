@@ -130,6 +130,8 @@ internal sealed record ApplianceSnapshot(ApplianceInfo Info)
 
     public bool ProgramIsUnderWay => OperationState is "Run" or "Pause" or "Finished";
 
+    public ApplianceSnapshot WithPart(string part) => this with { Parts = Parts.Add(part) };
+
     public ApplianceSnapshot WithStatus(IEnumerable<ApplianceItem> items)
         => Learn(this with { Status = Merge(Status, items) }, items);
 

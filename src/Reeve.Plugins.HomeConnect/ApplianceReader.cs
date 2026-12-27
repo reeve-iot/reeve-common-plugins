@@ -125,31 +125,30 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
 
     private async Task<ApplianceRead> ReadPartsAsync(ApplianceJob job, ApplianceSnapshot known, CancellationToken live)
     {
-        var answered = new HashSet<string>(StringComparer.Ordinal);
-        var snapshot = known;
-        if (await ReadPartAsync(SettingsPart).ConfigureAwait(false) is { } settings)
+        var snapshot = known with { Parts = known.Parts.Clear() };
+        if (await TryReadAsync(known, SettingsPart, live).ConfigureAwait(false) is { } settings)
         {
-            snapshot = snapshot.WithSettings(Items(settings, "settings"));
+            snapshot = snapshot.WithPart(SettingsPart).WithSettings(Items(settings, "settings"));
         }
 
         var startedAt = api.LastReadSentAt;
         snapshot = await CompleteSettingsAsync(snapshot, live).ConfigureAwait(false);
-        if (await ReadPartAsync(StatusPart).ConfigureAwait(false) is { } status)
+        if (await TryReadAsync(known, StatusPart, live).ConfigureAwait(false) is { } status)
         {
-            snapshot = await CompleteStatusAsync(snapshot.WithStatus(Items(status, "status")), live).ConfigureAwait(false);
+            snapshot = await CompleteStatusAsync(snapshot.WithPart(StatusPart).WithStatus(Items(status, "status")), live).ConfigureAwait(false);
         }
 
         var programsAt = startedAt;
         if (ApplianceKeys.TypesWithPrograms.Contains(snapshot.Info.Type)
-            && await ReadPartAsync(ProgramsPart).ConfigureAwait(false) is { } programs)
+            && await TryReadAsync(known, ProgramsPart, live).ConfigureAwait(false) is { } programs)
         {
             programsAt = api.LastReadSentAt;
-            snapshot = await CompleteOptionsAsync(WithPrograms(snapshot, programs), live).ConfigureAwait(false);
+            snapshot = await CompleteOptionsAsync(WithPrograms(snapshot.WithPart(ProgramsPart), programs), live).ConfigureAwait(false);
         }
 
-        if (await ReadPartAsync(CommandsPart).ConfigureAwait(false) is { } commands)
+        if (await TryReadAsync(known, CommandsPart, live).ConfigureAwait(false) is { } commands)
         {
-            snapshot = snapshot with
+            snapshot = snapshot.WithPart(CommandsPart) with
             {
                 Commands = HomeConnectJson.List(commands, "commands")
                     .Select(command => HomeConnectJson.Member(command, "key").Text()).OfType<string>()
@@ -161,20 +160,9 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         {
             IsRead = true,
             Online = true,
-            ProgramIsKnown = answered.Contains(ProgramsPart) || !known.Parts.Contains(ProgramsPart),
-            Parts = known.Parts.Union(answered),
-        }, known.Parts.IsSubsetOf(answered), startedAt, programsAt);
-
-        async Task<JsonElement?> ReadPartAsync(string part)
-        {
-            var answer = await TryReadAsync(known, part, live).ConfigureAwait(false);
-            if (answer is not null)
-            {
-                answered.Add(part);
-            }
-
-            return answer;
-        }
+            ProgramIsKnown = snapshot.Parts.Contains(ProgramsPart) || !known.Parts.Contains(ProgramsPart),
+            Parts = known.Parts.Union(snapshot.Parts),
+        }, known.Parts.IsSubsetOf(snapshot.Parts), startedAt, programsAt);
     }
 
     private async Task<ApplianceSnapshot> CompleteStatusAsync(ApplianceSnapshot snapshot, CancellationToken live)
