@@ -17,6 +17,9 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
   receiver, with power, volume, mute and source for the main zone, zone 2 and zone 3, and the sound mode, what is
   playing and the transport buttons in the main zone. State is polled over HTTP and, with pushed updates on, read at
   once when the receiver reports a change over telnet.
+- Broadlink (`broadlink`): a new plugin for Broadlink devices on the local network. It switches the SP, MP and BG
+  plugs and power strips and reports their meters, reads the A1 and A2 sensors, and sends and learns infrared and
+  radio codes with the RM universal remotes.
 
 ### Changed
 
