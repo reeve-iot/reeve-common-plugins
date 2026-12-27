@@ -12,6 +12,7 @@ internal sealed partial class DenonAvrTelnetListener(
     private static readonly string[] StateEvents = ["PW", "ZM", "Z2", "Z3", "MV", "MU", "SI", "MS", "MN", "NS"];
 
     private volatile bool connected;
+    private volatile TcpClient? connection;
 
     public TimeSpan ReconnectInterval { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -20,6 +21,8 @@ internal sealed partial class DenonAvrTelnetListener(
     public static bool IsStateEvent(string line) =>
         !line.StartsWith("MVMAX", StringComparison.Ordinal)
         && StateEvents.Any(prefix => line.StartsWith(prefix, StringComparison.Ordinal));
+
+    public void Reconnect() => connection?.Dispose();
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -33,12 +36,13 @@ internal sealed partial class DenonAvrTelnetListener(
             {
                 return;
             }
-            catch (Exception ex) when (ex is SocketException or IOException)
+            catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
             {
                 LogDisconnected(logger, host, ex.Message);
             }
             finally
             {
+                connection = null;
                 connected = false;
             }
 
@@ -51,6 +55,7 @@ internal sealed partial class DenonAvrTelnetListener(
     {
         using var client = new TcpClient();
         await client.ConnectAsync(host, port, ct);
+        connection = client;
         connected = true;
         LogConnected(logger, host);
         stateChanged();

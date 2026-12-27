@@ -36,7 +36,7 @@ internal static class DenonAvrCommandTranslator
             var source = state.Sources.FindByName(sourceName) ?? throw new InvalidOperationException(
                 $"'{sourceName}' is not one of the sources of this zone: {string.Join(", ", state.Sources.Names)}.");
             requests.Add(new DenonAvrRequest(DirectPath + (state.IsMain ? "SI" : "Z" + zone) + source.SelectCode));
-            playback = DenonAvrPlaybackEffect.Resumed;
+            if (state.IsMain) playback = DenonAvrPlaybackEffect.Resumed;
         }
 
         if (reader.GetOpenEnumText("mediaplayer.soundMode") is { } soundMode)

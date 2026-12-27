@@ -17,6 +17,8 @@ internal abstract class FakeReceiver : HttpMessageHandler, IHttpEgress
 
     public bool Unreachable { get; set; }
 
+    public Func<ReceivedRequest, CancellationToken, Task<HttpResponseMessage?>>? Intercept { get; set; }
+
     public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new(this, disposeHandler: false);
 
     public void ForgetRequests() => requests.Clear();
@@ -46,6 +48,7 @@ internal abstract class FakeReceiver : HttpMessageHandler, IHttpEgress
             }
         }
 
+        if (Intercept is { } intercept && await intercept(received, cancellationToken) is { } intercepted) return intercepted;
         var answer = Answer(received);
         return answer is null
             ? new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request }
@@ -108,6 +111,8 @@ internal sealed class ScriptedReceiver : FakeReceiver
 
     public string BluRayName { get; set; } = "Projector";
 
+    public string NetworkFunction { get; set; } = "NETWORK";
+
     protected override string? Answer(ReceivedRequest request)
     {
         if (request.Port != 8080) throw new HttpRequestException("Connection refused");
@@ -120,11 +125,11 @@ internal sealed class ScriptedReceiver : FakeReceiver
         return new XElement("rx", CommandsOf(request.Body!).Select(Command)).ToString();
     }
 
-    private static string Capabilities(int zone) =>
+    private string Capabilities(int zone) =>
         $"<DeviceZoneCapabilities><Zone><No>{zone}</No></Zone><InputSource><List>"
         + "<Source><FuncName>Blu-ray</FuncName><DefaultName>Blu-ray</DefaultName></Source>"
         + "<Source><FuncName>CD</FuncName><DefaultName>CD</DefaultName></Source>"
-        + "<Source><FuncName>NETWORK</FuncName><DefaultName>HEOS Music</DefaultName></Source>"
+        + $"<Source><FuncName>{NetworkFunction}</FuncName><DefaultName>HEOS Music</DefaultName></Source>"
         + "</List></InputSource></DeviceZoneCapabilities>";
 
     private XElement Command(string name) => name switch
@@ -136,7 +141,8 @@ internal sealed class ScriptedReceiver : FakeReceiver
         "GetAllZoneMuteStatus" => Zones("off", "off"),
         "GetSurroundModeStatus" => Cmd(new XElement("surround", SoundMode)),
         "GetRenameSource" => Cmd(new XElement("functionrename",
-            new XElement("list", new XElement("name", "Blu-ray"), new XElement("rename", BluRayName + "  ")))),
+            new XElement("list", new XElement("name", "Blu-ray"), new XElement("rename", BluRayName + "  ")),
+            new XElement("list", new XElement("name", "CD"), new XElement("rename", "CD        ")))),
         "GetDeletedSource" => Cmd(new XElement("functiondelete",
             new XElement("list", new XElement("FuncName", "CD"), new XElement("use", "1")))),
         _ => new XElement("error", "2"),

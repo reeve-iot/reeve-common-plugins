@@ -39,7 +39,9 @@ media renderer type and are added by address.
 | `UseTelnet` | Boolean | no | `true` | Keeps a telnet connection for pushed updates. Many receivers accept one such connection only; turn it off when another controller needs it. |
 | `PollIntervalSeconds` | Integer | no | `10` | How often the state is read, 2–3600; a value outside is moved to the nearest bound with a warning. |
 
-An address that is not a plain host name or IP address, and a switch that is neither `true` nor `false`, are refused:
+An address that is not a plain host name or IP address, one that different programs read differently (a shortened, octal,
+hexadecimal or plain-number form such as `010.0.0.1` or `127.1`, with or without a trailing dot), an IPv6 address with a
+zone index, and a switch that is neither `true` nor `false` are refused:
 the instance reports NotConfigured with the reason and contacts nothing.
 
 ## Permissions
@@ -60,15 +62,16 @@ the receiver with `Zone2` or `Zone3` appended.
 |---|---|---|
 | `mediaplayer.isOn` | toggle | power of the zone; off is the receiver's standby for that zone |
 | `mediaplayer.state` | read-only | `off` or `on`; in the main zone of a receiver on port 80 also `playing`, `paused` and `idle` while a network audio source is selected |
-| `mediaplayer.volume` | 0–98 | the receiver's absolute scale: 0 is −80 dB and 98 is +18 dB; half steps are rounded to the nearest whole number |
+| `mediaplayer.volume` | 0–98 | the receiver's absolute scale: 0 is −80 dB and 98 is +18 dB; a reading between two whole numbers is rounded to the nearest one, and a command to the nearest half step |
 | `mediaplayer.isMuted` | toggle | |
-| `mediaplayer.source` | one of the listed sources | the names shown on the receiver, renamed sources included; hidden sources are left out unless `ShowAllSources` is on |
+| `mediaplayer.source` | one of the listed sources | the names shown on the receiver, renamed sources included, except that sources renamed to the same name keep their original names; hidden sources are left out unless `ShowAllSources` is on |
 | `mediaplayer.soundMode` | one of the listed modes | main zone only; the receiver's reported mode is grouped into `MOVIE`, `MUSIC`, `GAME`, `STEREO`, `DOLBY DIGITAL`, `DTS SURROUND` and the other selectable modes, and the exact reported text is the unmapped property `soundModeReported` |
 | `mediaplayer.command` | `play`, `pause`, `stop`; on port 80 also `next`, `previous` | main zone only, declared when the receiver has a network audio source, and accepted while one is selected |
 | `mediaplayer.mediaTitle`, `mediaplayer.mediaArtist` | read-only | main zone of a receiver on port 80, while a network audio source plays |
 
 A command fails, instead of reporting success, when it names a source or sound mode the zone does not have, when a
-transport command arrives while no network audio source is selected, or when the receiver refuses the request. A
+transport command arrives while no network audio source is selected, or when the receiver refuses the request. When the
+receiver does not answer in time, the error says that the command may have been executed. A
 command with several values is checked completely before the first value is sent. On a cluster, a command reaching
 a replica that does not hold the receiver is run by the replica that does; what each outcome means is in
 [replicas](../../docs/operations/configuration.md#replicas).
@@ -79,7 +82,7 @@ a replica that does not hold the receiver is run by the replica that does; what 
 |---|---|
 | NotConfigured | the address or a switch is invalid, or `http.outbound` is not granted |
 | Healthy | the receiver answered the last reading, or another replica holds the receiver |
-| Degraded | the receiver did not answer the last reading (its zones are offline), or a configured zone does not exist on the receiver |
+| Degraded | the receiver did not answer the last reading, or answered with something else than its state (its zones are offline), or a configured zone does not exist on the receiver |
 
 ## Limits
 

@@ -7,7 +7,7 @@ using System.Xml.Linq;
 namespace Reeve.Plugins.DenonAvr;
 
 internal sealed record DenonAvrDeviceInfo(
-    string? ModelName, string? ApiVersion, int? ZoneCount,
+    string? ModelName, string? ApiVersion,
     IReadOnlyDictionary<int, IReadOnlyList<DenonAvrSourceFunction>> SourcesByZone)
 {
     public bool HasCommandInterface =>
@@ -36,6 +36,8 @@ internal static partial class DenonAvrXml
 
     public const int MaxCommandsPerRequest = 5;
 
+    private const string LowestVolume = "--";
+    private const double LowestDecibel = -80;
     private const string NowPlayingMarker = "Now Playing";
     private const string ValueElement = "value";
 
@@ -76,7 +78,6 @@ internal static partial class DenonAvrXml
         return new DenonAvrDeviceInfo(
             Text(root.Element("ModelName")),
             Text(root.Element("CommApiVers")),
-            int.TryParse(root.Element("DeviceZones")?.Value, out var count) ? count : null,
             zones);
     }
 
@@ -150,7 +151,8 @@ internal static partial class DenonAvrXml
 
         string? Value(string name) => roots.Select(root => Text(root.Element(name)?.Element(ValueElement))).FirstOrDefault(v => v is not null);
 
-        var lists = roots.FirstOrDefault(root => root.Element("InputFuncList") is not null);
+        var listing = roots.Where(root => root.Element("InputFuncList") is not null).ToArray();
+        var lists = Array.Find(listing, root => root.Element("SourceDelete") is not null) ?? listing.FirstOrDefault();
         var functions = lists?.Element("InputFuncList")!.Elements(ValueElement).Select(v => v.Value.Trim()).ToArray() ?? [];
         var renames = lists?.Element("RenameSource")?.Elements(ValueElement)
             .Select(v => (v.HasElements ? v.Elements().First().Value : v.Value).Trim()).ToArray() ?? [];
@@ -196,6 +198,7 @@ internal static partial class DenonAvrXml
         _ => null,
     };
 
-    private static double? Decibel(string? value) =>
-        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var decibel) ? decibel : null;
+    private static double? Decibel(string? value) => value == LowestVolume
+        ? LowestDecibel
+        : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var decibel) ? decibel : null;
 }

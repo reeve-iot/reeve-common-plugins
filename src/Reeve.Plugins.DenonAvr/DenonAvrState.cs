@@ -50,7 +50,8 @@ internal sealed record DenonAvrZoneState(
     public static int ToPercent(double decibel) =>
         (int)Math.Round(Math.Clamp(decibel + DecibelOffset, 0, 100), MidpointRounding.AwayFromZero);
 
-    public static double ToDecibel(double percent) => Math.Clamp(percent, 0, MaxVolumePercent) - DecibelOffset;
+    public static double ToDecibel(double percent) =>
+        Math.Round(Math.Clamp(percent, 0, MaxVolumePercent) * 2, MidpointRounding.AwayFromZero) / 2 - DecibelOffset;
 }
 
 internal static class DenonAvrStateMapper
@@ -108,8 +109,8 @@ internal static class DenonAvrStateMapper
         return builder.Build() with { IsOn = state.Reading.On };
     }
 
-    public static string Signature(DenonAvrZoneState state) => string.Join('\u001f',
-        state.Sources.Names.Append(state.HasSoundMode ? "soundMode" : "")
+    public static string Signature(string receiverName, DenonAvrZoneState state) => string.Join('\u001f',
+        state.Sources.Names.Prepend(receiverName).Append(state.HasSoundMode ? "soundMode" : "")
             .Append(state.HasTransport ? "transport" : "")
             .Append(state.HasNowPlaying ? "nowPlaying" : ""));
 

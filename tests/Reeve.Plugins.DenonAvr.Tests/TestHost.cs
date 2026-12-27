@@ -6,6 +6,11 @@ namespace Reeve.Plugins.DenonAvr.Tests;
 
 internal static class TestHost
 {
+    public const int MoreThanTheReadingsOfAStart = 4;
+
+    public static Task NextReadingAsync(this FakeReceiver receiver) =>
+        receiver.NextRequestAsync(r => r.Body is { } body && body.Contains("GetDeletedSource", StringComparison.Ordinal));
+
     public static Dictionary<string, string> Config(params (string Key, string Value)[] settings)
     {
         var config = new Dictionary<string, string>

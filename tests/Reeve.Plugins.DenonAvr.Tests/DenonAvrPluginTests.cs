@@ -21,6 +21,14 @@ public class DenonAvrPluginTests
     [InlineData("192.0.2.40/goform")]
     [InlineData("010.0.0.1")]
     [InlineData("127.1")]
+    [InlineData("010.0.0.1.")]
+    [InlineData("127.0.0.1.")]
+    [InlineData("0x7f000001")]
+    [InlineData("2130706433")]
+    [InlineData("avr.0x7f")]
+    [InlineData("::ffff:010.0.0.1")]
+    [InlineData("fe80::1%eth0")]
+    [InlineData("[fd00::20]")]
     public async Task An_address_that_is_not_a_plain_host_is_reported_and_nothing_is_contacted(string address)
     {
         var receiver = new ScriptedReceiver();
@@ -36,6 +44,8 @@ public class DenonAvrPluginTests
     [InlineData("192.0.2.40")]
     [InlineData("fd00::20")]
     [InlineData("avr.home.example")]
+    [InlineData("avr.home.example.")]
+    [InlineData("3rd-floor-avr")]
     public async Task A_host_name_or_address_literal_is_contacted(string address)
     {
         var (plugin, _) = await TestHost.StartAsync(new ScriptedReceiver(), ("Host", address));
@@ -112,6 +122,103 @@ public class DenonAvrPluginTests
     }
 
     [Fact]
+    public async Task A_zone_that_disappears_goes_offline_alone_and_is_forgiven_when_it_returns()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, host) = await TestHost.StartAsync(receiver, ("Zone2", "true"));
+        await using var _ = plugin;
+
+        receiver.HasZone2 = false;
+        await plugin.TriggerResyncAsync(default);
+        host.DeviceEventSink.AvailabilityChanges.Where(a => !a.Online).Select(a => a.DeviceSourceId).Should().Equal("zone2");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+
+        receiver.HasZone2 = true;
+        await plugin.TriggerResyncAsync(default);
+        host.DeviceEventSink.AvailabilityChanges.Last(a => a.DeviceSourceId == "zone2").Online.Should().BeTrue();
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Theory]
+    [InlineData("<rx></rx>")]
+    [InlineData("<html><body>Access Error</body></html>")]
+    [InlineData("not xml")]
+    [InlineData("<rx><error>2</error><error>2</error><error>2</error><error>2</error><error>2</error></rx>")]
+    public async Task An_answer_that_is_not_the_expected_document_marks_the_receiver_offline(string answer)
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _ = plugin;
+
+        receiver.Intercept = (request, _) => Task.FromResult(
+            request.PathAndQuery == "/goform/AppCommand.xml"
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer) }
+                : null);
+        await plugin.TriggerResyncAsync(default);
+
+        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        plugin.GetHealth().Message.Should().Contain("could not be read");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden, "Forbidden")]
+    [InlineData(HttpStatusCode.OK, "<html><body>Setup</body></html>")]
+    [InlineData(HttpStatusCode.OK, "<Device_Info><ModelName>HEOS</ModelName></Device_Info>")]
+    public async Task A_receiver_of_port_8080_is_found_whatever_port_80_answers(HttpStatusCode status, string body)
+    {
+        var receiver = new ScriptedReceiver
+        {
+            Intercept = (request, _) => Task.FromResult(
+                request.Port == 80 ? new HttpResponseMessage(status) { Content = new StringContent(body) } : null),
+        };
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+
+        host.Latest("main").Source.Should().Be("Projector");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task A_receiver_that_was_still_starting_is_identified_again()
+    {
+        var receiver = new ScriptedReceiver
+        {
+            Intercept = (request, _) => request.Port == 80
+                ? Task.FromResult<HttpResponseMessage?>(new HttpResponseMessage(HttpStatusCode.Forbidden))
+                : throw new HttpRequestException("Connection refused"),
+        };
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+
+        receiver.Intercept = null;
+        await plugin.TriggerResyncAsync(default);
+
+        host.Latest("main").Source.Should().Be("Projector");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
+    [Fact]
+    public async Task Two_sources_renamed_alike_keep_their_own_names()
+    {
+        var (plugin, host) = await TestHost.StartAsync(new ScriptedReceiver { BluRayName = "CD" });
+        await using var _ = plugin;
+
+        host.Discovered("main").Source!.AllowedValues.Should().Equal("Blu-ray", "CD", "HEOS Music");
+        host.Latest("main").Source.Should().Be("Blu-ray");
+    }
+
+    [Fact]
+    public async Task The_network_code_shows_as_the_listed_online_music_source()
+    {
+        var (plugin, host) = await TestHost.StartAsync(new ScriptedReceiver { NetworkFunction = "Online Music", Source = "NET" });
+        await using var _ = plugin;
+
+        host.Latest("main").Source.Should().Be("HEOS Music");
+    }
+
+    [Fact]
     public async Task A_source_renamed_on_the_receiver_replaces_the_published_source_list()
     {
         var receiver = new ScriptedReceiver();
@@ -184,30 +291,110 @@ public class DenonAvrPluginTests
     }
 
     [Fact]
+    public async Task A_stop_waits_for_the_release_of_a_lost_lease()
+    {
+        var clock = new ManualTimeProvider();
+        var ownership = new GrantingOwnership { HoldReleases = true };
+        var host = new FakePluginHostServices()
+            .With<IHttpEgress>(new ScriptedReceiver()).With<IPluginConnectionOwnership>(ownership);
+        var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host) { Clock = clock };
+        await plugin.StartAsync(default);
+        await plugin.TriggerResyncAsync(default);
+        var lease = ownership.Granted.Should().ContainSingle().Subject;
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromSeconds(30));
+        lease.Lose();
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await lease.Released;
+
+        var stop = plugin.StopAsync(default);
+        stop.IsCompleted.Should().BeFalse();
+        lease.FinishRelease();
+        await stop;
+        await plugin.DisposeAsync();
+        await plugin.DisposeAsync();
+
+        ownership.Granted.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_reading_in_progress_when_the_plugin_stops_publishes_nothing()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        var connected = plugin.Receiver!;
+        var published = host.DeviceEventSink.CanonicalStateChanges.Count;
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.Intercept = async (_, ct) =>
+        {
+            asked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return null;
+        };
+        var resync = plugin.TriggerResyncAsync(default);
+        await asked.Task;
+
+        await plugin.DisposeAsync();
+        await resync;
+        await connected.PollOnceAsync(default);
+
+        host.DeviceEventSink.CanonicalStateChanges.Count.Should().Be(published);
+        host.DeviceEventSink.AvailabilityChanges.Should().OnlyContain(a => a.Online);
+    }
+
+    [Fact]
     public async Task A_change_pushed_over_telnet_is_read_without_waiting_for_the_next_poll()
     {
-        using var telnet = new TcpListener(IPAddress.Loopback, 0);
-        telnet.Start();
-        var receiver = new ScriptedReceiver { Volume = "-35.0" };
-        var host = new FakePluginHostServices().With<IHttpEgress>(receiver);
-        var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(("Host", "127.0.0.1"), ("UseTelnet", "true")), host)
-        {
-            Endpoints = new DenonAvrEndpoints([80, 8080], ((IPEndPoint)telnet.LocalEndpoint).Port),
-        };
-        await using var _ = plugin;
+        using var telnet = StartTelnet();
+        var receiver = new ScriptedReceiver();
+        await using var plugin = WithTelnet(receiver, telnet);
         await plugin.StartAsync(default);
         using var connection = await telnet.AcceptTcpClientAsync();
-        await plugin.TriggerResyncAsync(default);
-        host.Latest("main").Volume.Should().Be(45);
 
-        var read = receiver.NextRequestAsync(r => r.Body is { } body && body.Contains("GetAllZoneVolume"));
-        receiver.Volume = "-20.0";
-        await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes("MVMAX 98\rMV60\r"));
-        await read;
-        await plugin.TriggerResyncAsync(default);
-
-        host.Latest("main").Volume.Should().Be(60);
+        await PushedChangesAreReadAsync(connection, receiver);
     }
+
+    [Fact]
+    public async Task A_receiver_that_dropped_off_the_network_gets_a_new_telnet_connection()
+    {
+        using var telnet = StartTelnet();
+        var receiver = new ScriptedReceiver();
+        await using var plugin = WithTelnet(receiver, telnet);
+        await plugin.StartAsync(default);
+        await plugin.TriggerResyncAsync(default);
+        using var first = await telnet.AcceptTcpClientAsync();
+        await PushedChangesAreReadAsync(first, receiver);
+
+        receiver.Unreachable = true;
+        await plugin.TriggerResyncAsync(default);
+
+        using var second = await telnet.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(30));
+        second.Connected.Should().BeTrue();
+    }
+
+    private static async Task PushedChangesAreReadAsync(TcpClient connection, ScriptedReceiver receiver)
+    {
+        for (var volume = 10; volume < 10 + TestHost.MoreThanTheReadingsOfAStart; volume++)
+        {
+            var read = receiver.NextReadingAsync();
+            await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"MVMAX 98\rMV{volume}\r"));
+            await read;
+        }
+    }
+
+    private static TcpListener StartTelnet()
+    {
+        var telnet = new TcpListener(IPAddress.Loopback, 0);
+        telnet.Start();
+        return telnet;
+    }
+
+    private static DenonAvrPlugin WithTelnet(ScriptedReceiver receiver, TcpListener telnet) =>
+        new(Guid.NewGuid(), TestHost.Config(("Host", "127.0.0.1"), ("UseTelnet", "true")),
+            new FakePluginHostServices().With<IHttpEgress>(receiver))
+        {
+            Endpoints = new DenonAvrEndpoints([80, 8080], ((IPEndPoint)telnet.LocalEndpoint).Port),
+            TelnetReconnectInterval = TimeSpan.FromMilliseconds(1),
+        };
 
     [Theory]
     [InlineData("MV455", true)]
@@ -244,11 +431,14 @@ public class DenonAvrPluginTests
     {
         public List<Lease> Granted { get; } = [];
 
+        public bool HoldReleases { get; init; }
+
         public bool IsMultiReplica => true;
 
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken ct = default)
         {
             var lease = new Lease(resourceId);
+            if (!HoldReleases) lease.FinishRelease();
             Granted.Add(lease);
             return Task.FromResult<IPluginConnectionLease?>(lease);
         }
@@ -257,6 +447,7 @@ public class DenonAvrPluginTests
     private sealed class Lease(string resourceId) : IPluginConnectionLease
     {
         private readonly TaskCompletionSource released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource mayRelease = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool lost;
 
         public string ResourceId => resourceId;
@@ -265,12 +456,14 @@ public class DenonAvrPluginTests
 
         public void Lose() => lost = true;
 
+        public void FinishRelease() => mayRelease.TrySetResult();
+
         public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(!lost);
 
-        public ValueTask DisposeAsync()
+        public async ValueTask DisposeAsync()
         {
             released.TrySetResult();
-            return ValueTask.CompletedTask;
+            await mayRelease.Task;
         }
     }
 }

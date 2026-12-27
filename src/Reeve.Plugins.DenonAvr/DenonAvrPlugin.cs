@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
@@ -85,7 +86,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
 
         var seconds = 10;
         if (config.TryGetValue(DenonAvrPluginFactory.PollIntervalKey, out var rawSeconds) && !string.IsNullOrWhiteSpace(rawSeconds)
-            && !int.TryParse(rawSeconds.Trim(), out seconds))
+            && !int.TryParse(rawSeconds.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds))
             return (null, "The poll interval must be a whole number of seconds.");
         if (seconds is < MinPollSeconds or > MaxPollSeconds)
         {
@@ -107,9 +108,16 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
     {
         UriHostNameType.IPv4 => IPAddress.TryParse(value, out var address) && address.ToString() == value,
         UriHostNameType.IPv6 => !value.Contains('%', StringComparison.Ordinal) && !value.Contains('[', StringComparison.Ordinal),
-        UriHostNameType.Dns => !value.Split('.').All(label => label.Length > 0 && char.IsAsciiDigit(label[0])),
+        UriHostNameType.Dns => !EndsInNumber(value),
         _ => false,
     };
+
+    private static bool EndsInNumber(string value)
+    {
+        var last = value.TrimEnd('.').Split('.')[^1];
+        return last.All(char.IsAsciiDigit)
+            || (last.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && last.Skip(2).All(char.IsAsciiHexDigit));
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -175,11 +183,24 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
 
     private async Task EvictAsync()
     {
-        var evicted = Interlocked.Exchange(ref receiver, null);
-        if (evicted is null) return;
-        await evicted.DisposeAsync();
+        if (!await ReleaseReceiverAsync()) return;
         if (options is not null && cts is { IsCancellationRequested: false })
             leaseRetry.Schedule(LeaseResource, options, cts.Token);
+    }
+
+    private async Task<bool> ReleaseReceiverAsync()
+    {
+        await connectGate.WaitAsync(CancellationToken.None);
+        try
+        {
+            if (Interlocked.Exchange(ref receiver, null) is not { } released) return false;
+            await released.DisposeAsync();
+            return true;
+        }
+        finally
+        {
+            connectGate.Release();
+        }
     }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
@@ -263,8 +284,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
     {
         if (cts is not null) await cts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await leaseRetry.StopAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        if (Interlocked.Exchange(ref receiver, null) is { } local)
-            await local.DisposeAsync();
+        await ReleaseReceiverAsync();
         http?.Dispose();
         http = null;
     }
@@ -273,7 +293,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
     {
         await StopAsync(CancellationToken.None);
         cts?.Dispose();
-        connectGate.Dispose();
+        cts = null;
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[denonavr:{Id}] {Reason} The plugin does not start.")]

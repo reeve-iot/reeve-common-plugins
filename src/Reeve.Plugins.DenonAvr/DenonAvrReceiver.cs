@@ -47,10 +47,12 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private readonly HashSet<int> onlineZones = [];
     private readonly SemaphoreSlim pollGate = new(1, 1);
     private readonly CancellationTokenSource stop = new();
+    private readonly CancellationToken stopping;
 
     private TaskCompletionSource refreshRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private DenonAvrTelnetListener? telnet;
     private DenonAvrProfile? profile;
+    private bool identified;
     private Task? pollLoop;
     private Task? telnetLoop;
     private Task? fenceLoop;
@@ -69,6 +71,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         this.clock = clock;
         this.onLeaseLost = onLeaseLost;
         logger = host.Logger;
+        stopping = stop.Token;
         client = new DenonAvrClient(http, options.Host);
         httpPorts = endpoints.HttpPorts;
         telnetPort = endpoints.TelnetPort;
@@ -95,7 +98,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public void Start()
     {
-        var token = stop.Token;
+        var token = stopping;
         pollLoop = Task.Run(() => PollLoopAsync(token), CancellationToken.None);
         if (options.UseTelnet)
         {
@@ -113,37 +116,65 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public async Task SendAsync(int zone, DeviceCommand command, CancellationToken ct)
     {
+        if (GetMissingZones().Contains(zone))
+            throw new InvalidOperationException($"The receiver at {options.Host} reports no zone {zone}, so the command was not sent.");
         if (profile is not { } current || !zones.TryGetValue(zone, out var state))
             throw new InvalidOperationException(
                 $"The receiver at {options.Host} has not answered yet, so the command was not sent. {lastError}".TrimEnd());
 
         var plan = DenonAvrCommandTranslator.Translate(command, state);
-        foreach (var request in plan.Requests)
-            await client.SendAsync(current.Port, request, ct);
-
-        if (plan.Playback != DenonAvrPlaybackEffect.None)
-            paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
-        RequestRefresh();
+        try
+        {
+            foreach (var request in plan.Requests)
+                await client.SendAsync(current.Port, request, ct);
+            if (plan.Playback != DenonAvrPlaybackEffect.None)
+                paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The receiver at {options.Host} did not confirm the command in time. It may have been executed.", ex);
+        }
+        finally
+        {
+            RequestRefresh();
+        }
     }
 
     public async Task PollOnceAsync(CancellationToken ct)
     {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, stopping);
+        try
+        {
+            await ReadAndPublishAsync(either.Token);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+        }
+    }
+
+    private async Task ReadAndPublishAsync(CancellationToken ct)
+    {
         await pollGate.WaitAsync(ct);
         try
         {
-            profile ??= await ProbeAsync(ct);
+            if (!identified || profile is null) profile = await ProbeAsync(ct);
             var states = await ReadAsync(profile, ct);
+            identified = true;
             lastError = null;
             await PublishAsync(profile, states, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
             || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             lastError = ex is OperationCanceledException
                 ? $"The receiver at {options.Host} did not answer in time."
                 : $"The receiver at {options.Host} could not be read: {ex.Message}";
             LogPollFailed(logger, options.Host, ex.Message);
-            await MarkOfflineAsync(ct);
+            identified = false;
+            if (online) telnet?.Reconnect();
+            online = false;
+            await MarkOfflineAsync(onlineZones.ToArray(), ct);
         }
         finally
         {
@@ -159,7 +190,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             Volatile.Write(ref refreshRequested, signal);
             try
             {
-                await PollOnceAsync(ct);
+                await ReadAndPublishAsync(ct);
                 await signal.Task.WaitAsync(options.PollInterval, clock, ct);
             }
             catch (TimeoutException)
@@ -253,7 +284,10 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         var states = new List<DenonAvrZoneState>();
         foreach (var zone in options.Zones)
         {
-            if (!DenonAvrXml.HasZone(answers, zone))
+            var reading = DenonAvrXml.ReadZone(answers, zone);
+            if (zone == 1 && !DenonAvrXml.HasZone(answers, zone))
+                throw new InvalidDataException("The receiver did not answer with the power of its main zone.");
+            if (zone != 1 && reading.On is null)
             {
                 NoteMissingZone(zone);
                 continue;
@@ -261,7 +295,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
             var functions = current.Info?.SourcesByZone.GetValueOrDefault(zone) ?? [];
             var sources = DenonAvrSourceList.Build(functions, changes, mapFunctionNames: true, options.ShowAllSources);
-            states.Add(await CompleteAsync(current, zone, DenonAvrXml.ReadZone(answers, zone), sources, soundMode, ct));
+            states.Add(await CompleteAsync(current, zone, reading, sources, soundMode, ct));
         }
 
         return states;
@@ -270,21 +304,26 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private async Task<IReadOnlyList<DenonAvrZoneState>> ReadStatusAsync(DenonAvrProfile current, CancellationToken ct)
     {
         var states = new List<DenonAvrZoneState>();
+        IReadOnlySet<string> hidden = new HashSet<string>();
         foreach (var zone in options.Zones)
         {
             var status = await client.TryGetAsync(current.Port, DenonAvrClient.ZoneStatusPath(zone), ct);
             var mainZone = zone == 1 ? await client.TryGetAsync(current.Port, DenonAvrClient.MainZonePath, ct) : null;
-            if (DenonAvrXml.ParseStatus(mainZone, status) is not { } document)
+            var document = DenonAvrXml.ParseStatus(status, mainZone);
+            if (zone == 1)
+                hidden = document?.Changes.Deleted
+                    ?? throw new InvalidDataException("The receiver did not answer with its main zone status.");
+            if (document is null || (zone != 1 && document.Zone.On is null))
             {
-                if (zone == 1) throw new InvalidDataException("The receiver did not answer with its main zone status.");
                 NoteMissingZone(zone);
                 continue;
             }
 
+            var changes = document.Changes with { Deleted = document.Changes.Deleted.Union(hidden).ToHashSet(StringComparer.Ordinal) };
             var described = current.Info?.SourcesByZone.GetValueOrDefault(zone);
             var sources = described is { Count: > 0 }
-                ? DenonAvrSourceList.Build(described, document.Changes, mapFunctionNames: true, options.ShowAllSources)
-                : DenonAvrSourceList.Build(document.Functions, document.Changes, mapFunctionNames: false, options.ShowAllSources);
+                ? DenonAvrSourceList.Build(described, changes, mapFunctionNames: true, options.ShowAllSources)
+                : DenonAvrSourceList.Build(document.Functions, changes, mapFunctionNames: false, options.ShowAllSources);
             states.Add(await CompleteAsync(current, zone, document.Zone, sources, document.SoundMode, ct));
         }
 
@@ -318,10 +357,14 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     private async Task PublishAsync(DenonAvrProfile current, IReadOnlyList<DenonAvrZoneState> states, CancellationToken ct)
     {
+        var present = states.Select(state => state.Zone).ToHashSet();
+        lock (missingZones) missingZones.ExceptWith(present);
+        await MarkOfflineAsync(onlineZones.Except(present).ToArray(), ct);
+
         foreach (var state in states)
         {
             var sourceId = DenonAvrStateMapper.SourceId(state.Zone);
-            var signature = DenonAvrStateMapper.Signature(state);
+            var signature = DenonAvrStateMapper.Signature(current.FriendlyName, state);
             if (!published.TryGetValue(state.Zone, out var known) || known != signature)
             {
                 await host.DeviceEvents.DeviceDiscoveredAsync(DenonAvrStateMapper.Discover(current.FriendlyName, state), ct);
@@ -339,13 +382,11 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         online = true;
     }
 
-    private async Task MarkOfflineAsync(CancellationToken ct)
+    private async Task MarkOfflineAsync(IReadOnlyList<int> reported, CancellationToken ct)
     {
-        online = false;
-        var reported = onlineZones.ToArray();
-        onlineZones.Clear();
         foreach (var zone in reported)
         {
+            onlineZones.Remove(zone);
             try
             {
                 await host.DeviceEvents.DeviceAvailabilityChangedAsync(DenonAvrStateMapper.SourceId(zone), false, ct);
@@ -402,6 +443,8 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         await stop.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         foreach (var loop in new[] { pollLoop, telnetLoop, fenceLoop })
             if (loop is not null) await loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        await pollGate.WaitAsync(CancellationToken.None);
+        pollGate.Release();
 
         if (lease is not null)
         {
@@ -409,7 +452,6 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             catch (Exception ex) { LogEvictionFailed(logger, ex, options.Host); }
         }
 
-        pollGate.Dispose();
         stop.Dispose();
     }
 

@@ -111,18 +111,65 @@ public class DenonAvrCommandTests
     [Fact]
     public async Task A_command_is_followed_by_a_new_reading_of_the_receiver()
     {
-        var receiver = new ScriptedReceiver { On = false };
-        var (plugin, host) = await TestHost.StartAsync(receiver);
-        await using var _ = plugin;
-        host.Latest("main").IsOn.Should().BeFalse();
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
 
-        var read = receiver.NextRequestAsync(r => r.PathAndQuery == "/goform/AppCommand.xml" && r.Body!.Contains("GetDeletedSource"));
-        receiver.On = true;
-        await plugin.SendDeviceCommandAsync("main", TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
-        await read;
+        for (var volume = 10; volume < 10 + TestHost.MoreThanTheReadingsOfAStart; volume++)
+        {
+            var read = receiver.NextReadingAsync();
+            await plugin.SendDeviceCommandAsync("main",
+                TestHost.Command(DeviceCommandValue.Number("mediaplayer.volume", volume)), default);
+            await read;
+        }
+    }
+
+    [Fact]
+    public async Task A_volume_between_two_steps_goes_to_the_nearest_half_decibel()
+    {
+        (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.Number("mediaplayer.volume", 45.3)))
+            .Should().Equal("/goform/formiPhoneAppVolume.xml?1+-34.5");
+    }
+
+    [Fact]
+    public async Task A_command_the_receiver_does_not_answer_in_time_says_that_it_may_have_run()
+    {
+        var receiver = new ScriptedReceiver();
+        var (plugin, _) = await TestHost.StartAsync(receiver);
+        await using var _1 = plugin;
+        receiver.Intercept = (request, _) => request.PathAndQuery.Contains("formiPhoneApp")
+            ? throw new TaskCanceledException("timed out")
+            : Task.FromResult<HttpResponseMessage?>(null);
+
+        var act = () => plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Toggle("mediaplayer.isOn", true)), default);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been executed*");
+    }
+
+    [Fact]
+    public async Task A_command_for_a_zone_the_receiver_does_not_have_names_the_zone()
+    {
+        var act = () => SentAsync(new ScriptedReceiver { HasZone2 = false }, "zone2",
+            DeviceCommandValue.Toggle("mediaplayer.isOn", true));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no zone 2*");
+    }
+
+    [Fact]
+    public async Task A_source_chosen_in_another_zone_leaves_the_main_zone_paused()
+    {
+        var receiver = new RecordedReceiver("AVR-3312", 80);
+        var (plugin, host) = await TestHost.StartAsync(receiver, ("Zone2", "true"));
+        await using var _ = plugin;
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), default);
+
+        await plugin.SendDeviceCommandAsync("zone2",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.source", "GAME2")), default);
         await plugin.TriggerResyncAsync(default);
 
-        host.Latest("main").IsOn.Should().BeTrue();
+        host.Latest("main").State.Should().Be(MediaPlayerStateTokens.Paused);
     }
 
     [Fact]

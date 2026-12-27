@@ -100,6 +100,53 @@ public class RecordedReceiverTests
         host.Latest("zone3").Source.Should().Be("GAME1");
         host.Latest("zone3").Volume.Should().Be(49);
         host.Latest("zone3").State.Should().Be(MediaPlayerStateTokens.Off);
+        host.Discovered("zone2").Source!.AllowedValues.Should().Contain("GAME2").And.NotContain("HDRADIO");
+        host.Discovered("zone3").Source!.AllowedValues.Should().NotContain("HDRADIO");
+    }
+
+    [Fact]
+    public async Task The_source_code_of_the_status_document_wins_over_the_shown_name_and_the_lowest_volume_is_zero()
+    {
+        var (plugin, host) = await TestHost.StartAsync(new RecordedReceiver("AVR-X2100W", 80));
+        await using var _ = plugin;
+
+        var main = host.Latest("main");
+        main.FriendlyName.Should().Be("Denon AVR-X2100W");
+        main.Source.Should().Be("Internet Radio");
+        main.Volume.Should().Be(0);
+        main.State.Should().Be(MediaPlayerStateTokens.Playing);
+        main.MediaTitle.Should().Be("Sia - The Greatest (feat. Kendrick Lamar)");
+        main.MediaArtist.Should().Be("1.fm Absolute TOP 40");
+    }
+
+    [Fact]
+    public async Task A_zone_whose_status_document_is_blank_does_not_exist()
+    {
+        var (plugin, host) = await TestHost.StartAsync(
+            new RecordedReceiver("M-CR603", 80), ("Zone2", "true"), ("Zone3", "true"));
+        await using var _ = plugin;
+
+        host.DeviceEventSink.Discovered.Select(d => d.SourceId).Should().Equal("main");
+        host.Latest("main").Volume.Should().Be(8);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+        plugin.GetHealth().Message.Should().Contain("zone 2 or 3");
+    }
+
+    [Fact]
+    public async Task Sources_that_share_a_default_name_are_listed_once_and_select_the_code_the_receiver_reports()
+    {
+        var receiver = new RecordedReceiver("M-CR510-2", 80);
+        var (plugin, host) = await TestHost.StartAsync(receiver);
+        await using var _ = plugin;
+
+        host.Latest("main").Source.Should().Be("AUX:Digital In");
+        host.Discovered("main").Source!.AllowedValues.Should().ContainSingle(name => name == "AUX:Digital In");
+
+        await plugin.SendDeviceCommandAsync("main",
+            TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.source", "AUX:Digital In")), default);
+
+        receiver.Requests.Should().ContainSingle(r => r.PathAndQuery.StartsWith("/goform/formiPhoneAppDirect.xml"))
+            .Which.PathAndQuery.Should().EndWith("?SIAUXD");
     }
 
     [Fact]

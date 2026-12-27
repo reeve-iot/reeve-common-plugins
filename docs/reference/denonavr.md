@@ -22,7 +22,8 @@ receiver is taken as an older one on port 80.
 
 A receiver with the command interface is then asked for `GetFriendlyName` through `/goform/AppCommand.xml`. When it
 answers, state is read through that interface; otherwise, and for an older receiver, state is read from the status
-documents. The name comes from that answer, else from `/goform/formMainZone_MainZoneXml.xml`, else it is the model
+documents. A port 80 that refuses, forbids or answers with any other page is passed over in the same way, so a receiver
+on port 8080 is found whatever its port 80 does. The name comes from that answer, else from `/goform/formMainZone_MainZoneXml.xml`, else it is the model
 name or `Denon AVR`.
 
 ## Reading state
@@ -40,6 +41,17 @@ with the function names mapped to the codes the receiver reports, and otherwise 
 status documents. Renamed sources carry the receiver's name; a source whose reported code is in neither list is
 shown by that code. A change of the list publishes the device and its capability descriptor again.
 
+In the status documents the reported source, volume and mute come from the status document of the zone; the main zone
+document adds the power of the zone and the name, and its source is used only when the status document has none, because
+newer models put the shown name there. A source hidden in the main zone's list is hidden in every zone.
+
+A volume of `--` is the lowest one and reads as 0. A configured zone whose power is absent or blank does not exist on the
+receiver: it is left out, or marked offline when it was there before, and health names it until it is reported again.
+
+Sources renamed to the same name keep their original names. When two default names are equal, the last one is used, which
+is the code the receiver reports. The code `NET` shows as the network source, or as `Online Music` on a model that lists
+that instead.
+
 A reading that fails, by a connection error, a timeout or an answer that is not the expected document, marks every
 zone offline until the next successful one.
 
@@ -49,7 +61,8 @@ With `UseTelnet` on, the holder connects to port 23 and listens. A line about po
 volume (`MV`, except `MVMAX`), mute (`MU`), source (`SI`), sound mode (`MS`, `MN`) or network audio (`NS`) starts a
 reading over HTTP at once; the line itself is not interpreted, so pushed and polled state cannot disagree. Requests
 arriving during a reading are served by one more reading. A lost connection is retried every 30 s, and polling
-continues meanwhile. The plugin sends nothing over telnet.
+continues meanwhile. A failed reading also closes the telnet connection, because a receiver that lost its power never
+closes it itself. The plugin sends nothing over telnet.
 
 ## Commands
 
@@ -63,7 +76,7 @@ continues meanwhile. The plugin sends nothing over telnet.
 | `mediaplayer.command` | `play`, `pause`, `stop`: `GET /goform/formiPhoneAppDirect.xml?NS9A`, `NS9B`, `NS9C`; `next`, `previous`: `POST /NetAudio/index.put.asp` with `PutNetAudioCommand/CurDown` or `CurUp` |
 
 `<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
-transport. A successful command starts a reading.
+transport. A command starts a reading, whether it succeeded or not.
 
 ## Origin
 
@@ -71,10 +84,20 @@ The source, sound mode and telnet event tables are ported from [denonavr](https:
 (MIT), and the state and volume mapping from Home Assistant's `denonavr` integration (Apache-2.0); see
 [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
 
+## Assumptions
+
+No recording settles these points; the plugin and the simulator follow denonavr:
+
+- `formiPhoneAppPower.xml?1+PowerStandby` puts only the main zone into standby. denonavr uses it as the counterpart of
+  the telnet command `ZMOFF`, and the same URL with 2 and 3 for the other zones. A receiver that goes into standby as a
+  whole is reported correctly all the same, because every zone is read after a command.
+- The recordings show `GetAllZoneSource` answering a network source with `NET` or, on one model, with `Internet Radio`.
+  The other names (`Media Server`, `Favorites`, `Flickr`, `Spotify`) and their telnet codes come from denonavr's tables.
+
 ## Tests
 
-The unit tests replay responses recorded from an AVC-X3700H, an SR6012, an AVR-X4100W and an AVR-3312, taken from
-denonavr's test data. The Docker suite runs the plugin against
+The unit tests replay responses recorded from an AVC-X3700H, an SR6012, an AVR-X4100W, an AVR-X2100W, an AVR-3312, an
+M-CR603 and an M-CR510, taken from denonavr's test data. The Docker suite runs the plugin against
 `tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker/simulator/denon_avr_simulator.py`, a stateful receiver with
 the HTTP documents, the command URLs, the telnet port and a control port that acts as the front panel. The simulator
 is written in Python from the protocol and the recorded responses and shares no code with the plugin. It also runs

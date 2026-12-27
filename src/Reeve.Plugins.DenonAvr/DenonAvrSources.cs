@@ -46,6 +46,7 @@ internal sealed class DenonAvrSourceList
         ["FLICKR"] = "Flickr",
         ["IRADIO"] = InternetRadio,
         ["IRP"] = InternetRadio,
+        ["NET"] = "Online Music",
         ["SERVER"] = "Media Server",
         ["SPOTIFY"] = "Spotify",
     };
@@ -63,7 +64,7 @@ internal sealed class DenonAvrSourceList
     {
         Sources = sources;
         byName = sources.GroupBy(s => s.Name, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+            .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         byStatusCode = sources.GroupBy(s => s.StatusCode, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         Names = byName.Keys.ToArray();
@@ -79,6 +80,8 @@ internal sealed class DenonAvrSourceList
         IReadOnlyList<DenonAvrSourceFunction> functions, DenonAvrSourceChanges changes, bool mapFunctionNames,
         bool showDeleted)
     {
+        var shared = changes.Renamed.Values.GroupBy(name => name, StringComparer.Ordinal).Where(g => g.Count() > 1)
+            .Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         var known = functions.Select(f => f.Function).ToHashSet(StringComparer.Ordinal);
         var all = functions.Concat(changes.Renamed
             .Where(pair => !known.Contains(pair.Key))
@@ -89,7 +92,7 @@ internal sealed class DenonAvrSourceList
         {
             if (!showDeleted && changes.Deleted.Contains(function.Function)) continue;
             var name = changes.Renamed.TryGetValue(function.Function, out var renamed) && renamed.Length > 0
-                ? renamed
+                ? shared.Contains(renamed) ? function.Function : renamed
                 : function.DefaultName;
             if (name.Length == 0) continue;
             var statusCode = mapFunctionNames
