@@ -25,6 +25,7 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 
 | Component | Used in | Licence | Licence text |
 |---|---|---|---|
+| [ha-bambulab](https://github.com/greghesp/ha-bambulab) | the printer model, print stage, nozzle and report field tables, the rules that read them and the request formats in `src/Reeve.Plugins.BambuLab`, and the recorded printer reports in `tests/Reeve.Plugins.BambuLab.Tests/Fixtures/Recorded` | MIT | [ha-bambulab.txt](tools/third-party-notices/licenses/ha-bambulab.txt) |
 | [msmart-ng](https://github.com/mill1000/midea-msmart) | the Midea protocol implementation in `src/Reeve.Plugins.MideaAc` | MIT | [msmart-ng.txt](tools/third-party-notices/licenses/msmart-ng.txt) |
 | [broadlink-async](https://github.com/DAB-LABS/broadlink-async), a fork of [python-broadlink](https://github.com/mjg59/python-broadlink) | the Broadlink protocol implementation and product table in `src/Reeve.Plugins.Broadlink` | MIT | [broadlink-async.txt](tools/third-party-notices/licenses/broadlink-async.txt) |
 | [Home Assistant](https://github.com/home-assistant/core) Broadlink integration | the polling, learning and reading rules in `src/Reeve.Plugins.Broadlink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |

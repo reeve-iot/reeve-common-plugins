@@ -10,6 +10,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 | Plugin | `pluginTypeId` | Kind | Talks to | Docs |
 |---|---|---|---|---|
+| Bambu Lab | `bambu-lab` | input | a Bambu Lab 3D printer over its local MQTT interface (TLS); the camera is served by Reeve's media plane | [README](src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | input | Chromecast and Nest devices over the Cast protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | input | UPnP media renderers (SSDP and SOAP) | [README](src/Reeve.Plugins.DLNA/README.md) |
 | Denon and Marantz AV receivers | `denonavr` | input | a Denon or Marantz network AV receiver over its local HTTP and telnet interface | [README](src/Reeve.Plugins.DenonAvr/README.md) |

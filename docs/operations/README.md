@@ -30,6 +30,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 | Plugin | `pluginTypeId` | Configuration |
 |---|---|---|
+| Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
 | DLNA / UPnP AV | `dlna` | [README](../../src/Reeve.Plugins.DLNA/README.md) |
 | Denon and Marantz AV receivers | `denonavr` | [README](../../src/Reeve.Plugins.DenonAvr/README.md) |
