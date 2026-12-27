@@ -142,7 +142,7 @@ internal static class HomeConnectEventStream
             return KindOf(name) is { } kind && id.Length > 0 ? new StreamEvent(kind, id, Items(data)) : null;
         }
 
-        private static IReadOnlyList<JsonElement> Items(string data)
+        private static List<JsonElement> Items(string data)
         {
             var parsed = HomeConnectJson.TryParse(data);
             if (HomeConnectJson.Member(parsed, "items") is not null)

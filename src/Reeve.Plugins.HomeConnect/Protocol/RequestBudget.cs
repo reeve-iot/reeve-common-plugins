@@ -11,7 +11,7 @@ internal sealed class RequestBudget(TimeProvider clock)
         (TimeSpan.FromDays(1), 800),
     ];
 
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private readonly List<DateTimeOffset> _sent = [];
     private DateTimeOffset _blockedUntil;
     private DateTimeOffset _pausedUntil;

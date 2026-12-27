@@ -250,7 +250,7 @@ internal static class ApplianceCommands
             ? key
             : throw Refuse($"""The payload needs a "key" of Home Connect that contains "{kind}".""");
 
-    private static JsonNode Value(JsonElement payload)
+    private static JsonValue Value(JsonElement payload)
         => HomeConnectJson.Member(payload, "value") is
         {
             ValueKind: JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False,

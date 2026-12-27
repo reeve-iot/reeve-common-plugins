@@ -40,6 +40,6 @@ internal static class ApplianceEvents
             ? items.Find(item => item.Key == ApplianceKeys.OperationState)?.Text
             : null;
         return state is not null && ApplianceKeys.LastSegment(state) is "Inactive" or "Ready"
-            && ApplianceKeys.LastSegment(state!) != before.OperationState;
+            && ApplianceKeys.LastSegment(state) != before.OperationState;
     }
 }

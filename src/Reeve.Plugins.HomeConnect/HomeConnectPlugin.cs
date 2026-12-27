@@ -155,7 +155,8 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
 
     private async Task KeepConnectedAsync(IPluginConnectionLease? lease, CancellationToken held)
     {
-        for (var failures = 0; ; failures++)
+        var failures = 0;
+        while (!held.IsCancellationRequested)
         {
             try
             {
@@ -173,6 +174,7 @@ public sealed partial class HomeConnectPlugin : IInputPlugin
 
             _connectedSince = null;
             await PauseAsync(ReconnectDelay(failures), held).ConfigureAwait(false);
+            failures++;
         }
     }
 
