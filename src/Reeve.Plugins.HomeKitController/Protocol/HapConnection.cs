@@ -122,15 +122,20 @@ internal sealed class HapConnection : IAsyncDisposable
         }
 
         var sending = false;
+        var completion = new TaskCompletionSource<HapMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            var completion = new TaskCompletionSource<HapMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
             pending = completion;
             timeout.Token.ThrowIfCancellationRequested();
             sending = true;
             var frame = channel.Encrypt(HapHttp.BuildRequest(method, target, host, contentType, body));
             await stream.WriteAsync(frame, timeout.Token).ConfigureAwait(false);
             return await completion.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (
+            completion.Task.IsCompletedSuccessfully && ex is (OperationCanceledException or IOException or ObjectDisposedException))
+        {
+            return await completion.Task.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

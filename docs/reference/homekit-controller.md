@@ -52,8 +52,8 @@ devices. The pairing is stored per instance, because object storage is shared by
 Commands are written with one request for all values of the command and applied to the published state at once,
 because an accessory does not send an event to the controller that wrote the value. A refused write fails the command,
 and the written characteristics are read back, because the accessory may have taken some of them. A write whose answer
-is lost fails with a message that it may have been executed. A replica without the connection forwards the command to
-the holder.
+is lost fails with a message that it may have been executed. An answer that arrived counts even when the accessory
+closes the connection right after it. A replica without the connection forwards the command to the holder.
 
 ## Protocol
 
