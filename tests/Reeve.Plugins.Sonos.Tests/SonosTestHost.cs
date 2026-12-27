@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions.Cluster;
@@ -10,6 +11,7 @@ internal sealed class SonosTestHost : IAsyncDisposable
     public FakeHousehold Household { get; } = new();
     public FakePluginHostServices Host { get; } = new();
     public ManualTimeProvider Clock { get; } = new();
+    public ILogger Logger { get; init; } = NullLogger.Instance;
     public List<SonosMove> Moves { get; } = [];
     public HashSet<string> UndiscoveredUids { get; } = [];
     private readonly List<SonosSpeaker> speakers = [];
@@ -17,7 +19,7 @@ internal sealed class SonosTestHost : IAsyncDisposable
     public SonosSpeaker Speaker(FakeRoom room, IPluginConnectionLease? lease = null)
     {
         var speaker = new SonosSpeaker(room.Description, new SonosSoapClient(Household.CreateHttpClient(), Clock), Host, lease,
-            NullLogger.Instance, Clock,
+            Logger, Clock,
             modelOf: uid => Household.Rooms.FirstOrDefault(r => r.Uid == uid && !UndiscoveredUids.Contains(uid))?.Model,
             onLeaseLost: _ => Task.CompletedTask, onMoved: Moves.Add);
         speakers.Add(speaker);
@@ -42,13 +44,27 @@ internal sealed class SonosTestHost : IAsyncDisposable
 
 internal sealed class LosableLease : IPluginConnectionLease
 {
-    private volatile bool lost;
+    private readonly TaskCompletionSource<bool> silence = new();
+    private volatile Func<CancellationToken, Task<bool>> answer = _ => Task.FromResult(true);
+    private int probes;
 
     public string ResourceId => "speaker";
 
-    public void Lose() => lost = true;
+    public int Probes => Volatile.Read(ref probes);
 
-    public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default) => Task.FromResult(!lost);
+    public void Lose() => answer = _ => Task.FromResult(false);
+
+    public void Break() => answer = _ => Task.FromException<bool>(new TimeoutException("The lease store did not answer."));
+
+    public void Hang() => answer = silence.Task.WaitAsync;
+
+    public void Mend() => answer = _ => Task.FromResult(true);
+
+    public Task<bool> IsStillOwnedAsync(CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref probes);
+        return answer(cancellationToken);
+    }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

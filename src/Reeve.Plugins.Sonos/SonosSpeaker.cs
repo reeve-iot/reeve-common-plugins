@@ -15,6 +15,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     internal static readonly TimeSpan FavoritesInterval = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan BatteryInterval = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
 
     private static readonly string[] ReportedStates =
     [
@@ -208,8 +209,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 return;
             }
 
-            logger.LogWarning(ex, "[sonos:{Uid}] poll failed; marking offline", description.Uid);
-            await MarkOfflineAsync(ct);
+            await MarkOfflineAsync(ex, ct);
         }
     }
 
@@ -361,6 +361,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private async Task PublishAsync(SonosReading reading, IReadOnlyList<string> sources, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        online = true;
+        if (announcedOnline is not true && !await StillOwnedAsync(ct)) return;
+
         if (!discoveredEmitted)
         {
             await host.DeviceEvents.DeviceDiscoveredAsync(BuildDiscovered(reading.ZoneName, sources), ct);
@@ -379,15 +382,20 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(description.Uid, true, ct);
             announcedOnline = true;
-            online = true;
         }
         await host.DeviceEvents.DeviceStateChangedAsync(description.Uid, canonical, null, ct);
     }
 
-    private async Task MarkOfflineAsync(CancellationToken ct)
+    private async Task MarkOfflineAsync(Exception cause, CancellationToken ct)
     {
         online = false;
-        if (!await StillOwnedAsync(ct)) return;
+        if (!await StillOwnedAsync(ct))
+        {
+            LogLeftToNewHolder(logger, cause, description.Uid);
+            return;
+        }
+
+        logger.LogWarning(cause, "[sonos:{Uid}] poll failed; marking offline", description.Uid);
         try
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(description.Uid, false, ct);
@@ -472,7 +480,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         if (lease is null) return true;
         try
         {
-            return await lease.IsStillOwnedAsync(ct);
+            using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
+            using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+            return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -510,6 +520,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] released while it was being polled; nothing is published.")]
     private static partial void LogReleasedWhilePolling(ILogger logger, string uid);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; the lease is lost, so its new holder reports the speaker")]
+    private static partial void LogLeftToNewHolder(ILogger logger, Exception exception, string uid);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string uid);
