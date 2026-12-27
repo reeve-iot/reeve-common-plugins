@@ -7,6 +7,15 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Added
+
+- Android TV and Google TV (`androidtv-remote`): a new plugin that controls an Android TV or Google TV over the home
+  network with the protocol of Google's remote control app. It pairs with the code on the screen and shows the TV as a media
+  player with power, volume, mute and the apps you name; raw commands press the keys of the remote control and open any app
+  or link.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
