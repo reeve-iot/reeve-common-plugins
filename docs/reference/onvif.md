@@ -32,13 +32,14 @@ plugin compiles the same files.
 With an account, every request except the clock read carries a WS-Security `UsernameToken` with a `PasswordDigest`.
 Its creation time is the camera's clock: `GetSystemDateAndTime` is read without a sign-in before each description, and
 the offset is added to the own clock. When the camera refuses a request, the clock is read again, and the request is
-sent once more if the offset moved by more than 2 seconds. A clock more than 100 years off is not followed.
+sent once more if the offset moved by more than 2 seconds. A clock more than 150 years off is not followed.
 
 A camera that answers HTTP 401 with a digest challenge gets the request again with an HTTP digest (RFC 7616, MD5 or
-SHA-256, `qop=auth` or none) next to the token, and later requests carry one from the start. A challenge that offers only
-Basic is not answered. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and `FailedCheck`
-count as a refused sign-in. After one, the replica signs in again only after 5 minutes, for the description and the
-picture together.
+SHA-256, `qop=auth` or none) next to the token, and later requests carry one from the start. A challenge that offers
+only Basic is not answered. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and
+`FailedCheck` count as a refused sign-in. After one, the replica signs in again only after 5 minutes, for the
+description and the picture together. A refusal on the way to the picture holds only the picture. While events arrive,
+a refused description is tried again after a minute.
 
 ### Addresses
 
@@ -69,22 +70,21 @@ refuses, with a SOAP fault or with a bare HTTP 400, 404, 405, 500 or 501, is a p
 in another way keeps its last answer, is named in the health, and is asked for again after 10 seconds, or with the next
 description when the account may not read it.
 
-Without `Profile`, the choice is the largest H.264 profile, then the largest with any encoder, and the lowest token among
-equals. The chosen one is kept while the camera lists it, with `storage` also
-after a restart. Pan, tilt and zoom use
-the chosen profile, or another of the same video source when the chosen one has no PTZ configuration.
+Without `Profile`, the choice is the largest H.264 profile, then the largest with any encoder, and the lowest token
+among equals. The chosen one is kept while the camera lists it, with `storage` also after a restart. Pan, tilt and
+zoom use the chosen profile, or another of the same video source when the chosen one has no PTZ configuration.
 
 ### Identity
 
 The first serial number an instance meets is its camera; one without a letter or a digit other than 0 does not count.
-Only its letters and digits are compared, without case, and nothing else of the device information. A camera that stops
-reporting the number is served and named in the health.
-With the `storage` permission a hash of it, the source ids of the devices and the chosen profile are kept under `camera/<instanceId>`, and
-every description compares against it, on a follower before it hands out a picture. Another number takes the camera
-offline and is checked again after 10 seconds. The action `replace-camera` deletes the entry. Without `storage` both last
-until the instance stops. A holder that cannot reach the camera reports the
-camera and the remembered devices offline with unknown states; the camera itself also without `storage`. An entry that
-cannot be read is not written over.
+Only its letters and digits are compared, without case, and nothing else of the device information. A camera that
+stops reporting the number is served and named in the health. With the `storage` permission a hash of it, the source
+ids of the devices and the chosen profile are kept under `camera/<instanceId>`, and every description compares against
+it, on a follower before it hands out a picture. Another number takes the camera offline and is checked again after 10
+seconds. The action `replace-camera` deletes the hash and keeps the rest. Without `storage` both last until the
+instance stops. A holder that cannot reach the camera reports the camera and the remembered devices offline with
+unknown states; the camera itself also without `storage`. An entry that cannot be read is not written over, and what
+cannot be saved lasts until the instance stops.
 
 ## Events
 
@@ -134,10 +134,12 @@ While something is on, the plugin asks for the current states again about once a
 up for. Motion or a detection that the camera has not confirmed for 5 minutes becomes unknown; inputs, relays and tamper
 keep their state.
 
-A detection is reported when its state turns on. A ring that the camera sends as a plain event, without a property
-operation, also counts when its own time is at least 10 seconds after the last one. A state that the camera marks as `Initialized`, which is how it repeats
-one after a subscription, only sets the baseline. At most 512 states and 32 inputs are kept, tokens are at most 64
-characters, and more is ignored.
+A detection is reported when its state turns on. What is already on when a subscription starts is no new detection. A
+ring that the camera sends as a plain event, without a property operation, also counts when its own time is at least
+10 seconds after the last one, except in the 13 seconds after a question for the states, when it is taken for the
+answer. The question waits 3 seconds, and a camera that twice gives no answer is not asked again on that subscription.
+A state that the camera marks as `Initialized`, which is how it repeats one after a subscription, only sets the
+baseline. At most 512 states and 32 inputs are kept, tokens are at most 64 characters, and more is ignored.
 
 While events arrive, a camera that fails to tell its settings stays online with the last known ones, and the health says
 so. An event that could not be delivered within 15 seconds is logged and dropped, so nothing rings late.
@@ -160,7 +162,7 @@ Every value of a command is checked before anything is sent.
 | `camera.ptzPreset` | `GotoPreset`; refused together with a position |
 | `switch.channels[0].isOn` | `SetRelayOutputState` |
 | action `replace-camera` | none; see [Identity](#identity) |
-| action `restart-camera` | `SystemReboot`, from the replica that got it |
+| action `restart-camera` | `GetDeviceInformation` for the serial number, then `SystemReboot`, from the replica that got it; not sent to another camera |
 
 After a move the position is read every 500 milliseconds, at most 60 times, until the camera rests. A command the camera
 refuses fails with its reason. One that was sent and not answered fails as possibly executed. Neither is repeated,

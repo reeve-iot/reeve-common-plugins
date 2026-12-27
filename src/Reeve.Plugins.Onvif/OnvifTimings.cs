@@ -22,6 +22,10 @@ internal sealed record OnvifTimings
 
     public TimeSpan Confirm { get; init; } = TimeSpan.FromSeconds(60);
 
+    public TimeSpan Question { get; init; } = TimeSpan.FromSeconds(3);
+
+    public TimeSpan Answer { get; init; } = TimeSpan.FromSeconds(10);
+
     public TimeSpan LongestUnconfirmed { get; init; } = TimeSpan.FromMinutes(5);
 
     public TimeSpan OldestEvent { get; init; } = TimeSpan.FromSeconds(15);

@@ -422,7 +422,7 @@ public sealed class OnvifSimulator : IAsyncDisposable
         {
             foreach (var state in _camera.States.Values)
             {
-                subscription.Add(Replies.Notification(_camera, state, "Initialized", Now));
+                subscription.Add(Replies.Notification(_camera, state, _camera.RepeatOperation, Now));
             }
         }
     }

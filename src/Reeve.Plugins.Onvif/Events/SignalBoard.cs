@@ -43,7 +43,7 @@ internal sealed class SignalBoard
         return stale.Count > 0;
     }
 
-    public bool Apply(CameraReading reading, DateTimeOffset now)
+    public bool Apply(CameraReading reading, DateTimeOffset now, ReadingPhase phase = ReadingPhase.Listening)
     {
         _offered.Add(reading.Signal);
         if (reading is { Signal: CameraSignal.DigitalInput, Token: { } input } && !_inputs.Contains(input) && _inputs.Count < MostInputs)
@@ -64,8 +64,13 @@ internal sealed class SignalBoard
         }
 
         _states[reading.Key] = new Known(reading.Signal, reading.Token, active, now, reading.OccurredAt);
-        return active && reading.Operation != PropertyOperation.Initialized && (before is not { Active: true } || IsNextRing(reading, before));
+        return active && !IsBaseline(reading, before, phase)
+            && (before is not { Active: true } || (phase == ReadingPhase.Listening && IsNextRing(reading, before)));
     }
+
+    private static bool IsBaseline(CameraReading reading, Known? before, ReadingPhase phase) =>
+        reading.Operation == PropertyOperation.Initialized
+        || (before is null && phase == ReadingPhase.Settling);
 
     private static bool IsNextRing(CameraReading reading, Known before) =>
         reading is { Signal: CameraSignal.Doorbell, Operation: PropertyOperation.None }

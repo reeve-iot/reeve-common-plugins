@@ -82,22 +82,17 @@ public class LostDataTests
     [Fact]
     public async Task A_ring_that_could_not_be_delivered_in_time_is_logged_and_not_rung_late()
     {
-        await using var rig = await Rig.StartAsync(timings: Rig.Fast with
-        {
-            RefusedSignIn = TimeSpan.FromMilliseconds(600), OldestEvent = TimeSpan.FromMilliseconds(100),
-        });
+        await using var rig = await Rig.StartAsync(timings: Rig.Fast with { OldestEvent = TimeSpan.FromMilliseconds(300) });
         await rig.UntilOnlineAsync();
-        rig.Simulator.Change(c => c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
-        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
-        await rig.UntilOnlineAsync(online: false);
-        var pulls = rig.Simulator.Count("PullMessages");
+        await rig.UntilCalledAsync("PullMessages", rig.Simulator.Count("PullMessages") + 1);
+        rig.Host.Events.RefusesEvents = true;
         rig.Simulator.Signal(Say.Ring(true));
-        await rig.UntilCalledAsync("PullMessages", pulls + 1);
-
-        rig.Simulator.Change(c => c.Misbehaviours.Clear());
-        await rig.UntilOnlineAsync();
 
         await rig.UntilAsync(() => rig.Host.LogLines.Any(line => line.Contains("camera.doorbellPressed") && line.Contains("dropped")), "the log line");
+        rig.Host.Events.RefusesEvents = false;
+        rig.Simulator.Signal(Say.Crossing("Gate", 1));
+
+        await rig.UntilAsync(() => rig.Events(DeviceEventTypeTokens.Raw).Count == 1, "the next event");
         rig.Events(DeviceEventTypeTokens.CameraDoorbellPressed).Should().BeEmpty();
     }
 

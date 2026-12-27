@@ -58,7 +58,7 @@ internal sealed partial class CameraMedia(
         await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (signIn.Left > TimeSpan.Zero)
+            if (signIn.HoldsPicture)
             {
                 return null;
             }
@@ -91,7 +91,7 @@ internal sealed partial class CameraMedia(
         }
         catch (OnvifAccessException)
         {
-            signIn.Begin();
+            signIn.RefusedPicture();
             throw;
         }
     }
@@ -101,26 +101,12 @@ internal sealed partial class CameraMedia(
         await client.ReadClockAsync(cancellationToken).ConfigureAwait(false);
         var services = await client.GetServicesAsync(cancellationToken).ConfigureAwait(false);
         var profiles = await client.GetProfilesAsync(services, cancellationToken).ConfigureAwait(false);
-        var video = await IsKnownAsync(cancellationToken).ConfigureAwait(false)
+        var video = await memory.MatchAsync(client, cancellationToken).ConfigureAwait(false) != CameraMatch.Another
             ? _reader.Pick(profiles, await memory.GetProfileAsync(cancellationToken).ConfigureAwait(false))
             : null;
         var choice = new Choice(services, video, clock.GetUtcNow() + timings.Media);
         _choice = choice;
         return choice;
-    }
-
-    private async Task<bool> IsKnownAsync(CancellationToken cancellationToken)
-    {
-        DeviceInformation? information = null;
-        try
-        {
-            information = await client.GetInformationAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OnvifException ex) when (ex is not OnvifUnansweredException)
-        {
-        }
-
-        return await memory.MatchAsync(information, cancellationToken).ConfigureAwait(false) != CameraMatch.Another;
     }
 
     private async Task<bool> IsOpenAsync(Uri address, CancellationToken cancellationToken)

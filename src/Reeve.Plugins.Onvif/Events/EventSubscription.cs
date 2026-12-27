@@ -80,9 +80,9 @@ internal sealed class EventSubscription
         return wanted < longest ? wanted : longest;
     }
 
-    public Task SynchronizeAsync(CancellationToken cancellationToken) =>
+    public Task SynchronizeAsync(TimeSpan patience, CancellationToken cancellationToken) =>
         SendAsync(new XElement(CameraNames.Events + "SetSynchronizationPoint"),
-            $"{EventActions}PullPointSubscription/SetSynchronizationPointRequest", null, cancellationToken);
+            $"{EventActions}PullPointSubscription/SetSynchronizationPointRequest", patience, cancellationToken);
 
     public async Task<XElement> PullAsync(TimeSpan hold, TimeSpan patience, CancellationToken cancellationToken)
     {

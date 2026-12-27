@@ -45,6 +45,8 @@ internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal sign
 {
     public bool RefusesDevices { get; set; }
 
+    public bool RefusesEvents { get; set; }
+
     public async Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken ct = default)
     {
         if (RefusesDevices)
@@ -82,6 +84,11 @@ internal sealed class SignallingSink(RecordingDeviceEventSink inner, Signal sign
         string deviceSourceId, DeviceEventOccurredEvent occurred, string? rawPayload = null,
         DateTimeOffset? observedAtUtc = null, CancellationToken ct = default)
     {
+        if (RefusesEvents)
+        {
+            throw new InvalidOperationException("The host refused the event.");
+        }
+
         await inner.DeviceEventOccurredAsync(deviceSourceId, occurred, rawPayload, observedAtUtc, ct);
         signal.Raise();
     }

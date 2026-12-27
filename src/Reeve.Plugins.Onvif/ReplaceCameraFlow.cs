@@ -28,7 +28,11 @@ internal sealed class ReplaceCameraFlow(CameraMemory memory) : IInstanceActionFl
             return new ConfigFlowResult.Error("Save the configuration of this instance again to use the new camera.");
         }
 
-        await memory.ForgetAsync(cancellationToken).ConfigureAwait(false);
+        if (!await memory.ForgetIdentityAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return new ConfigFlowResult.Error("Reeve's storage did not take the change, so nothing is different. Try again later.");
+        }
+
         return new ConfigFlowResult.Finish(new Dictionary<string, object?>
         {
             ["Success"] = true,

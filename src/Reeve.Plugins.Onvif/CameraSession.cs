@@ -14,6 +14,7 @@ internal sealed partial class CameraSession(
     OnvifTimings timings)
 {
     private const int MostWaitingEvents = 256;
+    private const int MostUnansweredQuestions = 2;
 
     private readonly CameraReader _reader = new(client, wantedProfile);
     private readonly Lock _gate = new();
@@ -31,6 +32,7 @@ internal sealed partial class CameraSession(
     private bool _unproven;
     private bool _settled;
     private bool _pulled;
+    private DateTimeOffset _answersUntil;
     private DateTimeOffset _settleBy;
     private string? _problem;
     private string? _readingProblem;
@@ -150,7 +152,7 @@ internal sealed partial class CameraSession(
 
     private async Task<(TimeSpan Pause, bool CanHurry)> DescribeAsync(CancellationToken live)
     {
-        if (signIn.Left is var left && left > TimeSpan.Zero)
+        if (signIn.DescriptionLeft is var left && left > TimeSpan.Zero)
         {
             Lose("The camera refused the sign-in a short while ago. Check the user name and the password.");
             return (left, false);
@@ -182,11 +184,17 @@ internal sealed partial class CameraSession(
 
             Accept(camera, match);
             media.Learn(camera);
+            signIn.Accepted();
             return (camera.Incomplete ? timings.Retry : timings.Describe, true);
         }
         catch (OnvifAccessException ex)
         {
-            signIn.Begin();
+            if (KeepWhileListening(ex.Message))
+            {
+                return (timings.Describe, true);
+            }
+
+            signIn.RefusedDescription();
             Lose($"The camera refuses the sign-in: {ex.Message}. Check the user name and the password.");
             return (timings.RefusedSignIn, false);
         }
@@ -361,7 +369,7 @@ internal sealed partial class CameraSession(
                 _settleBy = clock.GetUtcNow() + timings.Settle;
             }
 
-            await QuietlyAsync(subscription.SynchronizeAsync(live), "The camera did not repeat the state of its events").ConfigureAwait(false);
+            await AskForStatesAsync(subscription, live).ConfigureAwait(false);
             await PullAsync(subscription, live).ConfigureAwait(false);
         }
         finally
@@ -375,6 +383,7 @@ internal sealed partial class CameraSession(
     {
         const int FirstPulls = 3;
         var confirmed = clock.GetTimestamp();
+        var unanswered = 0;
         for (var round = 1; ; round = Math.Min(round + 1, FirstPulls + 1))
         {
             var started = clock.GetTimestamp();
@@ -391,7 +400,10 @@ internal sealed partial class CameraSession(
             if (clock.GetElapsedTime(confirmed) >= timings.Confirm)
             {
                 confirmed = clock.GetTimestamp();
-                await ConfirmAsync(subscription, live).ConfigureAwait(false);
+                if (NeedsConfirmation() && unanswered < MostUnansweredQuestions)
+                {
+                    unanswered = await AskForStatesAsync(subscription, live).ConfigureAwait(false) ? 0 : unanswered + 1;
+                }
             }
 
             _publish.Give();
@@ -403,9 +415,8 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private async Task ConfirmAsync(EventSubscription subscription, CancellationToken live)
+    private bool NeedsConfirmation()
     {
-        bool active;
         lock (_gate)
         {
             if (_board.ForgetUnconfirmed(clock.GetUtcNow() - timings.LongestUnconfirmed))
@@ -413,13 +424,19 @@ internal sealed partial class CameraSession(
                 LogUnconfirmed(logger);
             }
 
-            active = _board.HasActive;
+            return _board.HasActive;
+        }
+    }
+
+    private async Task<bool> AskForStatesAsync(EventSubscription subscription, CancellationToken live)
+    {
+        lock (_gate)
+        {
+            _answersUntil = clock.GetUtcNow() + timings.Question + timings.Answer;
         }
 
-        if (active)
-        {
-            await QuietlyAsync(subscription.SynchronizeAsync(live), "The camera did not repeat the state of its events").ConfigureAwait(false);
-        }
+        return await QuietlyAsync(subscription.SynchronizeAsync(timings.Question, live), "The camera did not repeat the state of its events")
+            .ConfigureAwait(false);
     }
 
     private bool IsSettled()
@@ -444,12 +461,14 @@ internal sealed partial class CameraSession(
         {
             (_eventsProblem, _pulled) = (null, true);
             var found = 0;
+            var now = clock.GetUtcNow();
+            var phase = !_settled ? ReadingPhase.Settling : now < _answersUntil ? ReadingPhase.Answering : ReadingPhase.Listening;
             foreach (var reading in EventMessages.Read(reply, VideoSources.Of(_camera!.Profiles, _camera.Video)))
             {
                 found++;
-                if (_board.Apply(reading, clock.GetUtcNow()) && OnvifCanonical.Event(reading) is var (type, payload))
+                if (_board.Apply(reading, now, phase) && OnvifCanonical.Event(reading) is var (type, payload))
                 {
-                    Enqueue(new DeviceEventOccurredEvent(Guid.Empty, type, payload, clock.GetUtcNow()));
+                    Enqueue(new DeviceEventOccurredEvent(Guid.Empty, type, payload, now));
                 }
             }
 
@@ -467,15 +486,17 @@ internal sealed partial class CameraSession(
         _waiting.Enqueue(occurred);
     }
 
-    private async Task QuietlyAsync(Task work, string failure)
+    private async Task<bool> QuietlyAsync(Task work, string failure)
     {
         try
         {
             await work.ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is OnvifException or OperationCanceledException)
         {
             LogEventDetail(logger, failure, ex.Message);
+            return false;
         }
     }
 

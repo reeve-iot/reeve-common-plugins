@@ -15,6 +15,13 @@ internal enum CameraSignal
     Relay,
 }
 
+internal enum ReadingPhase
+{
+    Settling,
+    Answering,
+    Listening,
+}
+
 internal enum PropertyOperation
 {
     None,

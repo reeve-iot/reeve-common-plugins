@@ -24,7 +24,7 @@ internal sealed class OnvifSoapClient
 {
     private const int LongestReason = 200;
 
-    private static readonly TimeSpan LargestClockOffset = TimeSpan.FromDays(36_500);
+    private static readonly TimeSpan LargestClockOffset = TimeSpan.FromDays(54_750);
 
     private static readonly string[] AccessFaults = ["NotAuthorized", "FailedAuthentication", "FailedCheck"];
 

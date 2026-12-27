@@ -61,6 +61,8 @@ public sealed class CameraModel
 
     public bool RepeatsStates { get; set; } = true;
 
+    public string RepeatOperation { get; set; } = "Initialized";
+
     public bool ListsTopics { get; set; } = true;
 
     public bool AnswersPullsAtOnce { get; set; }

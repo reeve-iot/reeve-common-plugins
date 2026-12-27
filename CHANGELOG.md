@@ -21,7 +21,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 - RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
   refused, so a faulty device cannot keep the backend busy. A redirect to another
-  host is refused, and so is a camera clock that is more than 100 years off.
+  host is refused, and so is a camera clock that is more than 150 years off.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

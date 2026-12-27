@@ -16,7 +16,7 @@ internal sealed partial class CameraSession
     private sealed record Published(string DescriptionKey, string? StateKey, CanonicalDevice? State, bool Online);
 
     private sealed record Outlook(
-        bool Online, IReadOnlyList<DeviceReport>? Reports, IReadOnlyList<DeviceEventOccurredEvent> Events, bool Motion);
+        bool Online, IReadOnlyList<DeviceReport>? Reports, bool Motion);
 
     private async Task PublishAsync(CancellationToken live)
     {
@@ -68,35 +68,54 @@ internal sealed partial class CameraSession
             return;
         }
 
+        if (IsPublished)
+        {
+            await DeliverEventsAsync(live).ConfigureAwait(false);
+        }
+
         if (outlook.Reports is { } reports)
         {
             await PublishAsync(reports, live).ConfigureAwait(false);
-        }
-
-        foreach (var occurred in outlook.Events)
-        {
-            await EmitAsync(occurred, live).ConfigureAwait(false);
+            await DeliverEventsAsync(live).ConfigureAwait(false);
         }
 
         await BeatWhileMovingAsync(outlook.Motion, live).ConfigureAwait(false);
     }
 
-    private List<DeviceEventOccurredEvent> TakeEvents(DateTimeOffset now)
+    private bool IsPublished => _published.GetValueOrDefault(OnvifCanonical.CameraId(instance)) is { Online: true };
+
+    private async Task DeliverEventsAsync(CancellationToken live)
     {
-        var events = new List<DeviceEventOccurredEvent>();
-        while (_waiting.TryDequeue(out var occurred))
+        while (NextEvent() is { } occurred)
         {
-            if (now - occurred.OccurredAtUtc <= timings.OldestEvent)
+            await EmitAsync(occurred, live).ConfigureAwait(false);
+            lock (_gate)
             {
-                events.Add(occurred);
-            }
-            else
-            {
-                LogEventTooOld(logger, occurred.EventType, occurred.OccurredAtUtc);
+                if (_waiting.TryPeek(out var first) && ReferenceEquals(first, occurred))
+                {
+                    _waiting.Dequeue();
+                }
             }
         }
+    }
 
-        return events;
+    private DeviceEventOccurredEvent? NextEvent()
+    {
+        lock (_gate)
+        {
+            while (_waiting.TryPeek(out var occurred))
+            {
+                if (clock.GetUtcNow() - occurred.OccurredAtUtc <= timings.OldestEvent)
+                {
+                    return occurred;
+                }
+
+                _waiting.Dequeue();
+                LogEventTooOld(logger, occurred.EventType, occurred.OccurredAtUtc);
+            }
+
+            return null;
+        }
     }
 
     private async Task PublishAsync(IReadOnlyList<DeviceReport> reports, CancellationToken live)
@@ -130,22 +149,21 @@ internal sealed partial class CameraSession
 
             if (!_online || _camera is null)
             {
-                return _problem is null ? null : new Outlook(false, [], [], false);
+                return _problem is null ? null : new Outlook(false, null, false);
             }
 
             var settled = _settled || now >= _settleBy;
-            if (!settled && _published.GetValueOrDefault(OnvifCanonical.CameraId(instance)) is not { Online: true })
+            if (!settled && !IsPublished)
             {
                 return null;
             }
 
-            var events = TakeEvents(now);
             if (!settled)
             {
-                return new Outlook(true, null, events, _board.State(CameraSignal.Motion) is true);
+                return new Outlook(true, null, _board.State(CameraSignal.Motion) is true);
             }
 
-            return new Outlook(true, Reports(_camera, now), events, _board.State(CameraSignal.Motion) is true);
+            return new Outlook(true, Reports(_camera, now), _board.State(CameraSignal.Motion) is true);
         }
     }
 

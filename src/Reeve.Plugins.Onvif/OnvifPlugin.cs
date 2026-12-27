@@ -213,8 +213,16 @@ public sealed partial class OnvifPlugin
             "the ONVIF camera", "the command", cancellationToken).ConfigureAwait(false);
     }
 
-    private Task RestartCameraAsync(CancellationToken cancellationToken) =>
-        _client is { } client ? client.RestartAsync(cancellationToken) : throw new InvalidOperationException(NotRunning);
+    private async Task RestartCameraAsync(CancellationToken cancellationToken)
+    {
+        var client = _client ?? throw new InvalidOperationException(NotRunning);
+        if (await _memory.MatchAsync(client, cancellationToken).ConfigureAwait(false) == CameraMatch.Another)
+        {
+            throw new InvalidOperationException("Another camera answers at this address, so nothing was sent.");
+        }
+
+        await client.RestartAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     private async Task RunAsync(
         OnvifConfig config, OnvifCameraClient client, CameraMedia media, SignInPause signIn, CancellationToken ct)
