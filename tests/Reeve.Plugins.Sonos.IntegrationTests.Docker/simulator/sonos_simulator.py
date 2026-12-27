@@ -14,9 +14,11 @@ Every speaker also serves two endpoints for the test itself:
 """
 import argparse
 import copy
+import ipaddress
 import json
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import urllib.request
@@ -790,6 +792,22 @@ def serve_ssdp(household):
                 reply_socket.close()
 
 
+def give_each_speaker_an_address(speakers):
+    listing = subprocess.run(["ip", "-4", "-o", "addr", "show"], check=True, capture_output=True, text=True).stdout
+    _, link, _, cidr = next(line.split()[:4] for line in listing.splitlines() if line.split()[1] != "lo")
+    own = ipaddress.ip_interface(cidr)
+    speakers[0]["bind"] = f"{own.ip}:1400"
+    for index, speaker in enumerate(speakers[1:], start=1):
+        address = own.network.broadcast_address - 100 + index
+        subprocess.run(["ip", "addr", "add", f"{address}/{own.network.prefixlen}", "dev", link], check=True)
+        speaker["bind"] = f"{address}:1400"
+
+
+def keep_only(scenario, uid):
+    scenario["speakers"] = [dict(s, bind="0.0.0.0:1400") for s in scenario["speakers"] if s["uid"] == uid]
+    scenario["groups"] = [{"coordinator": uid, "members": [uid]}]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("scenario", help="path of the scenario JSON")
@@ -797,10 +815,17 @@ def main():
     parser.add_argument("--events", action="store_true", help="send GENA notifications to subscribers")
     parser.add_argument("--loopback-base", metavar="ADDRESS",
                         help="bind the speakers to consecutive loopback addresses from ADDRESS, each on port 1400")
+    parser.add_argument("--own-addresses", action="store_true",
+                        help="give every speaker an address of its own on the network interface, each on port 1400")
+    parser.add_argument("--only", metavar="UID", help="serve only this speaker, in a group of its own")
     options = parser.parse_args()
 
     with open(options.scenario, encoding="utf-8") as handle:
         scenario = json.load(handle)
+    if options.only:
+        keep_only(scenario, options.only)
+    if options.own_addresses:
+        give_each_speaker_an_address(scenario["speakers"])
     if options.loopback_base:
         first = struct.unpack("!I", socket.inet_aton(options.loopback_base))[0]
         for index, speaker in enumerate(scenario["speakers"]):

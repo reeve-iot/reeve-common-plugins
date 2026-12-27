@@ -25,7 +25,7 @@ public sealed class SonosPluginTests
     private static Dictionary<string, string> StaticConfig(FakeHousehold household) => new()
     {
         ["DiscoveryMode"] = "StaticOnly",
-        ["StaticSpeakers"] = $"127.0.0.1:{household.Rooms[0].Port}",
+        ["StaticSpeakers"] = household.Rooms[0].Host,
     };
 
     private static SonosPlugin NewPlugin(
@@ -195,7 +195,8 @@ public sealed class SonosPluginTests
 
     [Theory]
     [InlineData("DiscoveryMode", "Sometimes", "Discovery mode")]
-    [InlineData("StaticSpeakers", "192.0.2.50, 010.0.0.1", "static speaker")]
+    [InlineData("StaticSpeakers", "192.0.2.50, 010.0.0.1", "static speaker at position 2")]
+    [InlineData("StaticSpeakers", "239.255.255.250", "a multicast address")]
     public async Task A_wrong_setting_is_reported_as_not_configured_without_repeating_the_value(string key, string value, string names)
     {
         var household = TwoRooms();
@@ -322,20 +323,24 @@ public sealed class SonosPluginTests
     }
 
     [Fact]
-    public async Task A_group_member_connected_before_its_coordinator_already_offers_the_coordinators_inputs()
+    public async Task A_group_member_described_before_its_coordinator_still_offers_the_coordinators_inputs()
     {
         const string Office = "RINCON_C";
         var household = TwoRooms();
-        var office = household.Add(Office, "Office");
-        household.Group(household.Rooms[0], office, household.Rooms[1]);
+        var (living, kitchen) = (household.Rooms[0], household.Rooms[1]);
+        household.Add(Office, "Office");
+        household.Group(living, kitchen);
         household.ListCoordinatorLast = true;
+        var livingDescribed = household.Held[LivingRoom] = new TaskCompletionSource();
         using var host = new SignallingHost();
-        var replica = new SharedOwnership().ForReplica();
-        replica.BeforeAcquire = uid => uid == Office ? host.WhenPublishedAsync(Kitchen) : Task.CompletedTask;
-        await using var plugin = NewPlugin(household, host.With<IPluginConnectionOwnership>(replica));
+        var config = StaticConfig(household);
+        config["StaticSpeakers"] = kitchen.Host;
+        await using var plugin = NewPlugin(household, host, config);
 
         await plugin.StartAsync(default);
-        await host.WhenPublishedAsync(Kitchen, Office, LivingRoom);
+        await host.WhenPublishedAsync(Office);
+        livingDescribed.SetResult();
+        await host.WhenPublishedAsync(Kitchen, LivingRoom);
 
         host.DeviceEventSink.Discovered.OfType<DiscoveredMediaPlayerDevice>().Single(d => d.SourceId == Kitchen)
             .Source!.AllowedValues.Should().Equal("TV");
@@ -379,5 +384,149 @@ public sealed class SonosPluginTests
         await host.WhenPublishedAsync(LivingRoom, Kitchen);
 
         log.Warnings.Should().BeEmpty();
+    }
+
+    private static DeviceCommand Volume(double percent) =>
+        DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Number("mediaplayer.volume", percent));
+
+    [Fact]
+    public async Task After_two_speakers_swap_addresses_a_command_is_refused_until_it_reaches_the_right_one()
+    {
+        var household = TwoRooms();
+        var (living, kitchen) = (household.Rooms[0], household.Rooms[1]);
+        using var host = new SignallingHost();
+        await using var plugin = new SonosPlugin(Guid.NewGuid(), StaticConfig(household), host.With<IHttpEgress>(household))
+        {
+            Clock = new ManualTimeProvider(),
+        };
+        await plugin.StartAsync(default);
+        await host.WhenPublishedAsync(LivingRoom, Kitchen);
+        var published = host.DeviceEventSink.CanonicalStateChanges.Count(c => c.DeviceSourceId == Kitchen);
+
+        (living.Host, kitchen.Host) = (kitchen.Host, living.Host);
+        var send = () => plugin.SendDeviceCommandAsync(Kitchen, Volume(90), default);
+
+        (await send.Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should().Contain("moved").And.Contain("Nothing was sent");
+        household.Commands.Should().BeEmpty();
+
+        await host.WhenAsync(sink => sink.CanonicalStateChanges.Count(c => c.DeviceSourceId == Kitchen) > published);
+        await plugin.SendDeviceCommandAsync(Kitchen, Volume(90), default);
+        kitchen.Volume.Should().Be(90);
+        living.Volume.Should().Be(20);
+    }
+
+    [Fact]
+    public async Task A_member_reported_at_an_address_no_speaker_has_is_never_contacted()
+    {
+        var household = TwoRooms();
+        household.Rooms[1].ReportedLocation = "http://169.254.169.254:1400/xml/device_description.xml";
+        using var host = new SignallingHost();
+        var clock = new ManualTimeProvider();
+        await using var plugin = new SonosPlugin(
+            Guid.NewGuid(), StaticConfig(household), host.With<IHttpEgress>(household)) { Clock = clock };
+
+        await plugin.StartAsync(default);
+        await host.WhenPublishedAsync(LivingRoom);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromMinutes(5));
+
+        household.Requested.Should().OnlyContain(uri => uri.Host == household.Rooms[0].Host);
+    }
+
+    [Fact]
+    public async Task A_static_speaker_that_cannot_be_reached_makes_the_instance_degraded_and_is_named()
+    {
+        var household = TwoRooms();
+        household.Rooms[0].Unreachable = true;
+        using var host = new SignallingHost();
+        var clock = new ManualTimeProvider();
+        await using var plugin = new SonosPlugin(
+            Guid.NewGuid(), StaticConfig(household), host.With<IHttpEgress>(household)) { Clock = clock };
+
+        await plugin.StartAsync(default);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromMinutes(5));
+
+        plugin.GetHealth().Should().Match<PluginHealthReport>(h => h.Status == PluginHealthStatus.Degraded
+            && h.Message!.Contains(household.Rooms[0].Host) && h.Message.Contains("cannot be reached"));
+    }
+
+    [Fact]
+    public async Task Health_names_the_speaker_that_is_offline_and_why()
+    {
+        var household = TwoRooms();
+        using var host = new SignallingHost();
+        await using var plugin = NewPlugin(household, host);
+        await plugin.StartAsync(default);
+        await host.WhenPublishedAsync(LivingRoom, Kitchen);
+
+        household.Rooms[1].Unreachable = true;
+        await plugin.TriggerResyncAsync(default);
+
+        plugin.GetHealth().Should().Match<PluginHealthReport>(h => h.Status == PluginHealthStatus.Degraded
+            && h.Message == "1/2 speakers online. Kitchen: it cannot be reached");
+    }
+
+    [Fact]
+    public async Task A_member_that_never_answers_does_not_hold_up_the_others()
+    {
+        var household = TwoRooms();
+        household.Add("RINCON_C", "Office");
+        household.Held["RINCON_C"] = new TaskCompletionSource();
+        using var host = new SignallingHost();
+        await using var plugin = new SonosPlugin(Guid.NewGuid(), StaticConfig(household), host.With<IHttpEgress>(household))
+        {
+            Clock = new ManualTimeProvider(),
+        };
+
+        await plugin.StartAsync(default);
+
+        await host.WhenPublishedAsync(LivingRoom, Kitchen);
+    }
+
+    [Fact]
+    public async Task Speakers_beyond_the_limit_are_ignored_with_one_warning()
+    {
+        var household = new FakeHousehold();
+        for (var i = 0; i < SonosPlugin.MaxSpeakers + 3; i++) household.Add($"RINCON_{i}", $"Room {i}");
+        var log = new WarningLog();
+        using var host = new SignallingHost(log);
+        await using var plugin = NewPlugin(household, host);
+
+        var admitted = household.Rooms.Select(r => plugin.Admit(r.Description)).ToList();
+
+        admitted.Count(a => a).Should().Be(SonosPlugin.MaxSpeakers);
+        plugin.Admit(household.Rooms[0].Description).Should().BeTrue("a known speaker stays known");
+        log.Warnings.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Disposing_twice_or_stopping_afterwards_does_nothing()
+    {
+        var household = TwoRooms();
+        using var host = new SignallingHost();
+        var plugin = NewPlugin(household, host);
+        await plugin.StartAsync(default);
+        await plugin.DisposeAsync();
+
+        var again = async () => { await plugin.DisposeAsync(); await plugin.StopAsync(default); };
+
+        await again.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public async Task A_command_cut_off_by_a_stop_says_that_it_may_have_run()
+    {
+        var household = TwoRooms();
+        household.Held["Play"] = new TaskCompletionSource();
+        using var host = new SignallingHost();
+        var plugin = NewPlugin(household, host);
+        await plugin.StartAsync(default);
+        await host.WhenPublishedAsync(LivingRoom, Kitchen);
+        var send = plugin.SendDeviceCommandAsync(LivingRoom, Play(), default);
+        await household.WhenReceivedAsync("Play");
+
+        await plugin.DisposeAsync();
+
+        var failure = () => send;
+        (await failure.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("plugin stopped").And.Contain("may still carry it out");
     }
 }

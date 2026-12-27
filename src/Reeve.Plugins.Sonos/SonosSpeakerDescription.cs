@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Xml.Linq;
 
 namespace Reeve.Plugins.Sonos;
@@ -7,6 +8,8 @@ internal sealed record SonosSpeakerDescription(string Uid, string RoomName, stri
     internal const string DescriptionPath = "/xml/device_description.xml";
     internal const string ZonePlayerDeviceType = "urn:schemas-upnp-org:device:ZonePlayer:1";
     internal const int MaxNameLength = 256;
+    private const string UidPrefix = "RINCON_";
+    private const int MaxUidLength = 64;
 
     private static readonly XNamespace D = "urn:schemas-upnp-org:device-1-0";
 
@@ -19,15 +22,21 @@ internal sealed record SonosSpeakerDescription(string Uid, string RoomName, stri
         if (((string?)device.Element(D + "deviceType"))?.Trim() != ZonePlayerDeviceType) return null;
 
         var udn = ((string?)device.Element(D + "UDN"))?.Trim();
-        if (udn is null || !udn.StartsWith("uuid:", StringComparison.Ordinal) || udn.Length == "uuid:".Length) return null;
+        if (udn is null || !udn.StartsWith("uuid:", StringComparison.Ordinal)) return null;
+        var uid = udn["uuid:".Length..];
+        if (!IsUid(uid)) return null;
 
         var room = ((string?)device.Element(D + "roomName"))?.Trim();
         if (string.IsNullOrEmpty(room)) return null;
 
         var model = ((string?)device.Element(D + "modelName"))?.Trim() ?? "";
         return new SonosSpeakerDescription(
-            udn["uuid:".Length..], Cap(room), Cap(model), new Uri(descriptionUrl.GetLeftPart(UriPartial.Authority)));
+            uid, Cap(room), Cap(model), new Uri(descriptionUrl.GetLeftPart(UriPartial.Authority)));
     }
+
+    public static bool IsUid([NotNullWhen(true)] string? value) =>
+        value is not null && value.Length > UidPrefix.Length && value.Length <= MaxUidLength
+        && value.StartsWith(UidPrefix, StringComparison.Ordinal) && value.Skip(UidPrefix.Length).All(char.IsAsciiLetterOrDigit);
 
     private static string Cap(string value) => value.Length > MaxNameLength ? value[..MaxNameLength] : value;
 }

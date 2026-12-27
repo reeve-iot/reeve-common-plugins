@@ -101,10 +101,15 @@ internal sealed class SonosSoapClient(HttpClient http, TimeProvider clock)
         {
             return await send(limited.Token);
         }
-        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException(
-                $"The speaker at {speaker.Host} did not answer {request} within {timeout.TotalSeconds:0} s. It may still carry it out.", ex);
+            throw new TimeoutException(limit.IsCancellationRequested
+                ? $"The speaker at {speaker.Host} did not answer {request} within {timeout.TotalSeconds:0} s. It may still carry it out."
+                : $"The plugin stopped before the speaker at {speaker.Host} answered {request}. It may still carry it out.", ex);
+        }
+        catch (ObjectDisposedException ex)
+        {
+            throw new InvalidOperationException($"The plugin stopped before it sent {request} to the speaker at {speaker.Host}.", ex);
         }
     }
 

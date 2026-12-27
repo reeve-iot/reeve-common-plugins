@@ -6,13 +6,15 @@ using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.Sonos.Tests;
 
-internal sealed class FakeRoom(string uid, string name, string model, int port)
+internal sealed class FakeRoom(string uid, string name, string model, string host)
 {
     public string Uid { get; } = uid;
     public string Name { get; set; } = name;
     public string Model { get; } = model;
-    public int Port { get; } = port;
-    public Uri BaseUrl => new($"http://127.0.0.1:{Port}/");
+    public string Host { get; set; } = host;
+    public string? ReportedLocation { get; set; }
+    public string Location => ReportedLocation ?? $"http://{Host}:1400/xml/device_description.xml";
+    public Uri BaseUrl => new($"http://{Host}:1400/");
     public int Volume { get; set; } = 20;
     public bool Mute { get; set; }
     public bool Invisible { get; set; }
@@ -29,7 +31,7 @@ internal sealed class FakeRoom(string uid, string name, string model, int port)
     public string PlayMode { get; set; } = "NORMAL";
     public (int Level, string PowerSource)? Battery { get; set; }
 
-    public SonosSpeakerDescription Description => new(Uid, Name, Model, new Uri($"http://127.0.0.1:{Port}"));
+    public SonosSpeakerDescription Description => new(Uid, Name, Model, new Uri($"http://{Host}:1400"));
 }
 
 internal sealed record FakeFavorite(string Title, string Uri, string ItemClass);
@@ -48,6 +50,7 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     public List<string[]> Groups { get; } = [];
     public List<FakeFavorite> Favorites { get; } = [];
     public ConcurrentQueue<ReceivedAction> Received { get; } = new();
+    public ConcurrentQueue<Uri> Requested { get; } = new();
     public ConcurrentDictionary<string, string> UpnpErrors { get; } = new();
     public ConcurrentDictionary<string, TaskCompletionSource> Held { get; } = new();
     public bool ListCoordinatorLast { get; set; }
@@ -58,7 +61,7 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
 
     public FakeRoom Add(string uid, string name, string model = "Sonos One")
     {
-        var room = new FakeRoom(uid, name, model, 1400 + Rooms.Count);
+        var room = new FakeRoom(uid, name, model, $"192.0.2.{10 + Rooms.Count}");
         Rooms.Add(room);
         Groups.Add([uid]);
         return room;
@@ -96,9 +99,11 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var uri = request.RequestUri!;
-        var room = Rooms.FirstOrDefault(r => r.Port == uri.Port);
+        var room = Rooms.FirstOrDefault(r => r.Host == uri.Host);
+        Requested.Enqueue(uri);
         if (room is null || room.Unreachable) throw new HttpRequestException("connection refused");
 
+        if (request.Method == HttpMethod.Get && Held.TryGetValue(room.Uid, out var unanswered)) await unanswered.Task.WaitAsync(cancellationToken);
         if (request.Method == HttpMethod.Get)
             return uri.AbsolutePath switch
             {
@@ -156,7 +161,7 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
             new XAttribute("Coordinator", group[0]), new XAttribute("ID", group[0] + ":1"),
             (ListCoordinatorLast ? group.Reverse() : group).Select(uid => Rooms.Single(r => r.Uid == uid)).Select(room => new XElement("ZoneGroupMember",
                 new XAttribute("UUID", room.Uid),
-                new XAttribute("Location", $"http://127.0.0.1:{room.Port}/xml/device_description.xml"),
+                new XAttribute("Location", room.Location),
                 new XAttribute("ZoneName", room.Name),
                 room.Invisible ? new XAttribute("Invisible", "1") : null))))),
         new XElement("VanishedDevices")).ToString(SaveOptions.DisableFormatting);

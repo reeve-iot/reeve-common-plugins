@@ -29,6 +29,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private readonly TimeProvider timeProvider;
     private readonly Func<string, string?> modelOf;
     private readonly Func<SonosSpeaker, Task> onLeaseLost;
+    private readonly Action<Uri> onMoved;
     private readonly SemaphoreSlim pollGate = new(1, 1);
 
     private IReadOnlyList<SonosFavorite> favorites = [];
@@ -47,17 +48,20 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private Task? fenceTask;
     private int disposed;
     private volatile bool online;
+    private volatile string problem = "it has not been read yet";
+    private Uri? movedTo;
 
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     public string Uid => description.Uid;
     public SonosSpeakerDescription Description => description;
     public bool Online => online;
+    public string? Problem => online ? null : problem;
     public string? LastState { get; private set; }
 
     public SonosSpeaker(
         SonosSpeakerDescription description, SonosSoapClient soap, IPluginHostServices host, IPluginConnectionLease? lease,
-        ILogger logger, TimeProvider timeProvider, Func<string, string?> modelOf, Func<SonosSpeaker, Task> onLeaseLost)
+        ILogger logger, TimeProvider timeProvider, Func<string, string?> modelOf, Func<SonosSpeaker, Task> onLeaseLost, Action<Uri> onMoved)
     {
         this.description = description;
         this.soap = soap;
@@ -67,15 +71,13 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         this.timeProvider = timeProvider;
         this.modelOf = modelOf;
         this.onLeaseLost = onLeaseLost;
+        this.onMoved = onMoved;
         released = release.Token;
     }
 
     public async Task SendTypedCommandAsync(DeviceCommand command, CancellationToken ct)
     {
-        var view = await ReadGroupAsync(ct);
-        if (command.Values.Any(v => v.Key == SourceKey))
-            await RefreshFavoritesAsync(force: true, ct);
-
+        var view = await PrepareAsync(command, ct);
         var steps = SonosCommandPlan.Build(command, view.Group.CoordinatorUid, InputsOf(view), favorites);
         foreach (var step in steps)
         {
@@ -92,6 +94,22 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
 
         await PollOnceAsync(forceFavorites: false, ct);
+    }
+
+    private async Task<GroupView> PrepareAsync(DeviceCommand command, CancellationToken ct)
+    {
+        try
+        {
+            var view = await ReadGroupAsync(ct);
+            if (command.Values.Any(v => v.Key == SourceKey))
+                await RefreshFavoritesAsync(force: true, ct);
+            return view;
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"The command was not sent to '{description.RoomName}': {SonosFailure.Describe(ex)}. It is safe to send it again.", ex);
+        }
     }
 
     public async Task PollOnceAsync(bool forceFavorites, CancellationToken ct)
@@ -124,6 +142,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
+            problem = SonosFailure.Describe(ex);
             if (announcedOnline is false)
             {
                 LogStillOffline(logger, ex, description.Uid);
@@ -181,11 +200,37 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         if (self.Invisible)
             throw new InvalidDataException("The speaker is bonded to another speaker and is no longer a room of its own.");
 
-        var coordinatorUrl = group.CoordinatorUid == description.Uid
-            ? description.BaseUrl
-            : group.Coordinator?.BaseUrl
-              ?? throw new InvalidDataException("The zone group state does not say where the group coordinator is.");
-        return new GroupView(self, group, coordinatorUrl);
+        EnsureStillHere(topology, self);
+        return new GroupView(self, group, self.Uid == group.CoordinatorUid ? description.BaseUrl : CoordinatorUrl(topology, group));
+    }
+
+    private void EnsureStillHere(SonosTopology topology, SonosZoneMember self)
+    {
+        if (self.Address.BaseUrl is not { } reported)
+            throw new InvalidDataException($"The speaker reports itself at an address the plugin does not use: {self.Address.Problem}.");
+
+        if (reported != description.BaseUrl)
+        {
+            if (Interlocked.Exchange(ref movedTo, reported) != reported) onMoved(reported);
+            throw new SonosMovedException(
+                $"The speaker '{description.RoomName}' has moved to another address. Nothing was sent; the plugin is reconnecting it.");
+        }
+
+        if (topology.IsShared(reported))
+            throw new SonosMovedException(
+                $"The household places another speaker at the address of '{description.RoomName}'. Nothing was sent, because either could answer.");
+    }
+
+    private static Uri CoordinatorUrl(SonosTopology topology, SonosZoneGroup group)
+    {
+        if (group.Coordinator is not { } coordinator)
+            throw new InvalidDataException("The zone group state does not say where the group coordinator is.");
+        if (coordinator.Address.BaseUrl is not { } url)
+            throw new InvalidDataException(
+                $"The group coordinator is reported at an address the plugin does not use: {coordinator.Address.Problem}.");
+        if (topology.IsShared(url))
+            throw new SonosMovedException("The household places another speaker at the address of the group coordinator. Nothing was sent.");
+        return url;
     }
 
     private string? CoordinatorModel(GroupView view) =>

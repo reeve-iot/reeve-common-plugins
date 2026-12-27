@@ -428,4 +428,53 @@ public sealed class SonosSpeakerStateTests
 
         (await test.PollAsync(room)).MediaTitle.Should().Be(expected);
     }
+
+    [Fact]
+    public async Task Another_speaker_answering_at_the_old_address_is_not_published_as_this_one()
+    {
+        await using var test = new SonosTestHost();
+        var living = PlayingTrack(test.Household);
+        var kitchen = test.Household.Add(Kitchen, "Kitchen");
+        var speaker = test.Speaker(kitchen);
+        (living.Host, kitchen.Host) = (kitchen.Host, living.Host);
+
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
+        test.MovedTo.Should().ContainSingle("one move asks for one discovery").Which.Host.Should().Be(kitchen.Host);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_address_the_household_gives_to_two_speakers_is_not_used(bool ofTheCoordinator)
+    {
+        await using var test = new SonosTestHost();
+        var coordinator = PlayingTrack(test.Household);
+        var member = test.Household.Add(Kitchen, "Kitchen");
+        var other = test.Household.Add("RINCON_C", "Office");
+        test.Household.Group(coordinator, member);
+        other.ReportedLocation = ofTheCoordinator ? coordinator.Location : member.Location;
+
+        await test.Speaker(member).PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
+        test.Household.Received.Should().NotContain(a => a.Uid == coordinator.Uid);
+    }
+
+    [Fact]
+    public async Task A_group_coordinator_at_a_refused_address_is_not_contacted()
+    {
+        await using var test = new SonosTestHost();
+        var coordinator = PlayingTrack(test.Household);
+        var member = test.Household.Add(Kitchen, "Kitchen");
+        test.Household.Group(coordinator, member);
+        coordinator.ReportedLocation = "http://127.99.0.7:1400/xml/device_description.xml";
+
+        await test.Speaker(member).PollOnceAsync(forceFavorites: false, default);
+
+        test.Household.Requested.Should().OnlyContain(uri => uri.Host == member.Host);
+    }
 }

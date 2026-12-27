@@ -25,7 +25,7 @@
     <ReeveThirdPartyWork Include="Home Assistant"
                          License="Apache-2.0"
                          ShippedAs="the media state, source and favourite handling ported from the Home Assistant sonos integration into Reeve.Plugins.Sonos.dll"
-                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/HomeAssistant.txt"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
                          Copyright="Copyright Home Assistant contributors"
                          Source="https://github.com/home-assistant/core" />
     <ReeveThirdPartyWork Include="SoCo"

@@ -28,6 +28,10 @@ public sealed class SonosProtocolTests
     [InlineData("urn:schemas-upnp-org:device:MediaRenderer:1", "uuid:RINCON_1", "Living Room")]
     [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "RINCON_1", "Living Room")]
     [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:", "Living Room")]
+    [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:RINCON_", "Living Room")]
+    [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:4d696e69-444c-164e", "Living Room")]
+    [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:RINCON_1/../2", "Living Room")]
+    [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:RINCON_123456789012345678901234567890123456789012345678901234567890", "Living Room")]
     [InlineData("urn:schemas-upnp-org:device:ZonePlayer:1", "uuid:RINCON_1", "")]
     public void A_description_that_is_not_a_complete_zone_player_is_rejected(string deviceType, string udn, string room)
     {
@@ -63,7 +67,7 @@ public sealed class SonosProtocolTests
 
         var group = topology.GroupOf("RINCON_2")!;
         group.CoordinatorUid.Should().Be("RINCON_1");
-        group.Coordinator!.BaseUrl.Should().Be(new Uri("http://192.0.2.10:1400"));
+        group.Coordinator!.Address.BaseUrl.Should().Be(new Uri("http://192.0.2.10:1400"));
         group.VisibleMembersCoordinatorFirst().Select(m => m.ZoneName).Should().Equal("Living Room", "Kitchen");
         topology.VisibleMembers.Select(m => m.Uid).Should().BeEquivalentTo("RINCON_1", "RINCON_2", "RINCON_4");
         topology.GroupOf("RINCON_9").Should().BeNull("a satellite is not a member of its own");
@@ -73,6 +77,18 @@ public sealed class SonosProtocolTests
     [InlineData("https://192.0.2.10:1443/xml/device_description.xml")]
     [InlineData("http://192.0.2.10:1400/other.xml")]
     [InlineData("file:///etc/passwd")]
+    [InlineData("http://192.0.2.10:8080/xml/device_description.xml")]
+    [InlineData("http://192.0.2.10/xml/device_description.xml")]
+    [InlineData("http://user@192.0.2.10:1400/xml/device_description.xml")]
+    [InlineData("http://speaker.example:1400/xml/device_description.xml")]
+    [InlineData("http://[2001:db8::1]:1400/xml/device_description.xml")]
+    [InlineData("http://127.0.0.1:1400/xml/device_description.xml")]
+    [InlineData("http://127.99.0.7:1400/xml/device_description.xml")]
+    [InlineData("http://169.254.169.254:1400/xml/device_description.xml")]
+    [InlineData("http://0.0.0.0:1400/xml/device_description.xml")]
+    [InlineData("http://239.255.255.250:1400/xml/device_description.xml")]
+    [InlineData("http://255.255.255.255:1400/xml/device_description.xml")]
+    [InlineData("http://2130706433:1400/xml/device_description.xml")]
     [InlineData("")]
     public void A_member_whose_location_is_not_a_speaker_description_has_no_address(string location)
     {
@@ -82,7 +98,7 @@ public sealed class SonosProtocolTests
             </ZoneGroup></ZoneGroups></ZoneGroupState>
             """)!;
 
-        topology.GroupOf("RINCON_1")!.Coordinator!.BaseUrl.Should().BeNull();
+        topology.GroupOf("RINCON_1")!.Coordinator!.Address.BaseUrl.Should().BeNull();
     }
 
     [Theory]
@@ -96,12 +112,12 @@ public sealed class SonosProtocolTests
 
     [Theory]
     [InlineData("192.0.2.50", "http://192.0.2.50:1400/xml/device_description.xml")]
-    [InlineData("192.0.2.50:1500", "http://192.0.2.50:1500/xml/device_description.xml")]
+    [InlineData("192.0.2.50:1400", "http://192.0.2.50:1400/xml/device_description.xml")]
     [InlineData("speaker.example", "http://speaker.example:1400/xml/device_description.xml")]
     [InlineData("[2001:db8::1]", "http://[2001:db8::1]:1400/xml/device_description.xml")]
-    public void A_static_speaker_is_reached_on_the_sonos_port_unless_it_names_one(string entry, string expected)
+    public void A_static_speaker_is_reached_on_the_sonos_port(string entry, string expected)
     {
-        SonosDiscovery.StaticLocation(entry).Should().Be(new Uri(expected));
+        SonosDiscovery.StaticLocation(entry).Location.Should().Be(new Uri(expected));
     }
 
     [Theory]
@@ -121,11 +137,12 @@ public sealed class SonosProtocolTests
     [InlineData("\uFF11\uFF19\uFF12.0.2.50")]
     [InlineData("192.0.2.50:")]
     [InlineData("192.0.2.50:0")]
+    [InlineData("192.0.2.50:1500")]
     [InlineData("2001:db8::1")]
     [InlineData("-speaker")]
     public void A_static_speaker_that_is_not_a_plain_address_is_refused(string entry)
     {
-        SonosDiscovery.StaticLocation(entry).Should().BeNull();
+        SonosDiscovery.StaticLocation(entry).Should().Match<(Uri? Location, string? Problem)>(r => r.Location == null && r.Problem != null);
     }
 
     [Fact]
@@ -145,6 +162,8 @@ public sealed class SonosProtocolTests
             ("http://192.0.2.10:1400/xml/device_description.xml", "192.0.2.10"),
             ("http://192.0.2.99:1400/xml/device_description.xml", "192.0.2.11"),
             ("http://192.0.2.12:1400/admin", "192.0.2.12"),
+            ("http://192.0.2.15:8080/xml/device_description.xml", "192.0.2.15"),
+            ("http://127.0.0.1:1400/xml/device_description.xml", "127.0.0.1"),
             ("http://speaker.example:1400/xml/device_description.xml", "192.0.2.13"),
             (null, "192.0.2.14"),
         ]);
@@ -200,5 +219,20 @@ public sealed class SonosProtocolTests
         favorites.Should().ContainSingle().Which.Should().Match<SonosFavorite>(f =>
             f.Title == "Radio Paradise" && f.Uri == "x-sonosapi-stream:s13606"
             && f.ItemClass == "object.item.audioItem.audioBroadcast" && f.PlaysDirectly);
+    }
+
+    [Theory]
+    [InlineData("224.0.0.1", "a multicast address")]
+    [InlineData("239.255.255.250", "a multicast address")]
+    [InlineData("[ff02::c]", "a multicast address")]
+    [InlineData("255.255.255.255", "a broadcast address")]
+    [InlineData("0.0.0.0", "an unspecified address")]
+    [InlineData("[::]", "an unspecified address")]
+    [InlineData("127.0.0.1", "a loopback address")]
+    [InlineData("[::1]", "a loopback address")]
+    [InlineData("169.254.10.1", "a link-local address")]
+    public void A_static_speaker_at_an_address_no_speaker_has_is_refused_by_name(string entry, string kind)
+    {
+        SonosDiscovery.StaticLocation(entry).Should().Be(((Uri?)null, kind));
     }
 }

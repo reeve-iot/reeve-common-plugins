@@ -52,8 +52,6 @@ internal sealed class SharedOwnership
 
         public Exception? ReleaseFailure { get; set; }
 
-        public Func<string, Task> BeforeAcquire { get; set; } = _ => Task.CompletedTask;
-
         public int ReleaseAttempts => Volatile.Read(ref releaseAttempts);
 
         internal void CountRelease() => Interlocked.Increment(ref releaseAttempts);
@@ -62,21 +60,20 @@ internal sealed class SharedOwnership
 
         public bool IsMultiReplica => true;
 
-        public async Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
+        public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
-            await BeforeAcquire(resourceId);
             Interlocked.Increment(ref acquireAttempts);
             owner.attempted.Raise();
             lock (owner.gate)
             {
                 if (owner.holders.ContainsKey(resourceId))
                 {
-                    return null;
+                    return Task.FromResult<IPluginConnectionLease?>(null);
                 }
 
                 var lease = new Lease(owner, resourceId, this);
                 owner.holders[resourceId] = lease;
-                return lease;
+                return Task.FromResult<IPluginConnectionLease?>(lease);
             }
         }
 

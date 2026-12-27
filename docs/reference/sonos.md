@@ -14,8 +14,14 @@ plugin always polls.
 Discovery runs on every replica, every `ScanIntervalMinutes`: the SSDP search for
 `urn:schemas-upnp-org:device:ZonePlayer:1` (in `Both`) with a 3 s listening window, then the static speakers. Each
 address found is asked for its description and its zone group state, and every visible member of that state is
-described and connected. A speaker found again at another address has its poll loop and lease replaced. A
-description or zone group state that cannot be read skips only that speaker or household.
+described at its reported address and connected. All of this runs in parallel, so a speaker that does not answer delays
+only the members of its own group: a member waits for its coordinator's description, because the coordinator's model
+decides the inputs on offer. A speaker found again at another address has its poll loop and lease replaced. A description
+or zone group state that cannot be read skips only that speaker or household.
+
+Any speaker of a household returns the same zone group state, so an answer does not prove which speaker gave it. Before
+every poll and command the plugin compares the address it uses with the one the state gives for that speaker, and checks
+that no other speaker is reported there. On a mismatch it sends nothing and starts a discovery at the reported address.
 
 A group member reads the playback of its group from the coordinator's address, whichever replica polls the
 coordinator, and sends transport commands there. Requests are stateless HTTP, so the lease decides only who
@@ -42,7 +48,12 @@ again.
 
 The zone group state lists the groups, each with its coordinator and its members, their room names, their
 description URLs and whether they are invisible. A member's address is used only when its `Location` is an `http`
-URL ending in the description path.
+URL ending in the description path, with a plain IPv4 host on port 1400 that is not loopback, link-local, multicast,
+broadcast, unspecified or reserved. A speaker id is `RINCON_` followed by letters and digits, 64 characters at most.
+
+The host's HTTP client follows redirects, and a plugin cannot turn that off. A response that finally came from another
+host is discarded, but that host has already received the request by then. The backend checks every hop against its
+address rules and the granted hosts, which are `*` here.
 
 A HTTP 500 that carries a UPnP error code is a refusal by the speaker. Codes 701, 711 and 712, which a speaker
 returns when the transport cannot make the transition, are ignored for transport commands and seeks and fail every
@@ -98,8 +109,10 @@ mute, position, transport command.
 the description, the service descriptions, the SOAP actions above and those the Home Assistant integration needs,
 the battery page, GENA subscriptions and, with `--ssdp`, SSDP answers. `household.json` is the household the tests
 read: a group of two rooms with a bonded subwoofer, a radio stream, a paused battery speaker and an idle amplifier.
-A speaker patched with `transitionReads` answers `TRANSITIONING` that many times after a play or a track change. The
-discovery test runs the simulator on the network of the test host, where it answers the plugin's own multicast search.
+With `--own-addresses` it gives every speaker an IP address of its own, each on port 1400, which needs the `NET_ADMIN`
+capability in a container. A speaker patched with `transitionReads` answers `TRANSITIONING` that many times after a play
+or a track change. The discovery test runs one simulated speaker on the network of the test host, where it answers the
+plugin's own multicast search.
 
 The simulator also runs on its own, for the Home Assistant integration or any other client:
 

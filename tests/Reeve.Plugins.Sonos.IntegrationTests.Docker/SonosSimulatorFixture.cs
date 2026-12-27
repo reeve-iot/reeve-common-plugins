@@ -23,7 +23,9 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
 
     public SonosSimulatorFixture()
     {
-        container = Simulator().Build();
+        container = Simulator("--own-addresses")
+            .WithCreateParameterModifier(parameters => parameters.HostConfig!.CapAdd = ["NET_ADMIN"])
+            .Build();
     }
 
     internal static ContainerBuilder Simulator(params string[] options) =>
@@ -63,7 +65,7 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
             throw new InvalidOperationException($"The Sonos simulator did not start in {PythonImage}.", startFailure);
     }
 
-    public string StaticSpeaker => $"{Address}:1400";
+    public string StaticSpeaker => Address;
 
     public async Task ResetAsync() =>
         (await admin.PostAsync($"http://{Address}:1400/sim/reset", null)).EnsureSuccessStatusCode();

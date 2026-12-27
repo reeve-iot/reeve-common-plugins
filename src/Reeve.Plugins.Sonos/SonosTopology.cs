@@ -2,10 +2,7 @@ using System.Xml.Linq;
 
 namespace Reeve.Plugins.Sonos;
 
-internal sealed record SonosZoneMember(string Uid, string ZoneName, Uri? BaseUrl, bool Invisible)
-{
-    public Uri? DescriptionUrl => BaseUrl is null ? null : new Uri(BaseUrl, SonosSpeakerDescription.DescriptionPath);
-}
+internal sealed record SonosZoneMember(string Uid, string ZoneName, SonosAddress Address, bool Invisible);
 
 internal sealed record SonosZoneGroup(string CoordinatorUid, IReadOnlyList<SonosZoneMember> Members)
 {
@@ -18,6 +15,8 @@ internal sealed record SonosZoneGroup(string CoordinatorUid, IReadOnlyList<Sonos
 internal sealed record SonosTopology(IReadOnlyList<SonosZoneGroup> Groups)
 {
     public SonosZoneGroup? GroupOf(string uid) => Groups.FirstOrDefault(g => g.Members.Any(m => m.Uid == uid));
+
+    public bool IsShared(Uri address) => Groups.SelectMany(g => g.Members).Count(m => m.Address.BaseUrl == address) > 1;
 
     public IEnumerable<SonosZoneMember> VisibleMembers => Groups.SelectMany(g => g.Members).Where(m => !m.Invisible);
 
@@ -39,17 +38,10 @@ internal sealed record SonosTopology(IReadOnlyList<SonosZoneGroup> Groups)
     private static SonosZoneMember? ParseMember(XElement member)
     {
         var uid = (string?)member.Attribute("UUID");
-        if (string.IsNullOrEmpty(uid)) return null;
+        if (!SonosSpeakerDescription.IsUid(uid)) return null;
         var name = (string?)member.Attribute("ZoneName") ?? "";
         if (name.Length > SonosSpeakerDescription.MaxNameLength) name = name[..SonosSpeakerDescription.MaxNameLength];
-        return new SonosZoneMember(uid, name, BaseUrlOf((string?)member.Attribute("Location")),
+        return new SonosZoneMember(uid, name, SonosAddress.FromDevice((string?)member.Attribute("Location")),
             (string?)member.Attribute("Invisible") == "1");
     }
-
-    private static Uri? BaseUrlOf(string? location) =>
-        Uri.TryCreate(location, UriKind.Absolute, out var uri)
-        && uri.Scheme == Uri.UriSchemeHttp
-        && uri.AbsolutePath == SonosSpeakerDescription.DescriptionPath
-            ? new Uri(uri.GetLeftPart(UriPartial.Authority))
-            : null;
 }

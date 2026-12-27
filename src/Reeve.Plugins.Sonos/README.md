@@ -27,14 +27,15 @@ suggests it for speakers it finds.
 | `DiscoveryMode` | Select | yes | `Both` | `Both`: the plugin's own SSDP search plus the static speakers. `StaticOnly`: the static speakers alone. |
 | `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin looks for speakers, 1–1440. A value outside is moved to the nearest limit, with a warning in the log. |
 | `PollIntervalSeconds` | Integer | no | `10` | How often each speaker is polled, 1–3600. A value outside is moved to the nearest limit, with a warning in the log. |
-| `StaticSpeakers` | Text | no | empty | Comma-separated speaker addresses, e.g. `192.0.2.50`: a host name or IP address, optionally with a port (1400 when left out). |
+| `StaticSpeakers` | Text | no | empty | Comma-separated speaker addresses, e.g. `192.0.2.50`: a host name or IP address. Speakers use port 1400 only. |
 
 One speaker of a household is enough, found by SSDP or named in `StaticSpeakers`: the plugin asks it for the
 household's zone groups and adds every room it lists.
 
-A static speaker is refused when it is written as a URL, with a path, with a colon but no port, or as an IPv4 address
-that could be read in two ways: with leading zeros, in hexadecimal, shortened, or with a number no address has. The
-instance is NotConfigured until it is corrected.
+A static speaker is refused when it is written as a URL, with a path, with a port other than 1400, or as an IPv4 address
+that could be read in two ways: with leading zeros, in hexadecimal, shortened, or with a number no address has. So is an
+address no speaker has: multicast, broadcast, unspecified, loopback or link-local. The instance is NotConfigured, naming
+the entry's position and what is wrong, until it is corrected.
 
 ## Permissions
 
@@ -43,8 +44,12 @@ instance is NotConfigured until it is corrected.
 | `http.outbound` (required) | to fetch device descriptions and battery status and to send SOAP actions |
 
 The host list is `*`, because speaker addresses come from SSDP answers and from the household's zone groups and are
-not known in advance. Without the grant the instance is NotConfigured (`No http.outbound egress granted`) and
-reaches no speaker.
+not known in advance. That means the plugin trusts what a speaker reports: every other room, and the coordinator of a
+group, is contacted at the address a speaker names. The plugin uses such an address only when it is a plain IPv4 address
+on port 1400 that is not loopback, link-local, multicast, broadcast or unspecified, so a device that lies can still make
+it send Sonos requests to port 1400 of another host. The backend's own address check applies as well.
+
+Without the grant the instance is NotConfigured (`No http.outbound egress granted`) and reaches no speaker.
 
 ## Devices and capabilities
 
@@ -108,7 +113,8 @@ Sonos playlists are not offered as sources, unlike in Home Assistant, which list
 saved as a Sonos favourite is.
 
 A command fails, instead of reporting success, when it carries no value a speaker accepts or the speaker refuses
-it. A command the speaker does not answer in time fails as a timeout, and the speaker may still carry it out. `play`,
+it. A command the speaker does not answer in time fails as a timeout, and the speaker may still carry it out; so does one
+that is cut off because the plugin stops. `play`,
 `pause`, `stop`, `next`, `previous` and a seek that the speaker refuses because of its current state, such as pausing
 a paused speaker or skipping past the last track, are not failures. On a cluster, a command reaching a replica that
 does not poll the speaker is run by the replica that does; what each outcome means is in
@@ -119,8 +125,8 @@ does not poll the speaker is run by the replica that does; what each outcome mea
 | State | When |
 |---|---|
 | NotConfigured | `DiscoveryMode` or a static speaker is not valid, or `http.outbound` is not granted |
-| Healthy | every speaker this replica polls is online (`N speakers online`); a replica that holds no speaker reports `0 speakers online` |
-| Degraded | some speakers this replica polls are not online (`online/total speakers online`) |
+| Healthy | every speaker this replica polls is online and every static speaker answers (`N speakers online`); a replica that holds no speaker reports `0 speakers online` |
+| Degraded | a speaker this replica polls is not online, or a static speaker could not be read at the last discovery. The message names up to three of them with the cause, e.g. `2/3 speakers online. Kitchen: it cannot be reached`. |
 
 ## Limits
 
@@ -129,8 +135,10 @@ does not poll the speaker is run by the replica that does; what each outcome mea
 - A poll of a speaker is six requests: its zone groups, volume and mute and three for the group's playback, plus
   its favourites or battery when they are due. A speaker that refuses to return its zone groups, which Sonos does
   in very large households, stays offline.
-- The addresses of the other rooms and of a group's coordinator are taken from what a speaker reports, so a
-  speaker is trusted to name hosts the plugin then sends requests to.
+- When the household reports a speaker at another address than the one in use, or two speakers at one address, nothing
+  is sent to it: the speaker goes offline, a command fails and says so, and the plugin looks for the speaker at its
+  reported address at once.
+- At most 64 speakers are kept for an instance until it restarts; more are ignored, with a warning in the log.
 - A speaker that leaves the household or is bonded into another room goes offline and is never dropped; it stays in
   the count, and the instance Degraded, until the instance restarts.
 - Requests time out after 10 s, and after 30 s where the speaker first has to reach a music service to load or start a
@@ -142,7 +150,7 @@ does not poll the speaker is run by the replica that does; what each outcome mea
 | Symptom | Cause and fix |
 |---|---|
 | No speakers appear | SSDP does not reach the backend. Put one speaker's IP address in `StaticSpeakers`; the Sonos app shows it under About My System. |
-| NotConfigured, naming a static speaker | An entry is not a plain host name or IP address with an optional port. Remove `http://`, any path, and leading zeros. |
+| NotConfigured, naming a static speaker | An entry is not the plain host name or IP address of a speaker. Remove `http://`, any path, the port and leading zeros. |
 | A speaker goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log, once until it is back) and the next successful one brings it back. A group member also goes offline while its coordinator cannot be reached. |
 | Every request is refused with HTTP 403 | UPnP is turned off for the Sonos system. Turn it on in the Sonos app under Account, Privacy & Security, Connection Security. |
 | A favourite cannot be selected | Two favourites share its title, or it was removed. Rename one in the Sonos app. |

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -11,6 +12,8 @@ namespace Reeve.Plugins.Sonos;
 
 internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 {
+    internal const int MaxSpeakers = 64;
+    private const int MaxProblemsNamed = 3;
     internal static readonly TimeSpan HttpTimeout = SonosSoapClient.MusicServiceTimeout + TimeSpan.FromSeconds(5);
 
     private readonly Guid instanceId;
@@ -27,6 +30,11 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 
     private readonly ConcurrentDictionary<string, SonosSpeaker> speakers = new();
     private readonly ConcurrentDictionary<string, SonosSpeakerDescription> known = new();
+    private readonly Channel<Uri> moved = Channel.CreateBounded<Uri>(
+        new BoundedChannelOptions(SonosDiscovery.MaxLocationsPerScan) { FullMode = BoundedChannelFullMode.DropWrite });
+    private volatile IReadOnlyList<string> staticProblems = [];
+    private int refusedOverLimit;
+    private int disposed;
     private readonly ConnectionLeaseRetry<SonosSpeakerDescription> leaseRetry;
     private readonly ConcurrentDictionary<Task, byte> releases = new();
     private DateTimeOffset? lastDiscoveryAt;
@@ -68,10 +76,11 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         var entries = (config.GetValueOrDefault(SonosPluginFactory.StaticSpeakersKey) ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var locations = entries.Select(SonosDiscovery.StaticLocation).ToList();
-        staticLocations = locations.OfType<Uri>().ToList();
-        if (locations.Contains(null))
+        staticLocations = locations.Select(l => l.Location).OfType<Uri>().Distinct().ToList();
+        var refused = locations.FindIndex(l => l.Problem is not null);
+        if (refused >= 0)
             configurationError ??=
-                "A static speaker is not a plain host name or IP address, optionally followed by a port. Write each as it is shown in the Sonos app, e.g. 192.0.2.50.";
+                $"The static speaker at position {refused + 1} is {locations[refused].Problem}. Write each as it is shown in the Sonos app, e.g. 192.0.2.50.";
     }
 
     private int IntervalOf(IReadOnlyDictionary<string, string> config, string key, int fallback, int max)
@@ -106,7 +115,7 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = cts.Token;
         soap = new SonosSoapClient(http, Clock);
-        var discovery = new SonosDiscovery(soap, logger, ssdpScan ? SsdpSearch : _ => Task.FromResult<IReadOnlyList<Uri>>([]));
+        var discovery = new SonosDiscovery(soap, logger, ssdpScan ? SsdpSearch : _ => Task.FromResult<IReadOnlyList<Uri>>([]), Admit, ConnectAsync);
         discoveryLoop = Task.Run(() => RunDiscoveryLoopAsync(discovery, token), token);
         return Task.CompletedTask;
     }
@@ -118,7 +127,6 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
             try
             {
                 await DiscoverOnceAsync(discovery, token);
-                await Task.Delay(TimeSpan.FromMinutes(scanIntervalMinutes), Clock, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -127,28 +135,44 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
             catch (Exception ex)
             {
                 logger.LogError(ex, "[sonos:{Id}] discovery failed", instanceId);
-                try { await Task.Delay(TimeSpan.FromMinutes(scanIntervalMinutes), Clock, token); }
-                catch (OperationCanceledException) { return; }
             }
+
+            await WaitForNextDiscoveryAsync(token);
         }
+    }
+
+    private async Task WaitForNextDiscoveryAsync(CancellationToken token)
+    {
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(token);
+        await Task.WhenAny(
+            Task.Delay(TimeSpan.FromMinutes(scanIntervalMinutes), Clock, waiting.Token),
+            moved.Reader.WaitToReadAsync(waiting.Token).AsTask());
+        await waiting.CancelAsync();
+    }
+
+    internal bool Admit(SonosSpeakerDescription description)
+    {
+        if (!known.ContainsKey(description.Uid) && known.Count >= MaxSpeakers)
+        {
+            if (Interlocked.Exchange(ref refusedOverLimit, 1) == 0) LogTooManySpeakers(logger, instanceId, MaxSpeakers);
+            return false;
+        }
+
+        known[description.Uid] = description;
+        return true;
     }
 
     internal async Task DiscoverOnceAsync(SonosDiscovery discovery, CancellationToken token)
     {
-        var found = (await discovery.DiscoverAsync(token)).ToDictionary(d => d.Uid, StringComparer.Ordinal);
-        foreach (var location in staticLocations)
-            await discovery.ResolveHouseholdAsync(location, found, token);
+        var movedTo = new List<Uri>();
+        while (moved.Reader.TryRead(out var address)) movedTo.Add(SonosDiscovery.DescriptionOf(address));
 
-        foreach (var description in found.Values)
-            known[description.Uid] = description;
-        foreach (var description in found.Values)
-            await ConnectAsync(description);
+        staticProblems = await discovery.RunAsync(staticLocations, movedTo, token);
         lastDiscoveryAt = Clock.GetUtcNow();
     }
 
     internal async Task ConnectAsync(SonosSpeakerDescription description)
     {
-        known[description.Uid] = description;
         if (speakers.TryGetValue(description.Uid, out var existing))
         {
             if (existing.Description == description) return;
@@ -191,7 +215,7 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 
         var speaker = new SonosSpeaker(description, soap!, host, lease, logger, Clock,
             modelOf: other => known.TryGetValue(other, out var d) ? d.ModelName : null,
-            onLeaseLost: ReleaseAsync) { FenceInterval = OwnershipFenceInterval };
+            onLeaseLost: ReleaseAsync, onMoved: address => moved.Writer.TryWrite(address)) { FenceInterval = OwnershipFenceInterval };
 
         if (speakers.TryAdd(uid, speaker))
             _ = speaker.StartAsync(TimeSpan.FromSeconds(pollIntervalSeconds), ct);
@@ -255,11 +279,16 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
             return new PluginHealthReport(PluginHealthStatus.NotConfigured, configurationError, now);
         if (egress is null)
             return new PluginHealthReport(PluginHealthStatus.NotConfigured, "No http.outbound egress granted", now);
-        var online = speakers.Values.Count(s => s.Online);
-        var total = speakers.Count;
-        return total > online
-            ? new PluginHealthReport(PluginHealthStatus.Degraded, $"{online}/{total} speakers online", now)
-            : new PluginHealthReport(PluginHealthStatus.Healthy, $"{online} speakers online", now);
+
+        var polled = speakers.Values.ToList();
+        var offline = polled.Where(s => !s.Online).Select(s => $"{s.Description.RoomName}: {s.Problem}").ToList();
+        var problems = offline.Concat(staticProblems).ToList();
+        if (problems.Count == 0) return new PluginHealthReport(PluginHealthStatus.Healthy, $"{polled.Count} speakers online", now);
+
+        var named = string.Join("; ", problems.Take(MaxProblemsNamed));
+        var more = problems.Count > MaxProblemsNamed ? $"; and {problems.Count - MaxProblemsNamed} more" : "";
+        return new PluginHealthReport(
+            PluginHealthStatus.Degraded, $"{polled.Count - offline.Count}/{polled.Count} speakers online. {named}{more}", now);
     }
 
     public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
@@ -283,7 +312,10 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         return Task.FromResult(data);
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
+    public Task StopAsync(CancellationToken cancellationToken) =>
+        Volatile.Read(ref disposed) != 0 ? Task.CompletedTask : StopEverythingAsync();
+
+    private async Task StopEverythingAsync()
     {
         if (cts is not null) await cts.CancelAsync();
         await leaseRetry.StopAsync();
@@ -297,9 +329,13 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 
     public async ValueTask DisposeAsync()
     {
-        await StopAsync(CancellationToken.None);
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        await StopEverythingAsync();
         cts?.Dispose();
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[sonos:{Id}] more than {Max} speakers were found since the start; new ones are ignored until the instance restarts.")]
+    private static partial void LogTooManySpeakers(ILogger logger, Guid id, int max);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[sonos:{Id}] {Uid} moved from {OldUrl} to {Url}; reconnecting.")]
     private static partial void LogSpeakerMoved(ILogger logger, Guid id, string uid, Uri oldUrl, Uri url);

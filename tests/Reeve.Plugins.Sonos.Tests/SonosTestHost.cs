@@ -9,6 +9,7 @@ internal sealed class SonosTestHost : IAsyncDisposable
     public FakeHousehold Household { get; } = new();
     public FakePluginHostServices Host { get; } = new();
     public ManualTimeProvider Clock { get; } = new();
+    public List<Uri> MovedTo { get; } = [];
     public HashSet<string> UndiscoveredUids { get; } = [];
     private readonly List<SonosSpeaker> speakers = [];
 
@@ -17,7 +18,7 @@ internal sealed class SonosTestHost : IAsyncDisposable
         var speaker = new SonosSpeaker(room.Description, new SonosSoapClient(Household.CreateHttpClient(), Clock), Host, lease: null,
             NullLogger.Instance, Clock,
             modelOf: uid => Household.Rooms.FirstOrDefault(r => r.Uid == uid && !UndiscoveredUids.Contains(uid))?.Model,
-            onLeaseLost: _ => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask, onMoved: MovedTo.Add);
         speakers.Add(speaker);
         return speaker;
     }
