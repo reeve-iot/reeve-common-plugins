@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using DotNet.Testcontainers.Images;
+using Reeve.Plugins.SamsungTv.Scenarios;
 using Xunit;
 
 namespace Reeve.Plugins.SamsungTv.IntegrationTests;
@@ -14,7 +15,7 @@ public sealed class SamsungTvSimulatorCollection : ICollectionFixture<SamsungTvS
     public const string Name = "Samsung TV simulator";
 }
 
-public sealed class SamsungTvSimulatorFixture : IAsyncLifetime
+public sealed class SamsungTvSimulatorFixture : IAsyncLifetime, ISimulatedTv
 {
     private const string ImageName = "reeve-samsungtv-simulator:test";
     private const int TestPort = 8099;
@@ -26,6 +27,10 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime
     private Exception? startFailure;
 
     public string Host { get; private set; } = string.Empty;
+    public int PlainPort => SamsungTvSettings.PlainPort;
+    public int TlsPort => SamsungTvSettings.TlsPort;
+    public int RendererPort => SamsungTvSettings.RendererPort;
+    public int WakePort => WakeOnLan.DefaultPort;
 
     public async ValueTask InitializeAsync()
     {
@@ -76,9 +81,6 @@ public sealed class SamsungTvSimulatorFixture : IAsyncLifetime
 
     public async Task<JsonObject> StateAsync() =>
         (await test.GetFromJsonAsync<JsonObject>("state").ConfigureAwait(false))!;
-
-    public async Task<IReadOnlyList<string>> KeysAsync() =>
-        [.. (await StateAsync().ConfigureAwait(false))["keys"]!.AsArray().Select(k => $"{k!["cmd"]}:{k["key"]}")];
 
     private async Task<JsonObject> PostAsync(string path, JsonObject body)
     {

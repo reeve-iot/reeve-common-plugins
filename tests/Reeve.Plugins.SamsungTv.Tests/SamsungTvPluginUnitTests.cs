@@ -14,6 +14,7 @@ public sealed class SamsungTvPluginUnitTests
         ["host"] = "192.0.2.20",
         ["port"] = "8002",
         ["token"] = "12345678",
+        ["certificate"] = "00112233445566778899AABBCCDDEEFF00112233445566778899AABBCCDDEEFF",
         ["deviceId"] = "uuid:tv",
         ["mac"] = "aa:bb:cc:dd:ee:ff",
     };
@@ -40,6 +41,7 @@ public sealed class SamsungTvPluginUnitTests
     [InlineData("port", "55000", "port")]
     [InlineData("deviceId", "", "identifier")]
     [InlineData("mac", "aa:bb", "hardware address")]
+    [InlineData("certificate", "", "certificate")]
     [InlineData("wakeAddress", "fe80::1", "IPv4")]
     [InlineData("upnpLocation", "http://198.51.100.9:9197/dmr", "own address")]
     public async Task A_wrong_configuration_is_reported_as_not_configured_and_names_the_field(string key, string value, string named)

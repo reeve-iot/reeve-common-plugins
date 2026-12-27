@@ -1,7 +1,14 @@
 namespace Reeve.Plugins.SamsungTv;
 
+internal sealed record SamsungTvPorts(int Plain, int Tls, int Renderer)
+{
+    public static readonly SamsungTvPorts Default = new(SamsungTvSettings.PlainPort, SamsungTvSettings.TlsPort, SamsungTvSettings.RendererPort);
+
+    public int For(bool tls) => tls ? Tls : Plain;
+}
+
 internal sealed record SamsungTvSettings(
-    string Host, int Port, string? Token, string DeviceId, string Name, string? Model, string? Mac,
+    string Host, bool Tls, string? Certificate, string? Token, string DeviceId, string Name, string? Model, string? Mac,
     string WakeAddress, string UpnpLocation)
 {
     public const string HostKey = "host";
@@ -13,6 +20,7 @@ internal sealed record SamsungTvSettings(
     public const string NameKey = "name";
     public const string ModelKey = "model";
     public const string MacKey = "mac";
+    public const string CertificateKey = "certificate";
 
     public const int TlsPort = 8002;
     public const int PlainPort = 8001;
@@ -24,6 +32,8 @@ internal sealed record SamsungTvSettings(
 
     public static string DefaultUpnpLocation(string host) =>
         new UriBuilder(Uri.UriSchemeHttp, host, RendererPort, "/dmr").Uri.AbsoluteUri;
+
+    public static bool IsThumbprint(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
 
     public static bool IsHost(string value) => Uri.CheckHostName(value) is not UriHostNameType.Unknown;
 
@@ -66,7 +76,12 @@ internal sealed record SamsungTvSettings(
                  && string.Equals(location.IdnHost, new UriBuilder(Uri.UriSchemeHttp, host).Uri.IdnHost, StringComparison.OrdinalIgnoreCase)))
             return Fail($"The UPnP description has to be an http URL on the TV's own address, or '{NoRenderer}'.", out error);
 
-        settings = new SamsungTvSettings(host, port, Text(config, TokenKey), deviceId, Text(config, NameKey) ?? "Samsung TV",
+        var tls = port == TlsPort;
+        var certificate = Text(config, CertificateKey);
+        if (tls && (certificate is null || !IsThumbprint(certificate)))
+            return Fail("The certificate of the TV is missing. Edit the instance and pair the TV.", out error);
+
+        settings = new SamsungTvSettings(host, tls, certificate, Text(config, TokenKey), deviceId, Text(config, NameKey) ?? "Samsung TV",
             Text(config, ModelKey), mac, wake, upnp);
         error = null;
         return true;

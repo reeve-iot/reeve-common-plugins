@@ -6,7 +6,19 @@ using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Configuration;
 using Reeve.PluginAuthoring.TestKit;
 
-namespace Reeve.Plugins.SamsungTv.IntegrationTests;
+namespace Reeve.Plugins.SamsungTv.Scenarios;
+
+public interface ISimulatedTv
+{
+    string Host { get; }
+    int PlainPort { get; }
+    int TlsPort { get; }
+    int RendererPort { get; }
+    int WakePort { get; }
+    Task StartTestAsync();
+    Task<JsonObject> SetAsync(JsonObject settings);
+    Task<JsonObject> StateAsync();
+}
 
 internal sealed class DirectHttpEgress : IHttpEgress
 {
@@ -53,13 +65,50 @@ internal static class SamsungTvTestHost
         return host;
     }
 
-    public static async Task<Dictionary<string, string>> PairAsync(SamsungTvSimulatorFixture tv, string? wakeAddress = null)
+    public static SamsungTvPorts Ports(ISimulatedTv tv) => new(tv.PlainPort, tv.TlsPort, tv.RendererPort);
+
+    public static SamsungTvPluginFactory Factory(ISimulatedTv tv) => new() { Ports = Ports(tv) };
+
+    public static async Task<JsonObject> StateWhenAsync(this ISimulatedTv tv, Func<JsonObject, bool> reached)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var state = await tv.StateAsync();
+        while (!reached(state) && !deadline.IsCancellationRequested)
+        {
+            await Task.Delay(10, CancellationToken.None);
+            state = await tv.StateAsync();
+        }
+        return state;
+    }
+
+    public static async Task<IReadOnlyList<string>> KeysAsync(this ISimulatedTv tv, int expected)
+    {
+        var state = await tv.StateWhenAsync(s => s["keys"]!.AsArray().Count >= expected);
+        return [.. state["keys"]!.AsArray().Select(k => $"{k!["cmd"]}:{k["key"]}")];
+    }
+
+    public static async Task<MediaPlayerDevice> ResyncUntilAsync(
+        SamsungTvPlugin plugin, FakePluginHostServices host, Func<MediaPlayerDevice, bool> reached)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+        while (!reached(LastState(host)) && !deadline.IsCancellationRequested)
+        {
+            await Task.Delay(10, CancellationToken.None);
+            await plugin.TriggerResyncAsync(CancellationToken.None);
+        }
+        return LastState(host);
+    }
+
+    public static async Task<Dictionary<string, string>> PairAsync(ISimulatedTv tv, string? wakeAddress = null)
     {
         using var host = Host();
         var answers = new Dictionary<string, object?> { ["host"] = tv.Host, ["wakeAddress"] = wakeAddress };
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, answers);
+        var result = await RunFlowAsync(Factory(tv), host, answers);
         var finish = (ConfigFlowResult.Finish)result;
-        return finish.FinalConfig.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "");
+        var config = finish.FinalConfig.ToDictionary(kv => kv.Key, kv => kv.Value?.ToString() ?? "");
+        config["upnpLocation"] = $"http://{tv.Host}:{tv.RendererPort}/dmr";
+        return config;
     }
 
     public static async Task<ConfigFlowResult> RunFlowAsync(
@@ -90,12 +139,15 @@ internal static class SamsungTvTestHost
         }
     }
 
-    public static SamsungTvPlugin Plugin(IReadOnlyDictionary<string, string> config, FakePluginHostServices host) =>
+    public static SamsungTvPlugin Plugin(
+        ISimulatedTv tv, IReadOnlyDictionary<string, string> config, FakePluginHostServices host, TimeSpan? appListWait = null) =>
         new(Guid.NewGuid(), config, host)
         {
+            Ports = Ports(tv),
+            WakePort = tv.WakePort,
             PollInterval = TimeSpan.FromHours(1),
             ConnectTimeout = TimeSpan.FromSeconds(3),
-            AppListWait = TimeSpan.FromSeconds(3),
+            AppListWait = appListWait ?? TimeSpan.FromSeconds(3),
             KeyDelay = TimeSpan.FromMilliseconds(1),
             FramePowerOffPressInterval = TimeSpan.FromMilliseconds(1),
         };

@@ -1,12 +1,11 @@
 using AwesomeAssertions;
 using Reeve.PluginAbstractions.Configuration;
 using Xunit;
-using static Reeve.Plugins.SamsungTv.IntegrationTests.SamsungTvTestHost;
+using static Reeve.Plugins.SamsungTv.Scenarios.SamsungTvTestHost;
 
-namespace Reeve.Plugins.SamsungTv.IntegrationTests;
+namespace Reeve.Plugins.SamsungTv.Scenarios;
 
-[Collection(SamsungTvSimulatorCollection.Name)]
-public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
+public abstract class SamsungTvPairingScenarios(ISimulatedTv tv)
 {
     private Dictionary<string, object?> Answers() => new() { ["host"] = tv.Host };
 
@@ -16,12 +15,13 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.StartTestAsync();
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         var config = result.Should().BeOfType<ConfigFlowResult.Finish>().Subject.FinalConfig;
         var state = await tv.StateAsync();
         config["token"].Should().Be(state["settings"]!["tokens"]![0]!.GetValue<string>());
         config["port"].Should().Be("8002");
+        config["certificate"].Should().Be(state["certificate"]!.GetValue<string>());
         config["deviceId"].Should().Be("uuid:6a1c2f0e-5b1d-4c3a-9d2e-0123456789ab");
         config["name"].Should().Be("[TV] Living room");
         config["model"].Should().Be("QE55Q80RATXXH");
@@ -35,7 +35,7 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("pairing", "deny")));
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         var step = result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step;
         step.Id.Should().Be(SamsungTvPluginFactory.DeviceStepId);
@@ -49,7 +49,7 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("pairing", "ignore"), ("pairing_timeout", 0.3)));
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         var step = result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step;
         step.Id.Should().Be(SamsungTvPluginFactory.DeviceStepId);
@@ -63,7 +63,7 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("token_auth", false), ("model_name", "UE40K5500AKXXU")));
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         result.Should().BeOfType<ConfigFlowResult.Finish>().Subject.FinalConfig["token"].Should().Be("");
     }
@@ -75,7 +75,7 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("model_name", "UE55JU6400")));
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         result.Should().BeOfType<ConfigFlowResult.Error>().Subject.Message.Should().Contain("UE55JU6400").And.Contain("PIN");
         (await tv.StateAsync())["clients"]!.AsArray().Should().BeEmpty();
@@ -88,7 +88,7 @@ public sealed class SamsungTvPairingFlowTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("reports_power_state", false), ("power", "standby")));
         using var host = Host();
 
-        var result = await RunFlowAsync(new SamsungTvPluginFactory(), host, Answers());
+        var result = await RunFlowAsync(Factory(tv), host, Answers());
 
         result.Should().BeOfType<ConfigFlowResult.Retry>().Subject.Message.Should().Contain("Turn it on");
     }

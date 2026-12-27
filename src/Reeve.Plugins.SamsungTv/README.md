@@ -36,7 +36,8 @@ two minutes for the answer.
 | `wakeAddress` | Text | no | `255.255.255.255` | Where the Wake-on-LAN packet goes, an IPv4 address. |
 | `upnpLocation` | Text | no | `http://<host>:9197/dmr` | The UPnP description with the TV's RenderingControl service, an `http` URL on the TV's own address. `none` turns volume and mute off. |
 
-Pairing fills in the rest: `port` (8002 or 8001), `token`, `deviceId`, `name`, `model` and `mac`, which the TV tells.
+Pairing fills in the rest: `port` (8002 or 8001), `certificate`, `token`, `deviceId`, `name`, `model` and `mac`, which the
+TV tells.
 
 Editing the instance pairs the TV again. Do that when the address changes or the TV does not accept Reeve any more.
 
@@ -96,10 +97,14 @@ succeeds when the packet was sent, also when the TV stays off.
 
 ## Security
 
-The connection on port 8002 is encrypted with a certificate the TV made itself. The plugin does not check that
-certificate, so it cannot tell the TV from another device that has taken its address, and that device would get the
-token. The token gives control over the TV and nothing else. The device information and the UPnP volume service are
-plain HTTP, as the TV serves them.
+The connection on port 8002 is encrypted with a certificate that no authority vouches for. The plugin stores the
+SHA-256 fingerprint of the certificate the TV shows when it is paired, and afterwards connects only to a device that
+shows the same one, so another device that takes the address of the TV does not get the token. The pairing itself
+trusts whatever answers at the address. A TV that shows another certificate, for example after a reset, goes offline
+with a problem that asks to pair it again.
+
+A TV on port 8001 has no encryption and no token. The device information and the UPnP volume service are plain
+HTTP, as the TV serves them. The token gives control over the TV and nothing else.
 
 ## Troubleshooting
 
@@ -109,7 +114,7 @@ plain HTTP, as the TV serves them.
 | Setup: "The TV refused Reeve" | On the TV, open Settings, General, External Device Manager, Device Connection Manager, and allow Reeve or set access notification to first time only |
 | Setup: "Nobody accepted" | Accept the question on the screen of the TV with its remote control within two minutes |
 | Setup: "pairs with a PIN" | The TV is an H or J model from 2014 or 2015, which this plugin does not support |
-| The problem `PAIRING_REFUSED`, the TV is offline | The TV does not accept the token any more. Allow Reeve in the Device Connection Manager or edit the instance to pair again. The plugin does not try again until then or the next start |
+| The problem `PAIRING_REFUSED`, the TV is offline | Its message says which: the TV does not accept the token any more, or the device at the address shows another certificate than the TV did when it was paired. Allow Reeve in the Device Connection Manager, or edit the instance to pair again. The plugin does not try again until then or the next start |
 | The TV asks on its screen again after a restart | The TV gave a new token that could not be saved. Grant the `settings` permission |
 | No volume or mute | The TV did not answer at `upnpLocation` while it was on. Set the URL of its description, or `none` to stop the attempts |
 | Switching on does nothing | See [Switching on](#switching-on) |

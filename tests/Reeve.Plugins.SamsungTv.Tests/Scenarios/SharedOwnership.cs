@@ -2,7 +2,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 
-namespace Reeve.Plugins.SamsungTv.IntegrationTests;
+namespace Reeve.Plugins.SamsungTv.Scenarios;
 
 internal sealed class SharedOwnership
 {

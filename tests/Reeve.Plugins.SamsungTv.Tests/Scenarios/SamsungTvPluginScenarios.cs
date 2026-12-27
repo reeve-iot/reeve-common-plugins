@@ -4,12 +4,11 @@ using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAuthoring.TestKit;
 using Xunit;
-using static Reeve.Plugins.SamsungTv.IntegrationTests.SamsungTvTestHost;
+using static Reeve.Plugins.SamsungTv.Scenarios.SamsungTvTestHost;
 
-namespace Reeve.Plugins.SamsungTv.IntegrationTests;
+namespace Reeve.Plugins.SamsungTv.Scenarios;
 
-[Collection(SamsungTvSimulatorCollection.Name)]
-public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
+public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
 {
     private const string DeviceId = "uuid:6a1c2f0e-5b1d-4c3a-9d2e-0123456789ab";
 
@@ -19,7 +18,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         var config = await PairAsync(tv, wakeAddress: tv.Host);
         change?.Invoke(config);
         var host = Host(settings: settings);
-        var plugin = Plugin(config, host);
+        var plugin = Plugin(tv, config, host);
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
         return (plugin, host);
@@ -58,7 +57,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
 
         var client = (await tv.StateAsync())["clients"]!.AsArray().Should().ContainSingle().Subject!;
         client["name"]!.GetValue<string>().Should().Be("Reeve");
-        client["port"]!.GetValue<int>().Should().Be(8002);
+        client["tls"]!.GetValue<bool>().Should().BeTrue();
     }
 
     [Fact]
@@ -104,7 +103,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         foreach (var token in MediaPlayerCommandTokens.All)
             await SendAsync(plugin, DeviceCommandValue.Enum("mediaplayer.command", token));
 
-        (await tv.KeysAsync()).Should().Equal(
+        (await tv.KeysAsync(5)).Should().Equal(
             "Click:KEY_PLAY", "Click:KEY_PAUSE", "Click:KEY_STOP", "Click:KEY_CHUP", "Click:KEY_CHDOWN");
     }
 
@@ -120,11 +119,11 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         await SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "Internet"));
         await SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "HDMI"));
 
-        var state = await tv.StateAsync();
+        var state = await tv.StateWhenAsync(s => s["launched"]!.AsArray().Count >= 2 && s["keys"]!.AsArray().Count >= 1);
         var launched = state["launched"]!.AsArray();
         launched.Select(l => $"{l!["action_type"]}:{l["appId"]}").Should().Equal(
             "DEEP_LINK:3201907018807", "NATIVE_LAUNCH:org.tizen.browser");
-        (await tv.KeysAsync()).Should().Equal("Click:KEY_HDMI");
+        (await tv.KeysAsync(1)).Should().Equal("Click:KEY_HDMI");
 
         var unknown = () => SendAsync(plugin, DeviceCommandValue.OpenEnum("mediaplayer.source", "Teletext"));
         await unknown.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no source or app named 'Teletext'*");
@@ -143,7 +142,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
             DeviceCommandValue.OpenEnum("mediaplayer.source", "Teletext"));
 
         await act.Should().ThrowAsync<InvalidOperationException>();
-        (await tv.KeysAsync()).Should().BeEmpty();
+        (await tv.KeysAsync(0)).Should().BeEmpty();
     }
 
     [Fact]
@@ -157,7 +156,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"keys":["KEY_1","KEY_2","KEY_ENTER"]}""", CancellationToken.None);
         await plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
 
-        (await tv.KeysAsync()).Should().Equal("Click:KEY_1", "Click:KEY_2", "Click:KEY_ENTER", "Click:KEY_HOME");
+        (await tv.KeysAsync(4)).Should().Equal("Click:KEY_1", "Click:KEY_2", "Click:KEY_ENTER", "Click:KEY_HOME");
     }
 
     [Fact]
@@ -170,7 +169,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
 
         await SendAsync(plugin, DeviceCommandValue.Toggle("mediaplayer.isOn", false));
 
-        (await tv.KeysAsync()).Should().Equal("Click:KEY_POWER");
+        (await tv.KeysAsync(1)).Should().Equal("Click:KEY_POWER");
         (await tv.StateAsync())["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
         var state = LastState(host);
         state.IsOn.Should().BeFalse();
@@ -210,7 +209,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         var config = await PairAsync(tv, wakeAddress: tv.Host);
         await tv.SetAsync(Settings(("power", "standby")));
         var host = Host();
-        var plugin = Plugin(config, host);
+        var plugin = Plugin(tv, config, host);
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
         return (plugin, host);
@@ -248,12 +247,10 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         LastState(host).IsOn.Should().BeTrue();
 
         await tv.SetAsync(Settings(("power", "standby")));
-        await plugin.TriggerResyncAsync(CancellationToken.None);
-        LastState(host).IsOn.Should().BeFalse();
+        (await ResyncUntilAsync(plugin, host, s => s.IsOn == false)).IsOn.Should().BeFalse();
 
         await tv.SetAsync(Settings(("power", "on")));
-        await plugin.TriggerResyncAsync(CancellationToken.None);
-        LastState(host).IsOn.Should().BeTrue();
+        (await ResyncUntilAsync(plugin, host, s => s.IsOn == true)).IsOn.Should().BeTrue();
     }
 
     [Fact]
@@ -267,11 +264,11 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
 
         await SendAsync(plugin, DeviceCommandValue.Toggle("mediaplayer.isOn", false));
 
-        var keys = await tv.KeysAsync();
+        var keys = await tv.KeysAsync(41);
         keys.Should().HaveCount(41);
         keys.Take(40).Should().AllBe("Press:KEY_POWER");
         keys[40].Should().Be("Release:KEY_POWER");
-        var state = await tv.StateAsync();
+        var state = await tv.StateWhenAsync(s => s["settings"]!["power"]!.GetValue<string>() == "standby");
         state["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
         state["artMode"]!.GetValue<bool>().Should().BeFalse();
     }
@@ -283,7 +280,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("pairing", "deny")));
         var config = await PairAsyncWithAcceptThenDenyAsync();
         using var host = Host();
-        await using var plugin = Plugin(config, host);
+        await using var plugin = Plugin(tv, config, host);
 
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
@@ -297,13 +294,31 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
     }
 
     [Fact]
+    public async Task A_device_that_shows_another_certificate_than_the_paired_TV_gets_no_token()
+    {
+        await tv.StartTestAsync();
+        var config = await PairAsync(tv);
+        config["certificate"] = new string('A', 64);
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await plugin.TriggerResyncAsync(CancellationToken.None);
+
+        (await tv.StateAsync())["settings"]!["tokens"]!.AsArray().Should().ContainSingle();
+        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
+        host.InMemoryIssueRegistry.AssertIssueRaised(SamsungTvPlugin.PairingRefusedIssue).Message.Should().Contain("another certificate");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
+    [Fact]
     public async Task A_refusal_met_by_a_command_is_reported_at_the_next_refresh()
     {
         await tv.StartTestAsync();
         var config = await PairAsyncWithAcceptThenDenyAsync();
         await tv.SetAsync(Settings(("power", "standby")));
         using var host = Host();
-        await using var plugin = Plugin(config, host);
+        await using var plugin = Plugin(tv, config, host);
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
         host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeTrue();
@@ -334,7 +349,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         config["token"] = "forgotten";
         var store = new RecordingSettingsStore(config);
         using var host = Host(settings: store);
-        await using var plugin = Plugin(config, host);
+        await using var plugin = Plugin(tv, config, host);
 
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
@@ -374,11 +389,7 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         await tv.SetAsync(Settings(("apps_supported", false)));
         var config = await PairAsync(tv);
         using var host = Host();
-        await using var plugin = new SamsungTvPlugin(Guid.NewGuid(), config, host)
-        {
-            PollInterval = TimeSpan.FromHours(1),
-            AppListWait = TimeSpan.FromMilliseconds(50),
-        };
+        await using var plugin = Plugin(tv, config, host, appListWait: TimeSpan.FromMilliseconds(50));
 
         await plugin.StartAsync(CancellationToken.None);
         await plugin.TriggerResyncAsync(CancellationToken.None);
@@ -396,8 +407,8 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
         var followerReplica = shared.ForReplica();
         using var holderHost = Host(holderReplica);
         using var followerHost = Host(followerReplica);
-        await using var holder = Plugin(config, holderHost);
-        await using var follower = Plugin(config, followerHost);
+        await using var holder = Plugin(tv, config, holderHost);
+        await using var follower = Plugin(tv, config, followerHost);
         holderReplica.Plugin = holder;
         followerReplica.Plugin = follower;
 
@@ -414,27 +425,12 @@ public sealed class SamsungTvPluginTests(SamsungTvSimulatorFixture tv)
             DeviceId, Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), CancellationToken.None);
         await follower.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_MENU"}""", CancellationToken.None);
 
-        (await tv.KeysAsync()).Should().Equal("Click:KEY_PAUSE", "Click:KEY_MENU");
+        (await tv.KeysAsync(2)).Should().Equal("Click:KEY_PAUSE", "Click:KEY_MENU");
         shared.HolderCalls.Should().Be(2);
 
         await holder.StopAsync(CancellationToken.None);
         shared.IsHeld(DeviceId).Should().BeFalse();
         await follower.TriggerResyncAsync(CancellationToken.None);
         LastState(followerHost).IsOn.Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task The_packed_assembly_starts_through_the_SDK_harness_and_reports_the_TV()
-    {
-        await tv.StartTestAsync();
-        var config = await PairAsync(tv);
-        using var host = Host();
-        await using var harness = new PluginHarness();
-
-        var plugin = await harness.StartAsync(typeof(SamsungTvPluginFactory).Assembly.Location, config, host);
-        await ((IInputPlugin)plugin).TriggerResyncAsync(CancellationToken.None);
-
-        host.DeviceEventSink.Discovered.Should().ContainSingle().Which.SourceId.Should().Be(DeviceId);
-        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
     }
 }

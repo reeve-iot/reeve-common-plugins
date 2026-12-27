@@ -26,6 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Reeve.Plugins.SamsungTv.Tests\Scenarios\*.cs" Link="Scenarios\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="simulator/**" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

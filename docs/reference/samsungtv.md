@@ -26,7 +26,9 @@ in `modelName` marks a TV that pairs with a PIN.
 **Remote control.** A WebSocket at `/api/v2/channels/samsung.remote.control?name=<base64 of "Reeve">&token=<token>`,
 `wss` on port 8002 or `ws` on port 8001. The first event decides: `ms.channel.connect` opens the channel and may
 carry a new token in `data.token`, `ms.channel.unauthorized` is a refusal, and `ms.channel.timeOut` means nobody
-accepted on the screen. Pairing tries port 8002 and then 8001 without a token and stores the port that opened.
+accepted on the screen. Pairing tries port 8002 and then 8001 without a token and stores the port that opened. On
+port 8002 pairing accepts any certificate and stores its SHA-256 fingerprint; every later connection accepts that
+certificate only.
 
 | Sent | Message |
 |---|---|
@@ -60,7 +62,7 @@ source, and a refresh follows.
 |---|---|
 | The device information does not answer | The TV is off. It stays online |
 | The WebSocket does not open while the TV is on | The state is still published; a key fails with "does not answer" |
-| `ms.channel.unauthorized` at runtime | The TV goes offline, the problem `PAIRING_REFUSED` is raised and the health is Degraded. No further attempt until the instance restarts |
+| `ms.channel.unauthorized` at runtime, or another certificate than the stored one | The TV goes offline, the problem `PAIRING_REFUSED` is raised with the reason and the health is Degraded. No further attempt until the instance restarts |
 | The TV gives a new token | It is used at once and saved with the `settings` permission; without it a warning is logged |
 | The volume service fails | Volume and mute are absent from that refresh |
 | The WebSocket breaks while a key is sent | The command fails and says that the key may not have arrived; nothing is sent twice |
@@ -72,4 +74,9 @@ code with the plugin. It serves the device information, the remote control on po
 tokens, the UPnP volume service with events, and a Wake-on-LAN listener. A fourth port, 8099, is not part of a TV:
 `GET /state` tells a test what the TV received, `POST /settings` presses what a person would press (accept or
 decline, power, volume) and chooses the kind of TV (with or without tokens, `PowerState`, Frame, app list, UPnP),
-and `POST /reset` starts over. The integration suite runs every flow and command of the plugin against it.
+and `POST /reset` starts over.
+
+The scenarios in `tests/Reeve.Plugins.SamsungTv.Tests/Scenarios` run every flow and command of the plugin against a
+simulated TV. They run twice: in the Docker suite against the Python simulator, and in the unit tests against
+`InProcessTv`, a second TV written in C# on loopback ports, which needs no Docker. A scenario waits for what it
+asserts on the TV instead of sleeping, because a key the plugin has sent may not have arrived yet.

@@ -4,7 +4,7 @@ namespace Reeve.Plugins.SamsungTv;
 
 internal enum PairingStatus { Paired, Refused, NotAccepted, Unreachable }
 
-internal sealed record PairingOutcome(PairingStatus Status, int Port = 0, string? Token = null);
+internal sealed record PairingOutcome(PairingStatus Status, bool Tls = false, string? Token = null, string? Certificate = null);
 
 internal sealed class SamsungTvPairings
 {
@@ -14,10 +14,10 @@ internal sealed class SamsungTvPairings
 
     internal TimeSpan AcceptTimeout { get; set; } = TimeSpan.FromSeconds(120);
 
-    public void Start(string flowId, string host)
+    public void Start(string flowId, string host, SamsungTvPorts ports)
     {
         var stop = new CancellationTokenSource();
-        var session = new Session(stop, Task.Run(() => PairAsync(host, stop.Token), CancellationToken.None));
+        var session = new Session(stop, Task.Run(() => PairAsync(host, ports, stop.Token), CancellationToken.None));
         sessions.AddOrUpdate(flowId, session, (_, previous) =>
         {
             previous.Stop.Cancel();
@@ -39,17 +39,18 @@ internal sealed class SamsungTvPairings
         if (sessions.TryRemove(flowId, out var session)) session.Stop.Cancel();
     }
 
-    private async Task<PairingOutcome> PairAsync(string host, CancellationToken ct)
+    private async Task<PairingOutcome> PairAsync(string host, SamsungTvPorts ports, CancellationToken ct)
     {
-        foreach (var port in new[] { SamsungTvSettings.TlsPort, SamsungTvSettings.PlainPort })
+        foreach (var tls in new[] { true, false })
         {
-            var opened = await SamsungTvChannel.OpenAsync(host, port, token: null, ConnectTimeout, AcceptTimeout, ct).ConfigureAwait(false);
+            var endpoint = new ChannelEndpoint(host, ports.For(tls), tls, Certificate: null);
+            var opened = await SamsungTvChannel.OpenAsync(endpoint, token: null, ConnectTimeout, AcceptTimeout, ct).ConfigureAwait(false);
             if (opened.Channel is { } channel) await channel.DisposeAsync().ConfigureAwait(false);
             switch (opened.Status)
             {
                 case ChannelOpenStatus.Connected:
-                    return new PairingOutcome(PairingStatus.Paired, port, opened.Token);
-                case ChannelOpenStatus.Unauthorized when port == SamsungTvSettings.TlsPort:
+                    return new PairingOutcome(PairingStatus.Paired, tls, opened.Token, opened.Certificate);
+                case ChannelOpenStatus.Unauthorized when tls:
                     return new PairingOutcome(PairingStatus.Refused);
                 case ChannelOpenStatus.TimedOut:
                     return new PairingOutcome(PairingStatus.NotAccepted);

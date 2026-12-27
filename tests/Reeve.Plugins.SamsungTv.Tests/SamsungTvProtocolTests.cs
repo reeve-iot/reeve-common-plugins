@@ -9,8 +9,8 @@ public sealed class SamsungTvProtocolTests
     [Fact]
     public void The_channel_address_carries_the_name_in_base64_and_the_token()
     {
-        var secure = SamsungTvProtocol.ChannelUri("192.0.2.20", 8002, "12345678");
-        var plain = SamsungTvProtocol.ChannelUri("tv.example", 8001, null);
+        var secure = SamsungTvProtocol.ChannelUri("192.0.2.20", 8002, tls: true, "12345678");
+        var plain = SamsungTvProtocol.ChannelUri("tv.example", 8001, tls: false, null);
 
         secure.AbsoluteUri.Should().Be("wss://192.0.2.20:8002/api/v2/channels/samsung.remote.control?name=UmVldmU%3D&token=12345678");
         plain.AbsoluteUri.Should().Be("ws://tv.example:8001/api/v2/channels/samsung.remote.control?name=UmVldmU%3D");

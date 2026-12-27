@@ -26,23 +26,26 @@ internal static class SamsungTvProtocol
     public const string Press = "Press";
     public const string Release = "Release";
 
+    private static readonly System.Buffers.SearchValues<char> KeyCharacters =
+        System.Buffers.SearchValues.Create("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_");
+
     private const string DeepLinkAppType = "DEEP_LINK";
     private const string NativeAppType = "NATIVE_LAUNCH";
 
-    public static Uri DeviceInfoUri(string host) =>
-        new UriBuilder(Uri.UriSchemeHttp, host, SamsungTvSettings.PlainPort, "/api/v2/").Uri;
+    public static Uri DeviceInfoUri(string host, int port) =>
+        new UriBuilder(Uri.UriSchemeHttp, host, port, "/api/v2/").Uri;
 
-    public static Uri ChannelUri(string host, int port, string? token)
+    public static Uri ChannelUri(string host, int port, bool tls, string? token)
     {
         var query = "name=" + Uri.EscapeDataString(Convert.ToBase64String(Encoding.UTF8.GetBytes(ClientName)));
         if (!string.IsNullOrEmpty(token)) query += "&token=" + Uri.EscapeDataString(token);
-        var scheme = port == SamsungTvSettings.TlsPort ? Uri.UriSchemeWss : Uri.UriSchemeWs;
+        var scheme = tls ? Uri.UriSchemeWss : Uri.UriSchemeWs;
         return new UriBuilder(scheme, host, port, "/api/v2/channels/samsung.remote.control") { Query = query }.Uri;
     }
 
     public static bool IsKey(string? key) =>
         key is { Length: > 4 and <= 64 } && key.StartsWith("KEY_", StringComparison.Ordinal)
-        && key.AsSpan(4).IndexOfAnyExcept("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") < 0;
+        && !key.AsSpan(4).ContainsAnyExcept(KeyCharacters);
 
     public static string Key(string command, string key) =>
         new JsonObject
@@ -108,7 +111,7 @@ internal static class SamsungTvProtocol
         };
     }
 
-    private static IReadOnlyList<SamsungTvApp> Apps(JsonNode? list)
+    private static List<SamsungTvApp> Apps(JsonNode? list)
     {
         if (list is not JsonArray array) return [];
         var apps = new List<SamsungTvApp>();

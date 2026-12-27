@@ -3,9 +3,12 @@ using System.Text;
 
 namespace Reeve.Plugins.SamsungTv;
 
-internal enum ChannelOpenStatus { Connected, Unauthorized, TimedOut, Unreachable }
+internal enum ChannelOpenStatus { Connected, Unauthorized, TimedOut, Unreachable, CertificateChanged }
 
-internal sealed record ChannelOpenResult(ChannelOpenStatus Status, SamsungTvChannel? Channel = null, string? Token = null, string? Reason = null);
+internal sealed record ChannelOpenResult(
+    ChannelOpenStatus Status, SamsungTvChannel? Channel = null, string? Token = null, string? Reason = null, string? Certificate = null);
+
+internal sealed record ChannelEndpoint(string Host, int Port, bool Tls, string? Certificate);
 
 internal sealed class SamsungTvChannel : IAsyncDisposable
 {
@@ -31,11 +34,19 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
     public bool AppsRequested { get; private set; }
 
     public static async Task<ChannelOpenResult> OpenAsync(
-        string host, int port, string? token, TimeSpan connectTimeout, TimeSpan answerTimeout, CancellationToken ct)
+        ChannelEndpoint endpoint, string? token, TimeSpan connectTimeout, TimeSpan answerTimeout, CancellationToken ct)
     {
         var socket = new ClientWebSocket();
-        if (port == SamsungTvSettings.TlsPort)
-            socket.Options.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
+        string? presented = null;
+        if (endpoint.Tls)
+        {
+            socket.Options.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+            {
+                presented = certificate?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256);
+                return presented is not null
+                    && (endpoint.Certificate is null || string.Equals(presented, endpoint.Certificate, StringComparison.OrdinalIgnoreCase));
+            };
+        }
 
         var channel = new SamsungTvChannel(socket);
         var upgraded = false;
@@ -44,7 +55,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
             using (var connect = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
                 connect.CancelAfter(connectTimeout);
-                await socket.ConnectAsync(SamsungTvProtocol.ChannelUri(host, port, token), connect.Token).ConfigureAwait(false);
+                await socket.ConnectAsync(SamsungTvProtocol.ChannelUri(endpoint.Host, endpoint.Port, endpoint.Tls, token), connect.Token).ConfigureAwait(false);
             }
             upgraded = true;
 
@@ -60,7 +71,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
                 {
                     case SamsungTvEventKind.Connected:
                         channel.receiveLoop = Task.Run(channel.ReceiveLoopAsync, CancellationToken.None);
-                        return new ChannelOpenResult(ChannelOpenStatus.Connected, channel, first.Token);
+                        return new ChannelOpenResult(ChannelOpenStatus.Connected, channel, first.Token, Certificate: presented);
                     case SamsungTvEventKind.Unauthorized:
                         return await channel.FailAsync(ChannelOpenStatus.Unauthorized, "the TV refused the connection").ConfigureAwait(false);
                     case SamsungTvEventKind.TimedOut:
@@ -75,6 +86,9 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or System.Net.Sockets.SocketException or InvalidOperationException)
         {
+            if (presented is not null && endpoint.Certificate is not null
+                && !string.Equals(presented, endpoint.Certificate, StringComparison.OrdinalIgnoreCase))
+                return await channel.FailAsync(ChannelOpenStatus.CertificateChanged, "the TV presents another certificate").ConfigureAwait(false);
             return await channel.FailAsync(ChannelOpenStatus.Unreachable, ex.Message).ConfigureAwait(false);
         }
         catch
@@ -148,7 +162,7 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         {
             var result = await socket.ReceiveAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
             if (result.MessageType is WebSocketMessageType.Close) return null;
-            message.Write(buffer, 0, result.Count);
+            await message.WriteAsync(buffer.AsMemory(0, result.Count), ct).ConfigureAwait(false);
             if (message.Length > MaxMessageBytes) throw new WebSocketException("The TV sent a message that is too large.");
             if (!result.EndOfMessage) continue;
             if (result.MessageType is WebSocketMessageType.Text) return Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);

@@ -16,6 +16,8 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
 
     internal static SamsungTvPairings Pairings { get; } = new();
 
+    internal SamsungTvPorts Ports { get; init; } = SamsungTvPorts.Default;
+
     public string PluginTypeId => TypeId;
     public string DisplayName => "Samsung Smart TV";
     public string Description =>
@@ -53,6 +55,8 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
         UpnpLocationField,
         new(SamsungTvSettings.PortKey, "Port", PluginConfigFieldType.Integer, true, false, null,
             "The port of the remote control, which pairing finds: 8002 or 8001."),
+        new(SamsungTvSettings.CertificateKey, "Certificate", PluginConfigFieldType.Text, false, false, null,
+            "The SHA-256 fingerprint of the certificate the TV showed when it was paired."),
         new(SamsungTvSettings.TokenKey, "Token", PluginConfigFieldType.Password, false, true, null,
             "The TV gives it when Reeve is accepted on its screen."),
         new(SamsungTvSettings.DeviceIdKey, "Identifier", PluginConfigFieldType.Text, true, false, null,
@@ -66,7 +70,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
     ];
 
     public IReevePlugin Create(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host) =>
-        new SamsungTvPlugin(instanceId, config, host);
+        new SamsungTvPlugin(instanceId, config, host) { Ports = Ports };
 
     public ConfigFlowStep? StartStep => DeviceStep("Turn the TV on. It will ask on its screen whether Reeve may control it.");
 
@@ -106,7 +110,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
 
         var probe = new Dictionary<string, string>(entered, StringComparer.Ordinal)
         {
-            [SamsungTvSettings.PortKey] = SamsungTvSettings.TlsPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [SamsungTvSettings.PortKey] = SamsungTvSettings.PlainPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             [SamsungTvSettings.DeviceIdKey] = "pending",
         };
         if (!SamsungTvSettings.TryParse(probe, out _, out var error))
@@ -118,7 +122,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
             return new ConfigFlowResult.Error(
                 $"The TV {info.ModelName} is from 2014 or 2015 and pairs with a PIN over an encrypted protocol, which this plugin does not speak.");
 
-        Pairings.Start(context.FlowId, host);
+        Pairings.Start(context.FlowId, host, Ports);
         return new ConfigFlowResult.NextStep(ScreenStep());
     }
 
@@ -155,7 +159,8 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
             [SamsungTvSettings.HostKey] = host,
             [SamsungTvSettings.WakeAddressKey] = entered.GetValueOrDefault(SamsungTvSettings.WakeAddressKey) ?? "",
             [SamsungTvSettings.UpnpLocationKey] = entered.GetValueOrDefault(SamsungTvSettings.UpnpLocationKey) ?? "",
-            [SamsungTvSettings.PortKey] = outcome.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [SamsungTvSettings.PortKey] = (outcome.Tls ? SamsungTvSettings.TlsPort : SamsungTvSettings.PlainPort).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [SamsungTvSettings.CertificateKey] = outcome.Certificate ?? "",
             [SamsungTvSettings.TokenKey] = outcome.Token ?? "",
             [SamsungTvSettings.DeviceIdKey] = deviceId,
             [SamsungTvSettings.NameKey] = info.Name ?? "",
@@ -165,13 +170,13 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
         return new ConfigFlowResult.Finish(config);
     }
 
-    private static async Task<(SamsungTvDeviceInfo? Info, string? Failure)> ReadDeviceInfoAsync(
+    private async Task<(SamsungTvDeviceInfo? Info, string? Failure)> ReadDeviceInfoAsync(
         ConfigFlowContext context, string host, CancellationToken ct)
     {
         var egress = context.HostServices.TryGet<IHttpEgress>();
         if (egress is null) return (null, SamsungTvPlugin.MissingEgress);
         using var http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = HttpTimeout });
-        var info = await SamsungTvPlugin.ReadDeviceInfoAsync(http, host, ct).ConfigureAwait(false);
+        var info = await SamsungTvPlugin.ReadDeviceInfoAsync(http, host, Ports.Plain, ct).ConfigureAwait(false);
         return info is null
             ? (null, $"The TV at {host} does not answer on port {SamsungTvSettings.PlainPort}. Turn it on, check the address, and try again. A TV from before 2016 is not supported.")
             : (info, null);

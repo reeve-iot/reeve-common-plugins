@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import binascii
+import hashlib
 import json
 import os
 import ssl
@@ -63,6 +64,7 @@ class Television:
         self.art_mode = False
         self.held_presses = 0
         self.token_counter = 0
+        self.certificate = ""
         self.reset()
 
     def reset(self) -> None:
@@ -91,6 +93,7 @@ class Television:
             "soapActions": self.soap_actions,
             "wakePackets": self.wake_packets,
             "artMode": self.art_mode,
+            "certificate": self.certificate,
         }
 
     def device_info(self, request: web.Request) -> dict[str, Any]:
@@ -256,7 +259,7 @@ async def remote_channel(request: web.Request) -> web.StreamResponse:
         "id": client_id,
         "isHost": False,
     }
-    TV.clients[client_id] = {"id": client_id, "name": name, "port": request.url.port, "token": request.query.get("token")}
+    TV.clients[client_id] = {"id": client_id, "name": name, "tls": request.scheme == "https", "token": request.query.get("token")}
     TV.sockets[client_id] = socket
     data: dict[str, Any] = {"clients": [client], "id": client_id}
     if issued:
@@ -528,6 +531,8 @@ def _certificate() -> ssl.SSLContext:
         check=True,
         capture_output=True,
     )
+    with open(certificate, encoding="ascii") as file:
+        TV.certificate = hashlib.sha256(ssl.PEM_cert_to_DER_cert(file.read())).hexdigest().upper()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(certificate, key)
     return context
