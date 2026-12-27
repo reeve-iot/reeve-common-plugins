@@ -111,9 +111,9 @@ A command is refused without being sent while the receiver is offline, or when t
 [Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at
 the address and the first failed reading, except within the second for which a check is reused.
 
-Any success status of a command counts, as in denonavr, except the receiver's own `Document Error` page. A refusal, a receiver that cannot be reached and
-a command stopped because this replica lost the lease say how many steps were sent. A timeout, or a connection that
-breaks before the answer, says that the command may have been executed.
+Any success status of a command counts, as in denonavr, except the receiver's own `Document Error` page. A refusal, a
+receiver that cannot be reached and a command stopped because this replica lost the lease say how many steps were sent.
+A timeout, or a connection that breaks before the answer, says that the command may have been executed.
 
 ## Origin
 
