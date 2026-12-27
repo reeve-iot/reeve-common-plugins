@@ -58,9 +58,9 @@ internal sealed record AppleTvSettings(
             error = "The Companion port has to be a number from 1 to 65535, or empty.";
         if (!TryParsePort(Text(config, AirPlayPortKey), out var airPlayPort))
             error = "The AirPlay port has to be a number from 1 to 65535, or empty.";
-        if (Text(config, DeviceIdKey) is not { } deviceId)
+        if (Text(config, DeviceIdKey) is null)
             error = $"The identifier of the Apple TV is missing. {PairAgain}";
-        if (ReadCredentials(Text(config, CompanionCredentialsKey)) is not { } companion)
+        if (ReadCredentials(Text(config, CompanionCredentialsKey)) is null)
             error = $"The Companion pairing is missing or damaged. {PairAgain}";
         var airPlayText = Text(config, AirPlayCredentialsKey);
         var airPlay = ReadCredentials(airPlayText);

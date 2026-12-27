@@ -77,7 +77,7 @@ internal static class AppleTvDeviceModel
 
     private static string[] States(AppleTvShape shape) => shape.HasNowPlaying ? PlayerStates : PowerStates;
 
-    private static IReadOnlyList<string> Commands(AppleTvShape shape) =>
+    private static string[] Commands(AppleTvShape shape) =>
         shape.HasNowPlaying ? [.. MediaPlayerCommandTokens.All] : CompanionCommands;
 
     public static DiscoveredMediaPlayerDevice Discovered(string sourceId, string name, AppleTvShape shape) => new(

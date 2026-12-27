@@ -2,7 +2,6 @@ using System.Net.Sockets;
 using AppleTvControlLibrary.Auth;
 using AppleTvControlLibrary.Mrp.AirPlay;
 using AppleTvControlLibrary.Mrp.Auth;
-using AppleTvControlLibrary.Mrp.PlayerState;
 using AppleTvControlLibrary.Mrp.Protobuf;
 using AppleTvControlLibrary.Mrp.Protocol;
 using AppleTvControlLibrary.Mrp.RemoteControl;
@@ -12,15 +11,11 @@ namespace Reeve.Plugins.AppleTv.Links;
 
 internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
 {
-    private const int DefaultSkipSeconds = 15;
-
     private readonly Lock gate = new();
     private readonly Ap2Session session;
     private readonly MrpProtocol protocol;
-    private readonly MrpPlayerStateManager players = new();
+    private readonly NowPlayingState state = new();
     private readonly TaskCompletionSource closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private string? outputDevice;
-    private double? volume;
 
     private NowPlayingLink(Ap2Session session, HapCredentials credentials)
     {
@@ -77,89 +72,14 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
 
     void IMrpProtocolListener.MessageReceived(ProtocolMessage message)
     {
-        lock (gate)
-        {
-            players.MessageReceived(message);
-            ReadDevice(message);
-        }
-
+        lock (gate) state.Handle(message);
         Changed?.Invoke();
-    }
-
-    private void ReadDevice(ProtocolMessage message)
-    {
-        if (message.Type is ProtocolMessage.Types.Type.DeviceInfoMessage or ProtocolMessage.Types.Type.DeviceInfoUpdateMessage
-            && message.GetExtension(DeviceInfoMessageExtensions.DeviceInfoMessage) is { } device)
-        {
-            outputDevice = string.IsNullOrEmpty(device.ClusterID) ? device.DeviceUID : device.ClusterID;
-        }
-
-        if (message.Type is ProtocolMessage.Types.Type.VolumeDidChangeMessage
-            && message.GetExtension(VolumeDidChangeMessageExtensions.VolumeDidChangeMessage) is { } change
-            && change.OutputDeviceUID == outputDevice)
-        {
-            volume = change.Volume * 100.0;
-        }
     }
 
     public NowPlaying Read()
     {
-        lock (gate)
-        {
-            var player = players.Playing;
-            var power = protocol.PowerState switch
-            {
-                MrpPowerState.On => true,
-                MrpPowerState.Off => false,
-                _ => (bool?)null,
-            };
-            var known = new NowPlaying(PhaseOf(player.PlaybackStateValue))
-            {
-                PoweredOn = power,
-                Volume = players.VolumeControlAbsolute && outputDevice is not null ? volume : null,
-            };
-            if (known.Phase is PlaybackPhase.Idle) return known;
-
-            var duration = player.TotalTime;
-            return known with
-            {
-                AppId = Filled(player.Parent?.BundleIdentifier),
-                AppName = Filled(player.Parent?.DisplayName),
-                Position = player.Position is { } position ? Math.Clamp(position, 0, duration ?? int.MaxValue) : null,
-                Duration = duration,
-                Shuffle = ShuffleOf(player.CommandInfoFor(Command.ChangeShuffleMode)),
-                Repeat = RepeatOf(player.CommandInfoFor(Command.ChangeRepeatMode)),
-                Title = Filled(player.Metadata?.Title),
-                Artist = Filled(player.Metadata?.TrackArtistName),
-                Album = Filled(player.Metadata?.AlbumName),
-                Series = Filled(player.Metadata?.SeriesName),
-                Season = player.Metadata is { HasSeasonNumber: true } ? player.Metadata.SeasonNumber : null,
-                Episode = player.Metadata is { HasEpisodeNumber: true } ? player.Metadata.EpisodeNumber : null,
-            };
-        }
+        lock (gate) return state.Read(protocol.PowerState);
     }
-
-    private static PlaybackPhase PhaseOf(PlaybackState.Types.Enum? state) => state switch
-    {
-        PlaybackState.Types.Enum.Playing or PlaybackState.Types.Enum.Seeking => PlaybackPhase.Playing,
-        PlaybackState.Types.Enum.Paused => PlaybackPhase.Paused,
-        PlaybackState.Types.Enum.Stopped => PlaybackPhase.Stopped,
-        PlaybackState.Types.Enum.Interrupted => PlaybackPhase.Loading,
-        _ => PlaybackPhase.Idle,
-    };
-
-    private static bool? ShuffleOf(CommandInfo? command) =>
-        command is { Enabled: true } ? command.ShuffleMode is ShuffleMode.Types.Enum.Albums or ShuffleMode.Types.Enum.Songs : null;
-
-    private static string? RepeatOf(CommandInfo? command) => command switch
-    {
-        not { Enabled: true } => null,
-        { RepeatMode: RepeatMode.Types.Enum.One } => RepeatTokens.Track,
-        { RepeatMode: RepeatMode.Types.Enum.All } => RepeatTokens.All,
-        _ => RepeatTokens.Off,
-    };
-
-    private static string? Filled(string? value) => string.IsNullOrEmpty(value) ? null : value;
 
     public Task SendAsync(Command command, CancellationToken cancellationToken)
     {
@@ -172,11 +92,7 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
     {
         var command = forward ? Command.SkipForward : Command.SkipBackward;
         int seconds;
-        lock (gate)
-        {
-            var preferred = players.Playing.CommandInfoFor(command)?.PreferredIntervals;
-            seconds = preferred is { Count: > 0 } ? (int)preferred[0] : DefaultSkipSeconds;
-        }
+        lock (gate) seconds = state.SkipSeconds(command);
 
         return RunAsync(MrpMessages.Command(command, options => options.SkipInterval = seconds), cancellationToken);
     }
@@ -197,7 +113,7 @@ internal sealed class NowPlayingLink : INowPlayingLink, IMrpProtocolListener
 
     public Task SetVolumeAsync(double percent, CancellationToken cancellationToken) =>
         protocol.SendAsync(
-            MrpMessages.SetVolume(outputDevice ?? throw new MrpCommandException("no output device"), (float)(percent / 100)),
+            MrpMessages.SetVolume(state.OutputDevice ?? throw new MrpCommandException("no output device"), (float)(percent / 100)),
             cancellationToken);
 
     private async Task RunAsync(ProtocolMessage message, CancellationToken cancellationToken)

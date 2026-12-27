@@ -34,6 +34,7 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     private volatile bool following;
     private volatile TaskCompletionSource wake = NewSignal();
     private bool volumeSeen;
+    private int disposed;
 
     internal IAppleTvConnector Connector { get; init; } = new AppleTvConnector();
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
@@ -49,7 +50,7 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         this.host = host;
         logger = host.Logger;
         ownership = host.TryGet<IPluginConnectionOwnership>();
-        AppleTvSettings.TryParse(config, out settings, out configurationError);
+        _ = AppleTvSettings.TryParse(config, out settings, out configurationError);
     }
 
     public bool SupportsTypedCommands => true;
@@ -390,7 +391,12 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         if (loop is not null) await loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) == 1) return;
+        await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        stopping.Dispose();
+    }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[apple-tv:{Id}] {Reason} The plugin does not start.")]
     private static partial void LogNotStarted(ILogger logger, Guid id, string reason);

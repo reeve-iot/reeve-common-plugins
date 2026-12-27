@@ -128,6 +128,103 @@ public sealed class AppleTvPluginTests
     }
 
     [Theory]
+    [InlineData("play", "Play", "media Play")]
+    [InlineData("pause", "Pause", "media Pause")]
+    [InlineData("next", "NextTrack", "media NextTrack")]
+    [InlineData("previous", "PreviousTrack", "media PreviousTrack")]
+    public async Task Playback_takes_AirPlay_when_it_is_paired_and_Companion_when_not(string token, string airPlay, string viaCompanion)
+    {
+        using var pairedHost = new ObservedHost();
+        using var companionHost = new ObservedHost();
+        var nowPlaying = new FakeNowPlaying();
+        var companion = new FakeCompanion();
+        await using var paired = await StartedAsync(pairedHost, new FakeCompanion(), nowPlaying);
+        await using var companionOnly = await StartedAsync(companionHost, companion, null);
+
+        await paired.SendDeviceCommandAsync(DeviceId, Commands.Transport(token), CancellationToken.None);
+        await companionOnly.SendDeviceCommandAsync(DeviceId, Commands.Transport(token), CancellationToken.None);
+
+        nowPlaying.Sent.Should().Equal(airPlay);
+        companion.Sent.Should().Equal(viaCompanion);
+    }
+
+    [Fact]
+    public async Task Now_playing_commands_and_an_absolute_volume_travel_over_AirPlay()
+    {
+        using var host = new ObservedHost();
+        var nowPlaying = new FakeNowPlaying { Current = new NowPlaying(PlaybackPhase.Playing) { Volume = 40 } };
+        var companion = new FakeCompanion { Volume = 10, KeyboardFocused = true };
+        await using var plugin = await StartedAsync(host, companion, nowPlaying);
+
+        await plugin.SendDeviceCommandAsync(DeviceId, Commands.Position(-5), CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, Commands.Volume(150), CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setShuffle", """{"shuffle":false}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "setRepeat", """{"repeat":"all"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "skip", """{"direction":"forward"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(DeviceId, "appendText", """{"text":"film"}""", CancellationToken.None);
+
+        nowPlaying.Sent.Should().Equal("seek 0", "volume 100", "shuffle False", "repeat all", "forward");
+        companion.Sent.Should().Equal("text film");
+        host.State!.Volume.Should().Be(40);
+    }
+
+    [Fact]
+    public async Task A_command_without_a_known_value_is_refused_and_the_diagnostics_show_the_links()
+    {
+        using var host = new ObservedHost();
+        await using var plugin = await StartedAsync(host, new FakeCompanion(), new FakeNowPlaying());
+
+        var act = () => plugin.SendDeviceCommandAsync(DeviceId, Commands.Of(), CancellationToken.None);
+        var diagnostics = await plugin.CollectAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no value*");
+        diagnostics.Should().Contain("connected", true).And.Contain("appCount", 1).And.Contain("nowPlayingPaired", true);
+        diagnostics.Values.Should().NotContain(Credentials);
+    }
+
+    [Fact]
+    public async Task A_refused_pairing_is_a_problem_until_a_connection_succeeds()
+    {
+        using var host = new ObservedHost();
+        var accepts = false;
+        await using var plugin = Plugin(host, new FakeConnector(() => Volatile.Read(ref accepts)
+            ? new AppleTvSession(new FakeCompanion(), null)
+            : throw new AppleTvPairingRefusedException("Companion", new InvalidOperationException())));
+        await plugin.StartAsync(CancellationToken.None);
+        await host.OnlineAsync(false);
+        await UntilHealthAsync(plugin, PluginHealthStatus.Unhealthy);
+
+        Volatile.Write(ref accepts, true);
+        await host.OnlineAsync(true);
+
+        host.Issues.OpenIssues.Should().BeEmpty();
+        host.Issues.ClearedIssues.Should().Contain(issue => issue.Code == AppleTvPlugin.PairingRefusedIssue);
+    }
+
+    [Fact]
+    public async Task A_disposed_plugin_refuses_commands_and_can_be_disposed_again()
+    {
+        using var host = new ObservedHost();
+        var plugin = await StartedAsync(host, new FakeCompanion(), null);
+        await plugin.DisposeAsync();
+        await plugin.DisposeAsync();
+
+        var act = () => plugin.SendDeviceCommandAsync(DeviceId, Commands.Power(true), CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not running*");
+    }
+
+    private static async Task UntilHealthAsync(AppleTvPlugin plugin, PluginHealthStatus status)
+    {
+        using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (plugin.GetHealth().Status != status)
+        {
+            patience.Token.ThrowIfCancellationRequested();
+            await Task.Yield();
+        }
+    }
+
+    [Theory]
     [InlineData("sendKey", """{"key":"menu","hold":true}""", "hold Menu")]
     [InlineData("launch", """{"app":"https://tv.apple.com/show/x"}""", "launch https://tv.apple.com/show/x")]
     [InlineData("skip", """{"direction":"backward"}""", "skip -10")]
