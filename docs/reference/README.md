@@ -13,6 +13,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [Sonos](sonos.md) | [README](../../src/Reeve.Plugins.Sonos/README.md) | `sonos` |
 | [ESPHome](esphome.md) | [README](../../src/Reeve.Plugins.ESPHome/README.md) | `esphome` |
 | [UniFi](unifi.md) | [README](../../src/Reeve.Plugins.UniFi/README.md) | `unifi` |
+| [UniFi Protect](unifi-protect.md) | [README](../../src/Reeve.Plugins.UniFiProtect/README.md) | `unifi-protect` |
 | [Zigbee2MQTT](zigbee2mqtt.md) | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) | `zigbee2mqtt` |
 | [Home Assistant MQTT Discovery](ha-mqtt-discovery.md) | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) | `ha-mqtt-discovery` |
 | [Midea Air Conditioner](midea-ac.md) | [README](../../src/Reeve.Plugins.MideaAc/README.md) | `midea-ac` |

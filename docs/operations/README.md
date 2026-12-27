@@ -37,6 +37,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Sonos | `sonos` | [README](../../src/Reeve.Plugins.Sonos/README.md) |
 | ESPHome | `esphome` | [README](../../src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | [README](../../src/Reeve.Plugins.UniFi/README.md) |
+| UniFi Protect | `unifi-protect` | [README](../../src/Reeve.Plugins.UniFiProtect/README.md) |
 | Zigbee2MQTT | `zigbee2mqtt` | [README](../../src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |

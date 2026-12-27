@@ -1,0 +1,477 @@
+{
+  "applicationVersion": "7.4.119",
+  "nvrs": {
+    "id": "66d025b301ebc903e80003e8",
+    "modelKey": "nvr",
+    "name": "Simulated Console",
+    "type": "UNVR-PRO",
+    "guid": null,
+    "mac": "D021F9000001",
+    "featureFlags": {
+      "useExternalAlarmManager": false
+    },
+    "doorbellSettings": {
+      "defaultMessageText": "WELCOME",
+      "defaultMessageResetTimeoutMs": 60000,
+      "customMessages": [],
+      "customImages": []
+    },
+    "armMode": {
+      "status": "disabled",
+      "armProfileId": null,
+      "armedAt": null,
+      "willBeArmedAt": null,
+      "breachDetectedAt": null,
+      "breachEventCount": 0,
+      "breachTriggerEventId": null,
+      "breachEventId": null
+    }
+  },
+  "cameras": [
+    {
+      "id": "66d025b301ebc903e80003ea",
+      "modelKey": "camera",
+      "state": "CONNECTED",
+      "name": "Driveway",
+      "type": "UVC G5 Bullet",
+      "guid": null,
+      "mac": "D021F9000010",
+      "isMicEnabled": true,
+      "osdSettings": {
+        "isNameEnabled": true,
+        "isDateEnabled": true,
+        "isLogoEnabled": false,
+        "isDebugEnabled": false,
+        "overlayLocation": "topLeft"
+      },
+      "ledSettings": {
+        "isEnabled": true,
+        "welcomeLed": false,
+        "floodLed": false
+      },
+      "lcdMessage": {},
+      "micVolume": 80,
+      "activePatrolSlot": null,
+      "videoMode": "default",
+      "hdrType": "auto",
+      "featureFlags": {
+        "supportFullHdSnapshot": true,
+        "hasHdr": true,
+        "smartDetectTypes": [
+          "person",
+          "vehicle",
+          "animal"
+        ],
+        "smartDetectAudioTypes": [
+          "alrmSmoke",
+          "alrmBabyCry",
+          "alrmBark"
+        ],
+        "videoModes": [
+          "default"
+        ],
+        "hasMic": true,
+        "hasLedStatus": true,
+        "hasSpeaker": false
+      },
+      "smartDetectSettings": {
+        "objectTypes": [
+          "person",
+          "vehicle",
+          "animal"
+        ],
+        "audioTypes": [
+          "alrmSmoke",
+          "alrmBabyCry",
+          "alrmBark"
+        ]
+      },
+      "hasPackageCamera": false
+    },
+    {
+      "id": "66d025b301ebc903e80003eb",
+      "modelKey": "camera",
+      "state": "CONNECTED",
+      "name": "Front Door",
+      "type": "UVC G4 Doorbell Pro",
+      "guid": null,
+      "mac": "D021F9000011",
+      "isMicEnabled": true,
+      "osdSettings": {
+        "isNameEnabled": true,
+        "isDateEnabled": true,
+        "isLogoEnabled": false,
+        "isDebugEnabled": false,
+        "overlayLocation": "topLeft"
+      },
+      "ledSettings": {
+        "isEnabled": true,
+        "welcomeLed": false,
+        "floodLed": false
+      },
+      "lcdMessage": {},
+      "micVolume": 80,
+      "activePatrolSlot": null,
+      "videoMode": "default",
+      "hdrType": "auto",
+      "featureFlags": {
+        "supportFullHdSnapshot": true,
+        "hasHdr": true,
+        "smartDetectTypes": [
+          "person",
+          "package"
+        ],
+        "smartDetectAudioTypes": [],
+        "videoModes": [
+          "default"
+        ],
+        "hasMic": true,
+        "hasLedStatus": true,
+        "hasSpeaker": true
+      },
+      "smartDetectSettings": {
+        "objectTypes": [
+          "person",
+          "package"
+        ],
+        "audioTypes": []
+      },
+      "hasPackageCamera": true
+    },
+    {
+      "id": "66d025b301ebc903e80003ec",
+      "modelKey": "camera",
+      "state": "DISCONNECTED",
+      "name": "Shed",
+      "type": "UVC G3 Flex",
+      "guid": null,
+      "mac": "D021F9000012",
+      "isMicEnabled": false,
+      "osdSettings": {
+        "isNameEnabled": true,
+        "isDateEnabled": true,
+        "isLogoEnabled": false,
+        "isDebugEnabled": false,
+        "overlayLocation": "topLeft"
+      },
+      "ledSettings": {
+        "isEnabled": false,
+        "welcomeLed": false,
+        "floodLed": false
+      },
+      "lcdMessage": {},
+      "micVolume": 0,
+      "activePatrolSlot": null,
+      "videoMode": "default",
+      "hdrType": "off",
+      "featureFlags": {
+        "supportFullHdSnapshot": true,
+        "hasHdr": false,
+        "smartDetectTypes": [],
+        "smartDetectAudioTypes": [],
+        "videoModes": [
+          "default"
+        ],
+        "hasMic": false,
+        "hasLedStatus": false,
+        "hasSpeaker": false
+      },
+      "smartDetectSettings": {
+        "objectTypes": [],
+        "audioTypes": []
+      },
+      "hasPackageCamera": false
+    }
+  ],
+  "rtsps": {
+    "66d025b301ebc903e80003ea": {
+      "high": "rtsps://127.0.0.1:7441/5nPr7RCmueGTKMP7?enableSrtp",
+      "medium": "rtsps://127.0.0.1:7441/AbUgnDb5IqIEMidk?enableSrtp",
+      "low": null,
+      "package": null
+    },
+    "66d025b301ebc903e80003eb": {
+      "high": null,
+      "medium": "rtsps://127.0.0.1:7441/Qm3xTz81LpVc04Ya?enableSrtp",
+      "low": null,
+      "package": null
+    },
+    "66d025b301ebc903e80003ec": {
+      "high": null,
+      "medium": null,
+      "low": null,
+      "package": null
+    }
+  },
+  "lights": [
+    {
+      "id": "66d025b301ebc903e80003f0",
+      "modelKey": "light",
+      "state": "CONNECTED",
+      "name": "Garage Floodlight",
+      "type": "UP FloodLight",
+      "guid": null,
+      "mac": "D021F9000020",
+      "lightModeSettings": {
+        "mode": "motion",
+        "enableAt": "dark"
+      },
+      "lightDeviceSettings": {
+        "isIndicatorEnabled": true,
+        "pirDuration": 15000,
+        "pirSensitivity": 50,
+        "ledLevel": 3
+      },
+      "isDark": true,
+      "isLightOn": false,
+      "isLightForceEnabled": false,
+      "lastMotion": null,
+      "isPirMotionDetected": false,
+      "camera": null
+    }
+  ],
+  "sensors": [
+    {
+      "id": "66d025b301ebc903e80003f4",
+      "modelKey": "sensor",
+      "state": "CONNECTED",
+      "name": "Back Door",
+      "type": "UP Sense",
+      "guid": null,
+      "mac": "D021F9000030",
+      "mountType": "door",
+      "batteryStatus": {
+        "percentage": 88,
+        "isLow": false
+      },
+      "featureFlags": {
+        "temperature": {
+          "channelCount": 1
+        },
+        "humidity": {
+          "channelCount": 1
+        },
+        "light": {
+          "channelCount": 1
+        },
+        "motion": {
+          "channelCount": 1
+        },
+        "open": {
+          "channelCount": 1
+        },
+        "tamper": {
+          "channelCount": 1
+        },
+        "waterLeak": {
+          "channelCount": 1
+        }
+      },
+      "stats": {
+        "light": {
+          "value": 120,
+          "status": "neutral"
+        },
+        "humidity": {
+          "value": 48,
+          "status": "neutral"
+        },
+        "temperature": {
+          "value": 21.5,
+          "status": "neutral"
+        }
+      },
+      "lightSettings": {
+        "isEnabled": true,
+        "margin": 10,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "humiditySettings": {
+        "isEnabled": true,
+        "margin": 1,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "temperatureSettings": {
+        "isEnabled": true,
+        "margin": 0.1,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "isOpened": false,
+      "openStatusChangedAt": null,
+      "isMotionDetected": false,
+      "motionDetectedAt": null,
+      "motionSettings": {
+        "isEnabled": true,
+        "sensitivity": 50,
+        "sensitivityWhenArmed": 50
+      },
+      "glassBreakSettings": {
+        "isEnabled": false,
+        "sensitivity": 25,
+        "sensitivityWhenArmed": 50
+      },
+      "scheduleMode": "always",
+      "armProfileIds": null,
+      "hasCustomSensitivityWhenArmed": false,
+      "alarmTriggeredAt": null,
+      "alarmSettings": {
+        "isEnabled": false
+      },
+      "leakDetectedAt": null,
+      "externalLeakDetectedAt": null,
+      "leakSettings": {
+        "isInternalEnabled": false,
+        "isExternalEnabled": false
+      },
+      "tamperingDetectedAt": null,
+      "isMountedIncorrectly": null,
+      "wirelessConnectionState": {
+        "signalState": {
+          "signalQuality": 85,
+          "signalStrength": -45
+        },
+        "batteryStatus": {
+          "percentage": 88,
+          "isLow": false
+        },
+        "bridge": null
+      }
+    },
+    {
+      "id": "66d025b301ebc903e80003f5",
+      "modelKey": "sensor",
+      "state": "CONNECTED",
+      "name": "Laundry Leak",
+      "type": "UP Sense",
+      "guid": null,
+      "mac": "D021F9000031",
+      "mountType": "leak",
+      "batteryStatus": {
+        "percentage": 12,
+        "isLow": true
+      },
+      "featureFlags": {
+        "temperature": {
+          "channelCount": 1
+        },
+        "humidity": {
+          "channelCount": 1
+        },
+        "light": {
+          "channelCount": 1
+        },
+        "motion": {
+          "channelCount": 1
+        },
+        "open": {
+          "channelCount": 1
+        },
+        "tamper": {
+          "channelCount": 1
+        },
+        "waterLeak": {
+          "channelCount": 1
+        }
+      },
+      "stats": {
+        "light": {
+          "value": null,
+          "status": "neutral"
+        },
+        "humidity": {
+          "value": null,
+          "status": "neutral"
+        },
+        "temperature": {
+          "value": null,
+          "status": "neutral"
+        }
+      },
+      "lightSettings": {
+        "isEnabled": true,
+        "margin": 10,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "humiditySettings": {
+        "isEnabled": true,
+        "margin": 1,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "temperatureSettings": {
+        "isEnabled": true,
+        "margin": 0.1,
+        "lowThreshold": null,
+        "highThreshold": null
+      },
+      "isOpened": null,
+      "openStatusChangedAt": null,
+      "isMotionDetected": false,
+      "motionDetectedAt": null,
+      "motionSettings": {
+        "isEnabled": true,
+        "sensitivity": 50,
+        "sensitivityWhenArmed": 50
+      },
+      "glassBreakSettings": {
+        "isEnabled": false,
+        "sensitivity": 25,
+        "sensitivityWhenArmed": 50
+      },
+      "scheduleMode": "always",
+      "armProfileIds": null,
+      "hasCustomSensitivityWhenArmed": false,
+      "alarmTriggeredAt": null,
+      "alarmSettings": {
+        "isEnabled": false
+      },
+      "leakDetectedAt": null,
+      "externalLeakDetectedAt": null,
+      "leakSettings": {
+        "isInternalEnabled": true,
+        "isExternalEnabled": false
+      },
+      "tamperingDetectedAt": null,
+      "isMountedIncorrectly": null,
+      "wirelessConnectionState": {
+        "signalState": {
+          "signalQuality": 85,
+          "signalStrength": -45
+        },
+        "batteryStatus": {
+          "percentage": 12,
+          "isLow": true
+        },
+        "bridge": null
+      }
+    }
+  ],
+  "chimes": [
+    {
+      "id": "66d025b301ebc903e80003f8",
+      "modelKey": "chime",
+      "state": "CONNECTED",
+      "name": "Hallway Chime",
+      "type": "UP Chime",
+      "guid": null,
+      "mac": "D021F9000040",
+      "cameraIds": [
+        "66d025b301ebc903e80003eb"
+      ],
+      "ringSettings": [
+        {
+          "cameraId": "66d025b301ebc903e80003eb",
+          "repeatTimes": 1,
+          "ringtoneId": "66d025b301ebc903e8000400",
+          "volume": 80
+        }
+      ]
+    }
+  ],
+  "viewers": [],
+  "liveviews": []
+}
