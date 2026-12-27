@@ -6,7 +6,9 @@ namespace Reeve.Plugins.Onvif.Events;
 internal static class EventMessages
 {
     private const int DeepestTopic = 16;
-    private const int LongestToken = 80;
+    private const int LongestToken = 64;
+    private const int LongestRule = 80;
+    private const int LongestKey = 1024;
 
     private static readonly string[] StateItems = ["IsMotion", "State", "LogicalState", "IsTamper", "IsInside", "Detected"];
 
@@ -38,8 +40,13 @@ internal static class EventMessages
         var data = Items(message.Child("Data"));
         var operation = Operation((string?)message.Attribute("PropertyOperation"));
         var key = string.Join('|', source.Concat(Items(message.Child("Key"))).Select(item => $"{item.Name}={item.Value}").Prepend(topic));
+        if (key.Length > LongestKey)
+        {
+            yield break;
+        }
+
         var rule = source.FirstOrDefault(item => item.Name == "Rule").Value is { Length: > 0 } named
-            ? OnvifText.Printable(named, LongestToken)
+            ? OnvifText.Printable(named, LongestRule)
             : null;
         foreach (var (signal, active) in Signals(topic, data))
         {
@@ -49,7 +56,8 @@ internal static class EventMessages
                 CameraSignal.Relay => First(source, RelayItems) ?? source.FirstOrDefault().Value,
                 _ => null,
             };
-            yield return new CameraReading(signal, $"{key}|{signal}", active, operation, token, rule);
+            yield return new CameraReading(
+                signal, $"{key}|{signal}", active, operation, token is { Length: <= LongestToken } ? token : null, rule);
         }
     }
 

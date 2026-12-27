@@ -14,15 +14,20 @@ if (args.Contains("--without-events"))
 await using var simulator = await OnvifSimulator.StartAsync(camera, port);
 Console.WriteLine($"ONVIF simulator on {simulator.Address}, account {camera.Username} / {camera.Password}");
 Console.WriteLine("Each line on standard input reports a state: <key> <topic> <source name=value> <data name=value>");
-simulator.CallReceived += call => Console.WriteLine(new JsonObject { ["operation"] = call.Operation, ["path"] = call.Path }.ToJsonString());
-while (await Console.In.ReadLineAsync() is { } line)
+simulator.CallReceived += call => Console.WriteLine(new JsonObject { ["operation"] = call.Operation, ["path"] = call.Path, ["body"] = call.Body }.ToJsonString());
+_ = Task.Run(ReportStatesAsync);
+await simulator.UntilStoppedAsync();
+
+async Task ReportStatesAsync()
 {
-    var words = line.Split(' ');
-    if (words.Length == 4)
+    while (await Console.In.ReadLineAsync() is { } line)
     {
-        string Item(string pair) => CameraModel.Item(pair.Split('=')[0], pair.Split('=')[1]);
-        simulator.Report(words[0], new SimulatedState(words[1], Item(words[2]), Item(words[3])));
+        var words = line.Split(' ');
+        if (words.Length == 4)
+        {
+            simulator.Report(words[0], new SimulatedState(words[1], Item(words[2]), Item(words[3])));
+        }
     }
 }
 
-await Task.Delay(Timeout.Infinite);
+static string Item(string pair) => CameraModel.Item(pair.Split('=')[0], pair.Split('=')[1]);

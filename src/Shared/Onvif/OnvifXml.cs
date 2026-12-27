@@ -8,6 +8,8 @@ internal static class OnvifXml
 {
     public const int MaxDocumentCharacters = 2 * 1024 * 1024;
 
+    private const int DeepestElement = 64;
+
     private static readonly XmlReaderSettings Settings = new()
     {
         DtdProcessing = DtdProcessing.Prohibit,
@@ -19,6 +21,11 @@ internal static class OnvifXml
     {
         try
         {
+            if (IsTooDeep(text))
+            {
+                return null;
+            }
+
             using var reader = XmlReader.Create(new StringReader(text), Settings);
             return XDocument.Load(reader).Root;
         }
@@ -26,6 +33,20 @@ internal static class OnvifXml
         {
             return null;
         }
+    }
+
+    private static bool IsTooDeep(string text)
+    {
+        using var reader = XmlReader.Create(new StringReader(text), Settings);
+        while (reader.Read())
+        {
+            if (reader.Depth > DeepestElement)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static XElement? Child(this XElement? parent, string name) =>

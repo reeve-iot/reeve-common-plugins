@@ -264,6 +264,7 @@ internal sealed partial class CameraSession(
             if (_camera.Services.Events is null)
             {
                 _settled = true;
+                _publish.Give();
             }
 
             return _camera.Services.Events;

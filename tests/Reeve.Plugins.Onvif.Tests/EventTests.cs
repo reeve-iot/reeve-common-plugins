@@ -168,6 +168,7 @@ public class EventTests
     [InlineData("CreatePullPointSubscription", Misbehaviour.RefuseAccess)]
     [InlineData("PullMessages", Misbehaviour.DocumentType)]
     [InlineData("PullMessages", Misbehaviour.Endless)]
+    [InlineData("PullMessages", Misbehaviour.Bottomless)]
     [InlineData("PullMessages", Misbehaviour.NoAnswer)]
     public async Task Events_that_fail_leave_the_picture_and_the_controls(string operation, Misbehaviour how)
     {

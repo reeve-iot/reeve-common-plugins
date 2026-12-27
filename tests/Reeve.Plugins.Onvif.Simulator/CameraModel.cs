@@ -14,8 +14,10 @@ public enum Misbehaviour
     Garbage,
     DocumentType,
     Endless,
+    Bottomless,
     NoAnswer,
     ServerError,
+    BareRefusal,
 }
 
 public sealed record SimulatedProfile(

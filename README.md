@@ -26,6 +26,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |
+| ONVIF Camera | `onvif` | input | an ONVIF camera over HTTP: streams, events, pan, tilt, zoom and relays; the picture through Reeve's media plane | [README](src/Reeve.Plugins.Onvif/README.md) |
 | Reolink | `reolink` | input | a Reolink camera, doorbell or recorder over its local HTTP API; the picture through Reeve's media plane | [README](src/Reeve.Plugins.Reolink/README.md) |
 | Samsung Smart TV | `samsungtv` | input | a Samsung TV with Tizen over its local remote-control WebSocket and UPnP | [README](src/Reeve.Plugins.SamsungTv/README.md) |
 | HomeKit Device | `homekit-controller` | input | a HomeKit accessory or bridge over the HomeKit Accessory Protocol (IP, found by mDNS) | [README](src/Reeve.Plugins.HomeKitController/README.md) |

@@ -20,7 +20,7 @@ public class AddressTests
     [Theory]
     [InlineData("http://198.51.100.7/onvif/device_service", "http://198.51.100.7/onvif/events", "http://192.0.2.10:8080/onvif/events")]
     [InlineData("http://192.0.2.10:8080/onvif/device_service", "http://192.0.2.10:1024/event-0", "http://192.0.2.10:1024/event-0")]
-    [InlineData("http://10.0.0.5:80/onvif/device_service", "http://10.0.0.5:1024/event-0?id=7", "http://192.0.2.10:1024/event-0?id=7")]
+    [InlineData("http://203.0.113.5:80/onvif/device_service", "http://203.0.113.5:1024/event-0?id=7", "http://192.0.2.10:1024/event-0?id=7")]
     [InlineData(null, "http://evil.example/onvif/events", "http://192.0.2.10:8080/onvif/events")]
     [InlineData(null, "/onvif/events", "http://192.0.2.10:8080/onvif/events")]
     [InlineData(null, "http://user:pass@evil.example:99/x", "http://192.0.2.10:99/x")]

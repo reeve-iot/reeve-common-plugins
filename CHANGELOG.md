@@ -7,6 +7,21 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Added
+
+- ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
+  itself and reports motion, person, vehicle, animal, face and package detections, doorbell rings, line crossings,
+  tampering and digital inputs, and controls pan, tilt, zoom, presets and relay outputs. Cameras on the local network
+  are offered under discovered devices once one instance exists. The camera is called over HTTP, with a digest in place
+  of the password.
+
+### Changed
+
+- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
+  refused, so a faulty device cannot keep the backend busy.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.

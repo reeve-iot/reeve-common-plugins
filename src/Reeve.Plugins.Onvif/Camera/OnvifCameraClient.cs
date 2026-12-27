@@ -10,6 +10,7 @@ internal sealed class OnvifCameraClient(OnvifSoapClient soap, OnvifEndpoint endp
     private const int MostPresets = 256;
     private const int MostRelays = 32;
     private const int LongestName = 80;
+    private const int LongestToken = 64;
 
     private static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(2);
 
@@ -290,7 +291,7 @@ internal sealed class OnvifCameraClient(OnvifSoapClient soap, OnvifEndpoint endp
         var reply = await CallAsync(endpoint.DeviceService, new XElement(OnvifNames.Device + "GetRelayOutputs"), cancellationToken)
             .ConfigureAwait(false);
         return [.. reply.Children("RelayOutputs").Take(MostRelays)
-            .Where(relay => (string?)relay.Attribute("token") is { Length: > 0 })
+            .Where(relay => (string?)relay.Attribute("token") is { Length: > 0 and <= LongestToken })
             .Select(relay => new RelayOutput(
                 (string)relay.Attribute("token")!,
                 relay.Child("Properties").Text("Mode") == "Monostable",

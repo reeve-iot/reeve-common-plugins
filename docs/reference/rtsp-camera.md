@@ -38,7 +38,9 @@ range is known. Fields the plugin cannot know stay null; null means unknown, fal
 
 ## ONVIF
 
-All calls are SOAP 1.2 over plain HTTP with a 5-second timeout, sent to the host and port the operator typed.
+All calls are SOAP 1.2 over plain HTTP with a 5-second timeout, sent to the host and port the operator typed. The SOAP
+client in `src/Shared/Onvif/` is the one of the [ONVIF Camera](onvif.md) plugin. An answer over 2 MiB, with a document
+type or nested deeper than 64 levels counts as no answer.
 
 | Step | Request | Result |
 |---|---|---|

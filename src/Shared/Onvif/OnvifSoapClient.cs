@@ -79,9 +79,13 @@ internal sealed class OnvifSoapClient
         }
 
         var unusable = $"the camera at {_endpoint} answered {call.Name} with HTTP {(int)answer.Status} and no SOAP reply";
-        throw answer.Status == HttpStatusCode.Unauthorized
-            ? new OnvifAccessException(unusable)
-            : new OnvifException(unusable);
+        throw answer.Status switch
+        {
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new OnvifAccessException(unusable),
+            HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed
+                or HttpStatusCode.InternalServerError or HttpStatusCode.NotImplemented => new OnvifRefusedException(unusable),
+            _ => new OnvifException(unusable),
+        };
     }
 
     private async Task<Answer> SendAsync(OnvifCall call, HttpDigest? digest, CancellationToken cancellationToken)

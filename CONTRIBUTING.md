@@ -67,7 +67,19 @@ Some tests drive real hardware or your own services and are skipped unless their
 | ntfy, `LiveNtfyE2ETests` | `NTFY_E2E_SERVER_URL`, `NTFY_E2E_TOPIC`, optional `NTFY_E2E_TOKEN`, which must also be able to read the topic |
 | Midea, the real-device tests | `MIDEA_E2E_HOST`, `MIDEA_E2E_DEVICE_ID`, `MIDEA_E2E_TOKEN`, `MIDEA_E2E_KEY`; `MIDEA_E2E_ALLOW_WRITE=1` moves a setpoint and restores it, `MIDEA_E2E_ALLOW_CLOUD=1` fetches credentials from the cloud. The handshake test against a captured reply needs `MIDEA_TEST_TOKEN`, `MIDEA_TEST_KEY` and `MIDEA_TEST_HANDSHAKE_REPLY` |
 | Bambu Lab, `RealPrinterE2ETests` | `BAMBU_E2E_HOST`, `BAMBU_E2E_SERIAL`, `BAMBU_E2E_ACCESS_CODE`, `BAMBU_E2E_FINGERPRINT`, optional `BAMBU_E2E_PORT` (8883); `BAMBU_E2E_ALLOW_WRITE=1` switches the chamber light and restores it |
+| ONVIF, `RealCameraE2ETests` | `ONVIF_E2E_HOST`, optional `ONVIF_E2E_PORT` (80), and `ONVIF_E2E_USERNAME` with `ONVIF_E2E_PASSWORD`; reads only |
 | Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
+
+The ONVIF tests run the plugin against `tests/Reeve.Plugins.Onvif.Simulator`, an ONVIF camera that shares no code with
+the plugin and can misbehave in the ways cameras do. It also runs on its own, and each line on its standard input
+reports a state:
+
+```bash
+dotnet run --project tests/Reeve.Plugins.Onvif.Simulator -c Release -- --port 8580
+motion RuleEngine/CellMotionDetector/Motion VideoSourceConfigurationToken=vsc_vs0 IsMotion=true
+```
+
+`--without-events` starts a camera without an event service.
 
 The Reolink tests run the plugin against `tests/Reeve.Plugins.Reolink.Simulator`, an HTTP server that answers like a
 Reolink camera, doorbell or recorder and shares no code with the plugin. It also runs on its own, for example to point
@@ -141,6 +153,7 @@ src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
+tests/Reeve.Plugins.Onvif.Simulator/  a simulated ONVIF camera, used by the ONVIF tests and runnable on its own
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
 tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
@@ -204,6 +217,13 @@ The Reolink plugin implements the device's HTTP API itself. The capability mappi
 (MIT). Release 0.9.11, which predates that project's `baichuan` package, already has every one of them. The `baichuan`
 package states that it is based on neolink (AGPL-3.0), so nothing in it is read, copied or translated, and the plugin
 does not speak the Baichuan protocol.
+
+The ONVIF plugin writes its SOAP and WS-Discovery messages by hand from the ONVIF specifications and the OASIS and W3C
+standards they name. ONVIF's WSDL and XSD files may be copied only unmodified with their notice, so neither they nor
+anything generated from them is kept here. Which features a camera offers and how its events are followed comes from
+Home Assistant's `onvif` integration (Apache-2.0), and the vendor event topics from onvif-parsers (Apache-2.0).
+WSDiscovery (LGPL-3.0-or-later), which that integration uses, must not be read for or copied into the plugin. The
+simulator under `tests/` builds and reads its messages on its own, so the two check each other; keep it that way.
 
 The Samsung TV plugin ports the behaviour of Home Assistant's `samsungtv` integration (Apache-2.0) and implements
 the TV's protocol from its description. `samsungtvws` (LGPL-3.0, with an encrypted-pairing module derived from

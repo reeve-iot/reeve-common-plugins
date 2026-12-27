@@ -237,10 +237,18 @@ public sealed class OnvifSimulator : IAsyncDisposable
             case Misbehaviour.Endless:
                 await WriteAsync(http, 200, Replies.Envelope(Prefix, $"<x>{new string('x', 3 * 1024 * 1024)}</x>"));
                 return true;
+            case Misbehaviour.Bottomless:
+                await WriteAsync(http, 200, Replies.Envelope(Prefix,
+                    string.Concat(Enumerable.Repeat("<a>", 250_000)) + string.Concat(Enumerable.Repeat("</a>", 250_000))));
+                return true;
             case Misbehaviour.NoAnswer:
                 await Task.Delay(Timeout.Infinite, CancellationTokenSource
                     .CreateLinkedTokenSource(http.RequestAborted, _stopping.Token).Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 http.Abort();
+                return true;
+            case Misbehaviour.BareRefusal:
+                http.Response.StatusCode = 400;
+                await http.Response.WriteAsync("unsupported operation");
                 return true;
             case Misbehaviour.ServerError:
                 http.Response.StatusCode = 503;
@@ -460,6 +468,8 @@ public sealed class OnvifSimulator : IAsyncDisposable
         return (200, Replies.Envelope(Prefix, body.Append("</tev:PullMessagesResponse>").ToString(),
             "http://www.onvif.org/ver10/events/wsdl/PullPointSubscription/PullMessagesResponse"));
     }
+
+    public Task UntilStoppedAsync() => _app.WaitForShutdownAsync();
 
     public async ValueTask DisposeAsync()
     {

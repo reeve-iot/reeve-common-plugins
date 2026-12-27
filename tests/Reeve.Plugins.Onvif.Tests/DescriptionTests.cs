@@ -107,9 +107,24 @@ public class DescriptionTests
     }
 
     [Theory]
+    [InlineData(Misbehaviour.Refuse)]
+    [InlineData(Misbehaviour.BareRefusal)]
+    public async Task A_part_the_camera_does_not_have_is_no_fault(Misbehaviour how)
+    {
+        await using var rig = await Rig.StartAsync(c => c.Misbehaviours["GetRelayOutputs"] = c.Misbehaviours["GetNode"] = how);
+
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+        await rig.UntilOnlineAsync();
+
+        rig.Host.Recorded.Discovered.Should().NotContain(d => d.SourceId == Rig.Relay);
+        rig.Discovered<DiscoveredCameraDevice>(Rig.Camera).Pan.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(Misbehaviour.Garbage)]
     [InlineData(Misbehaviour.DocumentType)]
     [InlineData(Misbehaviour.Endless)]
+    [InlineData(Misbehaviour.Bottomless)]
     [InlineData(Misbehaviour.NoAnswer)]
     [InlineData(Misbehaviour.ServerError)]
     [InlineData(Misbehaviour.RefuseAccess)]

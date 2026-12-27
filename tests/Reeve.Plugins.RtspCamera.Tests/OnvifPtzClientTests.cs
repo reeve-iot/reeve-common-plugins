@@ -224,6 +224,17 @@ public class OnvifPtzClientTests
     }
 
     [Fact]
+    public async Task Refuses_an_answer_that_brings_its_own_document_type()
+    {
+        var camera = new FakeOnvifCamera { Absolute = true };
+        camera.Overrides["GetProfiles"] = "GetProfiles-DocumentType";
+
+        var describe = () => Client(camera).DescribeAsync(CancellationToken.None);
+
+        await describe.Should().ThrowAsync<OnvifException>().WithMessage("*no SOAP reply*");
+    }
+
+    [Fact]
     public async Task Lets_the_callers_own_cancellation_through()
     {
         var camera = new FakeOnvifCamera { Absolute = true };
