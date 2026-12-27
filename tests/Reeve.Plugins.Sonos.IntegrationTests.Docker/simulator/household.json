@@ -1,0 +1,207 @@
+{
+  "householdId": "Sonos_SimulatedHousehold01",
+  "speakers": [
+    {
+      "uid": "RINCON_5E0053000101400",
+      "room": "Living Room",
+      "model": "Sonos Arc",
+      "modelNumber": "S19",
+      "bind": "0.0.0.0:1400",
+      "volume": 22,
+      "mute": false,
+      "mac": "00:00:5E:00:53:01",
+      "serial": "00-00-5E-00-53-01:A"
+    },
+    {
+      "uid": "RINCON_5E0053000201400",
+      "room": "Kitchen",
+      "model": "Sonos One",
+      "modelNumber": "S18",
+      "bind": "0.0.0.0:1401",
+      "volume": 15,
+      "mute": true,
+      "micEnabled": true,
+      "mac": "00:00:5E:00:53:02",
+      "serial": "00-00-5E-00-53-02:B"
+    },
+    {
+      "uid": "RINCON_5E0053000301400",
+      "room": "Office",
+      "model": "Sonos Port",
+      "modelNumber": "S23",
+      "bind": "0.0.0.0:1402",
+      "volume": 40,
+      "mute": false,
+      "mac": "00:00:5E:00:53:03",
+      "serial": "00-00-5E-00-53-03:C"
+    },
+    {
+      "uid": "RINCON_5E0053000401400",
+      "room": "Patio",
+      "model": "Sonos Move 2",
+      "modelNumber": "S44",
+      "bind": "0.0.0.0:1403",
+      "volume": 8,
+      "mute": false,
+      "battery": {
+        "level": 76,
+        "powerSource": "SONOS_CHARGING_RING"
+      },
+      "mac": "00:00:5E:00:53:04",
+      "serial": "00-00-5E-00-53-04:D"
+    },
+    {
+      "uid": "RINCON_5E0053000501400",
+      "room": "Bedroom",
+      "model": "Sonos Amp",
+      "modelNumber": "S16",
+      "bind": "0.0.0.0:1404",
+      "volume": 30,
+      "mute": false,
+      "mac": "00:00:5E:00:53:05",
+      "serial": "00-00-5E-00-53-05:E"
+    },
+    {
+      "uid": "RINCON_5E0053000601400",
+      "room": "Living Room",
+      "model": "Sonos Sub",
+      "modelNumber": "Sub",
+      "bind": "0.0.0.0:1405",
+      "volume": 0,
+      "mute": false,
+      "invisible": true,
+      "mac": "00:00:5E:00:53:06",
+      "serial": "00-00-5E-00-53-06:F"
+    }
+  ],
+  "groups": [
+    {
+      "coordinator": "RINCON_5E0053000101400",
+      "members": [
+        "RINCON_5E0053000101400",
+        "RINCON_5E0053000201400",
+        "RINCON_5E0053000601400"
+      ]
+    },
+    {
+      "coordinator": "RINCON_5E0053000301400",
+      "members": [
+        "RINCON_5E0053000301400"
+      ]
+    },
+    {
+      "coordinator": "RINCON_5E0053000401400",
+      "members": [
+        "RINCON_5E0053000401400"
+      ]
+    },
+    {
+      "coordinator": "RINCON_5E0053000501400",
+      "members": [
+        "RINCON_5E0053000501400"
+      ]
+    }
+  ],
+  "transports": {
+    "RINCON_5E0053000101400": {
+      "uri": "x-sonos-http:track%3a1002.mp3?sid=2&flags=8224&sn=1",
+      "title": "Blue in Green",
+      "artist": "Miles Davis",
+      "album": "Kind of Blue",
+      "duration": "0:05:37",
+      "state": "PLAYING",
+      "enqueuedUri": "x-rincon-queue:RINCON_5E0053000101400#0",
+      "playMode": "SHUFFLE_NOREPEAT",
+      "track": 2,
+      "tracks": 3,
+      "position": "0:01:15",
+      "queue": [
+        {
+          "uri": "x-sonos-http:track%3a1001.mp3?sid=2&flags=8224&sn=1",
+          "title": "So What",
+          "artist": "Miles Davis",
+          "album": "Kind of Blue",
+          "duration": "0:09:22"
+        },
+        {
+          "uri": "x-sonos-http:track%3a1002.mp3?sid=2&flags=8224&sn=1",
+          "title": "Blue in Green",
+          "artist": "Miles Davis",
+          "album": "Kind of Blue",
+          "duration": "0:05:37"
+        },
+        {
+          "uri": "x-sonos-http:track%3a1003.mp3?sid=2&flags=8224&sn=1",
+          "title": "All Blues",
+          "artist": "Miles Davis",
+          "album": "Kind of Blue",
+          "duration": "0:11:33"
+        }
+      ]
+    },
+    "RINCON_5E0053000201400": {
+      "state": "PLAYING",
+      "uri": "x-rincon:RINCON_5E0053000101400",
+      "track": 1,
+      "tracks": 1
+    },
+    "RINCON_5E0053000601400": {
+      "state": "PLAYING",
+      "uri": "x-rincon:RINCON_5E0053000101400",
+      "track": 1,
+      "tracks": 1
+    },
+    "RINCON_5E0053000301400": {
+      "state": "PLAYING",
+      "uri": "x-sonosapi-stream:s13606?sid=254&flags=8224&sn=0",
+      "enqueuedUri": "x-sonosapi-stream:s13606?sid=254&flags=8224&sn=0",
+      "enqueuedTitle": "Radio Paradise",
+      "title": "x-sonosapi-stream:s13606?sid=254&flags=8224&sn=0",
+      "streamContent": "Radiohead - Weird Fishes / Arpeggi",
+      "itemClass": "object.item",
+      "track": 1,
+      "tracks": 1,
+      "duration": "0:00:00",
+      "position": "0:02:41",
+      "playMode": "NORMAL"
+    },
+    "RINCON_5E0053000401400": {
+      "state": "PAUSED_PLAYBACK",
+      "uri": "x-file-cifs://nas/music/Nina%20Simone/Feeling%20Good.flac",
+      "enqueuedUri": "x-rincon-queue:RINCON_5E0053000401400#0",
+      "title": "Feeling Good",
+      "artist": "Nina Simone",
+      "album": "I Put a Spell on You",
+      "track": 1,
+      "tracks": 1,
+      "duration": "0:02:54",
+      "position": "0:00:00",
+      "playMode": "REPEAT_ONE"
+    }
+  },
+  "favorites": [
+    {
+      "title": "Radio Paradise",
+      "uri": "x-sonosapi-stream:s13606?sid=254&flags=8224&sn=0",
+      "class": "object.item.audioItem.audioBroadcast",
+      "description": "TuneIn Station",
+      "protocolInfo": "sonos.com-http:*:audio/mpeg:*"
+    },
+    {
+      "title": "Evening Jazz",
+      "uri": "x-rincon-cpcontainer:1006206cplaylist%3a37i9dQZF1DX4wta20PHgwo?sid=9&flags=8300&sn=1",
+      "class": "object.container.playlistContainer",
+      "description": "Playlist",
+      "protocolInfo": "x-rincon-cpcontainer:*:*:*",
+      "itemId": "1006206cplaylist%3a37i9dQZF1DX4wta20PHgwo"
+    },
+    {
+      "title": "The Hobbit",
+      "uri": "x-rincon-cpcontainer:00130000audiobook%3a4711?sid=239&flags=0&sn=3",
+      "class": "object.item.audioItem.audioBook",
+      "description": "Audiobook",
+      "protocolInfo": "x-rincon-cpcontainer:*:*:*",
+      "itemId": "00130000audiobook%3a4711"
+    }
+  ]
+}

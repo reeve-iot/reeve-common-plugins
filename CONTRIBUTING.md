@@ -31,13 +31,15 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
-The `*.IntegrationTests.Docker` suites (Apple TV, DLNA and ntfy) start real servers in containers with Testcontainers. They
-need a Docker daemon and skip when none is reachable:
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, ntfy and Sonos) start real servers in containers with
+Testcontainers; the Apple TV and Sonos suites start the simulators in their `simulator/` folders, because neither device
+runs in a container. They need a Docker daemon and skip when none is reachable:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 ```
 
 The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
