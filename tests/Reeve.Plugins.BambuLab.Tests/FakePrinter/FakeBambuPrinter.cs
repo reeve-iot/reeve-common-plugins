@@ -19,6 +19,7 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     private readonly List<JsonObject> requests = [];
     private readonly Task acceptLoop;
     private int handshakes;
+    private int connectionsEnded;
     private int logins;
     private int unansweredLogins;
     private int unansweredSubscriptions;
@@ -66,6 +67,8 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     public string Fingerprint => certificate.GetCertHashString(HashAlgorithmName.SHA256);
 
     public int Handshakes => Volatile.Read(ref handshakes);
+
+    public int ConnectionsEnded => Volatile.Read(ref connectionsEnded);
 
     public int Logins => Volatile.Read(ref logins);
 
@@ -237,6 +240,7 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
             }
 
             session.Close();
+            Interlocked.Increment(ref connectionsEnded);
         }
     }
 
