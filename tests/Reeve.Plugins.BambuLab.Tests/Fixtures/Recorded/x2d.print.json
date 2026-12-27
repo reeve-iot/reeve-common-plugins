@@ -1,0 +1,151 @@
+{
+ "command": "push_status",
+ "msg": 0,
+ "sequence_id": "2021",
+ "gcode_state": "RUNNING",
+ "print_type": "cloud",
+ "stg_cur": 0,
+ "mc_percent": 98,
+ "mc_remaining_time": 2,
+ "layer_num": 129,
+ "total_layer_num": 140,
+ "spd_lvl": 2,
+ "print_error": 0,
+ "hms": [
+  {
+   "attr": 83887616,
+   "code": 131184,
+   "ts_boot": 15950,
+   "ts_unix": "20260426002648"
+  }
+ ],
+ "wifi_signal": "-72dBm",
+ "nozzle_diameter": "0.4",
+ "nozzle_type": "HS01",
+ "nozzle_temper": 250.0,
+ "nozzle_target_temper": 250.0,
+ "bed_temper": 70.0,
+ "bed_target_temper": 70.0,
+ "cooling_fan_speed": "10",
+ "big_fan1_speed": "1",
+ "big_fan2_speed": "11",
+ "heatbreak_fan_speed": "7",
+ "fun": "40029FD1B30F9CB7",
+ "lights_report": [
+  {
+   "mode": "on",
+   "node": "chamber_light"
+  },
+  {
+   "mode": "flashing",
+   "node": "work_light"
+  }
+ ],
+ "device": {
+  "airduct": {
+   "modeCur": 0,
+   "parts": [
+    {
+     "id": 16,
+     "state": 80
+    },
+    {
+     "id": 32,
+     "state": 10
+    },
+    {
+     "id": 160,
+     "state": 10
+    },
+    {
+     "id": 48,
+     "state": 70
+    }
+   ]
+  },
+  "bed": {
+   "info": {
+    "temp": 4587590
+   },
+   "state": 2
+  },
+  "ctc": {
+   "info": {
+    "temp": 38
+   },
+   "state": 0
+  },
+  "extruder": {
+   "info": [
+    {
+     "id": 0,
+     "temp": 50
+    },
+    {
+     "id": 1,
+     "temp": 16384250
+    }
+   ],
+   "state": 33042
+  },
+  "nozzle": {
+   "info": [
+    {
+     "id": 0,
+     "type": "HS01",
+     "diameter": 0.4
+    },
+    {
+     "id": 1,
+     "type": "HS01",
+     "diameter": 0.4
+    }
+   ]
+  }
+ },
+ "ipcam": {
+  "rtsp_url": "disable"
+ },
+ "ams": {
+  "ams": [
+   {
+    "humidity": "5",
+    "humidity_raw": "12",
+    "id": "0",
+    "info": "11002103",
+    "temp": "27.1",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "161616FF",
+      "remain": -1
+     },
+     {
+      "id": "1",
+      "state": 27,
+      "tray_type": "PETG",
+      "tray_color": "161616FF",
+      "remain": -1
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "FFFFFFFF",
+      "remain": -1
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "161616FF",
+      "remain": -1
+     }
+    ]
+   }
+  ],
+  "tray_exist_bits": "f"
+ }
+}
