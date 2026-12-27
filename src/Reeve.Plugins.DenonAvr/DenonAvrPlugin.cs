@@ -63,6 +63,8 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
     internal TimeSpan SoundModeWindow { get; init; } = TimeSpan.FromSeconds(3);
     internal TimeSpan PowerOnSoundModeWindow { get; init; } = TimeSpan.FromSeconds(10);
 
+    internal TimeSpan SoundModeSettleTime { get; init; } = TimeSpan.FromSeconds(1);
+
     internal TimeSpan LeaseRetryInterval
     {
         get => leaseRetry.Interval;
@@ -210,6 +212,7 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
                 SoundModeRecheck = SoundModeRecheck,
                 SoundModeWindow = SoundModeWindow,
                 PowerOnSoundModeWindow = PowerOnSoundModeWindow,
+                SoundModeSettleTime = SoundModeSettleTime,
             };
             receiver = created;
             created.Start();

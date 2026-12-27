@@ -175,9 +175,7 @@ public class DenonAvrCommandTests
         await act.Should().ThrowAsync<TimeoutException>().WithMessage("*'MATRIX'*may have been*");
     }
 
-    private static bool IsSoundModeRead(ReceivedRequest request) =>
-        request.Body is { } body && body.Contains("GetSurroundModeStatus", StringComparison.Ordinal)
-        && !body.Contains("GetAllZonePowerStatus", StringComparison.Ordinal);
+    private static bool IsSoundModeRead(ReceivedRequest request) => ScriptedReceiver.IsSoundModeRead(request);
 
     [Theory]
     [InlineData(false, 3)]
@@ -331,7 +329,7 @@ public class DenonAvrCommandTests
         else (await act.Should().ThrowAsync<TimeoutException>()).Which.Message.Should()
             .Contain("'MATRIX' was sent but not confirmed").And.Contain("other values of the command were sent");
         receiver.Requests.Where(r => r.PathAndQuery.Contains("formiPhoneApp", StringComparison.Ordinal)).Select(r => r.PathAndQuery)
-            .Should().Equal("/goform/formiPhoneAppDirect.xml?MSMATRIX", "/goform/formiPhoneAppVolume.xml?1+-35.0", "/goform/formiPhoneAppMute.xml?1+MuteOn");
+            .Should().Equal("/goform/formiPhoneAppVolume.xml?1+-35.0", "/goform/formiPhoneAppMute.xml?1+MuteOn", "/goform/formiPhoneAppDirect.xml?MSMATRIX");
     }
 
     [Theory]

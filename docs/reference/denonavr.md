@@ -107,17 +107,18 @@ opens a new one 30 s later, so replacing a dead connection takes up to about 90 
 A receiver acknowledges nothing, and ignores a sound mode it does not support. So for a sound mode that can be
 checked the plugin reads the sound mode just before sending it and again afterwards, every 500 ms for up to 3 s (10 s when the
 same command switches the zone on), and
-takes the command as carried out when the report names the requested mode or differs from the one before. A changed
-report counts only when nothing else in the command changes it: with a power or source value in the same command, when
-`MNZST OFF` was sent first, or when the sound mode could not be read beforehand, the report has to name the mode or its
-family, and otherwise the command fails as sent but not confirmed. The other values are sent in every case. `AUTO`,
+takes the command as carried out when the report names the requested mode or differs from the one before. That holds
+only when nothing else in the command changes the report. With a power or source value the main zone does not have yet,
+a playback command, or `MNZST OFF` sent first, the plugin reads power and source together with the sound mode, and the
+report has to name the mode or its family for one second while it shows the new values; otherwise the command fails as
+sent but not confirmed. When the sound mode could not be read beforehand, the report has to name the mode too. `AUTO`,
 `STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not checked. An unchanged report that names the family
 of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`, `NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`,
 `DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure on a main zone in standby names standby as the cause, and a
 plugin stop during the reading reports the mode as sent but not confirmed.
 
-`<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
-transport. A command starts a reading, whether it succeeded or not.
+`<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, volume, mute, transport,
+sound mode. A command starts a reading, whether it succeeded or not.
 
 A command is refused without being sent while the receiver is offline, or when the check described in
 [Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at

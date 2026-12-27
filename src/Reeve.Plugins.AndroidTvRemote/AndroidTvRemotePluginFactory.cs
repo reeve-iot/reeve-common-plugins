@@ -42,7 +42,7 @@ public sealed class AndroidTvRemotePluginFactory : IPluginFactory, IConfigFlowFa
         new PluginDiscoveryMatcher(
             Type: "mdns",
             Criteria: new Dictionary<string, string> { ["serviceType"] = "_androidtvremote2._tcp.local" },
-            Prefill: new Dictionary<string, string> { [AndroidTvRemoteSettings.HostKey] = "{{address}}" }),
+            Prefill: new Dictionary<string, string> { [AndroidTvRemoteSettings.HostKey] = "$candidate.metadata.address" }),
     ];
 
     private static readonly PluginConfigField HostField = new(
