@@ -9,12 +9,18 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
 ### Added
 
 - Reolink (`reolink`): a new plugin for Reolink cameras, doorbells and recorders over their local HTTP API. Every
   connected channel becomes a Camera device whose picture the media plane pulls over RTSP, with motion, person,
   vehicle, animal, face and package detections, doorbell presses, night vision, infrared lights, floodlight, status
   light, zoom and presets. A camera with a siren also gets a Siren device.
+
+### Changed
+
+- Every plugin is built against Reeve SDK 1.16.0 and declares `minSdkVersion` 1.16.0.
 
 ## 1.6.0 - 2026-12-23
 
