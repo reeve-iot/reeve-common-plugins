@@ -12,6 +12,17 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
+- DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
+  Degraded.
+- DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
+  no longer reports it offline over its new holder.
+- DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
+  from reconnecting.
+
+### Security
+
+- DLNA: XML nested deeper than 64 levels is refused, so a device on the network cannot keep the CPU busy with it.
 
 ## sonos 1.7.1 - 2026-12-27
 

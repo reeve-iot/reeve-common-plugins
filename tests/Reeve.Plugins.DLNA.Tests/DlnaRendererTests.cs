@@ -26,7 +26,7 @@ public class DlnaRendererTests
 
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(Client(host)), host,
             lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask);
 
         await r.PollOnceAsync(default);
 
@@ -59,7 +59,7 @@ public class DlnaRendererTests
 
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(Client(host)), host,
             lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask);
 
         await r.PollOnceAsync(default);
         await r.PollOnceAsync(default);
@@ -81,7 +81,7 @@ public class DlnaRendererTests
 
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(Client(host)), host,
             lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask);
 
         await r.PollOnceAsync(default);
 
@@ -105,7 +105,7 @@ public class DlnaRendererTests
 
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(Client(host)), host,
             lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask);
 
         await r.PollOnceAsync(default);
         r.Online.Should().BeTrue();
@@ -120,27 +120,6 @@ public class DlnaRendererTests
     }
 
     [Fact]
-    public async Task Poll_never_online_device_emits_no_availability_change()
-    {
-        var host = new FakePluginHostServices();
-        var unusedPort = GetFreePort();
-        var desc = new RendererDescription("uuid:mock-offline", "Offline Renderer",
-            $"http://127.0.0.1:{unusedPort}/AVTransport/control",
-            $"http://127.0.0.1:{unusedPort}/RenderingControl/control");
-
-        var badClient = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(1) };
-        var r = new DlnaRenderer(desc, new DlnaSoapInvoker(badClient), host,
-            lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
-
-        await r.PollOnceAsync(default);
-
-        r.Online.Should().BeFalse();
-        host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty(
-            "a renderer that was never online should not emit an offline event on first failure");
-    }
-
-    [Fact]
     public async Task Command_for_absent_RenderingControl_throws()
     {
         var host = new FakePluginHostServices();
@@ -150,7 +129,7 @@ public class DlnaRendererTests
             RenderingControlControlUrl: "");
         var r = new DlnaRenderer(desc, new DlnaSoapInvoker(new System.Net.Http.HttpClient()), host,
             lease: null, NullLogger.Instance, volumeMax: 100, TimeProvider.System,
-            onLeaseLost: () => Task.CompletedTask);
+            onLeaseLost: _ => Task.CompletedTask);
 
         var cmd = DeviceCommand.Single(DeviceType.MediaPlayer,
             DeviceCommandValue.Number("mediaplayer.volume", 50));
@@ -158,14 +137,5 @@ public class DlnaRendererTests
         var act = () => r.SendTypedCommandAsync(cmd, default);
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*RenderingControl*");
-    }
-
-    private static int GetFreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
     }
 }

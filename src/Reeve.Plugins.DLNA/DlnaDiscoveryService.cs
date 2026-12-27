@@ -64,7 +64,8 @@ internal sealed partial class DlnaDiscoveryService(
         }
     }
 
-    public async Task<ResolvedRenderer?> ResolveAsync(string descriptionUrl, CancellationToken ct)
+    public async Task<ResolvedRenderer?> ResolveAsync(
+        string descriptionUrl, CancellationToken ct, LogLevel failureLevel = LogLevel.Warning)
     {
         try
         {
@@ -72,14 +73,14 @@ internal sealed partial class DlnaDiscoveryService(
             if (!UpnpDeviceDescription.TryParse(xml, descriptionUrl, out var parsed) || parsed is null) return null;
             if (await guard.ConfineAsync(parsed, descriptionUrl, ct) is not { } desc)
             {
-                host.Logger.LogWarning("[dlna] ignored the renderer described at {Url}: its AVTransport control URL is on another host.", descriptionUrl);
+                LogControlElsewhere(host.Logger, failureLevel, descriptionUrl);
                 return null;
             }
             return new ResolvedRenderer(desc, await ReadVolumeMaxAsync(desc, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            host.Logger.LogWarning(ex, "[dlna] failed to resolve {Url}", descriptionUrl);
+            LogResolveFailed(host.Logger, failureLevel, ex, descriptionUrl);
             return null;
         }
     }
@@ -107,6 +108,12 @@ internal sealed partial class DlnaDiscoveryService(
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(ct);
     }
+
+    [LoggerMessage(Message = "[dlna] ignored the renderer described at {Url}: its AVTransport control URL is on another host.")]
+    private static partial void LogControlElsewhere(ILogger logger, LogLevel level, string url);
+
+    [LoggerMessage(Message = "[dlna] failed to resolve {Url}")]
+    private static partial void LogResolveFailed(ILogger logger, LogLevel level, Exception exception, string url);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna] failed to read RenderingControl SCPD at {Url}; defaulting volumeMax=100")]
     private static partial void LogScpdReadFailed(ILogger logger, Exception exception, string url);

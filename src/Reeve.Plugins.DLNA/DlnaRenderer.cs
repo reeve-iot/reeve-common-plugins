@@ -7,7 +7,7 @@ using Reeve.PluginAuthoring.Units;
 
 namespace Reeve.Plugins.DLNA;
 
-internal sealed class DlnaRenderer : IAsyncDisposable
+internal sealed partial class DlnaRenderer : IAsyncDisposable
 {
     private const string InstanceIdArgument = "InstanceID";
 
@@ -18,18 +18,19 @@ internal sealed class DlnaRenderer : IAsyncDisposable
     private readonly ILogger logger;
     private readonly int volumeMax;
     private readonly TimeProvider timeProvider;
-    private readonly Func<Task> onLeaseLost;
+    private readonly Func<DlnaRenderer, Task> onLeaseLost;
 
-    private readonly DlnaStateInputs current = new();
-    private readonly SemaphoreSlim stateGate = new(1, 1);
+    private readonly SemaphoreSlim pollGate = new(1, 1);
+    private readonly CancellationTokenSource release = new();
+    private readonly CancellationToken released;
 
-    private volatile bool discoveredEmitted;
+    private bool discoveredEmitted;
+    private bool? announcedOnline;
+    private long lastAnswerAt;
     private CancellationTokenSource? loopCts;
-    private Task? startTask;
-    private CancellationTokenSource? fenceCts;
+    private Task? loopTask;
     private Task? fenceTask;
     private int disposed;
-
     private volatile bool online;
 
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
@@ -37,7 +38,8 @@ internal sealed class DlnaRenderer : IAsyncDisposable
     public string SourceId => desc.Udn;
     public RendererDescription Description => desc;
     public bool IsOwned => lease is not null;
-    public bool Online { get => online; private set => online = value; }
+    public bool Online => online;
+    public TimeSpan SilentFor => timeProvider.GetElapsedTime(Interlocked.Read(ref lastAnswerAt));
     public string? LastState { get; private set; }
 
     private bool HasRenderingControl => !string.IsNullOrEmpty(desc.RenderingControlControlUrl);
@@ -45,7 +47,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
     public DlnaRenderer(
         RendererDescription desc, DlnaSoapInvoker soap, IPluginHostServices host,
         IPluginConnectionLease? lease,
-        ILogger logger, int volumeMax, TimeProvider timeProvider, Func<Task> onLeaseLost)
+        ILogger logger, int volumeMax, TimeProvider timeProvider, Func<DlnaRenderer, Task> onLeaseLost)
     {
         this.desc = desc;
         this.soap = soap;
@@ -55,6 +57,8 @@ internal sealed class DlnaRenderer : IAsyncDisposable
         this.volumeMax = volumeMax;
         this.timeProvider = timeProvider;
         this.onLeaseLost = onLeaseLost;
+        released = release.Token;
+        lastAnswerAt = timeProvider.GetTimestamp();
     }
 
     public async Task SendTypedCommandAsync(DeviceCommand command, CancellationToken ct)
@@ -74,35 +78,47 @@ internal sealed class DlnaRenderer : IAsyncDisposable
 
     public async Task PollOnceAsync(CancellationToken ct)
     {
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, released);
         try
         {
-            var (local, ti, hasRc) = await ReadRendererStateAsync(ct);
-
-            await stateGate.WaitAsync(ct);
+            await pollGate.WaitAsync(held.Token);
             try
             {
-                current.TransportState = local.TransportState;
-                current.PositionSeconds = local.PositionSeconds;
-                current.DurationSeconds = local.DurationSeconds;
-                current.Title = local.Title;
-                current.Artist = local.Artist;
-                if (hasRc) { current.VolumePercent = local.VolumePercent; current.Muted = local.Muted; }
+                await ReadAndPublishAsync(held.Token);
             }
-            finally { stateGate.Release(); }
-
-            await MapAndPushAsync(ti, ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            logger.LogWarning(ex, "[dlna:{Src}] poll failed; marking offline", desc.Udn);
-            if (Online)
+            finally
             {
-                await MarkOfflineAsync(ct);
+                pollGate.Release();
             }
+        }
+        catch (Exception) when (released.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            LogReleasedWhilePolling(logger, desc.Udn);
         }
     }
 
-    private async Task<(DlnaStateInputs Inputs, string TransportInfo, bool HasRenderingControl)> ReadRendererStateAsync(CancellationToken ct)
+    private async Task ReadAndPublishAsync(CancellationToken ct)
+    {
+        try
+        {
+            var (reading, rawPayload) = await ReadRendererStateAsync(ct);
+            Interlocked.Exchange(ref lastAnswerAt, timeProvider.GetTimestamp());
+            await PublishAsync(reading, rawPayload, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && !released.IsCancellationRequested)
+        {
+            if (announcedOnline is false)
+            {
+                LogStillOffline(logger, ex, desc.Udn);
+                return;
+            }
+
+            logger.LogWarning(ex, "[dlna:{Src}] poll failed; marking offline", desc.Udn);
+            await MarkOfflineAsync(ct);
+        }
+    }
+
+    private async Task<(DlnaStateInputs Reading, string TransportInfo)> ReadRendererStateAsync(CancellationToken ct)
     {
         var local = new DlnaStateInputs();
         var ti = await soap.InvokeAsync(desc.AvTransportControlUrl, DlnaService.AvTransport, "GetTransportInfo", ct, (InstanceIdArgument, "0"));
@@ -116,8 +132,7 @@ internal sealed class DlnaRenderer : IAsyncDisposable
         local.Title = meta.Title;
         local.Artist = meta.Artist;
 
-        var hasRc = !string.IsNullOrEmpty(desc.RenderingControlControlUrl);
-        if (hasRc)
+        if (HasRenderingControl)
         {
             var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
             local.VolumePercent = int.TryParse(DlnaSoap.ReadResponseValue(gv, "CurrentVolume"), out var vol)
@@ -127,48 +142,55 @@ internal sealed class DlnaRenderer : IAsyncDisposable
             local.Muted = DlnaSoap.ReadResponseValue(gm, "CurrentMute") is "1" or "true";
         }
 
-        return (local, ti, hasRc);
+        return (local, ti);
     }
 
     private async Task MarkOfflineAsync(CancellationToken ct)
     {
-        Online = false;
-        try { await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, false, ct); }
+        online = false;
+        if (!await StillOwnedAsync(ct)) return;
+        try
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, false, ct);
+            announcedOnline = false;
+        }
         catch (Exception inner) when (inner is not OperationCanceledException || !ct.IsCancellationRequested)
         { logger.LogWarning(inner, "[dlna:{Src}] failed to emit offline availability", desc.Udn); }
     }
 
-    private async Task MapAndPushAsync(string? rawPayload, CancellationToken ct)
+    private async Task PublishAsync(DlnaStateInputs reading, string? rawPayload, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         await EmitDiscoveryOnceAsync(ct);
-        MediaPlayerDevice canonical;
-        await stateGate.WaitAsync(ct);
-        try { canonical = DlnaStateMapper.Map(Guid.Empty, desc.Udn, desc.FriendlyName, current); }
-        finally { stateGate.Release(); }
+        var canonical = DlnaStateMapper.Map(Guid.Empty, desc.Udn, desc.FriendlyName, reading);
         LastState = canonical.State;
-        if (!Online) { Online = true; await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, true, ct); }
+        if (announcedOnline is not true)
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(desc.Udn, true, ct);
+            announcedOnline = true;
+        }
+        online = true;
         await host.DeviceEvents.DeviceStateChangedAsync(desc.Udn, canonical, rawPayload, ct);
     }
 
     public Task StartAsync(TimeSpan pollInterval, CancellationToken ct)
     {
-        loopCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        loopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, released);
         var token = loopCts.Token;
-        startTask = Task.Run(async () =>
+        if (lease is not null) fenceTask = Task.Run(() => FenceLoopAsync(token), token);
+        loopTask = Task.Run(async () =>
         {
-            if (lease is not null)
-            {
-                fenceCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-                fenceTask = FenceLoopAsync(fenceCts.Token);
-            }
-
             while (!token.IsCancellationRequested)
             {
-                await PollOnceAsync(token);
-                try { await Task.Delay(pollInterval, timeProvider, token); } catch (OperationCanceledException) { break; }
+                try
+                {
+                    await PollOnceAsync(token);
+                    await Task.Delay(pollInterval, timeProvider, token);
+                }
+                catch (OperationCanceledException) { break; }
             }
         }, token);
-        return startTask;
+        return loopTask;
     }
 
     private async Task FenceLoopAsync(CancellationToken ct)
@@ -178,42 +200,34 @@ internal sealed class DlnaRenderer : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(FenceInterval, timeProvider, ct);
+                if (await StillOwnedAsync(ct)) continue;
 
-                bool stillOwned;
-                try
+                logger.LogWarning(
+                    "[dlna:{Src}] ownership lease lost; evicting so a peer can reclaim.", desc.Udn);
+                _ = Task.Run(async () =>
                 {
-                    stillOwned = await lease!.IsStillOwnedAsync(ct);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex,
-                        "[dlna:{Src}] ownership probe failed; treating lease as lost.", desc.Udn);
-                    stillOwned = false;
-                }
-
-                if (!stillOwned)
-                {
-                    logger.LogWarning(
-                        "[dlna:{Src}] ownership lease lost; evicting so a peer can reclaim.", desc.Udn);
-                    _ = Task.Run(async () =>
-                    {
-                        try { await onLeaseLost(); }
-                        catch (Exception ex) { logger.LogWarning(ex, "[dlna:{Src}] eviction after lease loss failed", desc.Udn); }
-                    }, CancellationToken.None);
-                    return;
-                }
+                    try { await onLeaseLost(this); }
+                    catch (Exception ex) { logger.LogWarning(ex, "[dlna:{Src}] eviction after lease loss failed", desc.Udn); }
+                }, CancellationToken.None);
+                return;
             }
         }
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex)
+    }
+
+    private async Task<bool> StillOwnedAsync(CancellationToken ct)
+    {
+        if (lease is null) return true;
+        try
         {
-            logger.LogWarning(ex, "[dlna:{Src}] ownership fence loop failed.", desc.Udn);
+            return await lease.IsStillOwnedAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[dlna:{Src}] ownership probe failed; treating lease as lost.", desc.Udn);
+            return false;
         }
     }
 
@@ -272,30 +286,29 @@ internal sealed class DlnaRenderer : IAsyncDisposable
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
 
-        if (loopCts is not null)
-        {
-            await loopCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-        if (startTask is not null)
-        {
-            await startTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
+        await release.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (loopTask is not null)
+            await loopTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (fenceTask is not null)
+            await fenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-        if (fenceCts is not null)
-        {
-            await fenceCts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (fenceTask is not null)
-            {
-                await fenceTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            }
-            fenceCts.Dispose();
-        }
-
-        if (lease is not null)
-            await lease.DisposeAsync();
-
-        stateGate.Dispose();
-
+        await pollGate.WaitAsync(CancellationToken.None);
+        await ReleaseLeaseAsync();
         loopCts?.Dispose();
+        release.Dispose();
     }
+
+    private async Task ReleaseLeaseAsync()
+    {
+        if (lease is null) return;
+        try { await lease.DisposeAsync(); }
+        catch (Exception ex)
+        { logger.LogWarning(ex, "[dlna:{Src}] releasing the ownership lease failed; a peer can take the renderer once it expires.", desc.Udn); }
+    }
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] released while it was being polled; nothing is published.")]
+    private static partial void LogReleasedWhilePolling(ILogger logger, string src);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; still offline")]
+    private static partial void LogStillOffline(ILogger logger, Exception exception, string src);
 }

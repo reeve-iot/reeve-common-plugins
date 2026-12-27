@@ -10,11 +10,19 @@ lease retries every 10–15 s until it wins it, static renderers included. The h
 a lost lease, or a probe that throws, stops the poll loop, releases the lease and puts the renderer
 back on the retry schedule. On a single-replica host the plugin always polls.
 
-Discovery runs on every replica: the SSDP search (in `Both`) every `ScanIntervalMinutes`, with a 3 s listening
-window. Answering renderers are resolved, each with its description and, when RenderingControl exists, its SCPD. A
+Discovery runs on every replica every `ScanIntervalMinutes`: the SSDP search (in `Both`), with a 3 s listening
+window, and a fetch of each static URL whose renderer this replica does not poll or cannot reach. A renderer that the
+search found under another address keeps that address. Answering renderers are resolved, each with its description and, when RenderingControl exists, its SCPD. A
 renderer found again with a different description (control URLs, SCPD URL or `friendlyName`), for example after its
 address changed, has its poll loop and lease replaced by new ones. A description fetch that fails skips only that
 renderer; the scan loop keeps running.
+
+A renderer that has not answered a poll for 24 hours is dropped at the start of the next discovery round: its poll
+loop stops and its lease is released, so a replica that is waiting for the lease takes it and drops the renderer
+in turn after 24 hours. A later round that finds the renderer connects it again.
+
+Polls of one renderer run one at a time. Releasing a renderer cancels the running poll and waits for it before the
+lease goes, so nothing is published for it afterwards.
 
 Resync polls each renderer this replica holds once, one after another. The holders keep their renderers current
 by polling.
@@ -39,3 +47,7 @@ for renderers that double-encode it.
 
 The device is declared, with its capability descriptor, on the first successful poll; volume and mute are declared
 only when RenderingControl exists.
+
+A failed poll marks the renderer offline, also when no poll has succeeded yet, unless the lease turns out to be lost:
+then the new holder reports it. Further failures of an offline renderer are logged at debug level. A lease that
+cannot be released is logged, the teardown goes on, and the lease expires by itself.

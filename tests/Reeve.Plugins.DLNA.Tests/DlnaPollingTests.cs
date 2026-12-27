@@ -25,7 +25,7 @@ public sealed class DlnaPollingTests
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         await using var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(new System.Net.Http.HttpClient()), host,
-            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: () => Task.CompletedTask);
+            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
 
         _ = renderer.StartAsync(Interval, default);
 
@@ -58,7 +58,7 @@ public sealed class DlnaPollingTests
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(egress.CreateHttpClient()), host,
-            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: () => Task.CompletedTask);
+            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
 
         var loop = renderer.StartAsync(Interval, default);
         await clock.WhenAnyTimerArmedAsync();
