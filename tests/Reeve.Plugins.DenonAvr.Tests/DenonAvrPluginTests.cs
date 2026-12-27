@@ -264,6 +264,45 @@ public class DenonAvrPluginTests
         ownership.Forwarded.Should().ContainSingle().Which.Should().Be(("receiver", "main", command));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_replica_refused_at_the_start_takes_the_receiver_once_it_gets_the_lease(bool serviceFails)
+    {
+        var receiver = new ScriptedReceiver();
+        var ownership = new GrantingOwnership { RefusalsLeft = 2, RefuseByFailing = serviceFails };
+        var host = new FakePluginHostServices().With<IHttpEgress>(receiver).With<IPluginConnectionOwnership>(ownership);
+        await using var plugin = new DenonAvrPlugin(Guid.NewGuid(), TestHost.Config(), host)
+        {
+            LeaseRetryInterval = TimeSpan.FromMilliseconds(10),
+        };
+        var read = receiver.NextReadingAsync();
+
+        await plugin.StartAsync(default);
+        await read;
+        await plugin.TriggerResyncAsync(default);
+
+        plugin.Receiver.Should().NotBeNull();
+        plugin.GetHealth().Message.Should().Contain("online");
+        ownership.Granted.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task The_diagnostics_name_the_interface_and_the_raw_reading_of_each_zone()
+    {
+        var (plugin, _) = await TestHost.StartAsync(new ScriptedReceiver(), ("Zone2", "true"));
+        await using var _1 = plugin;
+
+        var data = await plugin.CollectAsync(default);
+
+        data.Should().Contain("httpPort", 8080).And.Contain("interface", "commands")
+            .And.Contain("model", "AVR-X2700H").And.Contain("online", true).And.Contain("telnetConnected", false);
+        var zones = data["zones"].Should().BeAssignableTo<IReadOnlyDictionary<string, object?>>().Subject;
+        zones["main"].Should().BeAssignableTo<IReadOnlyDictionary<string, object?>>()
+            .Which.Should().Contain("source", "BD").And.Contain("volumeDecibel", -35.0);
+        zones.Should().ContainKey("zone2");
+    }
+
     [Fact]
     public async Task A_lost_lease_drops_the_receiver_without_marking_it_offline()
     {
@@ -322,7 +361,6 @@ public class DenonAvrPluginTests
         var receiver = new ScriptedReceiver();
         var (plugin, host) = await TestHost.StartAsync(receiver);
         var connected = plugin.Receiver!;
-        var published = host.DeviceEventSink.CanonicalStateChanges.Count;
         var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         receiver.Intercept = async (_, ct) =>
         {
@@ -332,6 +370,7 @@ public class DenonAvrPluginTests
         };
         var resync = plugin.TriggerResyncAsync(default);
         await asked.Task;
+        var published = host.DeviceEventSink.CanonicalStateChanges.Count;
 
         await plugin.DisposeAsync();
         await resync;
@@ -433,10 +472,18 @@ public class DenonAvrPluginTests
 
         public bool HoldReleases { get; init; }
 
+        public int RefusalsLeft { get; set; }
+
+        public bool RefuseByFailing { get; init; }
+
         public bool IsMultiReplica => true;
 
         public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken ct = default)
         {
+            if (RefusalsLeft-- > 0)
+                return RefuseByFailing
+                    ? Task.FromException<IPluginConnectionLease?>(new InvalidOperationException("no lease service"))
+                    : Task.FromResult<IPluginConnectionLease?>(null);
             var lease = new Lease(resourceId);
             if (!HoldReleases) lease.FinishRelease();
             Granted.Add(lease);
