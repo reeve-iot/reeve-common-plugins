@@ -48,7 +48,7 @@ public sealed class OnvifPluginFactory : IPluginFactory
                        + "for the largest H.264 one. The health of the instance lists the profiles."),
     ];
 
-    public IReadOnlyList<string> RequestedPermissions => [PluginPermissions.HttpOutbound];
+    public IReadOnlyList<string> RequestedPermissions => [PluginPermissions.HttpOutbound, PluginPermissions.Storage];
 
     public IReadOnlyList<string> RequestedHosts =>
         [PluginHostTokens.FromConfig(OnvifConfig.HostKey, PluginConfigHostMode.Host)];

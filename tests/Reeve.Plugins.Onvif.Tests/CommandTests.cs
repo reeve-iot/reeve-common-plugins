@@ -177,7 +177,7 @@ public class CommandTests
     public async Task The_restart_action_restarts_the_camera_only_when_confirmed()
     {
         await using var rig = await ReadyAsync();
-        var flow = ((IInstanceActionFlowProvider)rig.Plugin).InstanceActionFlows.Should().ContainSingle().Subject;
+        var flow = ((IInstanceActionFlowProvider)rig.Plugin).InstanceActionFlows.Single(f => f.ActionId == "restart-camera");
         flow.StartStep.Mode.Should().Be(ConfigFlowStepMode.InfoMessage);
         rig.Simulator.Read(c => c.Restarts).Should().Be(0);
 

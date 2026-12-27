@@ -43,6 +43,8 @@ public sealed class CameraModel
 
     public string Model { get; set; } = "Dome 4";
 
+    public string SerialNumber { get; set; } = "SN-0001";
+
     public bool ListsServices { get; set; } = true;
 
     public bool HasMedia { get; set; } = true;

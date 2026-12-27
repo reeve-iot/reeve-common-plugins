@@ -7,13 +7,14 @@ using Reeve.Plugins.Shared.Onvif;
 namespace Reeve.Plugins.Onvif;
 
 internal sealed partial class CameraMedia(
-    OnvifCameraClient client, OnvifEndpoint endpoint, string? wantedProfile, HttpClient http, ILogger logger, TimeProvider clock,
+    OnvifCameraClient client, CameraMemory memory, OnvifEndpoint endpoint, string? wantedProfile, HttpClient http, ILogger logger, TimeProvider clock,
     OnvifTimings timings)
 {
     private readonly CameraReader _reader = new(client, wantedProfile);
     private readonly SemaphoreSlim _work = new(1, 1);
 
     private volatile Choice? _choice;
+    private volatile string? _chosen;
     private volatile Still? _still;
     private DateTimeOffset _signInNotBefore;
 
@@ -21,8 +22,13 @@ internal sealed partial class CameraMedia(
 
     private sealed record Still(string Profile, CameraMediaOrigin? Origin, DateTimeOffset Until);
 
-    public void Learn(CameraDescription camera) =>
+    public void Learn(CameraDescription camera)
+    {
         _choice = new Choice(camera.Services, camera.Video, clock.GetUtcNow() + (timings.Media * 2));
+        _chosen = camera.Video?.Token;
+    }
+
+    public void Forget() => _choice = null;
 
     public Task<CameraPlaneIngest?> StreamAsync(CancellationToken cancellationToken) =>
         AskAsync(async (choice, video) =>
@@ -92,9 +98,24 @@ internal sealed partial class CameraMedia(
         await client.ReadClockAsync(cancellationToken).ConfigureAwait(false);
         var services = await client.GetServicesAsync(cancellationToken).ConfigureAwait(false);
         var profiles = await client.GetProfilesAsync(services, cancellationToken).ConfigureAwait(false);
-        var choice = new Choice(services, _reader.Pick(profiles), clock.GetUtcNow() + timings.Media);
-        _choice = choice;
+        var video = await IsKnownAsync(cancellationToken).ConfigureAwait(false) ? _reader.Pick(profiles, _chosen) : null;
+        var choice = new Choice(services, video, clock.GetUtcNow() + timings.Media);
+        (_choice, _chosen) = (choice, video?.Token ?? _chosen);
         return choice;
+    }
+
+    private async Task<bool> IsKnownAsync(CancellationToken cancellationToken)
+    {
+        DeviceInformation? information = null;
+        try
+        {
+            information = await client.GetInformationAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OnvifException ex) when (ex is not OnvifUnansweredException)
+        {
+        }
+
+        return await memory.AdmitsAsync(information, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<bool> IsOpenAsync(Uri address, CancellationToken cancellationToken)

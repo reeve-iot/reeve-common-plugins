@@ -25,6 +25,7 @@ public sealed partial class OnvifPlugin
     private readonly IPluginConnectionOwnership? _ownership;
     private readonly OnvifConfig? _config;
     private readonly string? _configError;
+    private readonly CameraMemory _memory;
 
     private CancellationTokenSource? _lifetime;
     private Task? _worker;
@@ -51,7 +52,8 @@ public sealed partial class OnvifPlugin
             _configError = "Invalid ONVIF configuration: " + string.Join(" ", errors);
         }
 
-        InstanceActionFlows = [new RestartCameraFlow(RestartCameraAsync)];
+        _memory = new CameraMemory(host.TryGet<IObjectStorageAccess>()?.Storage, instanceId, _logger);
+        InstanceActionFlows = [new RestartCameraFlow(RestartCameraAsync), new ReplaceCameraFlow(_memory)];
     }
 
     internal OnvifTimings Timings { get; init; } = new();
@@ -91,7 +93,7 @@ public sealed partial class OnvifPlugin
         var http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = Timings.Pull + (Timings.Request * 2) });
         var client = new OnvifCameraClient(
             new OnvifSoapClient(http, _config.Endpoint, Clock.GetUtcNow, answersHttpDigest: true), _config.Endpoint, Timings.Request);
-        var media = new CameraMedia(client, _config.Endpoint, _config.Profile, http, _logger, Clock, Timings);
+        var media = new CameraMedia(client, _memory, _config.Endpoint, _config.Profile, http, _logger, Clock, Timings);
         var lifetime = new CancellationTokenSource();
         (_http, _client, _media, _lifetime) = (http, client, media, lifetime);
         _worker = Task.Run(() => RunAsync(_config, client, media, lifetime.Token), CancellationToken.None);
@@ -265,7 +267,7 @@ public sealed partial class OnvifPlugin
         {
             using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, lease?.Lost ?? CancellationToken.None);
             var session = new CameraSession(
-                _instanceId, config.Profile, client, _host.DeviceEvents, _logger, Clock, Timings, media.Learn);
+                _instanceId, config.Profile, client, _memory, media, _host.DeviceEvents, _logger, Clock, Timings);
             _session = session;
             await session.RunAsync(lease, held.Token).ConfigureAwait(false);
         }

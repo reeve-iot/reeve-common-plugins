@@ -4,7 +4,7 @@ namespace Reeve.Plugins.Onvif.Camera;
 
 internal sealed record CameraServices(Uri Device, Uri? Media, Uri? Media2, Uri? Ptz, Uri? Events);
 
-internal sealed record DeviceInformation(string? Manufacturer, string? Model, string? Firmware);
+internal sealed record DeviceInformation(string? Manufacturer, string? Model, string? Serial);
 
 internal sealed record VideoProfile(string Token, string Name)
 {

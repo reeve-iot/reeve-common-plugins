@@ -14,8 +14,8 @@ internal sealed class CameraReader(OnvifCameraClient client, string? wantedProfi
         var profiles = await reading.OptionalAsync<IReadOnlyList<VideoProfile>>("its media profiles", before?.Profiles,
             async () => await client.GetProfilesAsync(services, cancellationToken).ConfigureAwait(false),
             accessIsVital: true).ConfigureAwait(false) ?? [];
-        var video = Pick(profiles);
-        var information = before?.Information ?? await reading.OptionalAsync("its device information", null,
+        var video = Pick(profiles, before?.Video?.Token);
+        var information = await reading.OptionalAsync("its device information", before?.Information,
             async () => await client.GetInformationAsync(cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
         var ptz = await ReadPtzAsync(services, profiles, video, before, reading, cancellationToken).ConfigureAwait(false);
         var position = services.Ptz is { } service && ptz is { HasPosition: true }
@@ -27,11 +27,13 @@ internal sealed class CameraReader(OnvifCameraClient client, string? wantedProfi
             services, information, profiles, video, ptz, position, relays, reading.Unread, reading.Incomplete);
     }
 
-    public VideoProfile? Pick(IReadOnlyList<VideoProfile> profiles) =>
+    public VideoProfile? Pick(IReadOnlyList<VideoProfile> profiles, string? chosen) =>
         wantedProfile is null
-            ? profiles.OrderByDescending(p => p.Encoding == PreferredEncoding)
+            ? profiles.OrderByDescending(p => p.Token == chosen)
+                .ThenByDescending(p => p.Encoding == PreferredEncoding)
                 .ThenByDescending(p => p.Encoding is not null)
                 .ThenByDescending(p => (long)p.Width * p.Height)
+                .ThenBy(p => p.Token, StringComparer.Ordinal)
                 .FirstOrDefault()
             : profiles.FirstOrDefault(p => p.Token == wantedProfile)
                 ?? profiles.FirstOrDefault(p => string.Equals(p.Name, wantedProfile, StringComparison.OrdinalIgnoreCase));

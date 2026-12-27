@@ -4,6 +4,7 @@ using Reeve.Contracts;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAuthoring.TestKit;
 
@@ -220,6 +221,15 @@ internal sealed class TestHost : IPluginHostServices
     }
 
     public Signal Signal { get; } = new();
+
+    public TestHost WithStorage(IObjectStorage storage) => With<IObjectStorageAccess>(new StorageAccess(storage));
+
+    public static IObjectStorage NewStorage() => new FakePluginHostServices().InMemoryObjectStorage;
+
+    private sealed class StorageAccess(IObjectStorage storage) : IObjectStorageAccess
+    {
+        public IObjectStorage Storage => storage;
+    }
 
     public LoopbackEgress Egress { get; } = new();
 

@@ -59,7 +59,7 @@ Once a minute, on a resync and after a failed command, the holder asks:
 |---|---|
 | `GetServices`; `GetCapabilities` when it is refused or names no media, events or PTZ service | the service addresses |
 | `GetProfiles` of Media2, or of Media when Media2 is absent, fails or lists none | the profiles |
-| `GetDeviceInformation`, once | the name |
+| `GetDeviceInformation` | the name and the serial number |
 | `GetNode`, `GetPresets`, `GetStatus` | pan, tilt, zoom, presets and the position |
 | `GetRelayOutputs` | the relay outputs and their mode |
 
@@ -68,8 +68,18 @@ refuses, with a SOAP fault or with a bare HTTP 400, 404, 405, 500 or 501, is a p
 in another way keeps its last answer, is named in the health, and is asked for again after 10 seconds, or with the next
 description when the account may not read it.
 
-Without `Profile`, the choice is the largest H.264 profile, then the largest with any encoder. Pan, tilt and zoom use
+Without `Profile`, the choice is the largest H.264 profile, then the largest with any encoder, and the lowest token among
+equals. The chosen one is kept while the camera lists it. Pan, tilt and zoom use
 the chosen profile, or another of the same video source when the chosen one has no PTZ configuration.
+
+### Identity
+
+The first serial number an instance meets is its camera; one without a letter or a digit other than 0 does not count.
+With the `storage` permission a hash of it and the source ids of the devices are kept under `camera/<instanceId>`, and
+every description compares against it, on a follower before it hands out a picture. Another number takes the camera
+offline and is checked again after 10 seconds. The action `replace-camera` deletes the entry. Without `storage` both last
+until the instance stops. A holder that cannot reach the camera marks the remembered devices offline. An entry that
+cannot be read is not written over.
 
 ## Events
 
@@ -136,6 +146,7 @@ Every value of a command is checked before anything is sent.
 | `camera.pan`, `camera.tilt`, `camera.zoom` | one `AbsoluteMove` in the generic spaces, clamped to the camera's range; an axis that is left out holds the reported position, or the target of the move that is under way |
 | `camera.ptzPreset` | `GotoPreset`; refused together with a position |
 | `switch.channels[0].isOn` | `SetRelayOutputState` |
+| action `replace-camera` | none; see [Identity](#identity) |
 | action `restart-camera` | `SystemReboot`, from the replica that got it |
 
 After a move the position is read every 500 milliseconds, at most 60 times, until the camera rests. A command the camera

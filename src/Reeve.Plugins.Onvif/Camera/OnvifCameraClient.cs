@@ -112,7 +112,7 @@ internal sealed class OnvifCameraClient(OnvifSoapClient soap, OnvifEndpoint endp
         var reply = await CallAsync(endpoint.DeviceService,
             new XElement(OnvifNames.Device + "GetDeviceInformation"), cancellationToken).ConfigureAwait(false);
         return new DeviceInformation(
-            Name(reply.Text("Manufacturer")), Name(reply.Text("Model")), Name(reply.Text("FirmwareVersion")));
+            Name(reply.Text("Manufacturer")), Name(reply.Text("Model")), Name(reply.Text("SerialNumber")));
     }
 
     public async Task<IReadOnlyList<VideoProfile>> GetProfilesAsync(CameraServices services, CancellationToken cancellationToken)

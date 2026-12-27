@@ -13,6 +13,10 @@
     {
       "code": "http.outbound",
       "required": true
+    },
+    {
+      "code": "storage",
+      "required": false
     }
   ],
   "hosts": [

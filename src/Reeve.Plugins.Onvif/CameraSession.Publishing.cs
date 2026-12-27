@@ -54,6 +54,14 @@ internal sealed partial class CameraSession
 
         if (!outlook.Online)
         {
+            foreach (var id in await memory.GetDevicesAsync(live).ConfigureAwait(false))
+            {
+                if (!_published.ContainsKey(id))
+                {
+                    await LoseAsync(id, new Published("", null, null, false), live).ConfigureAwait(false);
+                }
+            }
+
             foreach (var (id, known) in _published.Where(p => p.Value.Online).ToList())
             {
                 await LoseAsync(id, known, live).ConfigureAwait(false);
@@ -66,6 +74,8 @@ internal sealed partial class CameraSession
         {
             await PublishAsync(report, live).ConfigureAwait(false);
         }
+
+        await memory.RememberAsync(outlook.Reports.Select(report => report.SourceId), live).ConfigureAwait(false);
 
         foreach (var (id, known) in _published.Where(p => p.Value.Online && outlook.Reports.All(r => r.SourceId != p.Key)).ToList())
         {
@@ -94,14 +104,9 @@ internal sealed partial class CameraSession
                 }
             }
 
-            if (_camera is null)
+            if (!_online || _camera is null)
             {
-                return null;
-            }
-
-            if (!_online)
-            {
-                return new Outlook(false, [], [], false);
+                return _problem is null ? null : new Outlook(false, [], [], false);
             }
 
             if (!_settled && now < _settleBy)

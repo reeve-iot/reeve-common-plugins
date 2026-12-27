@@ -10,8 +10,8 @@ using Reeve.Plugins.Shared.Onvif;
 namespace Reeve.Plugins.Onvif;
 
 internal sealed partial class CameraSession(
-    Guid instance, string? wantedProfile, OnvifCameraClient client, IDeviceEventSink sink, ILogger logger, TimeProvider clock,
-    OnvifTimings timings, Action<CameraDescription> described)
+    Guid instance, string? wantedProfile, OnvifCameraClient client, CameraMemory memory, CameraMedia media, IDeviceEventSink sink, ILogger logger, TimeProvider clock,
+    OnvifTimings timings)
 {
     private const int MostWaitingEvents = 256;
 
@@ -146,8 +146,16 @@ internal sealed partial class CameraSession(
             }
 
             var camera = await _reader.DescribeAsync(before, live).ConfigureAwait(false);
+            if (!await memory.AdmitsAsync(camera.Information, live).ConfigureAwait(false))
+            {
+                media.Forget();
+                Lose($"Another camera answers at this address: {OnvifCanonical.Name(camera.Information)}. Correct the address, or "
+                    + (memory.Lasts ? "run the action 'Use the camera at this address now'." : "save the configuration again to use it."));
+                return (timings.Retry, true);
+            }
+
             Accept(camera);
-            described(camera);
+            media.Learn(camera);
             return (camera.Incomplete ? timings.Retry : timings.Describe, true);
         }
         catch (OnvifAccessException ex)

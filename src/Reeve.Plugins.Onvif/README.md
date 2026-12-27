@@ -34,7 +34,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 | `Port` | Text | no | 80 | The ONVIF port, 1–65535. 2020, 8000, 8080 and 8899 are common. |
 | `Username` | Text | no | — | The ONVIF account. Set it together with `Password`, or neither. |
 | `Password` | Password | no | — | The password of that account, used exactly as typed. |
-| `Profile` | Text | no | — | The media profile Reeve shows, by its token or its name. Empty chooses the largest H.264 profile. The health of the instance lists the names. |
+| `Profile` | Text | no | — | The media profile Reeve shows, by its token or its name. Empty chooses the largest H.264 profile and stays with it. The health of the instance lists the names. |
 
 Invalid configuration makes the instance NotConfigured with a message naming each field at fault, and no device
 appears. A message never repeats the password.
@@ -51,6 +51,7 @@ camera that already has another instance is listed as well; dismiss it.
 | Permission | Required | Used for |
 |---|---|---|
 | `http.outbound` | yes | The camera's ONVIF services and the check of its still picture, only to the host in the instance's own `Host` (any port). |
+| `storage` | no | Remembering which camera the instance belongs to, as a hash of its serial number, and its devices. With it, a swapped camera is noticed after a restart, and a camera that is off while the plugin starts reads offline. |
 
 WS-Discovery sends a UDP multicast to port 3702 and needs no permission. The picture needs none either, since the media
 plane dials the stream. Without `http.outbound` the instance is NotConfigured and names the missing grant.
@@ -87,7 +88,7 @@ and the camera.
 | Relay | `switch.channels[0].isOn` | on an output | on means the output is active |
 
 The plugin connects only to the address in `Host`. From the addresses the camera names for its streams and events it
-takes the port and the path. The devices belong to the instance, so another camera at the same address continues them.
+takes the port and the path.
 
 A state the camera has not told is shown as unknown, never as "no motion" or "off". That holds after a start, after the
 camera restarts, and while its events do not work. A relay output has no state until the camera reports one or Reeve
@@ -104,6 +105,13 @@ switches it; one that returns by itself reads off again after its delay.
 
 A detection that is already going on when the plugin starts, or connects again, is not reported.
 
+### Another camera at the same address
+
+An instance belongs to the camera it first met, known by its serial number. When another one answers at the address, the
+plugin sends it no command, shows no picture of it, reports the devices offline and becomes Degraded. Correct `Host`, or
+run the action **Use the camera at this address now**, and the new camera continues the devices with their history. A
+camera that reports no serial number is taken as it is.
+
 ### Restarting the camera
 
 The action **Restart the camera** of the instance asks for a confirmation and then restarts the camera.
@@ -115,6 +123,7 @@ The action **Restart the camera** of the instance asks for a confirmation and th
 | NotConfigured | the configuration is invalid, or `http.outbound` is not granted |
 | Degraded | the camera does not answer (`The camera is not reachable: …`), tried again every 10 seconds |
 | Degraded | the camera refuses the sign-in, tried again only every 5 minutes, because cameras lock an account after repeated wrong passwords; saving the configuration tries at once |
+| Degraded | another camera answers at the address (`Another camera answers at this address: …`) |
 | Degraded | the camera has no media profile, or not the one in `Profile`; the message lists the ones it has |
 | Degraded | the camera's events do not work (`The camera reports no events: …`); the picture and the controls do |
 | Degraded | the camera failed to tell a part of its description (`The camera did not tell …`); what it told before is kept |

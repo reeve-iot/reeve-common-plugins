@@ -1,0 +1,152 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using Reeve.PluginAbstractions.ObjectStorage;
+using Reeve.Plugins.Onvif.Camera;
+
+namespace Reeve.Plugins.Onvif;
+
+internal sealed record RememberedCamera(string? Identity, IReadOnlyList<string> Devices);
+
+internal sealed partial class CameraMemory(IObjectStorage? storage, Guid instance, ILogger logger)
+{
+    private const int MostDevices = 128;
+
+    private readonly string _key = $"camera/{instance:N}";
+    private readonly SemaphoreSlim _work = new(1, 1);
+
+    private RememberedCamera _known = new(null, []);
+    private bool _read;
+
+    public bool Lasts => storage is not null;
+
+    public async Task<bool> AdmitsAsync(DeviceInformation? information, CancellationToken cancellationToken)
+    {
+        if (IdentityOf(information) is not { } identity)
+        {
+            return true;
+        }
+
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (_known.Identity is null)
+            {
+                await SaveAsync(_known with { Identity = identity }, cancellationToken).ConfigureAwait(false);
+            }
+
+            return _known.Identity == identity;
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    public async Task<IReadOnlyList<string>> GetDevicesAsync(CancellationToken cancellationToken)
+    {
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await LoadAsync(cancellationToken).ConfigureAwait(false);
+            return _known.Devices;
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    public async Task RememberAsync(IEnumerable<string> devices, CancellationToken cancellationToken)
+    {
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var all = _known.Devices.Union(devices, StringComparer.Ordinal).Take(MostDevices).ToList();
+            if (all.Count > _known.Devices.Count)
+            {
+                await SaveAsync(_known with { Devices = all }, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    public async Task ForgetAsync(CancellationToken cancellationToken)
+    {
+        await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (storage is not null)
+            {
+                await storage.DeleteAsync(_key, cancellationToken).ConfigureAwait(false);
+            }
+
+            _known = new RememberedCamera(null, []);
+        }
+        finally
+        {
+            _work.Release();
+        }
+    }
+
+    private async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        if (storage is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _known = await storage.GetBytesAsync(_key, cancellationToken).ConfigureAwait(false) is { Length: > 0 } bytes
+                ? JsonSerializer.Deserialize(bytes, CameraMemoryJson.Default.RememberedCamera) ?? new RememberedCamera(null, [])
+                : new RememberedCamera(null, []);
+            _read = true;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            _read = false;
+            LogNotRead(logger, ex.Message);
+        }
+    }
+
+    private async Task SaveAsync(RememberedCamera camera, CancellationToken cancellationToken)
+    {
+        _known = camera;
+        if (storage is null || !_read)
+        {
+            return;
+        }
+
+        try
+        {
+            await storage.PutBytesAsync(_key, JsonSerializer.SerializeToUtf8Bytes(camera, CameraMemoryJson.Default.RememberedCamera),
+                options: null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogNotSaved(logger, ex.Message);
+        }
+    }
+
+    private static string? IdentityOf(DeviceInformation? information) =>
+        information?.Serial is { } serial && serial.Any(c => char.IsLetterOrDigit(c) && c != '0')
+            ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(serial)))[..32]
+            : null;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Which camera this instance belongs to could not be read: {Reason}")]
+    private static partial void LogNotRead(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Which camera this instance belongs to could not be saved: {Reason}")]
+    private static partial void LogNotSaved(ILogger logger, string reason);
+}
+
+[JsonSerializable(typeof(RememberedCamera))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal sealed partial class CameraMemoryJson : JsonSerializerContext;

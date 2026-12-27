@@ -75,7 +75,7 @@ internal static class Replies
 
     public static string Information(CameraModel camera) =>
         $"<tds:GetDeviceInformationResponse><tds:Manufacturer>{camera.Manufacturer}</tds:Manufacturer><tds:Model>{camera.Model}</tds:Model>"
-      + "<tds:FirmwareVersion>1.2.3</tds:FirmwareVersion><tds:SerialNumber>SN-0001</tds:SerialNumber><tds:HardwareId>1</tds:HardwareId></tds:GetDeviceInformationResponse>";
+      + $"<tds:FirmwareVersion>1.2.3</tds:FirmwareVersion><tds:SerialNumber>{camera.SerialNumber}</tds:SerialNumber><tds:HardwareId>1</tds:HardwareId></tds:GetDeviceInformationResponse>";
 
     public static string NetworkInterfaces() =>
         "<tds:GetNetworkInterfacesResponse><tds:NetworkInterfaces token=\"eth0\"><tt:Enabled>true</tt:Enabled><tt:Info><tt:Name>eth0</tt:Name>"
