@@ -37,6 +37,10 @@ Built on Reeve SDK 1.16.0. Every plugin needs a Reeve host with SDK 1.16.0 suppo
   connected channel becomes a Camera device whose picture the media plane pulls over RTSP, with motion, person,
   vehicle, animal, face and package detections, doorbell presses, night vision, infrared lights, floodlight, status
   light, zoom and presets. A camera with a siren also gets a Siren device.
+- UniFi Protect: a new plugin, `unifi-protect`, that brings the cameras, doorbells, floodlights and sensors of a UniFi
+  Protect console into Reeve through the console's integration API and an API key, with motion, smart
+  detections and doorbell rings. Live video and snapshots need a console certificate that Reeve trusts; the default
+  self-signed one gives no picture.
 
 ### Changed
 

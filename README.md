@@ -17,6 +17,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Sonos | `sonos` | input | Sonos speakers on the local network (SSDP and UPnP SOAP) | [README](src/Reeve.Plugins.Sonos/README.md) |
 | ESPHome | `esphome` | input | ESPHome nodes over the native API, and BLE sensors through their Bluetooth proxy | [README](src/Reeve.Plugins.ESPHome/README.md) |
 | UniFi | `unifi` | input | a UniFi controller's local network API | [README](src/Reeve.Plugins.UniFi/README.md) |
+| UniFi Protect | `unifi-protect` | input | a UniFi Protect console's integration API: cameras, doorbells, floodlights and sensors | [README](src/Reeve.Plugins.UniFiProtect/README.md) |
 | Zigbee2MQTT | `zigbee2mqtt` | input | a Zigbee2MQTT bridge through its MQTT broker | [README](src/Reeve.Plugins.Zigbee2Mqtt/README.md) |
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | input | devices that announce themselves with Home Assistant MQTT discovery | [README](src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | input | a Midea air conditioner over its LAN protocol (TCP) | [README](src/Reeve.Plugins.MideaAc/README.md) |

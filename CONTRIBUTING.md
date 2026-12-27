@@ -31,6 +31,9 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
+The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
+the test process; they need no Docker.
+
 The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy, Samsung TV and Sonos) start real servers in containers with
 Testcontainers; the Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker
 runs in a container, and the Denon suite starts a receiver simulator for the same reason. They need a Docker daemon and
@@ -130,6 +133,7 @@ tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
+tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
 Directory.Packages.props              every package version, including the Reeve SDK
@@ -215,6 +219,11 @@ The Denon and Marantz plugin implements the receiver's HTTP and telnet protocol 
 telnet event tables are ported from denonavr (MIT) and its state and volume mapping from Home Assistant's `denonavr`
 integration (Apache-2.0); the recorded responses under `tests/Reeve.Plugins.DenonAvr.Tests/Recorded` are denonavr's
 test data.
+
+The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Protect integration API, which is not
+kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
+from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
+integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
 
 ## Proposing a change
 
