@@ -283,4 +283,45 @@ public sealed class HubTests
         await act.Should().ThrowAsync<TimeoutException>().WithMessage("*1 of 2*");
         await rig.Eventually(() => rig.State<ClimateDevice>(Valve).Preset == ClimatePresetTokens.Manual, "the part that was applied is published");
     }
+
+    [Fact]
+    public async Task A_command_for_a_valve_the_hub_lost_contact_with_is_refused()
+    {
+        var rig = new Rig("msh300", pollInterval: TimeSpan.FromHours(1));
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.Change((state, _) => state["hub"]!["subdevice"]![1]!["status"] = 2);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 19.5), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*offline*not sent*");
+        rig.Device.Sets.Should().BeEmpty();
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Valve, Online: false }), "the valve goes offline");
+    }
+
+    [Fact]
+    public async Task A_command_for_a_valve_that_left_the_hub_is_refused()
+    {
+        var rig = new Rig("msh300", pollInterval: TimeSpan.FromHours(1));
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.Change((state, _) => state["hub"]!["subdevice"]!.AsArray().RemoveAt(1));
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 19.5), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<InvalidOperationException>();
+        rig.Device.Sets.Should().BeEmpty();
+        await rig.Eventually(() => rig.Sink.Removed.Contains(Valve), "the valve is removed");
+    }
+
+    [Fact]
+    public async Task A_later_part_that_gets_no_answer_may_have_been_carried_out_too()
+    {
+        await using var rig = await Rig.StartedAsync("msh300");
+        rig.Device.ResetAfter = "Appliance.Hub.Mts100.Temperature";
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 19.5), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*. 1 of 2 parts*, and the next one may have been*");
+    }
 }

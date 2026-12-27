@@ -493,4 +493,59 @@ public sealed class LifecycleTests
         rig.State<OutletDevice>($"meross:{OtherUuid}").Power!.Energy.Should().Be(7);
         rig.Sink.Removed.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task A_command_answered_with_a_rejected_key_was_not_carried_out()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.RejectsKeyFor = "Appliance.Control.ToggleX";
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*key*not carried out*");
+        rig.Device.Sets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Stopping_before_the_command_goes_out_says_it_was_not_sent()
+    {
+        var rig = new Rig("mss310r", pollInterval: Never);
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.HoldRequestsTo("Appliance.System.All");
+        var command = rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+        await rig.Device.Held.WaitAsync(Patience);
+
+        await rig.Plugin.StopAsync(CancellationToken.None).WaitAsync(Patience);
+
+        var act = () => command.WaitAsync(Patience);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
+        rig.Device.Sets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_message_reads_as_sentences()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.Unreachable = true;
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*No route to host. The command was not sent.");
+    }
+
+    [Fact]
+    public async Task A_command_after_a_failed_first_announcement_is_not_sent_to_another_device()
+    {
+        var rig = new Rig("mss310r", pollInterval: Never) { Plugin = { RetryBaseDelay = Never }, Events = { FailAnnouncements = true } };
+        await using var _ = rig;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the announcement failed");
+        rig.Device.ReplaceDevice(OtherUuid);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Another Meross device*");
+        rig.Device.Sets.Should().BeEmpty();
+    }
 }

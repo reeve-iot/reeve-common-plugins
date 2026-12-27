@@ -45,7 +45,7 @@ public sealed partial class MerossPlugin : IInputPlugin
     private MerossLayout? layout;
     private MerossSnapshot? lastSnapshot;
     private string? announcedSignature;
-    private string? announcedUuid;
+    private string? deviceUuid;
 
     private long lastSuccessfulPollTicks;
     private volatile string? lastError;
@@ -137,7 +137,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         layout = null;
         lastSnapshot = null;
         announcedSignature = null;
-        announcedUuid = null;
+        deviceUuid = null;
         reportedUnavailable = false;
         Volatile.Write(ref failedAttempts, 0);
     }
@@ -230,7 +230,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException("The plugin stopped during the command. It may have been carried out.", ex);
+            throw new InvalidOperationException("The plugin stopped before the command, so it was not sent.", ex);
         }
     }
 
@@ -294,13 +294,17 @@ public sealed partial class MerossPlugin : IInputPlugin
             }
             catch (Exception ex)
             {
-                Interlocked.Increment(ref failedAttempts);
-                var delay = RetryBaseDelay * Math.Pow(2, Math.Min(failedAttempts - 1, 6));
-                logger.LogWarning(ex,
-                    "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, failedAttempts, delay);
-                if (failedAttempts < FailuresBeforeOffline)
+                if (!isLeader)
                 {
-                    lastError = ex.Message;
+                    CountMiss(ex);
+                }
+
+                var misses = Volatile.Read(ref failedAttempts);
+                var delay = RetryBaseDelay * Math.Pow(2, Math.Clamp(misses - 1, 0, 6));
+                logger.LogWarning(ex,
+                    "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, misses, delay);
+                if (misses < FailuresBeforeOffline)
+                {
                     await DelayAsync(delay, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
                 else
@@ -343,6 +347,11 @@ public sealed partial class MerossPlugin : IInputPlugin
             {
                 await PollAndPublishAsync(cancellationToken).ConfigureAwait(false);
             }
+            catch (Exception ex) when (ex is not MerossRefusedDeviceException && !cancellationToken.IsCancellationRequested)
+            {
+                CountMiss(ex);
+                throw;
+            }
             finally
             {
                 deviceLock.Release();
@@ -352,12 +361,18 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
     }
 
+    private void CountMiss(Exception ex)
+    {
+        Interlocked.Increment(ref failedAttempts);
+        lastError = ex.Message;
+    }
+
     private async Task PollAndPublishAsync(CancellationToken cancellationToken)
     {
         abilities ??= await ReadAbilitiesAsync(cancellationToken).ConfigureAwait(false);
 
         var (all, identity) = await ReadIdentityAsync(abilities, cancellationToken).ConfigureAwait(false);
-        var current = MerossLayoutBuilder.Build(identity, all, config!.FriendlyName ?? $"Meross {identity.Type}", subdeviceKinds);
+        var current = BuildLayout(identity, all);
 
         if (current.Units.Count == 0)
         {
@@ -368,6 +383,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         var snapshot = new MerossSnapshot(all, await RunPollsAsync(current.Polls, identity.Uuid, cancellationToken).ConfigureAwait(false));
         var now = DateTimeOffset.UtcNow;
 
+        deviceUuid = identity.Uuid;
         layout = current;
         lastSnapshot = snapshot;
 
@@ -395,19 +411,22 @@ public sealed partial class MerossPlugin : IInputPlugin
         lastError = null;
     }
 
+    private MerossLayout BuildLayout(MerossIdentity identity, JsonObject all) =>
+        MerossLayoutBuilder.Build(identity, all, config!.FriendlyName ?? $"Meross {identity.Type}", subdeviceKinds);
+
     private async Task<(JsonObject All, MerossIdentity Identity)> ReadIdentityAsync(JsonObject deviceAbilities, CancellationToken cancellationToken)
     {
         var all = await client!.GetAsync(
-            MerossNamespaces.SystemAll, new JsonObject { [MerossKeys.All] = new JsonObject() }, announcedUuid, cancellationToken).ConfigureAwait(false);
+            MerossNamespaces.SystemAll, new JsonObject { [MerossKeys.All] = new JsonObject() }, deviceUuid, cancellationToken).ConfigureAwait(false);
         var identity = MerossIdentity.Read(all, deviceAbilities);
-        return announcedUuid is null || announcedUuid == identity.Uuid
+        return deviceUuid is null || deviceUuid == identity.Uuid
             ? (all, identity)
             : throw new MerossOtherDeviceException();
     }
 
     private async Task<JsonObject> ReadAbilitiesAsync(CancellationToken cancellationToken)
     {
-        var reply = await client!.GetAsync(MerossNamespaces.SystemAbility, new JsonObject { ["ability"] = new JsonObject() }, announcedUuid, cancellationToken).ConfigureAwait(false);
+        var reply = await client!.GetAsync(MerossNamespaces.SystemAbility, new JsonObject { ["ability"] = new JsonObject() }, deviceUuid, cancellationToken).ConfigureAwait(false);
         var read = reply.Child("ability")
             ?? throw new MerossProtocolException("The device's ability list is missing from its answer.");
 
@@ -494,7 +513,6 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         LogAnnounced(logger, identity.Type, identity.FirmwareVersion, config!.Host, current.Units.Count);
         announcedSignature = signature;
-        announcedUuid = identity.Uuid;
     }
 
     private async Task ExecuteCommandLockedAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
@@ -511,10 +529,22 @@ public sealed partial class MerossPlugin : IInputPlugin
                 "The Meross device has not answered yet (starting up or retrying after a failure); the command was not sent.");
         }
 
-        var unit = layout.Units.FirstOrDefault(candidate => candidate.SourceId == deviceSourceId)
-            ?? throw new InvalidOperationException($"The Meross device has no part with the id {deviceSourceId}.");
+        var (current, all) = await ReadCurrentLayoutAsync(cancellationToken).ConfigureAwait(false);
+        if (current.Signature != layout.Signature)
+        {
+            Wake();
+        }
 
-        var snapshot = lastSnapshot.With(await ConfirmDeviceAsync(cancellationToken).ConfigureAwait(false));
+        var unit = current.Units.FirstOrDefault(candidate => candidate.SourceId == deviceSourceId)
+            ?? throw new InvalidOperationException($"The Meross device has no part with the id {deviceSourceId}, so the command was not sent.");
+
+        var snapshot = lastSnapshot.With(all);
+        if (!unit.IsReachable(snapshot))
+        {
+            Wake();
+            throw new InvalidOperationException($"{unit.FriendlyName} is offline: the hub has lost contact with it. The command was not sent.");
+        }
+
         var requests = unit.Translate(command, snapshot);
         if (requests.Count == 0)
         {
@@ -534,17 +564,18 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
     }
 
-    private async Task<JsonObject> ConfirmDeviceAsync(CancellationToken cancellationToken)
+    private async Task<(MerossLayout Layout, JsonObject All)> ReadCurrentLayoutAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var (all, _) = await ReadIdentityAsync(abilities ?? [], cancellationToken).ConfigureAwait(false);
-            return all;
+            abilities ??= await ReadAbilitiesAsync(cancellationToken).ConfigureAwait(false);
+            var (all, identity) = await ReadIdentityAsync(abilities, cancellationToken).ConfigureAwait(false);
+            return (BuildLayout(identity, all), all);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Wake();
-            throw new InvalidOperationException($"{ex.Message} The command was not sent.", ex);
+            throw new InvalidOperationException($"{Sentence(ex)} The command was not sent.", ex);
         }
     }
 
@@ -554,23 +585,30 @@ public sealed partial class MerossPlugin : IInputPlugin
         {
             try
             {
-                await client!.SendAsync(requests[done], announcedUuid, cancellationToken).ConfigureAwait(false);
+                await client!.SendAsync(requests[done], deviceUuid, cancellationToken).ConfigureAwait(false);
             }
-            catch (MerossDeviceErrorException ex) when (done == 0)
-            {
-                throw new InvalidOperationException($"{ex.Message} The command was not carried out.", ex);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is MerossDeviceErrorException or MerossKeyException)
             {
                 Wake();
+                throw done == 0
+                    ? new InvalidOperationException($"{Sentence(ex)} The command was not carried out.", ex)
+                    : new TimeoutException($"{Sentence(ex)} {done} of {requests.Count} parts of the command were carried out before.", ex);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || lifetimeToken.IsCancellationRequested)
+            {
+                Wake();
+                var reason = ex is OperationCanceledException ? "The plugin stopped during the command." : Sentence(ex);
                 throw new TimeoutException(
                     done == 0
-                        ? $"{ex.Message} The command may have been carried out."
-                        : $"{ex.Message} {done} of {requests.Count} parts of the command were carried out before.",
+                        ? $"{reason} The command may have been carried out."
+                        : $"{reason} {done} of {requests.Count} parts of the command were carried out before, and the next one may have been.",
                     ex);
             }
         }
     }
+
+    private static string Sentence(Exception ex) =>
+        ex.Message.TrimEnd() is var text && text.EndsWith('.') ? text : $"{text}.";
 
     private async Task<bool> TryPromoteToLeaderAsync(CancellationToken cancellationToken)
     {

@@ -106,7 +106,7 @@ A reading the device does not give is left without a value, never zero.
 | Degraded: `Another Meross device answers at this address …` | The router gave the address to another device. The known devices stay offline until the right device answers again. If you replaced the device, restart the instance, which then announces the new one; remove the old one in Reeve if it is still listed. |
 | Degraded: `The device type … offers no function this plugin supports.` | See Limits. |
 | Degraded: `… text that is not complete JSON …` | The device cut its answer off. Report the device model. |
-| A command fails with `… was not sent` or `… was not carried out` | The device did not answer the check before the command, another device has the address, or the device refused the command. The message names the reason. |
+| A command fails with `… was not sent` or `… was not carried out` | The device did not answer the check before the command, another device has the address, the hub has lost contact with the subdevice, the device refused the command, or the plugin stopped first. The message names the reason. |
 | A command fails with `… may have been carried out` or `… parts of the command were carried out before` | The device's answer did not arrive or was cut off, or the plugin stopped during the command. Look at the device's state before you send it again. |
 | A command fails with `… has not answered yet …` | The device has not been read since the instance started. Send the command again when the instance is Healthy. |
 

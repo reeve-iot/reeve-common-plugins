@@ -26,10 +26,12 @@ internal sealed class Rig : IAsyncDisposable
             Host.With(ownership);
         }
 
+        var services = new FaultableHost(Host);
+        Events = services.Events;
         Plugin = new MerossPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string> { [MerossConfig.HostKey] = "192.0.2.20", [MerossConfig.KeyKey] = key },
-            Host)
+            services)
         {
             PollIntervalOverride = pollInterval ?? Fast,
             RetryBaseDelay = Fast,
@@ -43,6 +45,8 @@ internal sealed class Rig : IAsyncDisposable
     public FakePluginHostServices Host { get; }
 
     public MerossPlugin Plugin { get; }
+
+    public FaultableEvents Events { get; }
 
     public RecordingDeviceEventSink Sink => Host.DeviceEventSink;
 

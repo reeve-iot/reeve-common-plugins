@@ -165,4 +165,27 @@ public sealed class ClimateTests
 
     private static System.Text.Json.Nodes.JsonArray SummerMode(int mode) =>
         [new System.Text.Json.Nodes.JsonObject { ["channel"] = 0, ["mode"] = mode }];
+
+    [Fact]
+    public async Task A_command_follows_the_mode_and_the_range_the_thermostat_has_now()
+    {
+        var rig = new Rig("mts200b", pollInterval: TimeSpan.FromHours(1));
+        await using var _ = rig;
+        rig.Device.Change((state, _) => state["thermostat"]!["summerMode"] = SummerMode(2));
+        await rig.StartAsync();
+        rig.Device.Change((state, _) =>
+        {
+            state["thermostat"]!["summerMode"] = SummerMode(1);
+            state["thermostat"]!["mode"]![0]!["max"] = 250;
+        });
+
+        var cool = () => rig.SendAsync(DeviceCommandValue.Enum("climate.mode", ClimateModeTokens.Cool), DeviceType.Climate);
+        await cool.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+
+        await rig.Eventually(() => rig.Described<DiscoveredClimateDevice>().Mode!.AllowedValues.Contains(ClimateModeTokens.Heat), "the thermostat is announced again");
+        var hot = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 30), DeviceType.Climate);
+        await hot.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+    }
 }

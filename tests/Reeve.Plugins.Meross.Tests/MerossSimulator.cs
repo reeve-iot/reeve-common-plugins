@@ -66,6 +66,8 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
 
     public string? Refuses { get; set; }
 
+    public string? RejectsKeyFor { get; set; }
+
     public int MissedAnswers => Volatile.Read(ref missedAnswers);
 
     public int? CutRepliesAt { get; set; }
@@ -217,7 +219,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
             throw new HttpRequestException("Connection reset by peer");
         }
 
-        if (header["sign"]!.GetValue<string>() != Digest(messageId, timestamp))
+        if (name == RejectsKeyFor || header["sign"]!.GetValue<string>() != Digest(messageId, timestamp))
         {
             return Envelope(name, "ERROR", messageId, Error(InvalidKey));
         }

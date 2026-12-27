@@ -65,11 +65,20 @@ a description changes.
 
 Before a command the plugin asks for `Appliance.System.All` and compares the uuid, and sends nothing when another
 device has taken over the address: the devices of one account share the key, so it would accept the command. The
-answer to each command message is checked the same way, for an address that moves in between. The command is then
-translated completely from that reading before its first message is sent, so a command with a value the device does
-not accept sends nothing. A failure before the first message, or an error code in answer to it, is reported as not
-sent or not carried out. Any later failure is reported as a timeout that says what may have been carried out. After
-the last message the plugin polls once and publishes the result.
+answer to each command message is checked the same way, for an address that moves in between.
+
+The command is then translated completely before its first message is sent, so a command with a value the device
+does not accept sends nothing. The parts of the device, the modes and range of a thermostat and the online state of
+a subdevice come from that reading; the range of a valve comes from the last poll. A command for a subdevice that is
+offline is refused. When the reading differs from what was announced, the device is announced again.
+
+A failure before the first message is reported as not sent, and an error code in answer to it, a rejected key
+included, as not carried out. Any later failure is reported as a timeout that says what may have been carried out.
+After the last message the plugin polls once and publishes the result.
+
+The check costs one more message per command. A device that answers it and then not the command holds the command
+for up to two timeouts of 10 s. A sender in another form than `uuid` or `/appliance/<uuid>/publish` is not compared;
+the uuid inside `Appliance.System.All` always is.
 
 | Canonical key | Message |
 |---|---|
