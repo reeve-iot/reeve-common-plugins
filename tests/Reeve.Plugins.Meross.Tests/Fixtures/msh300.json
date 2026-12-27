@@ -1,0 +1,339 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U0123456789012345678901234567890F-Kpippo-msh300-2024-02-23_06-57-23.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "msh300",
+    "subType": "un",
+    "version": "4.0.0",
+    "chipType": "mt7686",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "4.1.26",
+    "compileTime": "2020/11/07 16:29:31 GMT +08:00",
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1708671445,
+    "timezone": "CET",
+    "timeRule": [
+     [
+      1698534000,
+      3600,
+      0
+     ],
+     [
+      1711843200,
+      7200,
+      1
+     ]
+    ]
+   },
+   "online": {
+    "status": 1
+   }
+  },
+  "digest": {
+   "hub": {
+    "hubId": -381895630,
+    "mode": 0,
+    "subdevice": [
+     {
+      "id": "120027D21C19",
+      "status": 1,
+      "onoff": 0,
+      "lastActiveTime": 1708671293,
+      "ms100": {
+       "latestTime": 1708671293,
+       "latestTemperature": 152,
+       "latestHumidity": 710,
+       "voltage": 2538
+      }
+     },
+     {
+      "id": "01008C11",
+      "status": 1,
+      "scheduleBMode": 6,
+      "onoff": 1,
+      "lastActiveTime": 1708671271,
+      "mts100v3": {
+       "mode": 1
+      }
+     },
+     {
+      "id": "0100783A",
+      "status": 1,
+      "scheduleBMode": 6,
+      "onoff": 1,
+      "lastActiveTime": 1708671317,
+      "mts100v3": {
+       "mode": 1
+      }
+     }
+    ]
+   }
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Digest.Hub": {},
+  "Appliance.Hub.Online": {},
+  "Appliance.Hub.ToggleX": {},
+  "Appliance.Hub.Exception": {},
+  "Appliance.Hub.SubdeviceList": {},
+  "Appliance.Hub.Report": {},
+  "Appliance.Hub.Battery": {},
+  "Appliance.Hub.Mts100.All": {},
+  "Appliance.Hub.Mts100.TimeSync": {},
+  "Appliance.Hub.Mts100.Mode": {},
+  "Appliance.Hub.Mts100.Temperature": {},
+  "Appliance.Hub.Mts100.Adjust": {},
+  "Appliance.Hub.Mts100.Schedule": {
+   "scheduleUnitTime": 30
+  },
+  "Appliance.Hub.Mts100.ScheduleB": {
+   "scheduleUnitTime": 15
+  },
+  "Appliance.Hub.Sensor.All": {},
+  "Appliance.Hub.Sensor.Latest": {},
+  "Appliance.Hub.Sensor.TempHum": {},
+  "Appliance.Hub.Sensor.Adjust": {},
+  "Appliance.Hub.Sensor.Alert": {}
+ },
+ "replies": {
+  "Appliance.Hub.ToggleX": {
+   "togglex": [
+    {
+     "id": "120027D21C19",
+     "onoff": 0
+    },
+    {
+     "id": "01008C11",
+     "onoff": 1
+    },
+    {
+     "id": "0100783A",
+     "onoff": 1
+    }
+   ]
+  },
+  "Appliance.Hub.Battery": {
+   "battery": [
+    {
+     "id": "120027D21C19",
+     "value": 50
+    },
+    {
+     "id": "01008C11",
+     "value": 100
+    },
+    {
+     "id": "0100783A",
+     "value": 100
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.All": {
+   "all": [
+    {
+     "id": "01008C11",
+     "scheduleBMode": 6,
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1708671452
+     },
+     "togglex": {
+      "onoff": 1
+     },
+     "timeSync": {
+      "state": 1
+     },
+     "mode": {
+      "state": 1
+     },
+     "temperature": {
+      "room": 155,
+      "currentSet": 270,
+      "custom": 260,
+      "comfort": 270,
+      "economy": 200,
+      "max": 350,
+      "min": 50,
+      "heating": 1,
+      "away": 120,
+      "openWindow": 0
+     }
+    },
+    {
+     "id": "0100783A",
+     "scheduleBMode": 6,
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1708671317
+     },
+     "togglex": {
+      "onoff": 1
+     },
+     "timeSync": {
+      "state": 1
+     },
+     "mode": {
+      "state": 1
+     },
+     "temperature": {
+      "room": 150,
+      "currentSet": 270,
+      "custom": 205,
+      "comfort": 270,
+      "economy": 200,
+      "max": 350,
+      "min": 50,
+      "heating": 1,
+      "away": 120,
+      "openWindow": 0
+     }
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.Mode": {
+   "mode": [
+    {
+     "id": "01008C11",
+     "state": 1
+    },
+    {
+     "id": "0100783A",
+     "state": 1
+    }
+   ]
+  },
+  "Appliance.Hub.Mts100.Temperature": {
+   "temperature": [
+    {
+     "id": "01008C11",
+     "room": 155,
+     "currentSet": 270,
+     "custom": 260,
+     "comfort": 270,
+     "economy": 200,
+     "max": 350,
+     "min": 50,
+     "heating": 1,
+     "away": 120,
+     "openWindow": 0
+    },
+    {
+     "id": "0100783A",
+     "room": 150,
+     "currentSet": 270,
+     "custom": 205,
+     "comfort": 270,
+     "economy": 200,
+     "max": 350,
+     "min": 50,
+     "heating": 1,
+     "away": 120,
+     "openWindow": 0
+    }
+   ]
+  },
+  "Appliance.Hub.Sensor.All": {
+   "all": [
+    {
+     "id": "120027D21C19",
+     "online": {
+      "status": 1,
+      "lastActiveTime": 1708671293
+     },
+     "temperature": {
+      "latest": 152,
+      "latestSampleTime": 1708671293,
+      "max": 500,
+      "min": -100
+     },
+     "humidity": {
+      "latest": 710,
+      "latestSampleTime": 1708671293,
+      "max": 1000,
+      "min": 0
+     }
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.Hub.ToggleX": [
+   {
+    "togglex": []
+   }
+  ],
+  "Appliance.Hub.Battery": [
+   {
+    "battery": []
+   }
+  ],
+  "Appliance.Hub.Mts100.All": [
+   {
+    "all": [
+     {
+      "id": "01008C11"
+     },
+     {
+      "id": "0100783A"
+     }
+    ]
+   }
+  ],
+  "Appliance.Hub.Mts100.Mode": [
+   {
+    "mode": []
+   }
+  ],
+  "Appliance.Hub.Mts100.Temperature": [
+   {
+    "temperature": []
+   }
+  ],
+  "Appliance.Hub.Sensor.All": [
+   {
+    "all": [
+     {
+      "id": "120027D21C19"
+     }
+    ]
+   }
+  ]
+ },
+ "recordedSets": []
+}

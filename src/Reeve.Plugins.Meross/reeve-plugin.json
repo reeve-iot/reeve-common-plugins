@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "meross",
+  "displayName": "Meross",
+  "description": "Control Meross plugs, switches, lights, garage doors, roller shutters, thermostats and hubs directly over your home network, without the Meross cloud.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Meross.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true }
+  ],
+  "hosts": [ "config:Host:host" ]
+}

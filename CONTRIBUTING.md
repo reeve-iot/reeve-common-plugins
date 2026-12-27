@@ -165,7 +165,8 @@ Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome
 Noise transport are written from scratch; the Midea appliance semantics and cloud client are ported from msmart-ng
-(MIT). The Noise transport is checked against the cacophony test vectors, and
+(MIT). The Meross device semantics are ported from meross_lan (MIT), whose recorded device traces are the fixtures
+of the Meross tests. The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
 The Broadlink protocol layer and product table are ported from broadlink-async (MIT), and the polling, learning and

@@ -11,6 +11,7 @@
     <Project Path="src/Reeve.Plugins.Zigbee2Mqtt/Reeve.Plugins.Zigbee2Mqtt.csproj" />
     <Project Path="src/Reeve.Plugins.HaMqttDiscovery/Reeve.Plugins.HaMqttDiscovery.csproj" />
     <Project Path="src/Reeve.Plugins.MideaAc/Reeve.Plugins.MideaAc.csproj" />
+    <Project Path="src/Reeve.Plugins.Meross/Reeve.Plugins.Meross.csproj" />
     <Project Path="src/Reeve.Plugins.FrigateEvents/Reeve.Plugins.FrigateEvents.csproj" />
     <Project Path="src/Reeve.Plugins.Ntfy/Reeve.Plugins.Ntfy.csproj" />
     <Project Path="src/Reeve.Plugins.Nut/Reeve.Plugins.Nut.csproj" />
@@ -30,6 +31,7 @@
     <Project Path="tests/Reeve.Plugins.Zigbee2Mqtt.Tests/Reeve.Plugins.Zigbee2Mqtt.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.HaMqttDiscovery.Tests/Reeve.Plugins.HaMqttDiscovery.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MideaAc.Tests/Reeve.Plugins.MideaAc.Tests.csproj" />
+    <Project Path="tests/Reeve.Plugins.Meross.Tests/Reeve.Plugins.Meross.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.FrigateEvents.Tests/Reeve.Plugins.FrigateEvents.Tests.csproj" />
     <Project Path="tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker/Reeve.Plugins.MqttClients.IntegrationTests.Docker.csproj" />
     <Project Path="tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker/Reeve.Plugins.Ntfy.IntegrationTests.Docker.csproj" />
