@@ -42,7 +42,7 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         }
 
         var setupCode = $"{match.Groups[1].Value}-{match.Groups[2].Value}-{match.Groups[3].Value}";
-        var keptUnconfirmed = false;
+        var unconfirmedKey = new UnconfirmedKey(store);
         try
         {
             if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is { } existing)
@@ -53,7 +53,7 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
             }
 
             var endpoint = await plugin.EndpointResolver.ResolveAsync(config, accessoryPairingId: null, cancellationToken).ConfigureAwait(false);
-            var pairing = await plugin.Connector.PairAsync(endpoint, setupCode, Guid.NewGuid().ToString(), KeepAsync, cancellationToken)
+            var pairing = await plugin.Connector.PairAsync(endpoint, setupCode, Guid.NewGuid().ToString(), unconfirmedKey.KeepAsync, cancellationToken)
                 .ConfigureAwait(false);
             if (await TryStoreAsync(store, pairing).ConfigureAwait(false) is { } problem)
             {
@@ -73,11 +73,7 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         }
         catch (HapPairingException ex)
         {
-            if (keptUnconfirmed)
-            {
-                await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-
+            await unconfirmedKey.DiscardAsync().ConfigureAwait(false);
             return ex.Error == HapPairingError.Authentication
                 ? new ConfigFlowResult.Retry("The accessory did not accept the setup code. Check it and try again.")
                 : new ConfigFlowResult.Error($"Pairing failed: {ex.Message}");
@@ -92,12 +88,6 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new ConfigFlowResult.Error($"Pairing failed: {ex.Message}");
-        }
-
-        async Task KeepAsync(HapPairing unconfirmed)
-        {
-            await store.SaveAsync(unconfirmed, CancellationToken.None).ConfigureAwait(false);
-            keptUnconfirmed = true;
         }
     }
 
@@ -114,6 +104,19 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
                 "Run the Unpair accessory action to withdraw the pairing, then pair again.";
         }
     }
+}
+
+internal sealed class UnconfirmedKey(HomeKitPairingStore store)
+{
+    private bool kept;
+
+    public async Task KeepAsync(HapPairing unconfirmed)
+    {
+        await store.SaveAsync(unconfirmed, CancellationToken.None).ConfigureAwait(false);
+        kept = true;
+    }
+
+    public Task DiscardAsync() => kept ? store.DeleteAsync(CancellationToken.None) : Task.CompletedTask;
 }
 
 internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : IInstanceActionFlow

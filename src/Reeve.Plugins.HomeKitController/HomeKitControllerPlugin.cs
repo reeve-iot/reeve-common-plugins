@@ -39,7 +39,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private readonly HashSet<string> offline = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> announced = new(StringComparer.Ordinal);
     private IReadOnlyList<HomeKitDevice> devices = [];
-    private IReadOnlyCollection<HapCharacteristicId> withoutEvents = [];
+    private List<HapCharacteristicId> withoutEvents = [];
 
     private CancellationTokenSource? lifetimeCts;
     private CancellationTokenSource pairingChanged = new();

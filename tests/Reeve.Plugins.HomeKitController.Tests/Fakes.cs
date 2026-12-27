@@ -185,6 +185,10 @@ internal sealed class FakeConnector : IHapConnector
 
     public Action? Paired { get; set; }
 
+    public Func<Task>? Starting { get; set; }
+
+    public Exception? StartFailure { get; set; }
+
     public List<string> SetupCodes { get; } = [];
 
     public Signal Connects { get; } = new();
@@ -193,6 +197,12 @@ internal sealed class FakeConnector : IHapConnector
         HapEndpoint endpoint, string setupCode, string controllerPairingId, Func<HapPairing, Task> keepUnconfirmed, CancellationToken cancellationToken)
     {
         SetupCodes.Add(setupCode);
+        await (Starting?.Invoke() ?? Task.CompletedTask);
+        if (StartFailure is not null)
+        {
+            throw StartFailure;
+        }
+
         await keepUnconfirmed(HapPairing.Unconfirmed(controllerPairingId, Pairing.ControllerPrivateKey, Pairing.ControllerPublicKey));
         Paired?.Invoke();
         return PairFailure is null ? Pairing : throw PairFailure;

@@ -741,4 +741,16 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
         await act.Should().ThrowAsync<HapCharacteristicException>();
         host.States<LightDevice>().Last().Should().Match<LightDevice>(light => light.IsOn && light.Brightness == 40);
     }
+
+    [Fact]
+    public async Task A_refusal_before_the_key_was_kept_leaves_the_pairing_another_replica_stored_meanwhile()
+    {
+        var host = Host();
+        connector.Starting = () => PairedAsync(host);
+        connector.StartFailure = new HapPairingException(HapPairingError.Unavailable, "already paired");
+
+        await RunAsync(Plugin(host), host, "pair", new() { ["SetupCode"] = "031-45-154" });
+
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeEquivalentTo(FakeConnector.Pairing);
+    }
 }
