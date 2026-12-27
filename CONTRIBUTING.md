@@ -54,6 +54,18 @@ Some tests drive real hardware or your own services and are skipped unless their
 | Bambu Lab, `RealPrinterE2ETests` | `BAMBU_E2E_HOST`, `BAMBU_E2E_SERIAL`, `BAMBU_E2E_ACCESS_CODE`, `BAMBU_E2E_FINGERPRINT`, optional `BAMBU_E2E_PORT` (8883); `BAMBU_E2E_ALLOW_WRITE=1` switches the chamber light and restores it |
 | Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
 
+The Reolink tests run the plugin against `tests/Reeve.Plugins.Reolink.Simulator`, an HTTP server that answers like a
+Reolink camera, doorbell or recorder and shares no code with the plugin. It also runs on its own, for example to point
+another client at it:
+
+```bash
+dotnet run --project tests/Reeve.Plugins.Reolink.Simulator -c Release -- --profile camera --port 8580
+```
+
+The profiles are `camera`, `doorbell` and `nvr`. `POST /sim/state` changes what a channel detects, for example
+`{"channel":0,"motion":true,"ai":{"people":true},"visitor":true}`, and `GET /sim/received` lists the commands the
+device received.
+
 CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. One job builds the solution
 and runs each `tests/*.Tests` project in turn, aborting a test that hangs for more than five minutes. A second job
 runs the Docker integration suites.
@@ -114,6 +126,7 @@ src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
+tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
 Directory.Packages.props              every package version, including the Reeve SDK
@@ -166,6 +179,12 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Reolink plugin implements the device's HTTP API itself. The capability mapping follows Home Assistant's
+`reolink` integration (Apache-2.0), and the HTTP commands and replies were checked against the HTTP part of reolink-aio
+(MIT). Release 0.9.11, which predates that project's `baichuan` package, already has every one of them. The `baichuan`
+package states that it is based on neolink (AGPL-3.0), so nothing in it is read, copied or translated, and the plugin
+does not speak the Baichuan protocol.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

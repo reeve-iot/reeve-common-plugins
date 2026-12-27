@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Reolink.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\HolderCommand.cs" Link="Shared\HolderCommand.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant reolink integration"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the device and capability mapping ported into Reeve.Plugins.Reolink.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/reolink" />
+    <ReeveThirdPartyWork Include="reolink-aio (HTTP API client)"
+                         License="MIT"
+                         Copyright="Copyright (c) 2023 starkillerOG"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/reolink-aio.txt"
+                         ShippedAs="the HTTP API commands and replies implemented in Reeve.Plugins.Reolink.dll"
+                         Source="https://github.com/starkillerOG/reolink_aio" />
+  </ItemGroup>
+
+</Project>
