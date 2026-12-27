@@ -6,6 +6,6 @@
   "dllAssetName": "Reeve.Plugins.Nut.dll",
   "sha256": "REPLACED_BY_CI",
   "capabilities": [ "input" ],
-  "minSdkVersion": "1.14.1",
+  "minSdkVersion": "1.15.0",
   "permissions": []
 }
