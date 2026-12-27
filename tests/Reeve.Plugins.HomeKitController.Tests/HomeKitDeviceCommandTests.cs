@@ -143,7 +143,7 @@ public sealed class HomeKitDeviceCommandTests
         var device = Device(accessory);
 
         ((AlarmControlPanelDevice)device.BuildState(Hap.Values(accessory), online: true, At)!).State.Should().Be(token);
-        device.Translate(DeviceCommand.Single(DeviceType.AlarmControlPanel, DeviceCommandValue.Enum("alarmControlPanel.state", token)))
+        device.Translate(DeviceCommand.Single(DeviceType.AlarmControlPanel, DeviceCommandValue.Enum("alarmcontrolpanel.state", token)))
             .Should().Equal(Write(12, wire));
     }
 
