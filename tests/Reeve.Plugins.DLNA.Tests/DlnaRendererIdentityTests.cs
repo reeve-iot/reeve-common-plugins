@@ -14,10 +14,11 @@ public sealed class DlnaRendererIdentityTests
 
     private readonly StubRendererNetwork network = new();
     private readonly FakePluginHostServices host = new();
+    private readonly ManualTimeProvider clock = new();
 
     private DlnaRenderer Renderer(RendererDescription? description = null, int? volumeMax = 100) =>
         new(description ?? StubRendererNetwork.Tv, new DlnaSoapInvoker(network.CreateHttpClient()), host, lease: null,
-            NullLogger.Instance, volumeMax, new ManualTimeProvider(), onLeaseLost: _ => Task.CompletedTask);
+            NullLogger.Instance, volumeMax, clock, onLeaseLost: _ => Task.CompletedTask);
 
     private static DeviceCommand Play { get; } =
         DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));
@@ -75,6 +76,35 @@ public sealed class DlnaRendererIdentityTests
     }
 
     [Fact]
+    public async Task A_device_swapped_without_a_failed_poll_gets_no_command_once_the_last_check_is_too_old()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        network.Udn = "uuid:other";
+        clock.Advance(DlnaRenderer.CheckLifetime);
+        await renderer.PollOnceAsync(default);
+
+        var act = () => renderer.SendTypedCommandAsync(Play, default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*another device*not sent*");
+        network.Actions.Should().BeEmpty();
+        await renderer.PollOnceAsync(default);
+        host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task Commands_shortly_after_each_other_share_one_check()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        var checks = network.DescriptionReads;
+
+        for (var sent = 0; sent < 5; sent++) await renderer.SendTypedCommandAsync(Play, default);
+
+        network.DescriptionReads.Should().Be(checks);
+    }
+
+    [Fact]
     public async Task The_same_renderer_takes_commands_as_soon_as_it_answers_again()
     {
         await using var renderer = await OfflineRendererAsync();
@@ -87,7 +117,6 @@ public sealed class DlnaRendererIdentityTests
     [Fact]
     public async Task The_device_that_took_over_an_address_is_shown_as_a_device_of_its_own()
     {
-        var clock = new ManualTimeProvider();
         await using var plugin = new DlnaPlugin(
             Guid.NewGuid(),
             new Dictionary<string, string>

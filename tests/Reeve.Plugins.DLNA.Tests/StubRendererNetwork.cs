@@ -26,6 +26,7 @@ internal sealed class StubRendererNetwork : IHttpEgress
         """;
 
     private readonly ConcurrentQueue<string> actions = new();
+    private int descriptionReads;
 
     private volatile Func<CancellationToken, Task>? outage;
 
@@ -41,6 +42,8 @@ internal sealed class StubRendererNetwork : IHttpEgress
     public HttpStatusCode VolumeRangeStatus { get; set; } = HttpStatusCode.OK;
 
     public IReadOnlyCollection<string> Actions => actions;
+
+    public int DescriptionReads => Volatile.Read(ref descriptionReads);
 
     public void SwitchOff() => outage = _ => throw new HttpRequestException("The renderer is off.");
 
@@ -60,6 +63,7 @@ internal sealed class StubRendererNetwork : IHttpEgress
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (network.outage is { } outage) await outage(cancellationToken);
+            if (request.RequestUri!.AbsolutePath == "/desc.xml") Interlocked.Increment(ref network.descriptionReads);
             var forRange = request.RequestUri!.AbsolutePath == "/rc.xml";
             if (forRange && network.VolumeRangeUnreachable) throw new HttpRequestException("The connection was closed.");
             if (request.Content is { } content)

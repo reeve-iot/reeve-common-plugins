@@ -13,6 +13,8 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private const string VolumeKey = "mediaplayer.volume";
     private const int UnknownVolumeMax = 0;
 
+    internal static readonly TimeSpan CheckLifetime = TimeSpan.FromSeconds(30);
+
     private readonly RendererDescription desc;
     private readonly DlnaSoapInvoker soap;
     private readonly IPluginHostServices host;
@@ -29,6 +31,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private bool otherDeviceReported;
     private bool? announcedOnline;
     private long lastAnswerAt;
+    private long checkedAt;
     private CancellationTokenSource? loopCts;
     private Task? loopTask;
     private Task? fenceTask;
@@ -86,10 +89,11 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     {
         try
         {
-            if (!online) await EnsureSameRendererAsync(ct);
+            if (!online || !RecentlyChecked()) await EnsureSameRendererAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
+            if (ex is DlnaOtherDeviceException) online = false;
             var cause = ex is DlnaOtherDeviceException ? ex.Message : $"DLNA renderer '{desc.Udn}' cannot be reached.";
             throw new InvalidOperationException($"{cause} The command was not sent.", ex);
         }
@@ -102,9 +106,13 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private async Task EnsureSameRendererAsync(CancellationToken ct)
     {
         var xml = await soap.Documents.GetStringAsync(desc.DescriptionUrl, ct);
-        if (UpnpDeviceDescription.TryParse(xml, desc.DescriptionUrl, out var answering) && answering?.Udn == desc.Udn) return;
-        throw new DlnaOtherDeviceException($"At the address of DLNA renderer '{desc.Udn}' another device answers.");
+        if (!UpnpDeviceDescription.TryParse(xml, desc.DescriptionUrl, out var answering) || answering?.Udn != desc.Udn)
+            throw new DlnaOtherDeviceException($"At the address of DLNA renderer '{desc.Udn}' another device answers.");
+        Interlocked.Exchange(ref checkedAt, timeProvider.GetTimestamp());
     }
+
+    private bool RecentlyChecked() =>
+        Interlocked.Read(ref checkedAt) is var at and not 0 && timeProvider.GetElapsedTime(at) < CheckLifetime;
 
     private async Task<bool> KnowsVolumeMaxAsync(CancellationToken ct)
     {

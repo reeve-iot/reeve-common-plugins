@@ -90,8 +90,9 @@ Each replica counts only the renderers whose lease it holds.
   track title and artist are cut to 512 characters.
 - A renderer is marked offline by a failed poll, the first one included. Stopping the instance does not mark its
   renderers offline.
-- A renderer that comes back from offline is checked by its UDN before it is polled or gets a command. A different
-  device at its address gets no command of the old one and becomes a device of its own once a scan finds it.
+- A renderer is checked by its UDN when it comes back from offline, and before a command when the last check is older
+  than 30 seconds. A different device at its address gets no command of the old one and becomes a device of its own
+  once a scan finds it.
 - A renderer that has not answered for 24 hours is dropped at the next scan and no longer counts towards the
   instance's health. Another replica waiting for it polls it for its own 24 hours, so with two replicas this can take
   up to 48 hours. Once the renderer answers again, the next scan connects it, within `ScanIntervalMinutes`.

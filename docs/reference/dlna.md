@@ -25,9 +25,10 @@ Polls of one renderer run one at a time. Releasing a renderer cancels the runnin
 lease goes, so nothing is published for it afterwards.
 
 While a renderer is not online, on its first poll and after every failed one, the plugin fetches its description
-again before a poll or a command and compares the UDN. A command to an online renderer is sent without that check, so
-a device that takes over an address between two polls and answers at the same control URL is noticed only when a poll
-or a command has failed.
+again before a poll or a command and compares the UDN. For an online renderer it does so before a command when the
+last check is 30 s old or older, and not on every poll. So a device that takes over an address between two polls and
+answers at the same control URL can be shown as the old one until a command or a failed poll, and can get its commands
+for up to 30 s.
 
 Resync polls each renderer this replica holds once, one after another. The holders keep their renderers current
 by polling.
