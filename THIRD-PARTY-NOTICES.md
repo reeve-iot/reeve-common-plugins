@@ -26,6 +26,8 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 | Component | Used in | Licence | Licence text |
 |---|---|---|---|
 | [msmart-ng](https://github.com/mill1000/midea-msmart) | the Midea protocol implementation in `src/Reeve.Plugins.MideaAc` | MIT | [msmart-ng.txt](tools/third-party-notices/licenses/msmart-ng.txt) |
+| [broadlink-async](https://github.com/DAB-LABS/broadlink-async), a fork of [python-broadlink](https://github.com/mjg59/python-broadlink) | the Broadlink protocol implementation and product table in `src/Reeve.Plugins.Broadlink` | MIT | [broadlink-async.txt](tools/third-party-notices/licenses/broadlink-async.txt) |
+| [Home Assistant](https://github.com/home-assistant/core) Broadlink integration | the polling, learning and reading rules in `src/Reeve.Plugins.Broadlink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
 | [Home Assistant](https://github.com/home-assistant/core) `reolink` integration | the device and capability mapping in `src/Reeve.Plugins.Reolink` | Apache-2.0 | [Apache-2.0.txt](tools/third-party-notices/licenses/Apache-2.0.txt) |
 | [reolink-aio](https://github.com/starkillerOG/reolink_aio), its HTTP API client only | the HTTP commands and replies in `src/Reeve.Plugins.Reolink/Api` | MIT | [reolink-aio.txt](tools/third-party-notices/licenses/reolink-aio.txt) |
