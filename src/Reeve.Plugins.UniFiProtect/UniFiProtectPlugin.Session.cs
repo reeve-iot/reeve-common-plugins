@@ -57,7 +57,7 @@ public sealed partial class UniFiProtectPlugin
         {
             await FirstOfAsync([Task.WhenAll(devicesOpen.Task, eventsOpen.Task), .. workers]).ConfigureAwait(false);
             _events.ForgetMotion();
-            await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            await BootstrapAsync(live).ConfigureAwait(false);
             _inbox = inbox.Writer;
             workers.Add(TickAsync(inbox.Writer, live));
             workers.Add(PumpAsync(configuration, inbox.Reader, live));
@@ -138,7 +138,7 @@ public sealed partial class UniFiProtectPlugin
     {
         try
         {
-            await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            await BootstrapAsync(live).ConfigureAwait(false);
             ReportConnected(configuration);
             resync.Done.TrySetResult();
         }
@@ -149,7 +149,7 @@ public sealed partial class UniFiProtectPlugin
         }
     }
 
-    private async Task BootstrapAsync(ProtectConfiguration configuration, CancellationToken live)
+    private async Task BootstrapAsync(CancellationToken live)
     {
         var api = _api!;
         _version = await api.GetApplicationVersionAsync(live).ConfigureAwait(false);
