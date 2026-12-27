@@ -34,21 +34,24 @@ need nothing else.
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
-The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers in containers with
-Testcontainers; the Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker
-runs in a container, and the Denon suite starts a receiver simulator for the same reason. They need a Docker daemon and
-skip when none is reachable. The Samsung TV suite builds its simulated TV from
-`tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its CA as `ca.crt`
-beside the copy of that Dockerfile in the test output:
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers
+in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices
+runs in a container. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its
+simulated TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its
+CA as `ca.crt` beside the copy of that Dockerfile in the test output:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.AppleTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
 ```
+
+The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
+address, which works on Linux only. `APPLE_TV_SIM_IMAGE` names a prebuilt image to use instead.
 
 The HomeKit suite builds its accessory simulator, a bridge on [HAP-python](https://github.com/ikalchev/HAP-python)
 under `Simulator/`, into an image, which installs HAP-python from PyPI. Two variables replace that build:
@@ -192,6 +195,9 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Apple TV plugin uses `AppleTvControlLibrary` unmodified. pyatv's RAOP modules are not used: they build on RAOP-Player,
+whose tree carries GPL-2.0 code, so do not port streaming from them.
 
 The Reolink plugin implements the device's HTTP API itself. The capability mapping follows Home Assistant's
 `reolink` integration (Apache-2.0), and the HTTP commands and replies were checked against the HTTP part of reolink-aio

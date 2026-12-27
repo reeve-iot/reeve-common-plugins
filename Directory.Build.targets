@@ -3,6 +3,9 @@
           Condition="'$(ReeveThirdPartyNotices)' != ''" />
 
   <ItemGroup>
+    <ReeveThirdPartyPackageLicence Include="plist-cil"
+                                   Copyright="Copyright (c) 2015 Natalia Portillo; based on dd-plist, Copyright (c) 2014 Daniel Dreibrodt"
+                                   LicenseFile="$(MSBuildThisFileDirectory)tools/third-party-notices/licenses/plist-cil.txt" />
     <ReeveThirdPartyWork Include="JZlib"
                          License="BSD-3-Clause"
                          Copyright="Copyright (c) 2000,2001,2002,2003 ymnk, JCraft, Inc.; Copyright (c) 2001 Lapo Luchini"
@@ -36,5 +39,13 @@
                          InPackage="BouncyCastle.Cryptography"
                          InPackageVersion="2.7.0"
                          Source="https://github.com/bcgit/bc-csharp/tree/4007498b13582d90ee1eda5d9920c324428b98b3/crypto/src/crypto/engines/SerpentEngineBase.cs" />
+    <ReeveThirdPartyWork Include="pyatv"
+                         Version="0.18.0"
+                         License="MIT"
+                         Copyright="Copyright (c) 2020 Pierre Ståhl"
+                         LicenseFile="$(MSBuildThisFileDirectory)tools/third-party-notices/licenses/pyatv.txt"
+                         InPackage="AppleTvControlLibrary"
+                         InPackageVersion="2.2.9"
+                         Source="https://github.com/postlund/pyatv/tree/v0.18.0" />
   </ItemGroup>
 </Project>
