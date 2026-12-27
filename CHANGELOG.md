@@ -9,6 +9,20 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+Built on Reeve SDK 1.15.0. Every plugin needs a Reeve host with SDK 1.15.0 support, so update Reeve first.
+
+### Added
+
+- Bambu Lab: a new plugin for Bambu Lab 3D printers on the local network. It reports the print (state, stage, remaining
+  time, progress, layers), the nozzle, bed and chamber temperatures, the fans, the chamber light, the humidity and
+  temperature of each filament system and its trays, and offers the camera of a printer with an RTSP stream to the media
+  plane. It pauses, resumes and stops a print and sets the speed, the nozzle and bed temperatures, the fans and the light
+  on a printer in LAN Only Mode with Developer Mode on.
+
+### Changed
+
+- Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0.
+
 ## 1.6.0 - 2026-12-23
 
 Built on Reeve SDK 1.14.1. Every plugin needs a Reeve host with SDK 1.14.1 support, so update Reeve first.
