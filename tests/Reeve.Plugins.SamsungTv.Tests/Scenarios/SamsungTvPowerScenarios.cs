@@ -18,7 +18,7 @@ public abstract class SamsungTvPowerScenarios(ISimulatedTv tv)
 
     private static async Task StartAsync(SamsungTvPlugin plugin)
     {
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
     }
 
@@ -260,6 +260,72 @@ public abstract class SamsungTvPowerScenarios(ISimulatedTv tv)
         var state = await tv.StateAsync();
         state["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
         state["connections"]!.GetValue<int>().Should().Be(opened);
+    }
+
+    [Theory]
+    [InlineData(3, true)]
+    [InlineData(20, true)]
+    [InlineData(3, false)]
+    public async Task A_Frame_TV_that_drops_the_connection_and_stays_on_fails_the_switch_off_every_time(int press, bool reportsPowerState)
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("frame", true), ("drop_at_press", press), ("reports_power_state", reportsPowerState)));
+        var config = await PairAsync(tv);
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, betweenKeys: TimeSpan.FromMilliseconds(20));
+        await StartAsync(plugin);
+        var opened = await tv.ConnectionsAsync();
+
+        var off = () => SendAsync(plugin, Power(false));
+
+        await off.Should().ThrowAsync<InvalidOperationException>().WithMessage("*does not tell that it is off*");
+        (await tv.ConnectionsAsync()).Should().Be(opened);
+        LastState(host).IsOn.Should().BeTrue();
+        await tv.SetAsync(Settings(("drop_at_press", 0)));
+        await SendAsync(plugin, Power(false));
+        (await tv.StateWhenAsync("idle", 0))["settings"]!["power"]!.GetValue<string>().Should().Be("standby");
+        LastState(host).IsOn.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Off_fails_for_a_TV_that_answers_without_a_power_state_while_its_remote_control_does_not_open()
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("reports_power_state", false)));
+        var config = await PairAsync(tv);
+        await tv.SetAsync(Settings(("tls_remote", false)));
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host);
+        await StartAsync(plugin);
+
+        var off = () => SendAsync(plugin, Power(false));
+
+        await off.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not known whether it is on*");
+        plugin.GetHealth().Message.Should().Contain("does not open on port");
+    }
+
+    [Fact]
+    public async Task A_TV_without_a_power_state_that_does_not_let_Reeve_in_is_not_asked_at_every_poll()
+    {
+        await tv.StartTestAsync();
+        await tv.SetAsync(Settings(("reports_power_state", false)));
+        var config = await PairAsync(tv);
+        config["token"] = "forgotten";
+        await tv.SetAsync(Settings(("pairing", "ignore"), ("pairing_timeout", 0.05)));
+        var clock = new SteppedClock();
+        using var host = Host();
+        await using var plugin = Plugin(tv, config, host, clock: clock);
+        await StartAsync(plugin);
+        var asked = await tv.ConnectionsAsync();
+
+        await plugin.RefreshAsync(CancellationToken.None);
+        await plugin.RefreshAsync(CancellationToken.None);
+        (await tv.ConnectionsAsync()).Should().Be(asked);
+
+        await tv.SetAsync(Settings(("pairing", "accept")));
+        clock.Advance(TimeSpan.FromMinutes(5));
+        await plugin.RefreshAsync(CancellationToken.None);
+        LastState(host).IsOn.Should().BeTrue();
     }
 
     [Fact]

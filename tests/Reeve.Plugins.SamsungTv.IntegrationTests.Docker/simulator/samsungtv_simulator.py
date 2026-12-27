@@ -32,6 +32,7 @@ DEFAULTS: dict[str, Any] = {
     "upnp_in_standby": False,
     "device_info_status": 200,
     "power_off_at_press": 0,
+    "drop_at_press": 0,
     "reports_power_state": True,
     "frame": False,
     "power": "on",
@@ -362,6 +363,9 @@ async def _power_key(command: str) -> None:
         TV.held_presses += 1
         if TV.held_presses == TV.settings["power_off_at_press"]:
             await TV.set_power("standby")
+        if TV.held_presses == TV.settings["drop_at_press"]:
+            for socket in list(TV.sockets.values()):
+                await socket.close()
     elif command == "Release":
         held, TV.held_presses = TV.held_presses, 0
         if held >= 30:

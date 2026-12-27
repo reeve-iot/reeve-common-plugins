@@ -77,7 +77,7 @@ public abstract class SamsungTvPairingScenarios(ISimulatedTv tv)
         config["port"].Should().Be("8001");
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
         await plugin.SendDeviceCommandAsync(config["deviceId"], "sendKey", """{"key":"KEY_HOME"}""", CancellationToken.None);
 
@@ -95,7 +95,8 @@ public abstract class SamsungTvPairingScenarios(ISimulatedTv tv)
 
         var result = await RunFlowAsync(Factory(tv), host, Answers());
 
-        result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step.Description.Should().Contain("does not open its remote control");
+        result.Should().BeOfType<ConfigFlowResult.NextStep>().Subject.Step.Description
+            .Should().Contain("does not open its remote control on port 8002.").And.NotContain("8001");
         (await tv.StateAsync())["plainConnections"]!.GetValue<int>().Should().Be(0);
     }
 

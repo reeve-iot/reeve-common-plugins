@@ -90,6 +90,15 @@ public sealed class SamsungTvProtocolTests
     }
 
     [Theory]
+    [InlineData("uuid:00000000-0000-0000-0000-000000000000", null)]
+    [InlineData("0", null)]
+    [InlineData("uuid:00000000-0000-0000-0000-000000000001", "uuid:00000000-0000-0000-0000-000000000001")]
+    public void An_identifier_of_zeros_only_is_none(string told, string? id)
+    {
+        SamsungTvProtocol.ParseDeviceInfo($$"""{"device":{"id":"{{told}}","duid":"{{told}}"},"id":"{{told}}"}""")!.Id.Should().Be(id);
+    }
+
+    [Theory]
     [InlineData("UE55JU6400", true)]
     [InlineData("UE48H6400", true)]
     [InlineData("UE40K5500", false)]

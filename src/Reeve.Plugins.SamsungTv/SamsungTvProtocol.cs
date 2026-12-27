@@ -89,7 +89,7 @@ internal static class SamsungTvProtocol
     {
         if (TryParseObject(json) is not { } root || root["device"] is not JsonObject device) return null;
         return new SamsungTvDeviceInfo(
-            Text(device["id"]) ?? Text(device["duid"]) ?? Text(root["id"]),
+            Identifier(device["id"]) ?? Identifier(device["duid"]) ?? Identifier(root["id"]),
             Text(device["name"]) ?? Text(root["name"]),
             Text(device["modelName"]),
             Text(device["wifiMac"]),
@@ -97,6 +97,9 @@ internal static class SamsungTvProtocol
             IsTrue(device["FrameTVSupport"]),
             IsTrue(device["TokenAuthSupport"]));
     }
+
+    private static string? Identifier(JsonNode? node) =>
+        Text(node) is { } id && id.Replace("uuid:", "", StringComparison.OrdinalIgnoreCase).AsSpan().ContainsAnyExcept('0', '-') ? id : null;
 
     private static bool IsTrue(JsonNode? node) => string.Equals(Text(node), "true", StringComparison.OrdinalIgnoreCase);
 

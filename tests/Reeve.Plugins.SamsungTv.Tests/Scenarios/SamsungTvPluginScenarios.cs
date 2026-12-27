@@ -19,7 +19,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         change?.Invoke(config);
         var host = Host(settings: settings);
         var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
         return (plugin, host);
     }
@@ -210,7 +210,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         await tv.SetAsync(Settings(("power", "standby")));
         var host = Host();
         var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
         return (plugin, host);
     }
@@ -285,7 +285,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
 
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
 
         host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
@@ -304,7 +304,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         await tv.SetAsync(Settings(("power", "standby")));
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
         host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeTrue();
         await tv.SetAsync(Settings(("power", "on")));
@@ -336,7 +336,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         using var host = Host(settings: store);
         await using var plugin = Plugin(tv, config, host);
 
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.TriggerResyncAsync(CancellationToken.None);
 
         var tokens = (await tv.StateAsync())["settings"]!["tokens"]!.AsArray();
@@ -356,7 +356,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         var clock = new SteppedClock();
         using var host = Host();
         await using var plugin = Plugin(tv, config, host, clock: clock);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         host.DeviceEventSink.Discovered.Should().BeEmpty();
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -383,7 +383,7 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         using var host = Host();
         await using var plugin = Plugin(tv, config, host, appListWait: TimeSpan.FromMilliseconds(50), clock: clock);
 
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         host.DeviceEventSink.Discovered.Should().BeEmpty();
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -407,9 +407,9 @@ public abstract class SamsungTvPluginScenarios(ISimulatedTv tv)
         holderReplica.Plugin = holder;
         followerReplica.Plugin = follower;
 
-        await holder.StartAsync(CancellationToken.None);
+        await holder.StartAndPollAsync();
         await holder.RefreshAsync(CancellationToken.None);
-        await follower.StartAsync(CancellationToken.None);
+        await follower.StartAndPollAsync();
         await follower.RefreshAsync(CancellationToken.None);
 
         followerHost.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();

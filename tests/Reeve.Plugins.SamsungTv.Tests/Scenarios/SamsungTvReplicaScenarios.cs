@@ -17,7 +17,7 @@ public abstract class SamsungTvReplicaScenarios(ISimulatedTv tv)
 
     private static async Task StartAsync(SamsungTvPlugin plugin)
     {
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
     }
 

@@ -58,6 +58,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
         ["upnp_in_standby"] = false,
         ["device_info_status"] = 200,
         ["power_off_at_press"] = 0,
+        ["drop_at_press"] = 0,
         ["deaf"] = false,
         ["reports_power_state"] = true,
         ["frame"] = false,
@@ -400,6 +401,7 @@ public sealed class InProcessTv : ISimulatedTv, IAsyncLifetime
                 settings["power"] = "standby";
                 return true;
             }
+            if (command == "Press" && heldPresses == settings["drop_at_press"]!.GetValue<int>()) return true;
             if (command != "Release") return false;
             var held = heldPresses;
             heldPresses = 0;

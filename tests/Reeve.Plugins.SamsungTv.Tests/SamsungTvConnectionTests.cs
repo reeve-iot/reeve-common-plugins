@@ -20,7 +20,7 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
         using var host = Host();
         await using var plugin = Plugin(
             tv, config, host, appListWait: TimeSpan.Zero, keepAlive: TimeSpan.FromMilliseconds(100));
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         LastState(host).IsOn.Should().BeTrue();
 
@@ -29,8 +29,10 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
         (await plugin.CollectAsync(CancellationToken.None))["channelOpen"].Should().Be(false);
     }
 
-    [Fact]
-    public async Task A_connection_that_breaks_while_a_key_is_sent_fails_the_command_and_the_next_one_reconnects()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_connection_that_breaks_while_a_key_is_sent_fails_the_command_and_the_next_one_reconnects(bool toldAsCancellation)
     {
         await tv.StartTestAsync();
         var config = await PairAsync(tv);
@@ -38,9 +40,11 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
         BreakingSocket? first = null;
         await using var plugin = Plugin(
             tv, config, host, wrapSocket: socket => first is null ? first = new BreakingSocket(socket) : socket);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
-        first!.Broken = true;
+        first!.Broken = toldAsCancellation
+            ? new OperationCanceledException()
+            : new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
 
         var key = () => plugin.SendDeviceCommandAsync(DeviceId, "sendKey", """{"key":"KEY_1"}""", CancellationToken.None);
         await key.Should().ThrowAsync<InvalidOperationException>().WithMessage("*may not have arrived*");
@@ -61,7 +65,7 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
         {
             using var host = Host();
             await using var plugin = Plugin(tv, config, host);
-            await plugin.StartAsync(CancellationToken.None);
+            await plugin.StartAndPollAsync();
             await plugin.RefreshAsync(CancellationToken.None);
 
             (await plugin.CollectAsync(CancellationToken.None))["channelOpen"].Should().Be(true);
@@ -92,7 +96,7 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
 
     private sealed class BreakingSocket(WebSocket inner) : WebSocket
     {
-        public bool Broken { get; set; }
+        public Exception? Broken { get; set; }
 
         public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
         public override string? CloseStatusDescription => inner.CloseStatusDescription;
@@ -111,8 +115,8 @@ public sealed class SamsungTvConnectionTests(InProcessTv tv) : IClassFixture<InP
             inner.ReceiveAsync(buffer, cancellationToken);
 
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
-            Broken
-                ? Task.FromException(new WebSocketException(WebSocketError.ConnectionClosedPrematurely))
+            Broken is { } broken
+                ? Task.FromException(broken)
                 : inner.SendAsync(buffer, messageType, endOfMessage, cancellationToken);
     }
 }

@@ -62,7 +62,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
 
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
 
         host.DeviceEventSink.CanonicalStateChanges.Should().NotContain(c => ((MediaPlayerDevice)c.State).IsOn == true);
@@ -85,7 +85,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         var config = await PairAsync(tv);
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         LastState(host).IsOn.Should().BeTrue();
 
@@ -108,7 +108,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         var config = await PairAsync(tv);
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         await tv.SetAsync(Become("another"));
 
@@ -126,7 +126,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         var config = await PairAsync(tv);
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
         await tv.SetAsync(Become("silent"));
 
@@ -148,7 +148,7 @@ public abstract class SamsungTvIdentityScenarios(ISimulatedTv tv)
         using var host = Host();
         await using var plugin = Plugin(tv, config, host);
 
-        await plugin.StartAsync(CancellationToken.None);
+        await plugin.StartAndPollAsync();
         await plugin.RefreshAsync(CancellationToken.None);
 
         LastState(host).IsOn.Should().BeTrue();

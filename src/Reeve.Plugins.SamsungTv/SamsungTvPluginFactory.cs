@@ -144,7 +144,7 @@ public sealed class SamsungTvPluginFactory : IPluginFactory, IConfigFlowFactory
                     "Nobody accepted Reeve on the screen of the TV in time. Take its remote control and try again."));
             case PairingStatus.Unreachable:
                 return new ConfigFlowResult.NextStep(DeviceStep(
-                    $"The TV at {host} does not open its remote control on port {SamsungTvSettings.TlsPort} or {SamsungTvSettings.PlainPort}. Turn it on and try again."));
+                    $"The TV at {host} does not open its remote control on port {(outcome.Tls ? $"{SamsungTvSettings.TlsPort}" : $"{SamsungTvSettings.TlsPort} or {SamsungTvSettings.PlainPort}")}. Turn it on and try again."));
         }
 
         var (info, failure) = await ReadDeviceInfoAsync(context, host, ct).ConfigureAwait(false);

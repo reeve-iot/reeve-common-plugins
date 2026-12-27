@@ -105,6 +105,10 @@ internal sealed class SamsungTvChannel : IAsyncDisposable
         {
             await socket.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, endOfMessage: true, ct).ConfigureAwait(false);
         }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, ex);
+        }
         finally
         {
             sendGate.Release();

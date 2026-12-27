@@ -61,7 +61,7 @@ internal sealed class SamsungTvPairings
                     return new PairingOutcome(PairingStatus.NotAccepted);
             }
         }
-        return new PairingOutcome(PairingStatus.Unreachable);
+        return new PairingOutcome(PairingStatus.Unreachable, Tls: tlsOnly);
     }
 
     private sealed record Session(CancellationTokenSource Stop, Task<PairingOutcome> Outcome);

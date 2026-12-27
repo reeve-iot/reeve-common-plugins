@@ -54,7 +54,7 @@ configuration field then. The remote control itself is a WebSocket the plugin op
 
 | Member of the media player | Samsung TV |
 |---|---|
-| `mediaplayer.isOn` | Off presses the power key, and does nothing when the TV is in standby or does not answer at all. It fails when the TV does not let Reeve in, or when what answers cannot be told to be the TV. On sends Wake-on-LAN, and fails when the TV is off and told no hardware address |
+| `mediaplayer.isOn` | Off presses the power key, and does nothing when the TV is in standby or does not answer at all. It fails when the TV answers but Reeve cannot tell that it is off: it does not let Reeve in, its remote control does not open, it drops the connection too early, or it cannot be told to be the paired TV. On sends Wake-on-LAN, and fails when the TV is off and told no hardware address |
 | `mediaplayer.state` | `on` or `off`. The TV does not tell whether something plays. A Frame TV in Art mode counts as on; Art mode is not reported |
 | `mediaplayer.volume` | 0 to 100, over UPnP RenderingControl, scaled to the maximum the TV declares |
 | `mediaplayer.isMuted` | Over UPnP RenderingControl |
@@ -105,7 +105,7 @@ accepts any certificate, as Home Assistant does. Whoever can answer at the addre
 the way can therefore read the token.
 
 Before the plugin opens a connection or sends a command, it reads the device information at the address and compares
-the identifier, or else the hardware address, with the paired TV. A device that tells another one, tells none, or does
+the hardware address, or else the identifier, with the paired TV. A device that tells another one, tells none, or does
 not tell its device information gets neither the token nor a key, a volume or a mute; only keys and apps still use a
 connection that is already open while the device information fails. That catches an address that moved to another
 device, not somebody who pretends to be the TV. Keep the TV in a network you trust.

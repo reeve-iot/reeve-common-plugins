@@ -42,7 +42,7 @@ answer for 20 s, so a TV that lost its power does not count as on.
 |---|---|
 | A key | `{"method":"ms.remote.control","params":{"Cmd":"Click","DataOfCmd":"KEY_…","Option":"false","TypeOfRemote":"SendRemoteKey"}}`; `Cmd` is `Press` and `Release` for a held key |
 | The app list | `{"method":"ms.channel.emit","params":{"event":"ed.installedApp.get","to":"host"}}`, answered by the event `ed.installedApp.get` with `data.data[]` of `appId` and `name` |
-| Starting an app | `{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":"DEEP_LINK","appId":…,"metaTag":""}}}`, the message Home Assistant sends for every app |
+| Starting an app | `{"method":"ms.channel.emit","params":{"event":"ed.apps.launch","to":"host","data":{"action_type":"DEEP_LINK","appId":…,"metaTag":""}}}`, the message observed from Home Assistant for every app |
 
 The app list is asked once per connection, and in every refresh until the descriptor is published. The first time, the
 refresh waits up to 3 s for it; an answer that comes later is used by the next refresh. An `ms.error` event is
@@ -72,13 +72,14 @@ in the order power, playback key, volume, mute, source, and a refresh follows.
 | Case | Behaviour |
 |---|---|
 | Nothing answers for the device information | The TV is off. It stays online |
-| The device information fails while the WebSocket is open | The TV is on, and keys and apps use the open WebSocket. Volume and mute are refused, because they go to the address and not over that connection |
+| The device information fails while the WebSocket is open | The TV is on, and keys and apps use the open WebSocket. A TV that loses its power without closing the WebSocket therefore shows as on for up to a minute, until the ping fails, and a key sent in that time is lost without an error. Volume and mute are refused, because they go to the address and not over that connection |
 | The device information answers with an error or something else, and no WebSocket is open | It is not known what answers. No state is published, every command fails, the health is Degraded |
 | The WebSocket does not open while the TV is on | The state is still published, a key fails with "does not answer" and the health is Degraded |
 | Nobody accepts on the screen, `ms.channel.timeOut` or no answer, while `PowerState` is `on` | The state is still published, the problem `NOT_LET_IN` is raised and the health is Degraded. The TV is asked again after 5 min, on a command, or once it was off |
-| The same on a TV without `PowerState` | The TV counts as off, as a TV that sleeps answers this way too, and the health says both. Switching it off fails, because it may be on |
-| The device information tells neither the `id` nor the hardware address of the paired TV | The TV counts as off, the health is Degraded, nothing is sent |
-| A Frame TV closes the WebSocket before the 40th press | It has switched off; no more presses, no new WebSocket |
+| The same on a TV without `PowerState` | The TV counts as off, as a TV that sleeps answers this way too, and the health says both. It is asked again after 5 min, on a command, or once it did not answer. Switching it off fails, because it may be on |
+| The device information tells another hardware address than the paired TV, or no usable one and another or no `id`; zeros count as none | The TV counts as off, the health is Degraded, nothing is sent |
+| A Frame TV closes the WebSocket before the 40th press | No more presses and no new WebSocket. The device information is read once: standby or no answer means that it is off, anything else fails the command, because the TV may still be on |
+| The remote control of a TV without `PowerState` does not open although the device information answers | The TV counts as off, and the health says that it sleeps or that the port is blocked. Switching it off fails, because it may be on |
 | The stored configuration belongs to another TV, because the instance was just edited | Its token is not used, and a new token is not saved over it |
 | A command | The device information is read first. In standby the key fails and no WebSocket is opened, because opening one switches some TVs on |
 | `ms.channel.unauthorized` at runtime | The TV goes offline, the problem `PAIRING_REFUSED` is raised and the health is Degraded. No further attempt until the instance restarts |

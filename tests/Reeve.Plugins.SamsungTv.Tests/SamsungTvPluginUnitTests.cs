@@ -24,7 +24,10 @@ public sealed class SamsungTvPluginUnitTests
     }
 
     [Theory]
-    [InlineData("uuid:tv", "aa:bb:cc:dd:ee:01", true)]
+    [InlineData("uuid:tv", "aa:bb:cc:dd:ee:ff", true)]
+    [InlineData("uuid:tv", null, true)]
+    [InlineData("uuid:tv", "00:00:00:00:00:00", true)]
+    [InlineData("uuid:tv", "aa:bb:cc:dd:ee:01", false)]
     [InlineData(null, "AA-BB-CC-DD-EE-FF", true)]
     [InlineData("uuid:other", "aa:bb:cc:dd:ee:01", false)]
     [InlineData(null, "aa:bb:cc:dd:ee:01", false)]

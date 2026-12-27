@@ -128,6 +128,12 @@ internal static class SamsungTvTestHost
         }
     }
 
+    public static async Task StartAndPollAsync(this SamsungTvPlugin plugin)
+    {
+        await plugin.StartAsync(CancellationToken.None);
+        await plugin.FirstPoll.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
     public static SamsungTvPlugin Plugin(
         ISimulatedTv tv, IReadOnlyDictionary<string, string> config, FakePluginHostServices host, TimeSpan? appListWait = null,
         TimeProvider? clock = null, TimeSpan? betweenKeys = null, TimeSpan? keepAlive = null, Func<WebSocket, WebSocket>? wrapSocket = null) =>

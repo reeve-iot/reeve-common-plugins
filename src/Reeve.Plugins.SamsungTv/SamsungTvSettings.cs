@@ -39,9 +39,9 @@ internal sealed record SamsungTvSettings(
         new UriBuilder(Uri.UriSchemeHttp, host, RendererPort, "/dmr").Uri.AbsoluteUri;
 
     public bool IsSameTv(SamsungTvDeviceInfo info) =>
-        string.Equals(info.Id, DeviceId, StringComparison.OrdinalIgnoreCase)
-        || (TryParseMac(info.WifiMac, out var told)
-            && (TryParseMac(Mac, out var paired) || TryParseMac(DeviceId, out paired)) && told.AsSpan().SequenceEqual(paired));
+        TryParseMac(info.WifiMac, out var told) && (TryParseMac(Mac, out var paired) || TryParseMac(DeviceId, out paired))
+            ? told.AsSpan().SequenceEqual(paired)
+            : string.Equals(info.Id, DeviceId, StringComparison.OrdinalIgnoreCase);
 
     public bool IsConfigOfThisTv(IReadOnlyDictionary<string, string> config) =>
         string.Equals(Text(config, DeviceIdKey), DeviceId, StringComparison.OrdinalIgnoreCase);

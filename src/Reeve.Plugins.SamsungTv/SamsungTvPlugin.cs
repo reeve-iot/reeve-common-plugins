@@ -14,7 +14,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.SamsungTv;
 
-internal enum TvReading { On, Standby, Unreachable, SwitchingOff, NotLetIn, Refused, Stranger, Unclear }
+internal enum TvReading { On, Standby, Unreachable, SwitchingOff, NotLetIn, RemoteSilent, Refused, Stranger, Unclear }
 
 internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
 {
@@ -33,6 +33,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     private readonly SamsungTvSettings? settings;
     private readonly string? configurationError;
     private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly TaskCompletionSource firstPoll = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private HttpClient? http;
     private CancellationTokenSource? cts;
@@ -123,6 +124,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
             try
             {
                 await RefreshAsync(ct).ConfigureAwait(false);
+                firstPoll.TrySetResult();
                 var jitter = IsFollower ? Random.Shared.NextDouble() * PollInterval.TotalMilliseconds / 2 : 0;
                 await Task.Delay(PollInterval + TimeSpan.FromMilliseconds(jitter), Clock, ct).ConfigureAwait(false);
             }
@@ -153,6 +155,8 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
     }
 
     internal Task WhenChannelClosedAsync() => channel?.Closed ?? Task.CompletedTask;
+
+    internal Task FirstPoll => firstPoll.Task;
 
     internal Task WhenAppsArriveAsync() => channel?.AppsArrived ?? Task.CompletedTask;
 
@@ -277,16 +281,13 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         identified = false;
 
         var (info, answered) = await ReadDeviceInfoAsync(http!, settings!.Host, Ports.Plain, ct).ConfigureAwait(false);
-        stranger = null;
-        unclear = null;
-        absence = null;
+        stranger = info is null || settings.IsSameTv(info) ? null : StrangerMessage(info);
+        unclear = info is null && answered && channel is not { IsAlive: true } ? UnclearMessage : null;
+        absence = info is null && !answered ? $"The TV at {settings.Host} does not answer." : null;
         if (info is null) return ReadWithoutInfo(answered);
-        if (!settings.IsSameTv(info))
+        if (stranger is not null)
         {
-            stranger = info.Id is null
-                ? $"The device at {settings.Host} does not tell which TV it is, so nothing is sent to it. Check the address, or edit the instance to pair the TV again."
-                : $"Another TV answers at {settings.Host} than the one that was paired. Correct the address by editing the instance.";
-            unanswered = false;
+            ForgetRemoteProblem();
             await CloseChannelAsync().ConfigureAwait(false);
             return TvReading.Stranger;
         }
@@ -294,38 +295,53 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         identified = true;
         lastInfo = info;
         return info.PowerState is null
-            ? await ReadFromRemoteAsync(ct).ConfigureAwait(false)
+            ? await ReadFromRemoteAsync(askNow, ct).ConfigureAwait(false)
             : await ReadFromPowerStateAsync(info, askNow, ct).ConfigureAwait(false);
+    }
+
+    private string StrangerMessage(SamsungTvDeviceInfo info) => info.Id is null
+        ? $"The device at {settings!.Host} does not tell which TV it is, so nothing is sent to it. Check the address, or edit the instance to pair the TV again."
+        : $"Another TV answers at {settings!.Host} than the one that was paired. Correct the address by editing the instance.";
+
+    private string UnclearMessage =>
+        $"The device at {settings!.Host} answers but does not tell its device information, so it is not known whether it is the TV and whether it is on.";
+
+    private void ForgetRemoteProblem()
+    {
+        unanswered = false;
+        remoteSilent = false;
     }
 
     private TvReading ReadWithoutInfo(bool answered)
     {
-        if (channel is { IsAlive: true }) return TvReading.On;
+        if (unclear is null && channel is { IsAlive: true }) return TvReading.On;
         if (answered)
         {
-            unclear = $"The device at {settings!.Host} answers but does not tell its device information, so it is not known whether it is the TV and whether it is on.";
+            unclear = UnclearMessage;
             return TvReading.Unclear;
         }
-        absence = $"The TV at {settings!.Host} does not answer.";
-        unanswered = false;
+        ForgetRemoteProblem();
         return TvReading.Unreachable;
     }
 
-    private async Task<TvReading> ReadFromRemoteAsync(CancellationToken ct)
+    private bool MayAsk(bool askNow) => askNow || !unanswered || Clock.GetUtcNow() >= askAgainAt;
+
+    private async Task<TvReading> ReadFromRemoteAsync(bool askNow, CancellationToken ct)
     {
+        if (!MayAsk(askNow)) return TvReading.NotLetIn;
         if (await EnsureChannelAsync(ct).ConfigureAwait(false)) return TvReading.On;
         if (IsRefused) return TvReading.Refused;
-        return unanswered ? TvReading.NotLetIn : TvReading.Standby;
+        return unanswered ? TvReading.NotLetIn : TvReading.RemoteSilent;
     }
 
     private async Task<TvReading> ReadFromPowerStateAsync(SamsungTvDeviceInfo info, bool askNow, CancellationToken ct)
     {
         if (!info.IsOn)
         {
-            unanswered = false;
+            ForgetRemoteProblem();
             return TvReading.Standby;
         }
-        if (askNow || !unanswered || Clock.GetUtcNow() >= askAgainAt) await EnsureChannelAsync(ct).ConfigureAwait(false);
+        if (MayAsk(askNow)) await EnsureChannelAsync(ct).ConfigureAwait(false);
         return IsRefused ? TvReading.Refused : TvReading.On;
     }
 
@@ -648,6 +664,7 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         TvReading.Stranger => stranger,
         TvReading.Unclear => unclear,
         TvReading.NotLetIn => NotLetInMessage,
+        TvReading.RemoteSilent => $"{Subject} answers, but its remote control does not open on port {Ports.For(settings!.Tls)}, so it is not known whether it is on. The command was not sent.",
         TvReading.SwitchingOff => $"{Subject} is switching off, so the command was not sent.",
         _ => $"{Subject} is off or does not answer, so the command was not sent.",
     };
@@ -740,21 +757,33 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         if (reading is TvReading.Standby or TvReading.Unreachable or TvReading.SwitchingOff) return;
         if (Obstacle(reading, needsRemote: true) is { } obstacle) throw new InvalidOperationException(obstacle);
 
-        if (lastInfo is { FrameTvSupport: true }) await PressPowerUntilOffAsync(ct).ConfigureAwait(false);
+        if (lastInfo is { FrameTvSupport: true })
+        {
+            if (!await PressPowerAsync(ct).ConfigureAwait(false) && !await IsKnownToBeOffAsync(ct).ConfigureAwait(false))
+                throw new InvalidOperationException(
+                    $"{Subject} closed the connection before the power key was pressed long enough, and it does not tell that it is off. Send the command again if it stays on.");
+        }
         else await SendKeyAsync(SamsungTvProtocol.Click, "KEY_POWER", ct).ConfigureAwait(false);
         powerOffUntil = Clock.GetUtcNow() + PowerOffSettleTime;
         await CloseChannelAsync().ConfigureAwait(false);
     }
 
-    private async Task PressPowerUntilOffAsync(CancellationToken ct)
+    private async Task<bool> PressPowerAsync(CancellationToken ct)
     {
         await SendKeyAsync(SamsungTvProtocol.Press, "KEY_POWER", ct).ConfigureAwait(false);
         for (var i = 1; i <= FramePowerOffPresses; i++)
         {
             await Task.Delay(FramePowerOffPressInterval, Clock, ct).ConfigureAwait(false);
             var press = i < FramePowerOffPresses ? SamsungTvProtocol.Press : SamsungTvProtocol.Release;
-            if (!await TrySendAsync(SamsungTvProtocol.Key(press, "KEY_POWER"), ct).ConfigureAwait(false)) return;
+            if (!await TrySendAsync(SamsungTvProtocol.Key(press, "KEY_POWER"), ct).ConfigureAwait(false)) return false;
         }
+        return true;
+    }
+
+    private async Task<bool> IsKnownToBeOffAsync(CancellationToken ct)
+    {
+        var (info, answered) = await ReadDeviceInfoAsync(http!, settings!.Host, Ports.Plain, ct).ConfigureAwait(false);
+        return !answered || (info is { PowerState: not null, IsOn: false } && settings.IsSameTv(info));
     }
 
     private Task SendKeyAsync(string press, string key, CancellationToken ct) =>
@@ -816,6 +845,9 @@ internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
         if (isOn && unanswered) return new PluginHealthReport(PluginHealthStatus.Degraded, NotLetInMessage, now);
         if (isOn && remoteSilent) return new PluginHealthReport(PluginHealthStatus.Degraded, RemoteSilentMessage, now);
         if (isOn) return new PluginHealthReport(PluginHealthStatus.Healthy, "The TV is on.", now);
+        if (remoteSilent)
+            return new PluginHealthReport(PluginHealthStatus.Healthy,
+                $"The TV at {settings.Host} answers, but its remote control does not open on port {Ports.For(settings.Tls)}. It is asleep, or something blocks the port.", now);
         if (unanswered)
             return new PluginHealthReport(PluginHealthStatus.Healthy,
                 $"The TV at {settings.Host} is asleep, or it asks on its screen whether Reeve may control it. If it asks, edit the instance to pair it again.", now);
