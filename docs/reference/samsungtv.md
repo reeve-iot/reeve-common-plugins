@@ -21,6 +21,13 @@ for it to end, then closes the WebSocket and releases the lease; commands are re
 A pairing runs on the replica that got the address. A poll that reaches another replica is answered with "not yet", so
 that the next one can reach the right replica.
 
+## Raw commands
+
+`sendKey` is declared as a writable unmapped property without a value, so the host accepts it in
+`POST /api/devices/{id}/raw-properties`, for example `{"properties":{"sendKey":"KEY_HOME"}}`. The plugin receives the
+property name as the command name and the whole `properties` object as the payload. A request with several properties
+arrives as `composite` and is refused.
+
 ## Protocol
 
 The plugin speaks three protocols of a Tizen TV, each written from its description and from what a TV sends; no
@@ -95,7 +102,7 @@ tokens, the UPnP volume service with events, and a Wake-on-LAN listener. A fourt
 `GET /state` tells a test what the TV received, `POST /settings` presses what a person would press (accept or
 decline, power, volume) and chooses the kind of TV (with or without tokens, `PowerState`, Frame, app list, UPnP),
 and `POST /reset` starts over. `GET /state?wait=keys&count=2` answers once the TV has received that many. The simulated
-Frame TV switches off after 30 presses of power before the release; the real number is not known.
+Frame TV switches off after 30 presses of power before the release.
 
 The scenarios in `tests/Reeve.Plugins.SamsungTv.Tests/Scenarios` run every flow and command of the plugin against a
 simulated TV. They run twice: in the Docker suite against the Python simulator, and in the unit tests against

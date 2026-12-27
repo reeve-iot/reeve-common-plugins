@@ -9,12 +9,66 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
-### Added
+### Fixed
 
-- Home Connect (`home-connect`): a new plugin for Bosch, Siemens, Neff, Gaggenau and other appliances of a Home Connect
-  account, through the official cloud API and with an application you register yourself. It shows programmes, state,
-  remaining time, doors, temperatures and lights, chooses, starts, pauses and stops programmes, and sets temperatures of
-  cooling compartments. The sign-in uses a code, so Reeve needs no public address.
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
+- DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
+  Degraded.
+- DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
+  no longer reports it offline over its new holder.
+- DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
+  from reconnecting.
+
+### Security
+
+- DLNA: XML nested deeper than 64 levels is refused, so a device on the network cannot keep the CPU busy with it.
+
+## sonos 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A seek, `next` or `previous` that the speaker refuses fails with the reason instead of being reported as done.
+- A refused `play`, `pause` or `stop` counts as done only when the speaker is already in that state.
+- A refusal after earlier steps of a command says how far the command got.
+
+## denonavr 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A sound mode that the receiver ignores fails and names the mode instead of being reported as set. Some modes cannot be
+  checked; the README lists them.
+
+## unifi-protect 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A console certificate that does not match the pinned SHA-256, or is not trusted, is named in plain words.
+- A lost connection to the console is named instead of showing an internal error text.
+
+## samsungtv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw command `sendKey` can be sent: it is a writable vendor property, such as
+  `{"properties":{"sendKey":"KEY_HOME"}}`.
+
+## apple-tv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw commands can be sent: they are writable vendor properties, such as `{"properties":{"sendKey":"home"}}`.
+  `setShuffle` takes `on` and `off`.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

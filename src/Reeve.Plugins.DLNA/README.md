@@ -27,7 +27,7 @@ discovery suggests it for renderers it finds.
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `DiscoveryMode` | Select | yes | `Both` | `Both`: the plugin's own SSDP scan plus the static renderers. `StaticOnly`: the static renderers alone. |
-| `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin sends its own SSDP search, 1–1440; values outside are clamped. Used only in `Both`. |
+| `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin sends its own SSDP search (in `Both`) and tries the static renderers that are not connected, 1–1440; values outside are clamped. |
 | `PollIntervalSeconds` | Integer | no | `10` | How often each renderer is polled for transport state, track, position, volume and mute, 1–3600; values outside are clamped. |
 | `StaticRenderers` | Text | no | empty | Comma-separated device-description URLs, e.g. `http://192.0.2.50:8200/rootDesc.xml`, for renderers SSDP does not reach. |
 
@@ -75,8 +75,7 @@ Each replica counts only the renderers whose lease it holds.
   uses a non-standard namespace or offers only version-2 services is not discovered.
 - State comes from polling; the plugin does not subscribe to renderer events, so changes show up within
   `PollIntervalSeconds`.
-- A static renderer is resolved once, when the instance starts. One that cannot be fetched then stays missing
-  until the instance restarts or an SSDP scan finds it.
+- A static renderer that cannot be fetched, such as a TV that is off, is tried again every `ScanIntervalMinutes`.
 - Requests to renderers time out after 10 s, so an unresponsive renderer is marked offline about 10 s after it
   stops answering, and a hung description fetch holds up the rest of that SSDP scan for at most that long. One
   scan resolves at most 64 renderers, and at most 4 announced by any one address.
@@ -87,23 +86,23 @@ Each replica counts only the renderers whose lease it holds.
   renderer whose AVTransport control URL points elsewhere is not discovered.
 - The HTTP client follows redirects, and the plugin cannot turn that off; a description, service description or
   SOAP reply that was redirected to another host is discarded.
-- Renderer XML is parsed with DTDs ignored and is capped at 1 MiB; track title and artist are cut to 512
-  characters.
-- A renderer is marked offline only by a failed poll on a replica that has seen it online. Stopping the instance
-  does not mark its renderers offline, and a replica that takes over a renderer it cannot reach leaves its
-  availability as it was.
-- A renderer that disappears is never dropped: it stays in the count, and the instance Degraded, until the
-  instance restarts.
+- Renderer XML is parsed with DTDs ignored, and a document over 1 MiB or nested deeper than 64 levels is refused;
+  track title and artist are cut to 512 characters.
+- A renderer is marked offline by a failed poll, the first one included. Stopping the instance does not mark its
+  renderers offline.
+- A renderer that has not answered for 24 hours is dropped at the next scan and no longer counts towards the
+  instance's health. Another replica waiting for it polls it for its own 24 hours, so with two replicas this can take
+  up to 48 hours. Once the renderer answers again, the next scan connects it, within `ScanIntervalMinutes`.
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
 | No renderers appear | SSDP does not reach the backend, or the renderer is not `MediaRenderer:1` with `AVTransport:1`. Add its description URL to `StaticRenderers`. |
-| A static renderer never appears | Its description could not be fetched when the instance started (the backend log has a `failed to resolve` warning), or it is not valid XML or lacks a UDN, a `friendlyName` or an `AVTransport:1` service, which is skipped without a log line. Fix the URL or the renderer and restart the instance. |
+| A static renderer never appears | Its description could not be fetched (the backend log has a `failed to resolve` warning from the first attempt), or it is not valid XML or lacks a UDN, a `friendlyName` or an `AVTransport:1` service, which is skipped without a log line. Fix the URL or the renderer; the next attempt follows within `ScanIntervalMinutes`. |
 | `play` fails with a SOAP fault | Many renderers answer `Play` with a SOAP fault when no media is loaded. Set `mediaplayer.source` to a media URL first. |
 | A renderer goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log) and the next successful one brings it back; check the renderer's network connection. |
-| Degraded for good after a renderer was unplugged or retired | The plugin keeps polling every renderer it has found. Restart the instance. |
+| Degraded after a renderer was unplugged or retired | The plugin polls a silent renderer for 24 hours on each replica before it drops it. Restart the instance to drop it at once. |
 
 ## How it works
 

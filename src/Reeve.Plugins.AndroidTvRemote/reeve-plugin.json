@@ -1,0 +1,13 @@
+{
+  "pluginTypeId": "androidtv-remote",
+  "displayName": "Android TV and Google TV",
+  "description": "Control an Android TV or Google TV directly over your home network: power, volume, apps and the keys of the remote control.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.AndroidTvRemote.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    { "code": "settings", "required": false }
+  ]
+}

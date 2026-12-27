@@ -6,6 +6,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 
 | Internals | Plugin README | `pluginTypeId` |
 |---|---|---|
+| [Android TV and Google TV](androidtv-remote.md) | [README](../../src/Reeve.Plugins.AndroidTvRemote/README.md) | `androidtv-remote` |
 | [Apple TV](apple-tv.md) | [README](../../src/Reeve.Plugins.AppleTv/README.md) | `apple-tv` |
 | [Bambu Lab](bambu-lab.md) | [README](../../src/Reeve.Plugins.BambuLab/README.md) | `bambu-lab` |
 | [Google Cast](cast.md) | [README](../../src/Reeve.Plugins.Cast/README.md) | `cast` |

@@ -28,17 +28,21 @@ dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~Int
 To run one plugin's tests, pass its test project, for example
 `dotnet test tests/Reeve.Plugins.Nut.Tests -c Release`.
 
+The Android TV tests start `tests/Reeve.Plugins.AndroidTvRemote.Simulator`, a simulated TV on loopback ports, in the test
+process; they need no Docker.
+
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
 The UniFi Protect tests start `tests/Reeve.Plugins.UniFiProtect.Simulator`, a stand-in console on a loopback port, in
 the test process; they need no Docker.
 
-The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, ntfy, Samsung TV, Sonos and HomeKit) start real servers
-in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of these devices
-runs in a container. They need a Docker daemon and skip when none is reachable. The Samsung TV suite builds its
-simulated TV from `tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its
-CA as `ca.crt` beside the copy of that Dockerfile in the test output:
+The `*.IntegrationTests.Docker` suites (Apple TV, DLNA, Denon, MQTT clients, ntfy, Samsung TV, Sonos and HomeKit) start
+real servers in containers with Testcontainers; the Apple TV, Denon and Sonos suites start simulators, because none of
+these devices runs in a container. They need a Docker daemon: when none is reachable they skip, and in CI (`CI=true`) they
+fail. The Samsung TV suite builds its simulated TV from
+`tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its CA as `ca.crt`
+beside the copy of that Dockerfile in the test output:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
@@ -48,6 +52,7 @@ dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.HomeKitController.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.MqttClients.IntegrationTests.Docker -c Release
 ```
 
 The Apple TV suite builds a simulated Apple TV from its `simulator/` folder and talks to the container by its own
@@ -81,34 +86,61 @@ The profiles are `camera`, `doorbell` and `nvr`. `POST /sim/state` changes what 
 `{"channel":0,"motion":true,"ai":{"people":true},"visitor":true}`, and `GET /sim/received` lists the commands the
 device received.
 
-CI (`.github/workflows/ci.yml`) runs on every push to `main` and on every pull request. One job builds the solution
-and runs each `tests/*.Tests` project in turn, aborting a test that hangs for more than five minutes. A second job
-runs the Docker integration suites.
+CI (`.github/workflows/ci.yml`) runs on every push to `main`, on every pull request and once a night. The job
+`build-and-test` builds the selected projects and runs their unit tests one project after the other, aborting a test that
+hangs for more than five minutes. The job `integration-tests` runs the selected Docker suites. In both, a failing
+project does not stop the ones after it, and the job fails at the end.
 
-### Which jobs run
+### Which tests run
 
-The first CI job, `changes`, uses `dorny/paths-filter` to tell which areas a change touches, and each of the other two jobs
-waits for it and runs only when a path it reads changed:
+The first CI job, `changes`, selects the projects that a change touches, and the other two jobs build and test only
+those. `tools/test-selection` makes the selection from the project files, so there is no list to maintain:
 
-| Job | Paths that start it |
+- A file belongs to the project whose folder holds it, whatever the file is: a Dockerfile, a simulator script or a
+  fixture counts too.
+- A file outside that folder belongs to every project whose project file names it, for example one under `src/Shared/` or
+  a helper linked from another test project.
+- A project that references a selected project is selected as well.
+
+| Change | Tests that run |
 |---|---|
-| `build-and-test`, with its SonarQube Cloud analysis | `src/`, `tests/`, `tools/`, `.github/`, the shared build files (`Directory.Build.*`, `Directory.Packages.props`, `nuget.config`, `.config/`, `.editorconfig`) and `ReeveCommonPlugins.slnx` |
-| `integration-tests` | `src/`, `tests/*.IntegrationTests.Docker/`, `tools/`, the shared build files and `ReeveCommonPlugins.slnx` |
+| One plugin | Its unit tests and the Docker suites that reference it |
+| The tests of one plugin | Those tests, and the suites that link the changed file |
+| A file under `src/Shared/` | The tests of every plugin that links it |
+| `docs/`, a Markdown file in the root, `LICENSE`, `renovate.json`, `.coderabbit.yaml`, `.gitignore` | None |
+| Anything else: `Directory.Packages.props` and the other shared build files, the solution, `.github/`, `tools/`, a deleted or renamed project, a path no project uses | All |
 
-A change that touches none of these, such as documentation, `CHANGELOG.md`, `THIRD-PARTY-NOTICES.md`, `LICENSE` or
-`renovate.json`, runs no job. A change to `ci.yml` runs every job. So does a run started by hand and every release: the
-release workflow calls `ci.yml` on a tag, which the workflow treats as a full run, and its `ci` job grants the `changes` job
-the read permissions it needs. A push to `main` is compared with the last green run on `main`, so an area changed by a run
-that was replaced or failed is tested by the next one; with no usable green run every job runs. A job skipped by the filter
-reports success, so a skipped job satisfies a required check.
+The summary of the run lists the selected projects and the reason for each. To see the selection for a branch, commit and
+run:
 
-A job that starts reading a new place, such as a new folder or a root file, needs that place in its list in `ci.yml`. When
-unsure, add the path: an extra run costs minutes, a missed one lets a break through.
+```bash
+git diff --name-only --no-renames -z origin/main...HEAD | dotnet run --project tools/test-selection -- changed
+```
+
+The selection refuses two things with an error: an `Include` that starts with an MSBuild property other than
+`$(MSBuildThisFileDirectory)` or `$(MSBuildProjectDirectory)`, and a `.props` or `.targets` file under `src/` or `tests/`.
+Write the path relative to the project, and keep shared build files in the root or under `tools/`.
+
+A pull request is compared with its base. A push to `main` is compared with the last green run on `main`, so a plugin
+whose tests failed stays selected until a run is green; with no usable green run every test runs. The workflow itself
+decides that a change of `tools/` or `.github/` runs every test, so a fault in the selection cannot deselect its own
+tests.
+
+The nightly run and a run started by hand run every test; the nightly run is empty when `main` has not changed since the
+last green one. The tag of a single plugin runs the tests that reference that plugin and is refused when the plugin has no
+unit test project. A `vX.Y.Z` tag runs every test.
+
+A job with nothing selected is skipped, which counts as a success; when the selection itself fails, both jobs fail. A
+selected project that is missing from `ReeveCommonPlugins.slnx`, a test project that holds no test, and, when every test
+runs, a solution entry without a project fail the job.
 
 ### SonarQube Cloud
 
-The `build-and-test` job also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. The project
-uses the built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
+The `build-and-test` job also uploads a SonarQube Cloud analysis when the `SONAR_TOKEN` secret is present. On a pull
+request the analysis covers the selected projects, which hold every changed file. SonarQube Cloud counts a file without
+coverage data as uncovered, so `main` is analysed only by a run of every test, at the latest by the nightly one.
+
+The project uses the built-in **Sonar way comprehensive** quality profile, and everything else about the analysis lives in
 `.github/sonarqube/SonarQube.Analysis.xml`, which the scanner reads through `/s:`: the coverage settings and the rules
 the repository turns off. SonarQube Cloud raises only rules scoped to test code in the test projects.
 
@@ -140,11 +172,13 @@ src/Reeve.Plugins.<Name>/             one plugin: its project, reeve-plugin.json
 src/Shared/                           source files compiled into several plugins
 tests/Reeve.Plugins.<Name>.Tests/     unit tests
 tests/*.IntegrationTests.Docker/      suites that drive real servers in containers
+tests/Reeve.Plugins.AndroidTvRemote.Simulator/  a simulated Android TV, used by its tests and runnable on its own
 tests/Reeve.Plugins.Broadlink.Simulator/  a Broadlink device simulator that the Broadlink tests run against
 tests/Reeve.Plugins.Reolink.Simulator/ a simulated Reolink device, used by the Reolink tests and runnable on its own
 tests/Reeve.Plugins.UniFiProtect.Simulator/ a simulated UniFi Protect console, used by its tests and runnable on its own
 docs/                                 architecture, operations, per-plugin reference, FAQ
 tools/third-party-notices/            the generator of each plugin's notices file
+tools/test-selection/                 selects the tests that CI runs for a change
 Directory.Packages.props              every package version, including the Reeve SDK
 Directory.Build.props                 shared build settings (net11.0, analyzers, notices)
 ReeveCommonPlugins.slnx               the solution
@@ -188,13 +222,21 @@ changes one, move the SDK version and release the affected plugins again.
    `docs/reference/`, and a row in the plugin tables of `README.md`, `docs/operations/README.md` and
    `docs/reference/README.md`.
 
-CI runs every test project under `tests/`, and the release workflow finds every plugin from its
+CI finds every test project under `tests/`, and the release workflow finds every plugin from its
 `src/*/reeve-plugin.json`, so nothing else needs registering.
 
 ## Third-party code
 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
+
+The Android TV plugin implements the Android TV Remote protocol itself, from its description in prose, Google's
+published pairing definition (Apache-2.0) and the behaviour of an independent client against the plugin's simulator.
+`androidtvremote2` states that parts of it are copied from and based on
+`farshid616/Android-TV-Remote-Controller-Python`, which is GPL. So neither of them, nor any other implementation of
+the protocol, may be read for or copied into the plugin or its simulator; running one as a separate program to check
+interoperability is fine. The simulator under `tests/` shares no code with the plugin, so the two check each other;
+keep it that way.
 
 The Apple TV plugin uses `AppleTvControlLibrary` unmodified. pyatv's RAOP modules are not used: they build on RAOP-Player,
 whose tree carries GPL-2.0 code, so do not port streaming from them.
@@ -225,6 +267,11 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 of the Meross tests. The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
+The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
+aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
+local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
+Connect client ID or secret.
+
 The Bambu Lab plugin takes its printer model, print stage, nozzle and report field tables, the rules that read them
 and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
 (AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab
@@ -244,11 +291,6 @@ The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Pro
 kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
 from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
 integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
-
-The Home Connect plugin ports the behaviour of Home Assistant's `home_connect` integration and the requests of its library
-aiohomeconnect (both Apache-2.0). The stand-in server of its tests shares no code with the plugin; keep it that way. The
-local protocol library `homeconnect-websocket` states no licence, so nothing may be copied from it. Never commit a Home
-Connect client ID or secret.
 
 ## Proposing a change
 
@@ -273,7 +315,7 @@ tags at once: GitHub starts no workflow for a push that carries more.
 
 The release workflow (`.github/workflows/release.yml`) then:
 
-1. Runs the full CI.
+1. Runs the CI: every test for a `v` tag, the tests of the plugin for a single one.
 2. Packs each plugin with `reeve-plugindev pack` and signs every build with the official Reeve publisher key
    (ML-DSA-65), as `--signed-by reeve`. The signature covers a digest of every file in the build
    (`reeve-build-v1:`), not only the entry DLL. A release without that key fails; there are no unsigned

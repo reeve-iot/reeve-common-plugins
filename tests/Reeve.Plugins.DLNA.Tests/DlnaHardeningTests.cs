@@ -214,6 +214,22 @@ public class DlnaHardeningTests
     }
 
     [Fact]
+    public void Documents_nested_deeper_than_any_renderer_sends_are_refused()
+    {
+        var nesting = string.Concat(Enumerable.Repeat("<a>", 1000)) + string.Concat(Enumerable.Repeat("</a>", 1000));
+        var description = Desc().Replace("</device>", nesting + "</device>");
+        var scpd = $"<scpd>{nesting}<stateVariable><name>Volume</name><maximum>30</maximum></stateVariable></scpd>";
+        var didl = $"<DIDL-Lite><item>{nesting}<title>Song</title></item></DIDL-Lite>";
+        var reply = $"<Envelope>{nesting}<CurrentVolume>3</CurrentVolume></Envelope>";
+
+        UpnpDeviceDescription.TryParse(description, Base, out _).Should().BeFalse();
+        UpnpScpd.ParseVolumeMax(scpd).Should().BeNull();
+        DlnaSoap.ParseDidlLite(didl).Title.Should().BeNull();
+        DlnaSoap.ParseDidlLite(System.Net.WebUtility.HtmlEncode(didl)).Title.Should().BeNull();
+        DlnaSoap.ReadResponseValue(reply, "CurrentVolume").Should().BeNull();
+    }
+
+    [Fact]
     public void Oversized_documents_are_refused()
     {
         var huge = "<a>" + new string('x', (int)DlnaXml.MaxCharactersInDocument + 10) + "</a>";

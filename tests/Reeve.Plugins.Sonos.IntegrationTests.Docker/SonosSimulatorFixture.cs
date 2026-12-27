@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Reeve.IntegrationTests;
 using Xunit;
 
 namespace Reeve.Plugins.Sonos.IntegrationTests;
@@ -14,19 +14,12 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
 
     private static readonly TimeSpan ReadinessTimeout = TimeSpan.FromMinutes(2);
 
-    private readonly IContainer container;
+    private IContainer? container;
     private readonly HttpClient admin = new() { Timeout = TimeSpan.FromSeconds(10) };
     private bool dockerAvailable;
     private Exception? startFailure;
 
     public string Address { get; private set; } = string.Empty;
-
-    public SonosSimulatorFixture()
-    {
-        container = Simulator("--own-addresses")
-            .WithCreateParameterModifier(parameters => parameters.HostConfig!.CapAdd = ["NET_ADMIN"])
-            .Build();
-    }
 
     internal static ContainerBuilder Simulator(params string[] options) =>
         new ContainerBuilder(PythonImage)
@@ -37,11 +30,14 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable) return;
 
         try
         {
+            container = Simulator("--own-addresses")
+                .WithCreateParameterModifier(parameters => parameters.HostConfig!.CapAdd = ["NET_ADMIN"])
+                .Build();
             await container.StartAsync().ConfigureAwait(false);
             Address = container.IpAddress;
             await ResetAsync().ConfigureAwait(false);
@@ -55,7 +51,7 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         admin.Dispose();
-        await container.DisposeAsync().ConfigureAwait(false);
+        if (container is not null) await container.DisposeAsync().ConfigureAwait(false);
     }
 
     public void SkipIfUnavailable()
@@ -85,30 +81,6 @@ public sealed class SonosSimulatorFixture : IAsyncLifetime
                 entry["args"]!.AsObject().ToDictionary(a => a.Key, a => (string?)a.Value ?? "")))
             .Where(a => !a.Action.StartsWith("Get", StringComparison.Ordinal) && a.Action != "Browse")
             .ToList();
-    }
-
-    internal static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (process is null) return false;
-            if (!process.WaitForExit(5000))
-            {
-                process.Kill(entireProcessTree: true);
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 }
 

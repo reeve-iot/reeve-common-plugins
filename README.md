@@ -10,6 +10,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 
 | Plugin | `pluginTypeId` | Kind | Talks to | Docs |
 |---|---|---|---|---|
+| Android TV and Google TV | `androidtv-remote` | input | an Android TV or Google TV over the Android TV Remote protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.AndroidTvRemote/README.md) |
 | Apple TV | `apple-tv` | input | an Apple TV over its Companion and AirPlay 2 protocols | [README](src/Reeve.Plugins.AppleTv/README.md) |
 | Bambu Lab | `bambu-lab` | input | a Bambu Lab 3D printer over its local MQTT interface (TLS); the camera is served by Reeve's media plane | [README](src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | input | Chromecast and Nest devices over the Cast protocol (TLS, found by mDNS) | [README](src/Reeve.Plugins.Cast/README.md) |
