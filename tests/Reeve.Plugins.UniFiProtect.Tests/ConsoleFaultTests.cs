@@ -287,6 +287,46 @@ public sealed class ConsoleFaultTests
     }
 
     [Fact]
+    public async Task An_off_given_after_a_brightness_command_is_what_the_light_ends_with()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.HoldLightReads = true;
+        var dimmed = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", new DeviceCommand(DeviceType.Light,
+        [
+            DeviceCommandValue.Toggle("light.isOn", true), DeviceCommandValue.Number("light.brightness", 50),
+        ]), CancellationToken.None);
+        await direct.Simulator.HeldLightReads.First.WaitAsync(Awaiting.Limit);
+
+        var off = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}",
+            DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Toggle("light.isOn", false)), CancellationToken.None);
+        await direct.Plugin.SendDeviceCommandAsync($"camera-{World.Driveway}",
+            DeviceCommand.Single(DeviceType.Camera, DeviceCommandValue.Toggle("camera.statusLight", false)), CancellationToken.None);
+        direct.Simulator.HeldLightReads.Release();
+        await Task.WhenAll(dimmed, off).WaitAsync(Awaiting.Limit);
+
+        direct.Simulator.Requests.Where(request => request.Path == $"/lights/{World.Floodlight}")
+            .Select(request => (bool)JsonNode.Parse(request.Body)!["isLightForceEnabled"]!)
+            .Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task A_command_still_waiting_for_its_turn_when_the_plugin_stops_says_that_it_was_not_sent()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.HoldLightReads = true;
+        var first = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", Brightness(17), CancellationToken.None);
+        await direct.Simulator.HeldLightReads.First.WaitAsync(Awaiting.Limit);
+        var waiting = direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", Brightness(100), CancellationToken.None);
+
+        await direct.Plugin.DisposeAsync();
+
+        var outcome = () => waiting.WaitAsync(Awaiting.Limit);
+        (await outcome.Should().ThrowExactlyAsync<InvalidOperationException>()).WithMessage("*was stopped*was not sent*");
+        await first.Awaiting(command => command.WaitAsync(Awaiting.Limit)).Should().ThrowAsync<ProtectApiException>();
+        direct.Simulator.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_brightness_command_that_cannot_read_the_light_says_that_nothing_was_sent()
     {
         await using var direct = await DirectPlugin.StartConnectedAsync();

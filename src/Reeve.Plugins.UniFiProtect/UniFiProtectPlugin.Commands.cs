@@ -26,7 +26,7 @@ public sealed partial class UniFiProtectPlugin
             $"{deviceSourceId} is not a device of this UniFi Protect console, so nothing was sent.");
 
         var change = ProtectCommands.ToPatch(device.Kind, command);
-        if (!ProtectCommands.ChangesLightLevel(change))
+        if (device.Kind != ProtectDeviceKind.Light)
         {
             await WriteAsync(api, device, change, cancellationToken).ConfigureAwait(false);
             return;
@@ -36,7 +36,18 @@ public sealed partial class UniFiProtectPlugin
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            ProtectCommands.CompleteLightSettings(change, await ReadLightAsync(api, device, cancellationToken).ConfigureAwait(false));
+            if (!ReferenceEquals(_api, api))
+            {
+                throw new InvalidOperationException(
+                    $"The plugin was stopped before the command for light {device.Id} had its turn, so the command was not sent.");
+            }
+
+            if (ProtectCommands.ChangesLightLevel(change))
+            {
+                ProtectCommands.CompleteLightSettings(
+                    change, await ReadLightAsync(api, device, cancellationToken).ConfigureAwait(false));
+            }
+
             await WriteAsync(api, device, change, cancellationToken).ConfigureAwait(false);
         }
         finally

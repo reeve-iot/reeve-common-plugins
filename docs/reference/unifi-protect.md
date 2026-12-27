@@ -74,10 +74,13 @@ is cut off, is a gateway error (502, 504), or is a success status without the ch
 promises as the answer.
 
 A brightness command first reads the light and sends its whole `lightDeviceSettings` back with the new level, as Home
-Assistant does, because the document does not say whether the console merges a partial object or replaces it. Brightness
-commands for one light run one after another on a replica. A change made to the same settings in Protect between the
-read and the write is undone. The status light of a camera is sent as `ledSettings.isEnabled` alone, also as Home
-Assistant does.
+Assistant does, because the document does not say whether the console merges a partial object or replaces it. The
+commands for one light run one after another on a replica, so the last one given is the one the light ends with. While
+the console is silent the waits add up: of three brightness commands given at once, the last fails after about 30 s.
+Two replicas do not wait for each other. When both command the same light at once, the light can end with the state or
+level of the earlier command; each command still reports truthfully whether it was carried out, and the console's next
+update shows the real state. A change made to the same settings in Protect between the read and the write is undone.
+The status light of a camera is sent as `ledSettings.isEnabled` alone, also as Home Assistant does.
 
 ## Failure handling
 
