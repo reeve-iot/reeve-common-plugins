@@ -20,12 +20,19 @@ public sealed class SimulatedDevice : IAsyncDisposable
     private byte[] sessionKey = FactoryKey;
     private uint sessionId;
 
-    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, IDeviceBehaviour behaviour)
+    public SimulatedDevice(IPAddress address, int port, ushort productId, byte[] mac, string name, IDeviceBehaviour behaviour,
+        SimulatedDevice? sessionFrom = null)
     {
         ProductId = productId;
         Mac = mac;
         Name = name;
         Behaviour = behaviour;
+        if (sessionFrom is not null)
+        {
+            sessionId = sessionFrom.sessionId;
+            sessionKey = sessionFrom.sessionKey;
+        }
+
         udp = new UdpClient(new IPEndPoint(address, port));
         EndPoint = (IPEndPoint)udp.Client.LocalEndPoint!;
         loop = Task.Run(ServeAsync, stop.Token);

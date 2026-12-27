@@ -1,6 +1,10 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Configuration;
+using Reeve.PluginAbstractions.ObjectStorage;
 using Reeve.Plugins.Broadlink.Actions;
 using Reeve.Plugins.Broadlink.Canonical;
 using Reeve.Plugins.Broadlink.Simulator;
@@ -314,12 +318,53 @@ public sealed class RemoteTests
         await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
         rig.Behaviour<RemoteBehaviour>().HearsOnNextLearn = Convert.FromBase64String(Code);
         await LearnAsync(rig, Form("tv.power"), BroadlinkLearnActionFlow.StepPress);
-        var delete = BroadlinkRawCommand.DeleteCode("tv.power");
+        var delete = BroadlinkRawCommand.DeleteCode("tv.power", null);
 
         var act = () => rig.Plugin.SendDeviceCommandAsync(
             rig.SourceId, delete.CommandName, delete.PayloadJson, CancellationToken.None);
 
         (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*only through the actions*");
         CodeNames(rig).Should().Equal("tv.power");
+    }
+
+    [Fact]
+    public async Task The_delete_form_does_not_deny_codes_it_has_not_read_yet()
+    {
+        await using var rig = await Rig.StartAsync("rm4mini", simulated => simulated.Silent = true);
+
+        rig.Flow("delete-code").StartStep.Fields!.Single().Description.Should().Contain("has not done yet");
+
+        rig.Simulated.Silent = false;
+        await rig.ConnectedAsync();
+        rig.Flow("delete-code").StartStep.Fields!.Single().Description.Should().Contain("no learned code");
+    }
+
+    [Fact]
+    public async Task A_code_is_learned_listed_and_deleted_even_when_the_audit_store_fails()
+    {
+        await using var simulated = Rig.Simulate("rm4mini");
+        ((RemoteBehaviour)simulated.Behaviour).HearsOnNextLearn = Convert.FromBase64String(Code);
+        using var real = Rig.NewHost();
+        var audit = Substitute.For<IPluginAuditSink>();
+        audit.WriteAsync(default!, default!, default, default, default, default)
+            .ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("audit store is down")));
+        var host = Substitute.For<IPluginHostServices>();
+        host.Logger.Returns(real.Logger);
+        host.DeviceEvents.Returns(real.DeviceEvents);
+        host.AuditSink.Returns(audit);
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
+        host.TryGet<IObjectStorageAccess>().Returns(real.TryGet<IObjectStorageAccess>());
+        await using var plugin = Rig.NewPlugin(simulated, host);
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => real.DeviceEventSink.CanonicalStateChanges.Count > 0, "the remote is connected");
+        IReadOnlyCollection<string> Announced() => real.DeviceEventSink.Discovered.Last().UnmappedProperties!
+            .Single(p => p.Key == BroadlinkKeys.SendCommand).AllowedValues!;
+
+        await plugin.RunInternalAsync(BroadlinkRawCommand.LearnStart("tv.power", false, null), CancellationToken.None);
+        await plugin.RunInternalAsync(BroadlinkRawCommand.LearnCapture("tv.power", false, null), CancellationToken.None);
+        Announced().Should().Equal("tv.power");
+
+        await plugin.RunInternalAsync(BroadlinkRawCommand.DeleteCode("tv.power", null), CancellationToken.None);
+        Announced().Should().BeEmpty();
     }
 }

@@ -23,6 +23,9 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     internal const string LockedMessage =
         "The device is locked. Open the Broadlink app, select the device, turn off 'Lock device' in its properties, then wait for the next poll.";
 
+    internal const string NoSignalYet = "No radio signal was found yet. Keep holding the button and continue.";
+    internal const string NoCodeYet = "No code was received yet. Press the button on your remote and continue.";
+
     private const string ActionAddress = "broadlink-instance-action";
     private const double TemperatureGlitch = -7;
     private const double TemperatureGlitchTolerance = 3;
@@ -47,6 +50,8 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     private SortedDictionary<string, byte[]> codes = new(StringComparer.Ordinal);
     private string? sourceId;
     private string friendlyName = "Broadlink device";
+    private volatile TaskCompletionSource wake = NewSignal();
+    private volatile bool codesLoaded;
     private volatile bool descriptorStale = true;
     private bool? online;
     private double? lastTemperature;
@@ -113,6 +118,8 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     internal TimeSpan LearnPollInterval { get; set; } = TimeSpan.FromSeconds(1);
 
     internal bool IsFollower => following;
+
+    internal bool KnowsCodes => codesLoaded;
 
     internal IReadOnlyCollection<string> GetCodeNames()
     {
@@ -192,17 +199,15 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         }
 
         descriptorStale = true;
-        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (device is { } current)
-            {
-                await ReadAndPublishAsync(current, cancellationToken).ConfigureAwait(false);
-            }
+            await WithDeviceAsync(
+                () => device is { } current ? ReadAndPublishAsync(current, cancellationToken) : Task.CompletedTask,
+                cancellationToken).ConfigureAwait(false);
         }
-        finally
+        catch (BroadlinkReplacedException ex)
         {
-            work.Release();
+            logger.LogWarning("{Reason} The plugin connects to it now.", ex.Message);
         }
     }
 
@@ -248,12 +253,13 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
         if (ownership is not null && !isLeader)
         {
-            await HolderCommand.SendAsync(
+            await ForwardAsync(
                 ct => ownership.SendDeviceCommandToHolderAsync(config!.LeaseResourceId, deviceSourceId, command, ct),
-                "the Broadlink device connection", "the command", cancellationToken).ConfigureAwait(false);
+                BroadlinkHolderFailure.ExplainSwitch, cancellationToken).ConfigureAwait(false);
             return;
         }
 
+        var switched = 0;
         await CommandAsync(async current =>
         {
             RequireAddressed(deviceSourceId);
@@ -261,10 +267,11 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             foreach (var (channel, on) in switches)
             {
                 await current.SetChannelAsync(channel, on, cancellationToken).ConfigureAwait(false);
+                switched++;
             }
 
             await RefreshAfterCommandAsync(current, cancellationToken).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, () => switched > 0 ? $" {switched} of {switches.Count} sockets had already switched." : string.Empty, cancellationToken).ConfigureAwait(false);
     }
 
     public Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
@@ -289,20 +296,10 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     {
         if (ownership is not null && !isLeader)
         {
-            try
-            {
-                await HolderCommand.SendAsync(
-                    ct => ownership.SendDeviceCommandToHolderAsync(
-                        config!.LeaseResourceId, deviceSourceId, request.CommandName, request.PayloadJson, ct),
-                    "the Broadlink device connection", "the command", cancellationToken).ConfigureAwait(false);
-            }
-            catch (InvalidOperationException ex) when (
-                ex.InnerException is PluginHolderCallFailedException failure
-                && BroadlinkHolderFailure.Explain(request.Operation, failure.ReasonCode) is { } explanation)
-            {
-                throw new InvalidOperationException(explanation, ex);
-            }
-
+            await ForwardAsync(
+                ct => ownership.SendDeviceCommandToHolderAsync(
+                    config!.LeaseResourceId, deviceSourceId, request.CommandName, request.PayloadJson, ct),
+                reasonCode => BroadlinkHolderFailure.Explain(request.Operation, reasonCode), cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -319,25 +316,59 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             }
 
             await ExecuteRawAsync(current, request, cancellationToken).ConfigureAwait(false);
-        }, cancellationToken).ConfigureAwait(false);
+        }, () => string.Empty, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task CommandAsync(Func<BroadlinkDevice, Task> command, CancellationToken cancellationToken)
+    private static async Task ForwardAsync(
+        Func<CancellationToken, Task> sendToHolder, Func<string, string?> explain, CancellationToken cancellationToken)
     {
-        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await command(RequireConnected()).ConfigureAwait(false);
+            await HolderCommand.SendAsync(
+                sendToHolder, "the Broadlink device connection", "the command", cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (
+            ex.InnerException is PluginHolderCallFailedException failure && explain(failure.ReasonCode) is { } explanation)
+        {
+            throw new InvalidOperationException(explanation, ex);
+        }
+    }
+
+    private async Task CommandAsync(
+        Func<BroadlinkDevice, Task> command, Func<string> alreadyDone, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WithDeviceAsync(() => command(RequireConnected()), cancellationToken).ConfigureAwait(false);
         }
         catch (BroadlinkReplacedException ex)
         {
-            await DropSessionAsync().ConfigureAwait(false);
-            throw new InvalidOperationException($"{ex.Message} Nothing was sent to it.", ex);
+            throw new InvalidOperationException($"{ex.Message} Nothing was sent to it.{alreadyDone()}", ex);
         }
         catch (Exception ex) when (ex is BroadlinkTimeoutException or ObjectDisposedException
             or SocketException { SocketErrorCode: SocketError.OperationAborted })
         {
-            throw new TimeoutException("The Broadlink device did not confirm the command. It may have been executed.", ex);
+            wake.TrySetResult();
+            throw new TimeoutException("The Broadlink device did not confirm the command. It may have been executed." + alreadyDone(), ex);
+        }
+        catch (BroadlinkException ex) when (alreadyDone().Length > 0)
+        {
+            wake.TrySetResult();
+            throw new InvalidOperationException(ex.Message + alreadyDone(), ex);
+        }
+    }
+
+    private async Task WithDeviceAsync(Func<Task> use, CancellationToken cancellationToken)
+    {
+        await work.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await use().ConfigureAwait(false);
+        }
+        catch (BroadlinkReplacedException)
+        {
+            await DropReplacedAsync().ConfigureAwait(false);
+            throw;
         }
         finally
         {
@@ -368,19 +399,45 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
                 await StartLearningAsync(current, request, ct).ConfigureAwait(false);
                 break;
             case BroadlinkRawOperation.LearnSweepCheck:
-                await CheckSweepAsync(current, ct).ConfigureAwait(false);
+                await AskRemoteAsync(() => CheckSweepAsync(current, ct)).ConfigureAwait(false);
                 break;
             case BroadlinkRawOperation.LearnCapture:
-                await CaptureAsync(current, request, ct).ConfigureAwait(false);
+                await AskRemoteAsync(() => CaptureAsync(current, request, ct)).ConfigureAwait(false);
                 break;
             case BroadlinkRawOperation.LearnCancel:
                 await current.CancelLearningAsync(ct).ConfigureAwait(false);
                 break;
             case BroadlinkRawOperation.DeleteCode:
-                await DeleteCodeAsync(current, request.Name!, ct).ConfigureAwait(false);
+                await DeleteCodeAsync(current, request, ct).ConfigureAwait(false);
                 break;
             default:
                 throw new NotSupportedException($"Unknown Broadlink command '{request.CommandName}'.");
+        }
+    }
+
+    private static async Task AskRemoteAsync(Func<Task> ask)
+    {
+        try
+        {
+            await ask().ConfigureAwait(false);
+        }
+        catch (BroadlinkTimeoutException ex)
+        {
+            throw new InvalidOperationException($"{ex.Message} Check that the remote is powered and connected, then continue.", ex);
+        }
+    }
+
+    private async Task AuditAsync(string action, BroadlinkRawCommand request, CancellationToken ct)
+    {
+        try
+        {
+            await host.AuditSink.WriteAsync(
+                action, "PluginInstance", actorUserId: request.ActorUserId, metadata: new CodeAudit(request.Name!),
+                cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "The audit entry {Action} for the code '{Name}' could not be written; the change itself is done.", action, request.Name);
         }
     }
 
@@ -451,7 +508,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
             if (!await WaitWithinAsync(window, ct).ConfigureAwait(false))
             {
-                throw new InvalidOperationException("No radio signal was found yet. Keep holding the button and continue.");
+                throw new TimeoutException(NoSignalYet);
             }
         }
     }
@@ -467,6 +524,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
                 var updated = new SortedDictionary<string, byte[]>(codes, StringComparer.Ordinal) { [request.Name!] = packet };
                 await store.SaveAsync(updated, ct).ConfigureAwait(false);
                 ReplaceCodes(updated);
+                await AuditAsync("BroadlinkCodeLearned", request, ct).ConfigureAwait(false);
                 await RefreshAfterCommandAsync(current, ct).ConfigureAwait(false);
                 return;
             }
@@ -474,7 +532,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             if (!await WaitWithinAsync(window, ct).ConfigureAwait(false))
             {
                 await ListenAgainAsync(current, request.Radio, ct).ConfigureAwait(false);
-                throw new InvalidOperationException("No code was received yet. Press the button on your remote and continue.");
+                throw new TimeoutException(NoCodeYet);
             }
         }
     }
@@ -492,8 +550,9 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         await ListenForRadioAsync(current, megahertz, ct).ConfigureAwait(false);
     }
 
-    private async Task DeleteCodeAsync(BroadlinkDevice current, string name, CancellationToken ct)
+    private async Task DeleteCodeAsync(BroadlinkDevice current, BroadlinkRawCommand request, CancellationToken ct)
     {
+        var name = request.Name!;
         var store = RequireCodeStore();
         if (!codes.ContainsKey(name))
         {
@@ -504,6 +563,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         updated.Remove(name);
         await store.SaveAsync(updated, ct).ConfigureAwait(false);
         ReplaceCodes(updated);
+        await AuditAsync("BroadlinkCodeDeleted", request, ct).ConfigureAwait(false);
         await RefreshAfterCommandAsync(current, ct).ConfigureAwait(false);
     }
 
@@ -574,7 +634,21 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     private async Task PauseAsync(TimeSpan delay, CancellationToken ct)
     {
         using var interrupted = CancellationTokenSource.CreateLinkedTokenSource(ct, lease?.Lost ?? CancellationToken.None);
-        await Task.Delay(delay, Time, interrupted.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        var signal = wake;
+        await Task.WhenAny(Task.Delay(delay, Time, interrupted.Token), signal.Task).ConfigureAwait(false);
+        await interrupted.CancelAsync().ConfigureAwait(false);
+        if (signal.Task.IsCompleted)
+        {
+            wake = NewSignal();
+        }
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private async Task DropReplacedAsync()
+    {
+        await DropSessionAsync().ConfigureAwait(false);
+        wake.TrySetResult();
     }
 
     private async Task PollAsync(CancellationToken ct)
@@ -606,6 +680,12 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             await watchdog.SendAsync(BroadlinkWire.BuildPing(), ct).ConfigureAwait(false);
         }
 
+        if (lastHeartbeat is not null && session is { } current)
+        {
+            await current.VerifyDeviceAsync(ct).ConfigureAwait(false);
+            online = null;
+        }
+
         lastHeartbeat = now;
     }
 
@@ -631,6 +711,8 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         {
             ReplaceCodes(await codeStore.LoadAsync(ct).ConfigureAwait(false));
         }
+
+        codesLoaded = true;
 
         await AdoptAsync($"broadlink-{hello.MacText}", ct).ConfigureAwait(false);
         friendlyName = string.IsNullOrWhiteSpace(hello.Name) ? $"{model.Manufacturer} {model.Model}" : hello.Name;
@@ -752,7 +834,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             logger.LogWarning("The command was sent, but reading the device back failed: {Reason} The next poll reports its state.", ex.Message);
             if (ex is BroadlinkReplacedException)
             {
-                await DropSessionAsync().ConfigureAwait(false);
+                await DropReplacedAsync().ConfigureAwait(false);
             }
         }
     }
@@ -861,6 +943,9 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
                 following = true;
                 return false;
             }
+
+            sourceId = null;
+            codesLoaded = false;
         }
 
         online = null;

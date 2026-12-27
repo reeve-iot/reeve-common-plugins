@@ -231,6 +231,54 @@ public sealed class ReplicaTests
         form.Fields!.Single().Description.Should().Contain("Send learned code");
     }
 
+    [Fact]
+    public async Task Deleting_a_code_is_audited_even_when_the_confirmation_is_lost()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+        ((RemoteBehaviour)pair.Simulated.Behaviour).HearsOnNextLearn = Convert.FromBase64String("JgAMAAABKJMTEhM3EwANBQ==");
+        var form = new Dictionary<string, object?> { [BroadlinkLearnActionFlow.FieldName] = "tv.power" };
+        var context = new InstanceContext(pair.FollowerHost, form).Value;
+        var learn = pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "learn-code");
+        await learn.SubmitAsync(BroadlinkLearnActionFlow.StepForm, form, context, CancellationToken.None);
+        await learn.SubmitAsync(BroadlinkLearnActionFlow.StepPress, form, context, CancellationToken.None);
+        pair.HolderHost.AuditWriter.AssertEntry("BroadlinkCodeLearned");
+        pair.Shared.LosesConfirmations = true;
+
+        var result = await pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "delete-code")
+            .SubmitAsync(BroadlinkDeleteCodeActionFlow.StepForm, form, context, CancellationToken.None);
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Contain("may have been executed");
+        pair.Holder.GetCodeNames().Should().BeEmpty();
+        pair.HolderHost.AuditWriter.AssertEntry("BroadlinkCodeDeleted").ActorUserId.Should().Be(context.UserId);
+    }
+
+    [Fact]
+    public async Task A_step_on_the_follower_does_not_ask_for_the_button_when_the_remote_is_not_reachable()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini", plugin => plugin.RequestTimeout = TimeSpan.FromMilliseconds(100));
+        var form = new Dictionary<string, object?> { [BroadlinkLearnActionFlow.FieldName] = "tv.power" };
+        pair.Simulated.Silent = true;
+        await Wait.Until(() => pair.Holder.GetHealth().Status == PluginHealthStatus.Degraded, "the holder lost the remote");
+
+        var result = await pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "learn-code").SubmitAsync(
+            BroadlinkLearnActionFlow.StepPress, form, new InstanceContext(pair.FollowerHost, form).Value, CancellationToken.None);
+
+        result.Should().BeOfType<ConfigFlowResult.Retry>().Which.Message.Should().Contain("could not be asked");
+    }
+
+    [Fact]
+    public async Task A_command_for_another_device_sent_through_the_follower_names_the_possible_reasons()
+    {
+        await using var pair = await Pair.StartAsync("sp2");
+
+        var act = () => pair.Follower.SendDeviceCommandAsync(
+            "broadlink-34ea340000ff",
+            DeviceCommand.Single(DeviceType.Outlet, DeviceCommandValue.Toggle("outlet.channels[1].isOn", false)),
+            CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*another device answers at its address*");
+    }
+
     private sealed class InstanceContext(FakePluginHostServices host, Dictionary<string, object?> form)
     {
         public Reeve.PluginAbstractions.Actions.InstanceActionContext Value { get; } = new()

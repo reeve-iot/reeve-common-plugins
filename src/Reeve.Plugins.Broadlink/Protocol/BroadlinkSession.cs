@@ -45,6 +45,19 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         }
     }
 
+    public async Task VerifyDeviceAsync(CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await RequireSameDeviceAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public async Task AuthenticateAsync(CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);

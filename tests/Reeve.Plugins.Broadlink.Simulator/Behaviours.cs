@@ -173,6 +173,8 @@ public sealed class StripBehaviour(bool metered) : IDeviceBehaviour
 
     public double KilowattHours { get; set; }
 
+    public int? SwitchesBeforeRefusal { get; set; }
+
     public List<(int Mask, bool On)> Switched { get; } = [];
 
     public Outcome Handle(byte[] request)
@@ -190,6 +192,8 @@ public sealed class StripBehaviour(bool metered) : IDeviceBehaviour
                 reply[0x0e] = (byte)Sockets;
                 return Outcome.Ok(reply);
             }
+            case 0x0d when Switched.Count >= SwitchesBeforeRefusal:
+                return Outcome.Refused(-9);
             case 0x0d when request[8] == 2:
             {
                 var mask = request[0x0d];
