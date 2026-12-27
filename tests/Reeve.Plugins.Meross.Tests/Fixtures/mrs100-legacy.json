@@ -1,0 +1,148 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678905-Kpippo-mrs100-1631368847.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "mrs100",
+    "subType": "eu",
+    "version": "2.0.0",
+    "chipType": "mt7682",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "2.1.2",
+    "compileTime": "2020/06/02 17:38:50 GMT +08:00",
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1631368225,
+    "timezone": "Europe/Rome",
+    "timeRule": [
+     [
+      1616889600,
+      7200,
+      1
+     ],
+     [
+      1635634800,
+      3600,
+      0
+     ]
+    ]
+   },
+   "online": {
+    "status": 1
+   }
+  },
+  "digest": {
+   "triggerx": [],
+   "timerx": []
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1
+  },
+  "Appliance.Control.TriggerX": {},
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Digest.TriggerX": {},
+  "Appliance.Digest.TimerX": {},
+  "Appliance.RollerShutter.Position": {},
+  "Appliance.RollerShutter.State": {},
+  "Appliance.RollerShutter.Config": {}
+ },
+ "replies": {
+  "Appliance.RollerShutter.State": {
+   "state": [
+    {
+     "channel": 0,
+     "state": 0
+    }
+   ]
+  },
+  "Appliance.RollerShutter.Position": {
+   "position": [
+    {
+     "channel": 0,
+     "position": 100
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {}
+  ],
+  "Appliance.RollerShutter.Position": [
+   {
+    "position": []
+   },
+   {
+    "position": {}
+   }
+  ],
+  "Appliance.RollerShutter.State": [
+   {
+    "state": []
+   },
+   {
+    "state": {}
+   }
+  ]
+ },
+ "recordedSets": [
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": 100
+    }
+   }
+  },
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": -1
+    }
+   }
+  },
+  {
+   "namespace": "Appliance.RollerShutter.Position",
+   "payload": {
+    "position": {
+     "channel": 0,
+     "position": 0
+    }
+   }
+  }
+ ]
+}

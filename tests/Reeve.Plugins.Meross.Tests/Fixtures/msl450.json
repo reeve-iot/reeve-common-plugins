@@ -1,0 +1,233 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U0123456789012345678901234567890D-Kpippo-msl450-1672762073.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "msl450",
+    "subType": "un",
+    "version": "7.0.0",
+    "chipType": "rtl8710cm",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "7.3.9",
+    "homekitVersion": "4.1",
+    "compileTime": "2021/12/14-20:08:37",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1672762057,
+    "timezone": "Europe/London",
+    "timeRule": [
+     [
+      1667091600,
+      0,
+      0
+     ],
+     [
+      1679792400,
+      3600,
+      1
+     ],
+     [
+      1698541200,
+      0,
+      0
+     ],
+     [
+      1711846800,
+      3600,
+      1
+     ],
+     [
+      1729990800,
+      0,
+      0
+     ],
+     [
+      1743296400,
+      3600,
+      1
+     ],
+     [
+      1761440400,
+      0,
+      0
+     ],
+     [
+      1774746000,
+      3600,
+      1
+     ],
+     [
+      1792890000,
+      0,
+      0
+     ],
+     [
+      1806195600,
+      3600,
+      1
+     ],
+     [
+      1824944400,
+      0,
+      0
+     ],
+     [
+      1837645200,
+      3600,
+      1
+     ],
+     [
+      1856394000,
+      0,
+      0
+     ],
+     [
+      1869094800,
+      3600,
+      1
+     ],
+     [
+      1887843600,
+      0,
+      0
+     ],
+     [
+      1901149200,
+      3600,
+      1
+     ],
+     [
+      1919293200,
+      0,
+      0
+     ],
+     [
+      1932598800,
+      3600,
+      1
+     ],
+     [
+      1950742800,
+      0,
+      0
+     ],
+     [
+      1964048400,
+      3600,
+      1
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "VG2eCwVsLupiS94O",
+    "who": 1
+   }
+  },
+  "digest": {
+   "togglex": [
+    {
+     "channel": 0,
+     "onoff": 0,
+     "lmTime": 1672761966
+    }
+   ],
+   "triggerx": [],
+   "timerx": [],
+   "light": {
+    "capacity": 5,
+    "channel": 0,
+    "rgb": 62719,
+    "temperature": 44,
+    "luminance": 1,
+    "transform": 0
+   }
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.DNDMode": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 5
+  },
+  "Appliance.Control.ToggleX": {},
+  "Appliance.Control.TimerX": {
+   "sunOffsetSupport": 1
+  },
+  "Appliance.Control.TriggerX": {},
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.Light": {
+   "capacity": 15
+  },
+  "Appliance.Control.Light.Effect": {},
+  "Appliance.Control.Light.Favorite": {},
+  "Appliance.Digest.TriggerX": {},
+  "Appliance.Digest.TimerX": {}
+ },
+ "replies": {
+  "Appliance.Control.ToggleX": {
+   "channel": 0,
+   "togglex": {
+    "channel": 0,
+    "onoff": 1,
+    "lmTime": 1672761899
+   }
+  },
+  "Appliance.Control.Light": {
+   "light": {
+    "effect": 6,
+    "capacity": 13,
+    "channel": 0,
+    "rgb": 62719,
+    "temperature": 44,
+    "luminance": 1,
+    "transform": 0
+   }
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.Control.ToggleX": [
+   {
+    "togglex": []
+   }
+  ],
+  "Appliance.Control.Light": [
+   {
+    "light": {}
+   }
+  ]
+ },
+ "recordedSets": []
+}

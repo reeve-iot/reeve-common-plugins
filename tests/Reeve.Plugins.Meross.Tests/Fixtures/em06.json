@@ -1,0 +1,81 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678921-Kpippo-em06.json.txt",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "em06",
+    "subType": "eu",
+    "version": "2.0.0",
+    "chipType": "esp32-c3",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "2.3.8",
+    "compileTime": "May 14 2024 -- 15:59:34",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1721586807,
+    "timezone": "Europe/Berlin",
+    "timeRule": [
+     [
+      1711843200,
+      7200,
+      1
+     ],
+     [
+      1729983600,
+      3600,
+      0
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "0sImwZY8DdGukrQh",
+    "who": 1
+   }
+  },
+  "digest": {}
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 3
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.ConsumptionH": {},
+  "Appliance.Control.ElectricityX": {},
+  "Appliance.Control.CircuitFactor": {},
+  "Appliance.Control.AlertConfig": {},
+  "Appliance.Control.AlertReport": {},
+  "Appliance.Control.Sensor.History": {}
+ },
+ "replies": {},
+ "recordedGets": {},
+ "recordedSets": []
+}

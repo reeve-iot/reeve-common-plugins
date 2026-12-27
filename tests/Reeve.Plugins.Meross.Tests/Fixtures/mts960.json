@@ -1,0 +1,236 @@
+{
+ "source": "krahabb/meross_lan emulator_traces/U01234567890123456789012345678915-Kpippo-mts960.csv",
+ "all": {
+  "system": {
+   "hardware": {
+    "type": "mts960",
+    "subType": "eu",
+    "version": "4.0.0",
+    "chipType": "MT7686",
+    "uuid": "",
+    "macAddress": "48:e1:e9:00:00:01"
+   },
+   "firmware": {
+    "version": "4.2.6",
+    "homekitVersion": "2.0.1",
+    "compileTime": "Oct 10 2023 09:34:37",
+    "encrypt": 1,
+    "wifiMac": "48:e1:e9:00:00:02",
+    "innerIp": "192.0.2.10",
+    "server": "broker.example",
+    "port": 8883,
+    "userId": 0
+   },
+   "time": {
+    "timestamp": 1703864365,
+    "timezone": "Europe/London",
+    "timeRule": [
+     [
+      1667091600,
+      0,
+      0
+     ],
+     [
+      1679792400,
+      3600,
+      1
+     ],
+     [
+      1698541200,
+      0,
+      0
+     ],
+     [
+      1711846800,
+      3600,
+      1
+     ],
+     [
+      1729990800,
+      0,
+      0
+     ],
+     [
+      1743296400,
+      3600,
+      1
+     ],
+     [
+      1761440400,
+      0,
+      0
+     ],
+     [
+      1774746000,
+      3600,
+      1
+     ],
+     [
+      1792890000,
+      0,
+      0
+     ],
+     [
+      1806195600,
+      3600,
+      1
+     ],
+     [
+      1824944400,
+      0,
+      0
+     ],
+     [
+      1837645200,
+      3600,
+      1
+     ],
+     [
+      1856394000,
+      0,
+      0
+     ],
+     [
+      1869094800,
+      3600,
+      1
+     ],
+     [
+      1887843600,
+      0,
+      0
+     ],
+     [
+      1901149200,
+      3600,
+      1
+     ],
+     [
+      1919293200,
+      0,
+      0
+     ],
+     [
+      1932598800,
+      3600,
+      1
+     ],
+     [
+      1950742800,
+      0,
+      0
+     ],
+     [
+      1964048400,
+      3600,
+      1
+     ]
+    ]
+   },
+   "online": {
+    "status": 1,
+    "bindId": "U4QQLlt44phrNTgc",
+    "who": 1
+   }
+  },
+  "digest": {
+   "thermostat": {
+    "modeB": [
+     {
+      "channel": 0,
+      "mode": 2,
+      "targetTemp": 1800,
+      "working": 1,
+      "currentTemp": 1712,
+      "state": 1,
+      "onoff": 1,
+      "sensorStatus": 1
+     }
+    ]
+   }
+  }
+ },
+ "ability": {
+  "Appliance.Config.Key": {},
+  "Appliance.Config.WifiList": {},
+  "Appliance.Config.Wifi": {},
+  "Appliance.Config.WifiX": {},
+  "Appliance.Config.Trace": {},
+  "Appliance.Config.Info": {},
+  "Appliance.System.All": {},
+  "Appliance.System.Hardware": {},
+  "Appliance.System.Firmware": {},
+  "Appliance.System.Debug": {},
+  "Appliance.System.Online": {},
+  "Appliance.System.Time": {},
+  "Appliance.System.Clock": {},
+  "Appliance.System.Ability": {},
+  "Appliance.System.Runtime": {},
+  "Appliance.System.Report": {},
+  "Appliance.System.Position": {},
+  "Appliance.System.Factory": {},
+  "Appliance.Control.Multiple": {
+   "maxCmdNum": 3
+  },
+  "Appliance.Control.Bind": {},
+  "Appliance.Control.Unbind": {},
+  "Appliance.Control.Upgrade": {},
+  "Appliance.Control.Thermostat.ModeB": {},
+  "Appliance.Control.Thermostat.ScheduleB": {},
+  "Appliance.Control.Thermostat.CtlRange": {},
+  "Appliance.Control.TempUnit": {},
+  "Appliance.Control.Thermostat.Alarm": {},
+  "Appliance.Control.Thermostat.AlarmConfig": {},
+  "Appliance.Control.Thermostat.CompressorDelay": {},
+  "Appliance.Control.PhysicalLock": {},
+  "Appliance.Control.Thermostat.Frost": {},
+  "Appliance.Control.Thermostat.Calibration": {},
+  "Appliance.Control.Thermostat.DeadZone": {},
+  "Appliance.Control.ConsumptionX": {},
+  "Appliance.Control.Electricity": {},
+  "Appliance.Control.ConsumptionConfig": {},
+  "Appliance.Control.Sensor.History": {},
+  "Appliance.Control.Thermostat.Timer": {}
+ },
+ "replies": {
+  "Appliance.Control.Electricity": {
+   "electricity": {
+    "channel": 0,
+    "current": 8143,
+    "voltage": 2387,
+    "power": 1959712,
+    "config": {
+     "voltageRatio": 188,
+     "electricityRatio": 100
+    }
+   }
+  },
+  "Appliance.Control.ConsumptionX": {
+   "consumptionx": [
+    {
+     "date": "2023-12-29",
+     "time": 1703864359,
+     "value": 7041
+    }
+   ]
+  }
+ },
+ "recordedGets": {
+  "Appliance.System.All": [
+   {
+    "all": {}
+   }
+  ],
+  "Appliance.Control.Electricity": [
+   {
+    "electricity": {}
+   }
+  ],
+  "Appliance.Control.ConsumptionX": [
+   {
+    "consumptionx": []
+   }
+  ]
+ },
+ "recordedSets": []
+}
