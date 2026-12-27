@@ -331,7 +331,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         }
     }
 
-    private async Task ExecuteExclusiveAsync(string sourceId, DeviceCommand command, CancellationToken ct)
+    private (ThinQAppliance Appliance, IReadOnlyList<ThinQRequest> Requests) Translate(string sourceId, DeviceCommand command)
     {
         var (appliance, unit) = Snapshot()
             .SelectMany(candidate => candidate.Units.Select(unit => (Appliance: candidate, Unit: unit)))
@@ -347,6 +347,12 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
             throw new NotSupportedException($"The command for {unit.FriendlyName} carries no value.");
         }
 
+        return (appliance, requests);
+    }
+
+    private async Task ExecuteExclusiveAsync(string sourceId, DeviceCommand command, CancellationToken ct)
+    {
+        var (appliance, requests) = Translate(sourceId, command);
         var confirmed = 0;
         try
         {
