@@ -139,23 +139,8 @@ internal sealed class HapConnection : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            var alreadyClosed = closed.IsCancellationRequested;
             var problem = $"The accessory did not answer {method} {PathOf(target)} within {requestTimeout.TotalSeconds:0} s.";
-            if (!alreadyClosed)
-            {
-                closeReason = new HapProtocolException(
-                    cancellationToken.IsCancellationRequested ? "A request to the accessory was cancelled." : problem);
-            }
-
-            await CloseAsync().ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (alreadyClosed)
-            {
-                var ended = new HapProtocolException("The connection to the accessory is closed.");
-                throw sending ? new HapConnectionLostException(ended.Message, ended) : ended;
-            }
-
-            throw new TimeoutException(problem);
+            throw await InterruptAsync(problem, sending, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
@@ -170,6 +155,22 @@ internal sealed class HapConnection : IAsyncDisposable
             pending = null;
             requestGate.Release();
         }
+    }
+
+    private async Task<Exception> InterruptAsync(string problem, bool sending, CancellationToken cancellationToken)
+    {
+        if (closed.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var ended = new HapProtocolException("The connection to the accessory is closed.");
+            return sending ? new HapConnectionLostException(ended.Message, ended) : ended;
+        }
+
+        closeReason = new HapProtocolException(
+            cancellationToken.IsCancellationRequested ? "A request to the accessory was cancelled." : problem);
+        await CloseAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new TimeoutException(problem);
     }
 
     private static string PathOf(string target)
