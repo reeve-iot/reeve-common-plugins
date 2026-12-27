@@ -16,7 +16,9 @@ again. Stop closes the socket and releases the lease.
 
 A command that reaches a follower is forwarded to the holder and is not retried. The steps of the learn and delete
 actions run on whichever replica serves the request and reach the device the same way, so the holder alone listens,
-stores the code and announces the changed device. A resync takes the same path: the holder reads the device and
+stores the code and announces the changed device. The backend passes only a reason code from the holder back, and the
+follower turns it into the instruction for the step. The commands behind these actions are refused when they arrive as
+a device command, so a code is never learned or deleted without an audit entry. A resync takes the same path: the holder reads the device and
 announces it again without waiting for the next poll.
 
 ## Protocol
@@ -33,8 +35,10 @@ The device listens on UDP. Every exchange is one request datagram and one reply;
 
 A request is sent again every second until a reply arrives or 5 s have passed. A reply is taken when its checksum
 holds and its counter is the request's, or one this session has not used lately, so a late answer to an earlier
-request is dropped. A reply that says the session is no longer valid makes the plugin authenticate again and
-repeat the request once.
+request is dropped. A reply that says the session is no longer valid makes the plugin say hello again, on a socket of
+its own, authenticate again and repeat the request once. A device that takes over the address rejects the old session
+the same way, so when the hello names another MAC address or product id, the request is not repeated and the plugin
+connects afresh.
 
 At least every two minutes the plugin also sends the protocol's ping packet. Some firmware restarts the device when it
 cannot reach the manufacturer's cloud, and the ping feeds that watchdog. The packet goes out before a poll when the
@@ -70,7 +74,8 @@ Each reading is stamped with the time it was received, which is safe because onl
 ## Codes
 
 Learned codes are kept in the plugin's object storage under `codes/<instance id>`, as one JSON document that maps
-each name to the code in base64. The holder loads it when it connects and rewrites it whole on every change.
+each name to the code in base64. It is stored encrypted, since a radio code can open a gate. The holder loads it when it
+connects and rewrites it whole on every change.
 
 A code is the packet the device returned when it learned it, and it is sent back unchanged. One correction is made
 at learning time: an RM4 pro sometimes starts a radio capture in the middle of a pulse, which shifts every timing
@@ -87,7 +92,9 @@ only, so after a change of holder the flow must be started again.
 | No reply within 5 s, or a malformed reply | Device offline, Degraded, reconnect with exponential backoff from 2 s up to 60 s plus jitter |
 | The device refuses authentication | Degraded with the unlock instruction; retried with the same backoff |
 | Unknown or unsupported product id | NotConfigured naming the product id or model; nothing is announced |
-| Session no longer valid | Authenticate again and repeat the request once; the device stays online |
+| Device off while a replica starts or takes over | The device served last, kept under `device/<instance id>`, is marked offline; without the `storage` permission it keeps its last state |
+| Session no longer valid | Say hello and authenticate again and repeat the request once; the device stays online |
+| Another device answers at the address | The first device goes offline, a command under way is refused, and the other device is announced as itself |
 | Lease lost | Socket closed, no offline event, the replica follows |
 | Command while disconnected | Refused: nothing was sent |
 | Command the device does not confirm, or one cut off by a stop or a lost lease | `TimeoutException`: it may have been executed |

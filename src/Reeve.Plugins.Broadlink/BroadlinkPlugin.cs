@@ -23,6 +23,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     internal const string LockedMessage =
         "The device is locked. Open the Broadlink app, select the device, turn off 'Lock device' in its properties, then wait for the next poll.";
 
+    private const string ActionAddress = "broadlink-instance-action";
     private const double TemperatureGlitch = -7;
     private const double TemperatureGlitchTolerance = 3;
     private const double TemperatureResolution = 0.01;
@@ -110,6 +111,8 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     internal TimeSpan LearnWait { get; set; } = TimeSpan.FromSeconds(8);
 
     internal TimeSpan LearnPollInterval { get; set; } = TimeSpan.FromSeconds(1);
+
+    internal bool IsFollower => following;
 
     internal IReadOnlyCollection<string> GetCodeNames()
     {
@@ -268,23 +271,38 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
     {
         RequireConfigured();
         var request = BroadlinkRawCommand.Parse(commandName, payloadJson);
+        if (request.Operation != BroadlinkRawOperation.Send && deviceSourceId != ActionAddress)
+        {
+            throw new NotSupportedException("Codes are learned and deleted only through the actions of the plugin instance.");
+        }
+
         return RunRawAsync(deviceSourceId, request, cancellationToken);
     }
 
     internal Task RunInternalAsync(BroadlinkRawCommand request, CancellationToken cancellationToken)
     {
         RequireConfigured();
-        return RunRawAsync(sourceId ?? "broadlink", request, cancellationToken);
+        return RunRawAsync(ActionAddress, request, cancellationToken);
     }
 
     private async Task RunRawAsync(string deviceSourceId, BroadlinkRawCommand request, CancellationToken cancellationToken)
     {
         if (ownership is not null && !isLeader)
         {
-            await HolderCommand.SendAsync(
-                ct => ownership.SendDeviceCommandToHolderAsync(
-                    config!.LeaseResourceId, deviceSourceId, request.CommandName, request.PayloadJson, ct),
-                "the Broadlink device connection", "the command", cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await HolderCommand.SendAsync(
+                    ct => ownership.SendDeviceCommandToHolderAsync(
+                        config!.LeaseResourceId, deviceSourceId, request.CommandName, request.PayloadJson, ct),
+                    "the Broadlink device connection", "the command", cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex) when (
+                ex.InnerException is PluginHolderCallFailedException failure
+                && BroadlinkHolderFailure.Explain(request.Operation, failure.ReasonCode) is { } explanation)
+            {
+                throw new InvalidOperationException(explanation, ex);
+            }
+
             return;
         }
 
@@ -310,6 +328,11 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         try
         {
             await command(RequireConnected()).ConfigureAwait(false);
+        }
+        catch (BroadlinkReplacedException ex)
+        {
+            await DropSessionAsync().ConfigureAwait(false);
+            throw new InvalidOperationException($"{ex.Message} Nothing was sent to it.", ex);
         }
         catch (Exception ex) when (ex is BroadlinkTimeoutException or ObjectDisposedException
             or SocketException { SocketErrorCode: SocketError.OperationAborted })
@@ -370,7 +393,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
         return codes.TryGetValue(send.Name!, out var stored)
             ? stored
-            : throw new InvalidOperationException($"No learned code is named '{send.Name}'. Learn it first with the 'Learn a code' action.");
+            : throw new ArgumentException($"No learned code is named '{send.Name}'. Learn it first with the 'Learn a code' action.");
     }
 
     private async Task StartLearningAsync(BroadlinkDevice current, BroadlinkRawCommand request, CancellationToken ct)
@@ -378,7 +401,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         RequireCodeStore();
         if (codes.ContainsKey(request.Name!))
         {
-            throw new InvalidOperationException($"A code named '{request.Name}' exists already. Delete it first or choose another name.");
+            throw new ArgumentException($"A code named '{request.Name}' exists already. Delete it first or choose another name.");
         }
 
         if (codes.Count >= BroadlinkCodeStore.MaxCodes)
@@ -474,7 +497,7 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         var store = RequireCodeStore();
         if (!codes.ContainsKey(name))
         {
-            throw new InvalidOperationException($"No learned code is named '{name}'.");
+            throw new ArgumentException($"No learned code is named '{name}'.");
         }
 
         var updated = new SortedDictionary<string, byte[]>(codes, StringComparer.Ordinal);
@@ -588,7 +611,8 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
 
     private async Task<BroadlinkDevice> ConnectAsync(CancellationToken ct)
     {
-        var opened = new BroadlinkSession(TransportFactory(config!.EndPoint), Time) { Timeout = RequestTimeout };
+        var endPoint = config!.EndPoint;
+        var opened = new BroadlinkSession(() => TransportFactory(endPoint), Time) { Timeout = RequestTimeout };
         session = opened;
 
         var hello = await opened.HelloAsync(ct).ConfigureAwait(false);
@@ -608,15 +632,64 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             ReplaceCodes(await codeStore.LoadAsync(ct).ConfigureAwait(false));
         }
 
-        sourceId = $"broadlink-{hello.MacText}";
+        await AdoptAsync($"broadlink-{hello.MacText}", ct).ConfigureAwait(false);
         friendlyName = string.IsNullOrWhiteSpace(hello.Name) ? $"{model.Manufacturer} {model.Model}" : hello.Name;
         metrics.Clear();
         lastTemperature = null;
         lastHeartbeat = null;
         descriptorStale = true;
         device = new BroadlinkDevice(opened, model.Family);
-        LogConnected(logger, model.Model, config.Address, sourceId);
+        LogConnected(logger, model.Model, config.Address, sourceId!);
         return device;
+    }
+
+    private async Task AdoptAsync(string found, CancellationToken ct)
+    {
+        var known = sourceId ?? await LoadKnownSourceIdAsync(ct).ConfigureAwait(false);
+        if (known == found)
+        {
+            sourceId = found;
+            return;
+        }
+
+        if (known is not null && online != false)
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(known, false, ct).ConfigureAwait(false);
+        }
+
+        online = null;
+        sourceId = found;
+        if (codeStore is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await codeStore.SaveSourceIdAsync(found, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not store which Broadlink device this instance serves.");
+        }
+    }
+
+    private async Task<string?> LoadKnownSourceIdAsync(CancellationToken ct)
+    {
+        if (codeStore is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return await codeStore.LoadSourceIdAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not read which Broadlink device this instance served before.");
+            return null;
+        }
     }
 
     private async Task ReadAndPublishAsync(BroadlinkDevice current, CancellationToken ct)
@@ -677,6 +750,10 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning("The command was sent, but reading the device back failed: {Reason} The next poll reports its state.", ex.Message);
+            if (ex is BroadlinkReplacedException)
+            {
+                await DropSessionAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -711,10 +788,12 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
             BroadlinkUnsupportedException => (PluginHealthStatus.NotConfigured, ex.Message),
             BroadlinkDeviceException { IsLocked: true } => (PluginHealthStatus.Degraded, LockedMessage),
             BroadlinkException => (PluginHealthStatus.Degraded, $"The device at {config!.Address} cannot be reached or misbehaves: {ex.Message}"),
+            SocketException { SocketErrorCode: SocketError.AccessDenied } => (PluginHealthStatus.Degraded,
+                $"The system refuses to send to {config!.Address}. It is probably the broadcast address of a network; enter the address of the device itself."),
             _ => (PluginHealthStatus.Degraded, $"Polling the device failed: {ex.Message}"),
         };
 
-        if (ex is BroadlinkException or SocketException or IOException)
+        if (ex is BroadlinkException or BroadlinkUnsupportedException or SocketException or IOException)
         {
             logger.LogWarning("Broadlink device at {Address}: {Message} Retrying with backoff.", config!.Address, message);
         }
@@ -730,20 +809,31 @@ internal sealed partial class BroadlinkPlugin : IInputPlugin, IInstanceActionFlo
         }
 
         await DropSessionAsync().ConfigureAwait(false);
-        if (isLeader && online != false && sourceId is not null)
+        if (isLeader && online != false)
         {
+            await MarkOfflineAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task MarkOfflineAsync(CancellationToken ct)
+    {
+        try
+        {
+            sourceId ??= await LoadKnownSourceIdAsync(ct).ConfigureAwait(false);
+            if (sourceId is null)
+            {
+                return;
+            }
+
             online = false;
-            try
-            {
-                await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, false, ct).ConfigureAwait(false);
-            }
-            catch (Exception publishFailure) when (publishFailure is not OperationCanceledException)
-            {
-                logger.LogWarning(publishFailure, "Could not mark the Broadlink device offline.");
-            }
-            catch (OperationCanceledException)
-            {
-            }
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, false, ct).ConfigureAwait(false);
+        }
+        catch (Exception publishFailure) when (publishFailure is not OperationCanceledException)
+        {
+            logger.LogWarning(publishFailure, "Could not mark the Broadlink device offline.");
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 

@@ -7,18 +7,21 @@ internal sealed class BroadlinkSession : IAsyncDisposable
 {
     private const int RecentCounters = 64;
 
+    private readonly Func<IBroadlinkTransport> openTransport;
     private readonly IBroadlinkTransport transport;
     private readonly TimeProvider time;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Queue<ushort> recent = new();
 
+    private IBroadlinkTransport? helloTransport;
     private byte[] key = BroadlinkWire.InitialKey;
     private uint sessionId;
     private ushort count = (ushort)RandomNumberGenerator.GetInt32(0x8000, 0x10000);
 
-    public BroadlinkSession(IBroadlinkTransport transport, TimeProvider? time = null)
+    public BroadlinkSession(Func<IBroadlinkTransport> openTransport, TimeProvider? time = null)
     {
-        this.transport = transport;
+        this.openTransport = openTransport;
+        transport = openTransport();
         this.time = time ?? TimeProvider.System;
     }
 
@@ -33,11 +36,7 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var reply = await ExchangeAsync(
-                BroadlinkWire.BuildHello(time.GetUtcNow()),
-                datagram => BroadlinkWire.TryParseHello(datagram) is not null,
-                cancellationToken).ConfigureAwait(false);
-            Device = BroadlinkWire.TryParseHello(reply)!;
+            Device = await HelloLockedAsync(cancellationToken).ConfigureAwait(false);
             return Device;
         }
         finally
@@ -69,6 +68,7 @@ internal sealed class BroadlinkSession : IAsyncDisposable
             if (error is BroadlinkDeviceException.LoggedOut or BroadlinkDeviceException.ControlKeyExpired
                 or BroadlinkDeviceException.ControlIdError)
             {
+                await RequireSameDeviceAsync(cancellationToken).ConfigureAwait(false);
                 await AuthenticateLockedAsync(cancellationToken).ConfigureAwait(false);
                 reply = await SendFrameAsync(BroadlinkWire.CommandRequest, payload, cancellationToken).ConfigureAwait(false);
                 error = BroadlinkWire.ReplyError(reply);
@@ -90,6 +90,42 @@ internal sealed class BroadlinkSession : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await transport.DisposeAsync().ConfigureAwait(false);
+        if (helloTransport is { } pending)
+        {
+            await pending.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task<BroadlinkHello> HelloLockedAsync(CancellationToken cancellationToken)
+    {
+        var opened = openTransport();
+        await using (opened.ConfigureAwait(false))
+        {
+            helloTransport = opened;
+            try
+            {
+                var reply = await ExchangeAsync(
+                    opened,
+                    BroadlinkWire.BuildHello(time.GetUtcNow()),
+                    datagram => BroadlinkWire.TryParseHello(datagram) is not null,
+                    cancellationToken).ConfigureAwait(false);
+                return BroadlinkWire.TryParseHello(reply)!;
+            }
+            finally
+            {
+                helloTransport = null;
+            }
+        }
+    }
+
+    private async Task RequireSameDeviceAsync(CancellationToken cancellationToken)
+    {
+        var known = Device!;
+        var found = await HelloLockedAsync(cancellationToken).ConfigureAwait(false);
+        if (found.DeviceType != known.DeviceType || !found.Mac.AsSpan().SequenceEqual(known.Mac))
+        {
+            throw new BroadlinkReplacedException(known.MacText, found.MacText);
+        }
     }
 
     private async Task AuthenticateLockedAsync(CancellationToken cancellationToken)
@@ -126,7 +162,7 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         }
 
         var frame = BroadlinkWire.BuildFrame(device.DeviceType, packetType, sent, device.Mac, sessionId, key, payload.Span);
-        return ExchangeAsync(frame, reply => IsReplyTo(reply, sent), cancellationToken);
+        return ExchangeAsync(transport, frame, reply => IsReplyTo(reply, sent), cancellationToken);
     }
 
     private bool IsReplyTo(byte[] reply, ushort sent)
@@ -140,7 +176,8 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         return answered == sent || !recent.Contains(answered);
     }
 
-    private async Task<byte[]> ExchangeAsync(byte[] datagram, Func<byte[], bool> accepts, CancellationToken cancellationToken)
+    private async Task<byte[]> ExchangeAsync(
+        IBroadlinkTransport channel, byte[] datagram, Func<byte[], bool> accepts, CancellationToken cancellationToken)
     {
         using var deadline = new CancellationTokenSource(Timeout, time);
         using var overall = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
@@ -148,14 +185,14 @@ internal sealed class BroadlinkSession : IAsyncDisposable
         {
             while (true)
             {
-                await transport.SendAsync(datagram, overall.Token).ConfigureAwait(false);
+                await channel.SendAsync(datagram, overall.Token).ConfigureAwait(false);
                 using var resend = new CancellationTokenSource(ResendInterval, time);
                 using var slot = CancellationTokenSource.CreateLinkedTokenSource(overall.Token, resend.Token);
                 try
                 {
                     while (true)
                     {
-                        var reply = await transport.ReceiveAsync(slot.Token).ConfigureAwait(false);
+                        var reply = await channel.ReceiveAsync(slot.Token).ConfigureAwait(false);
                         if (accepts(reply))
                         {
                             return reply;

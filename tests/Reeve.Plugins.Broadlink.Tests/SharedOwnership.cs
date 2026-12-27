@@ -47,14 +47,33 @@ internal sealed class SharedOwnership
 
         public Task SendDeviceCommandToHolderAsync(
             string resourceId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
-            Holder(resourceId).SendDeviceCommandAsync(deviceSourceId, command, cancellationToken);
+            RelayAsync(resourceId, holder => holder.SendDeviceCommandAsync(deviceSourceId, command, cancellationToken));
 
         public Task SendDeviceCommandToHolderAsync(
             string resourceId, string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
-            Holder(resourceId).SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken);
+            RelayAsync(resourceId, holder => holder.SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken));
 
         public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken) =>
-            Holder(resourceId).TriggerResyncAsync(cancellationToken);
+            RelayAsync(resourceId, holder => holder.TriggerResyncAsync(cancellationToken));
+
+        private async Task RelayAsync(string resourceId, Func<IInputPlugin, Task> call)
+        {
+            var holder = Holder(resourceId);
+            try
+            {
+                await call(holder);
+            }
+            catch (Exception ex)
+            {
+                throw new PluginHolderCallFailedException(resourceId, ex switch
+                {
+                    NotSupportedException => "not-supported",
+                    ArgumentException => "invalid-argument",
+                    TimeoutException => "timeout",
+                    _ => "error",
+                });
+            }
+        }
 
         private IInputPlugin Holder(string resourceId)
         {

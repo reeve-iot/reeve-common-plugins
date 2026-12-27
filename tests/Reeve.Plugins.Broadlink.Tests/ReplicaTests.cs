@@ -189,6 +189,48 @@ public sealed class ReplicaTests
         pair.FollowerHost.DeviceEventSink.Discovered.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_learn_flow_on_the_follower_keeps_its_instructions_when_the_holder_refuses_a_step()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+        var remote = (RemoteBehaviour)pair.Simulated.Behaviour;
+        var flow = pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "learn-code");
+        var form = new Dictionary<string, object?> { [BroadlinkLearnActionFlow.FieldName] = "tv.power" };
+        Task<ConfigFlowResult> SubmitAsync(string step) => flow.SubmitAsync(
+            step, form, new InstanceContext(pair.FollowerHost, form).Value, CancellationToken.None);
+
+        await SubmitAsync(BroadlinkLearnActionFlow.StepForm);
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepPress)).Should().BeOfType<ConfigFlowResult.Retry>()
+            .Which.Message.Should().Contain("Press the button on your remote and continue");
+        remote.Hear(Convert.FromBase64String("JgAMAAABKJMTEhM3EwANBQ=="));
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepPress)).Should().BeOfType<ConfigFlowResult.Finish>();
+
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepForm)).Should().BeOfType<ConfigFlowResult.Retry>()
+            .Which.Message.Should().Contain("exists already");
+    }
+
+    [Fact]
+    public async Task An_unknown_code_name_sent_through_the_follower_is_named_as_the_reason()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+
+        var act = () => pair.Follower.SendDeviceCommandAsync(
+            "broadlink-34ea3400000f", BroadlinkKeys.SendCommand,
+            $$"""{"{{BroadlinkKeys.SendCommand}}":"tv.power"}""", CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("No learned code has this name*");
+    }
+
+    [Fact]
+    public async Task The_delete_form_on_the_follower_points_to_the_names_instead_of_denying_them()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+
+        var form = pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "delete-code").StartStep;
+
+        form.Fields!.Single().Description.Should().Contain("Send learned code");
+    }
+
     private sealed class InstanceContext(FakePluginHostServices host, Dictionary<string, object?> form)
     {
         public Reeve.PluginAbstractions.Actions.InstanceActionContext Value { get; } = new()

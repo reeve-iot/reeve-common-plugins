@@ -11,6 +11,8 @@ namespace Reeve.Plugins.Broadlink.Tests;
 
 internal sealed class Rig : IAsyncDisposable
 {
+    public static readonly Guid InstanceId = Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21");
+
     private Rig(SimulatedDevice simulated, FakePluginHostServices host, BroadlinkPlugin plugin)
     {
         Simulated = simulated;
@@ -18,7 +20,7 @@ internal sealed class Rig : IAsyncDisposable
         Plugin = plugin;
     }
 
-    public SimulatedDevice Simulated { get; }
+    public SimulatedDevice Simulated { get; private set; }
 
     public FakePluginHostServices Host { get; }
 
@@ -43,7 +45,7 @@ internal sealed class Rig : IAsyncDisposable
     };
 
     public static BroadlinkPlugin NewPlugin(SimulatedDevice simulated, IPluginHostServices host) =>
-        new(Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21"), ConfigFor(simulated), host)
+        new(InstanceId, ConfigFor(simulated), host)
         {
             PollIntervalOverride = TimeSpan.FromMilliseconds(40),
             ReconnectBackoffMin = TimeSpan.FromMilliseconds(20),
@@ -84,6 +86,14 @@ internal sealed class Rig : IAsyncDisposable
         await Wait.Until(() => Events.CanonicalStateChanges.Count > seen, "another state is published");
     }
 
+    public async Task ReplaceDeviceAsync(byte lastMacByte, DeviceBehaviour behaviour)
+    {
+        var gone = Simulated;
+        await gone.DisposeAsync();
+        Simulated = new SimulatedDevice(
+            IPAddress.Loopback, gone.EndPoint.Port, gone.ProductId, [.. gone.Mac[..5], lastMacByte], "Another device", behaviour);
+    }
+
     public Task WriteAsync(string key, string value) =>
         Plugin.SendDeviceCommandAsync(SourceId, key, $$"""{"{{key}}":"{{value}}"}""", CancellationToken.None);
 
@@ -99,7 +109,7 @@ internal sealed class Rig : IAsyncDisposable
     {
         FlowId = "flow-1",
         UserId = Guid.Parse("11111111-2222-3333-4444-555555555555"),
-        PluginInstanceId = Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21"),
+        PluginInstanceId = InstanceId,
         ActionId = actionId,
         PriorStepAnswers = form is null
             ? new Dictionary<string, IReadOnlyDictionary<string, object?>>()

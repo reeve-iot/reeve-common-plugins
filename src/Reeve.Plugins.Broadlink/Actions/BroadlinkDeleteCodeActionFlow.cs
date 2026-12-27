@@ -20,7 +20,7 @@ internal sealed class BroadlinkDeleteCodeActionFlow(BroadlinkPlugin plugin) : II
         [
             new PluginConfigField(FieldName, "Code name", PluginConfigFieldType.Text,
                 Required: true, Sensitive: false, DefaultValue: null,
-                Description: Describe(plugin.GetCodeNames())),
+                Description: Describe()),
         ],
         description: "The code is removed from this remote in Reeve. A workflow that still sends it will fail.");
 
@@ -58,8 +58,16 @@ internal sealed class BroadlinkDeleteCodeActionFlow(BroadlinkPlugin plugin) : II
         });
     }
 
-    private static string Describe(IReadOnlyCollection<string> names) =>
-        names.Count == 0
-            ? "This replica knows no learned code of this remote."
+    private string Describe()
+    {
+        if (plugin.IsFollower)
+        {
+            return "The names are listed as the allowed values of 'Send learned code' on the device's page.";
+        }
+
+        var names = plugin.GetCodeNames();
+        return names.Count == 0
+            ? "This remote has no learned code."
             : "Learned codes: " + string.Join(", ", names) + ".";
+    }
 }

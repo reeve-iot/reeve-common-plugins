@@ -83,7 +83,7 @@ public sealed class RemoteTests
 
         var act = () => rig.WriteAsync(BroadlinkKeys.SendCommand, "tv.power");
 
-        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*tv.power*");
+        (await act.Should().ThrowAsync<ArgumentException>()).WithMessage("*tv.power*");
     }
 
     [Theory]
@@ -101,6 +101,7 @@ public sealed class RemoteTests
         CodeNames(rig).Should().Equal("tv.power");
         rig.LastDescriptor.UnmappedProperties!.Single(p => p.Key == BroadlinkKeys.SendCommand).AllowedValues.Should().Equal("tv.power");
         rig.Host.AuditWriter.AssertEntry("BroadlinkCodeLearned");
+        rig.Host.InMemoryObjectStorage.GetSensitiveFlag($"codes/{Rig.InstanceId:N}").Should().BeTrue();
 
         await rig.WriteAsync(BroadlinkKeys.SendCommand, "tv.power");
 
@@ -292,6 +293,9 @@ public sealed class RemoteTests
 
     [Theory]
     [InlineData("rmmini", "b2000400")]
+    [InlineData("rmmini", "b0000400")]
+    [InlineData("rmmini", "d3000400")]
+    [InlineData("rm4mini", "d7000400")]
     [InlineData("rm4mini", "b1c00c009e9a06000d1a0d1a00012c00")]
     [InlineData("rm4mini", "78c00c0078ce04000d1a0d1a00012c00")]
     public async Task A_radio_code_is_refused_by_a_remote_without_a_radio(string kind, string code)
@@ -302,5 +306,20 @@ public sealed class RemoteTests
 
         (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*no radio*");
         rig.Behaviour<RemoteBehaviour>().Transmitted.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_code_cannot_be_deleted_by_a_command_that_bypasses_the_audited_action()
+    {
+        await using var rig = await (await Rig.StartAsync("rm4mini")).ConnectedAsync();
+        rig.Behaviour<RemoteBehaviour>().HearsOnNextLearn = Convert.FromBase64String(Code);
+        await LearnAsync(rig, Form("tv.power"), BroadlinkLearnActionFlow.StepPress);
+        var delete = BroadlinkRawCommand.DeleteCode("tv.power");
+
+        var act = () => rig.Plugin.SendDeviceCommandAsync(
+            rig.SourceId, delete.CommandName, delete.PayloadJson, CancellationToken.None);
+
+        (await act.Should().ThrowAsync<NotSupportedException>()).WithMessage("*only through the actions*");
+        CodeNames(rig).Should().Equal("tv.power");
     }
 }
