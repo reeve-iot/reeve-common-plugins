@@ -1,0 +1,618 @@
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.PluginAbstractions.Repairs;
+using Reeve.PluginAuthoring.Commands;
+using Reeve.Plugins.Shared;
+
+namespace Reeve.Plugins.SamsungTv;
+
+internal sealed partial class SamsungTvPlugin : IInputPlugin, IPluginDiagnostics
+{
+    internal const string MissingEgress = "The plugin has no http.outbound permission, so it cannot reach the TV.";
+    internal const string PairingRefusedIssue = "PAIRING_REFUSED";
+    internal const string SendKeyCommand = "sendKey";
+    internal const int FramePowerOffPresses = 40;
+
+    private readonly Guid instanceId;
+    private readonly IPluginHostServices host;
+    private readonly ILogger logger;
+    private readonly IPluginConnectionOwnership? ownership;
+    private readonly IHttpEgress? egress;
+    private readonly ISettingsStoreAccess? settingsAccess;
+    private readonly SamsungTvSettings? settings;
+    private readonly string? configurationError;
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    private HttpClient? http;
+    private CancellationTokenSource? cts;
+    private Task? loop;
+    private IPluginConnectionLease? lease;
+    private SamsungTvChannel? channel;
+    private SamsungTvRenderingControl? renderingControl;
+    private SamsungTvDeviceInfo? lastInfo;
+    private IReadOnlyList<SamsungTvApp>? apps;
+    private string? token;
+    private string? declared;
+    private DateTimeOffset? powerOffUntil;
+    private volatile bool refused;
+    private volatile bool isOn;
+    private volatile string? absence;
+    private bool onlineReported;
+
+    internal TimeSpan PollInterval { get; set; } = TimeSpan.FromSeconds(10);
+    internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
+    internal TimeSpan AppListWait { get; set; } = TimeSpan.FromSeconds(3);
+    internal TimeSpan KeyDelay { get; set; } = TimeSpan.FromMilliseconds(300);
+    internal TimeSpan FramePowerOffPressInterval { get; set; } = TimeSpan.FromMilliseconds(100);
+    internal TimeSpan PowerOffSettleTime { get; set; } = TimeSpan.FromSeconds(15);
+    internal int WakePort { get; set; } = WakeOnLan.DefaultPort;
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
+    public SamsungTvPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices host)
+    {
+        this.instanceId = instanceId;
+        this.host = host;
+        logger = host.Logger;
+        ownership = host.TryGet<IPluginConnectionOwnership>();
+        egress = host.TryGet<IHttpEgress>();
+        settingsAccess = host.TryGet<ISettingsStoreAccess>();
+        if (!SamsungTvSettings.TryParse(config, out settings, out configurationError)) return;
+        token = settings!.Token;
+    }
+
+    public bool SupportsTypedCommands => true;
+
+    private bool IsFollower => ownership is not null && lease is null;
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (settings is null)
+        {
+            LogNotStarted(logger, instanceId, configurationError!);
+            return Task.CompletedTask;
+        }
+        if (egress is null)
+        {
+            LogNotStarted(logger, instanceId, MissingEgress);
+            return Task.CompletedTask;
+        }
+
+        http = egress.CreateHttpClient(new PluginHttpClientOptions { Timeout = SamsungTvPluginFactory.HttpTimeout });
+        cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var stop = cts.Token;
+        loop = Task.Run(() => RunAsync(stop), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                await RefreshAsync(ct).ConfigureAwait(false);
+                await Task.Delay(PollInterval, Clock, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+    }
+
+    public Task TriggerResyncAsync(CancellationToken cancellationToken) =>
+        http is null ? Task.CompletedTask : RefreshAsync(cancellationToken);
+
+    internal async Task RefreshAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (await HoldsDeviceAsync(ct).ConfigureAwait(false))
+                await RefreshHeldAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogRefreshFailed(logger, ex, instanceId);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<bool> HoldsDeviceAsync(CancellationToken ct)
+    {
+        if (ownership is null) return true;
+        if (lease is null)
+        {
+            lease = await ownership.TryAcquireAsync(settings!.DeviceId, ct).ConfigureAwait(false);
+            return lease is not null;
+        }
+
+        bool owned;
+        try
+        {
+            owned = await lease.IsStillOwnedAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogLeaseProbeFailed(logger, ex, instanceId);
+            owned = false;
+        }
+        if (owned) return true;
+
+        LogLeaseLost(logger, instanceId);
+        await CloseChannelAsync().ConfigureAwait(false);
+        await lease.DisposeAsync().ConfigureAwait(false);
+        lease = null;
+        declared = null;
+        onlineReported = false;
+        return false;
+    }
+
+    private async Task RefreshHeldAsync(CancellationToken ct)
+    {
+        if (refused) return;
+
+        var on = await ReadPowerAsync(ct).ConfigureAwait(false);
+        if (refused)
+        {
+            await ReportRefusedAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        int? volume = null;
+        bool? muted = null;
+        if (on)
+        {
+            await LearnAppsAsync(ct).ConfigureAwait(false);
+            (volume, muted) = await ReadVolumeAsync(ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await CloseChannelAsync().ConfigureAwait(false);
+        }
+
+        isOn = on;
+        await PublishAsync(new SamsungTvState(on, volume, muted), ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> ReadPowerAsync(CancellationToken ct)
+    {
+        if (powerOffUntil is { } until && Clock.GetUtcNow() < until) return false;
+        powerOffUntil = null;
+
+        var info = await ReadDeviceInfoAsync(http!, settings!.Host, ct).ConfigureAwait(false);
+        if (info is not null) lastInfo = info;
+        absence = info is null ? $"The TV at {settings.Host} does not answer." : null;
+
+        if (lastInfo?.PowerState is not null)
+        {
+            if (info is not { IsOn: true }) return false;
+            await EnsureChannelAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        return await EnsureChannelAsync(ct).ConfigureAwait(false);
+    }
+
+    internal static async Task<SamsungTvDeviceInfo?> ReadDeviceInfoAsync(HttpClient http, string host, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await http.GetAsync(SamsungTvProtocol.DeviceInfoUri(host), ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            return SamsungTvProtocol.ParseDeviceInfo(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return null;
+        }
+    }
+
+    private async Task<bool> EnsureChannelAsync(CancellationToken ct)
+    {
+        if (channel is { IsAlive: true }) return true;
+        await CloseChannelAsync().ConfigureAwait(false);
+        if (refused) return false;
+
+        var opened = await SamsungTvChannel.OpenAsync(settings!.Host, settings.Port, token, ConnectTimeout, ConnectTimeout, ct).ConfigureAwait(false);
+        switch (opened.Status)
+        {
+            case ChannelOpenStatus.Connected:
+                channel = opened.Channel;
+                await AdoptTokenAsync(opened.Token, ct).ConfigureAwait(false);
+                await ClearIssueAsync(ct).ConfigureAwait(false);
+                return true;
+            case ChannelOpenStatus.Unauthorized:
+                refused = true;
+                return false;
+            default:
+                LogChannelNotOpened(logger, instanceId, settings.Host, opened.Reason ?? "unknown");
+                return false;
+        }
+    }
+
+    private async Task AdoptTokenAsync(string? issued, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(issued) || issued == token) return;
+        token = issued;
+        if (settingsAccess is null)
+        {
+            LogTokenNotSaved(logger, instanceId);
+            return;
+        }
+        try
+        {
+            await settingsAccess.WithSettingsStoreAsync(async (store, c) =>
+            {
+                var config = new Dictionary<string, string>(await store.GetInstanceConfigAsync(instanceId, c).ConfigureAwait(false), StringComparer.Ordinal)
+                {
+                    [SamsungTvSettings.TokenKey] = issued,
+                };
+                await store.SaveInstanceConfigAsync(instanceId, config, [SamsungTvSettings.TokenKey], Clock.GetUtcNow(), c).ConfigureAwait(false);
+                return true;
+            }, ct).ConfigureAwait(false);
+            LogTokenSaved(logger, instanceId);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogTokenSaveFailed(logger, ex, instanceId);
+        }
+    }
+
+    private async Task LearnAppsAsync(CancellationToken ct)
+    {
+        if (channel is not { IsAlive: true } open) return;
+        try
+        {
+            if (!open.AppsRequested)
+                await open.RequestAppsAsync(apps is null ? AppListWait : TimeSpan.Zero, Clock, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+        {
+            LogChannelNotOpened(logger, instanceId, settings!.Host, ex.Message);
+        }
+        if (open.Apps is { } learned) apps = learned;
+    }
+
+    private async Task<(int? Volume, bool? Muted)> ReadVolumeAsync(CancellationToken ct)
+    {
+        if (!settings!.HasRenderer) return (null, null);
+        try
+        {
+            renderingControl ??= await SamsungTvRenderingControl.ResolveAsync(http!, new Uri(settings.UpnpLocation), ct).ConfigureAwait(false);
+            if (renderingControl is null) return (null, null);
+            return (await renderingControl.GetVolumeAsync(ct).ConfigureAwait(false), await renderingControl.GetMuteAsync(ct).ConfigureAwait(false));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            LogVolumeNotRead(logger, instanceId, ex.Message);
+            return (null, null);
+        }
+    }
+
+    private async Task PublishAsync(SamsungTvState state, CancellationToken ct)
+    {
+        var sources = SamsungTvDeviceModel.Sources(apps);
+        var hasVolume = renderingControl is not null;
+        var canSwitchOn = settings!.Mac is not null;
+        var shape = $"{hasVolume}|{canSwitchOn}|{string.Join('\u001f', sources)}";
+        if (shape != declared)
+        {
+            await host.DeviceEvents.DeviceDiscoveredAsync(
+                SamsungTvDeviceModel.Discovered(settings.DeviceId, settings.Name, sources, hasVolume, canSwitchOn), ct).ConfigureAwait(false);
+            await host.DeviceEvents.DeviceCapabilitiesChangedAsync(
+                settings.DeviceId, SamsungTvDeviceModel.Descriptor(sources, hasVolume), ct).ConfigureAwait(false);
+            declared = shape;
+        }
+        if (!onlineReported)
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(settings.DeviceId, true, ct).ConfigureAwait(false);
+            onlineReported = true;
+        }
+        await host.DeviceEvents.DeviceStateChangedAsync(
+            settings.DeviceId, SamsungTvDeviceModel.Canonical(settings.DeviceId, settings.Name, state), null, ct).ConfigureAwait(false);
+    }
+
+    private async Task ReportRefusedAsync(CancellationToken ct)
+    {
+        isOn = false;
+        await host.DeviceEvents.DeviceAvailabilityChangedAsync(settings!.DeviceId, false, ct).ConfigureAwait(false);
+        onlineReported = false;
+        await host.IssueRegistry.RaiseIssueAsync(
+            PairingRefusedIssue, IssueSeverity.Error, RefusedMessage,
+            fixHint: "Edit the instance to pair the TV again. You need its remote control.", cancellationToken: ct).ConfigureAwait(false);
+    }
+
+    private string RefusedMessage =>
+        $"The TV at {settings!.Host} does not accept Reeve any more. Allow it in the TV's Device Connection Manager or pair it again.";
+
+    private async Task ClearIssueAsync(CancellationToken ct)
+    {
+        try
+        {
+            await host.IssueRegistry.ClearIssueAsync(PairingRefusedIssue, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogRefreshFailed(logger, ex, instanceId);
+        }
+    }
+
+    public async Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        EnsureDevice(deviceSourceId);
+        if (IsFollower)
+        {
+            await HolderCommand.SendAsync(
+                ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, command, ct),
+                Subject, "the command", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (var step in Plan(command))
+                await step(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+        await RefreshAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task SendDeviceCommandAsync(string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
+    {
+        EnsureDevice(deviceSourceId);
+        if (!string.Equals(commandName, SendKeyCommand, StringComparison.Ordinal))
+            throw new NotSupportedException($"The Samsung TV plugin takes the raw command '{SendKeyCommand}' only.");
+        var keys = ReadKeys(payloadJson);
+        if (IsFollower)
+        {
+            await HolderCommand.SendAsync(
+                ct => ownership!.SendDeviceCommandToHolderAsync(settings!.DeviceId, deviceSourceId, commandName, payloadJson, ct),
+                Subject, "the keys", cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            for (var i = 0; i < keys.Count; i++)
+            {
+                if (i > 0) await Task.Delay(KeyDelay, Clock, cancellationToken).ConfigureAwait(false);
+                await SendKeyAsync(SamsungTvProtocol.Click, keys[i], cancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    internal static IReadOnlyList<string> ReadKeys(string payloadJson)
+    {
+        const string shape = "The payload of sendKey is {\"key\":\"KEY_HOME\"} or {\"keys\":[\"KEY_1\",\"KEY_ENTER\"]}, with at most 32 keys.";
+        JsonNode? payload;
+        try
+        {
+            payload = JsonNode.Parse(payloadJson);
+        }
+        catch (JsonException)
+        {
+            throw new InvalidOperationException(shape);
+        }
+
+        var keys = new List<string>();
+        if (payload is JsonObject body)
+        {
+            if (body["key"] is JsonValue single) keys.Add(single.ToString());
+            if (body["keys"] is JsonArray many) keys.AddRange(many.Select(k => k?.ToString() ?? ""));
+        }
+        if (keys.Count is 0 or > 32) throw new InvalidOperationException(shape);
+        if (keys.Find(k => !SamsungTvProtocol.IsKey(k)) is { } wrong)
+            throw new InvalidOperationException($"'{wrong}' is not a key of a Samsung remote control. A key looks like KEY_HOME.");
+        return keys;
+    }
+
+    private List<Func<CancellationToken, Task>> Plan(DeviceCommand command)
+    {
+        var reader = new DeviceCommandReader(command);
+        var steps = new List<Func<CancellationToken, Task>>();
+
+        if (reader.GetToggle(SamsungTvDeviceModel.IsOnKey) is { } on)
+            steps.Add(on ? PlanSwitchOn() : SwitchOffAsync);
+
+        if (reader.GetTokenWire(SamsungTvDeviceModel.CommandKey, SamsungTvDeviceModel.CommandKeys) is { } key)
+            steps.Add(ct => SendKeyAsync(SamsungTvProtocol.Click, key, ct));
+
+        if (reader.GetNumber(SamsungTvDeviceModel.VolumeKey) is { } percent)
+        {
+            var control = RequireRenderingControl();
+            steps.Add(ct => control.SetVolumeAsync(percent, ct));
+        }
+
+        if (reader.GetToggle(SamsungTvDeviceModel.IsMutedKey) is { } muted)
+        {
+            var control = RequireRenderingControl();
+            steps.Add(ct => control.SetMuteAsync(muted, ct));
+        }
+
+        if (reader.GetOpenEnumText(SamsungTvDeviceModel.SourceKey) is { } source)
+            steps.Add(PlanSource(source));
+
+        if (steps.Count == 0)
+            throw new InvalidOperationException("The command carries no value a Samsung TV accepts.");
+        return steps;
+    }
+
+    private Func<CancellationToken, Task> PlanSwitchOn()
+    {
+        if (!SamsungTvSettings.TryParseMac(settings!.Mac, out var mac))
+            throw new InvalidOperationException(
+                $"{Subject} told no hardware address when it was paired, so it cannot be switched on over the network.");
+        var address = IPAddress.Parse(settings.WakeAddress);
+        return ct => WakeOnLan.SendAsync(mac, address, WakePort, ct);
+    }
+
+    private Func<CancellationToken, Task> PlanSource(string source)
+    {
+        if (apps?.FirstOrDefault(a => a.Name == source) is { } app)
+            return ct => SendAsync(SamsungTvProtocol.LaunchApp(app), ct);
+        if (SamsungTvDeviceModel.KeySources.TryGetValue(source, out var key))
+            return ct => SendKeyAsync(SamsungTvProtocol.Click, key, ct);
+        throw new InvalidOperationException($"{Subject} has no source or app named '{source}'.");
+    }
+
+    private SamsungTvRenderingControl RequireRenderingControl() =>
+        renderingControl ?? throw new InvalidOperationException(
+            $"{Subject} has not offered its UPnP volume service, so volume and mute cannot be set. It offers it only while it is on.");
+
+    private async Task SwitchOffAsync(CancellationToken ct)
+    {
+        if (powerOffUntil is { } until && Clock.GetUtcNow() < until) return;
+        if (lastInfo is { FrameTvSupport: true })
+        {
+            for (var i = 0; i < FramePowerOffPresses; i++)
+            {
+                await SendKeyAsync(SamsungTvProtocol.Press, "KEY_POWER", ct).ConfigureAwait(false);
+                await Task.Delay(FramePowerOffPressInterval, Clock, ct).ConfigureAwait(false);
+            }
+            await SendKeyAsync(SamsungTvProtocol.Release, "KEY_POWER", ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await SendKeyAsync(SamsungTvProtocol.Click, "KEY_POWER", ct).ConfigureAwait(false);
+        }
+        powerOffUntil = Clock.GetUtcNow() + PowerOffSettleTime;
+        await CloseChannelAsync().ConfigureAwait(false);
+    }
+
+    private Task SendKeyAsync(string press, string key, CancellationToken ct) =>
+        SendAsync(SamsungTvProtocol.Key(press, key), ct);
+
+    private async Task SendAsync(string message, CancellationToken ct)
+    {
+        if (refused) throw new InvalidOperationException(RefusedMessage);
+        if (powerOffUntil is { } until && Clock.GetUtcNow() < until)
+            throw new InvalidOperationException($"{Subject} is switching off, so the command was not sent.");
+        if (!await EnsureChannelAsync(ct).ConfigureAwait(false))
+            throw new InvalidOperationException(
+                refused ? RefusedMessage : $"{Subject} does not answer, so the command was not sent. It is probably off.");
+        try
+        {
+            await channel!.SendAsync(message, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is System.Net.WebSockets.WebSocketException or IOException or ObjectDisposedException)
+        {
+            await CloseChannelAsync().ConfigureAwait(false);
+            throw new InvalidOperationException($"The connection to {Subject} broke while the command was sent. It may not have arrived.", ex);
+        }
+    }
+
+    private string Subject => $"The TV at {settings!.Host}";
+
+    private void EnsureDevice(string deviceSourceId)
+    {
+        if (settings is null)
+            throw new InvalidOperationException($"The plugin is not configured: {configurationError}");
+        if (http is null)
+            throw new InvalidOperationException(MissingEgress);
+        if (!string.Equals(deviceSourceId, settings.DeviceId, StringComparison.Ordinal))
+            throw new InvalidOperationException($"This instance controls the TV '{settings.DeviceId}', not '{deviceSourceId}'.");
+    }
+
+    private async Task CloseChannelAsync()
+    {
+        if (Interlocked.Exchange(ref channel, null) is { } open)
+            await open.DisposeAsync().ConfigureAwait(false);
+    }
+
+    public PluginHealthReport GetHealth()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (settings is null) return new PluginHealthReport(PluginHealthStatus.NotConfigured, configurationError, now);
+        if (egress is null) return new PluginHealthReport(PluginHealthStatus.NotConfigured, MissingEgress, now);
+        if (refused) return new PluginHealthReport(PluginHealthStatus.Degraded, RefusedMessage, now);
+        if (IsFollower) return new PluginHealthReport(PluginHealthStatus.Healthy, "Another replica holds the connection to the TV, or none does yet.", now);
+        if (isOn) return new PluginHealthReport(PluginHealthStatus.Healthy, "The TV is on.", now);
+        return new PluginHealthReport(PluginHealthStatus.Healthy,
+            $"{absence ?? $"The TV at {settings.Host} is in standby."} That is normal while the TV is off.", now);
+    }
+
+    public Task<IReadOnlyDictionary<string, object?>> CollectAsync(CancellationToken ct)
+    {
+        IReadOnlyDictionary<string, object?> data = new Dictionary<string, object?>
+        {
+            ["host"] = settings?.Host,
+            ["port"] = settings?.Port,
+            ["model"] = lastInfo?.ModelName ?? settings?.Model,
+            ["holdsConnection"] = !IsFollower,
+            ["isOn"] = isOn,
+            ["channelOpen"] = channel is { IsAlive: true },
+            ["pairingRefused"] = refused,
+            ["reportsPowerState"] = lastInfo?.PowerState is not null,
+            ["frame"] = lastInfo?.FrameTvSupport,
+            ["appCount"] = apps?.Count,
+            ["volumeService"] = renderingControl is not null,
+            ["lastTvError"] = channel?.LastError,
+        };
+        return Task.FromResult(data);
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (cts is not null) await cts.CancelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (loop is not null) await loop.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        loop = null;
+        await CloseChannelAsync().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (Interlocked.Exchange(ref lease, null) is { } held)
+            await held.DisposeAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        Interlocked.Exchange(ref http, null)?.Dispose();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        cts?.Dispose();
+        cts = null;
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] {Reason} The plugin does not start.")]
+    private static partial void LogNotStarted(ILogger logger, Guid id, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] refreshing the TV failed.")]
+    private static partial void LogRefreshFailed(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] the lease probe failed; treating the lease as lost.")]
+    private static partial void LogLeaseProbeFailed(ILogger logger, Exception exception, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] the connection lease was lost; closing the connection so a peer can take the TV.")]
+    private static partial void LogLeaseLost(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[samsungtv:{Id}] the remote control of {Host} did not open: {Reason}")]
+    private static partial void LogChannelNotOpened(ILogger logger, Guid id, string host, string reason);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[samsungtv:{Id}] volume and mute were not read: {Reason}")]
+    private static partial void LogVolumeNotRead(ILogger logger, Guid id, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[samsungtv:{Id}] the TV gave a new token, which was saved.")]
+    private static partial void LogTokenSaved(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] the TV gave a new token, which is not saved without the settings permission; the TV will ask again after a restart.")]
+    private static partial void LogTokenNotSaved(ILogger logger, Guid id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "[samsungtv:{Id}] the new token of the TV could not be saved; the TV will ask again after a restart.")]
+    private static partial void LogTokenSaveFailed(ILogger logger, Exception exception, Guid id);
+}
