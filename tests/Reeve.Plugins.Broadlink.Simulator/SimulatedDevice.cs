@@ -45,6 +45,8 @@ public sealed class SimulatedDevice : IAsyncDisposable
 
     public bool Silent { get; set; }
 
+    public bool AnswersWatchdog { get; set; }
+
     public int AuthenticationCount { get; private set; }
 
     public int WatchdogFeeds { get; private set; }
@@ -103,23 +105,50 @@ public sealed class SimulatedDevice : IAsyncDisposable
             return null;
         }
 
+        var command = datagram[0x26] | datagram[0x27] << 8;
         var counter = new[] { datagram[0x28], datagram[0x29] };
-        return (datagram[0x26] | datagram[0x27] << 8) switch
-        {
-            0x65 => Authenticate(counter),
-            0x6a => Execute(datagram, counter),
-            _ => null,
-        };
-    }
+        var claimedSession = BitConverter.ToUInt32(datagram, 0x30);
+        var body = datagram[0x38..];
 
-    private byte[]? AnswerPlain(byte command)
-    {
-        if (command == 1)
+        if (command == 0x65)
         {
-            WatchdogFeeds++;
+            return Authenticate(counter);
         }
 
-        return command == 6 ? Announce() : null;
+        if (command != 0x6a)
+        {
+            return null;
+        }
+
+        if (sessionId == 0 || claimedSession != sessionId)
+        {
+            return Envelope(0x3ee, counter, -7, [], sessionKey);
+        }
+
+        var request = Crypt(body, sessionKey, encrypt: false);
+        if (((0xbeaf + request.Sum(b => b)) & 0xffff) != (datagram[0x34] | datagram[0x35] << 8))
+        {
+            return null;
+        }
+
+        var result = IsFirmwareQuestion(request)
+            ? new Outcome(0, [0, 0, 0, 0, 57, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            : Behaviour.Handle(request);
+        return Envelope(0x3ee, counter, result.Error, result.Payload, sessionKey);
+    }
+
+    private byte[]? AnswerPlain(byte kind)
+    {
+        switch (kind)
+        {
+            case 1:
+                WatchdogFeeds++;
+                return AnswersWatchdog ? WatchdogAnswer() : null;
+            case 6:
+                return Announce();
+            default:
+                return null;
+        }
     }
 
     private byte[] Authenticate(byte[] counter)
@@ -138,27 +167,16 @@ public sealed class SimulatedDevice : IAsyncDisposable
         return Envelope(0x3e9, counter, 0, grant, FactoryKey);
     }
 
-    private byte[]? Execute(byte[] datagram, byte[] counter)
-    {
-        if (sessionId == 0 || BitConverter.ToUInt32(datagram, 0x30) != sessionId)
-        {
-            return Envelope(0x3ee, counter, -7, [], sessionKey);
-        }
-
-        var request = Crypt(datagram[0x38..], sessionKey, encrypt: false);
-        if (((0xbeaf + request.Sum(b => b)) & 0xffff) != (datagram[0x34] | datagram[0x35] << 8))
-        {
-            return null;
-        }
-
-        var result = IsFirmwareQuestion(request)
-            ? new Outcome(0, [0, 0, 0, 0, 57, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-            : Behaviour.Handle(request);
-        return Envelope(0x3ee, counter, result.Error, result.Payload, sessionKey);
-    }
-
     private static bool IsFirmwareQuestion(byte[] request) =>
         request.Length == 16 && request[0] == 0x68 && request.Skip(1).All(b => b == 0);
+
+    private static byte[] WatchdogAnswer()
+    {
+        var packet = new byte[0x30];
+        packet[0x26] = 2;
+        WriteChecksum(packet, 0x20);
+        return packet;
+    }
 
     private byte[] Announce()
     {

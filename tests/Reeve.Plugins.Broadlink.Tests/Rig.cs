@@ -11,6 +11,8 @@ namespace Reeve.Plugins.Broadlink.Tests;
 
 internal sealed class Rig : IAsyncDisposable
 {
+    public static readonly Guid InstanceId = Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21");
+
     private Rig(SimulatedDevice simulated, FakePluginHostServices host, BroadlinkPlugin plugin)
     {
         Simulated = simulated;
@@ -18,7 +20,7 @@ internal sealed class Rig : IAsyncDisposable
         Plugin = plugin;
     }
 
-    public SimulatedDevice Simulated { get; }
+    public SimulatedDevice Simulated { get; private set; }
 
     public FakePluginHostServices Host { get; }
 
@@ -42,11 +44,10 @@ internal sealed class Rig : IAsyncDisposable
         [BroadlinkConfig.PortKey] = simulated.EndPoint.Port.ToString(CultureInfo.InvariantCulture),
     };
 
-    public static BroadlinkPlugin NewPlugin(SimulatedDevice simulated, FakePluginHostServices host) =>
-        new(Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21"), ConfigFor(simulated), host)
+    public static BroadlinkPlugin NewPlugin(SimulatedDevice simulated, IPluginHostServices host) =>
+        new(InstanceId, ConfigFor(simulated), host)
         {
             PollIntervalOverride = TimeSpan.FromMilliseconds(40),
-            RequestTimeout = TimeSpan.FromMilliseconds(400),
             ReconnectBackoffMin = TimeSpan.FromMilliseconds(20),
             ReconnectBackoffMax = TimeSpan.FromMilliseconds(40),
             FollowerRetryInterval = TimeSpan.FromMilliseconds(20),
@@ -60,12 +61,14 @@ internal sealed class Rig : IAsyncDisposable
         return host.With<IObjectStorageAccess>(new StorageAccess(host.InMemoryObjectStorage));
     }
 
-    public static async Task<Rig> StartAsync(string kind, Action<SimulatedDevice>? arrange = null)
+    public static async Task<Rig> StartAsync(
+        string kind, Action<SimulatedDevice>? arrange = null, Action<BroadlinkPlugin>? configure = null)
     {
         var simulated = Simulate(kind);
         arrange?.Invoke(simulated);
         var host = NewHost();
         var plugin = NewPlugin(simulated, host);
+        configure?.Invoke(plugin);
         var rig = new Rig(simulated, host, plugin);
         await plugin.StartAsync(CancellationToken.None);
         return rig;
@@ -83,6 +86,14 @@ internal sealed class Rig : IAsyncDisposable
         await Wait.Until(() => Events.CanonicalStateChanges.Count > seen, "another state is published");
     }
 
+    public async Task ReplaceDeviceAsync(byte lastMacByte, IDeviceBehaviour behaviour)
+    {
+        var gone = Simulated;
+        await gone.DisposeAsync();
+        Simulated = new SimulatedDevice(
+            IPAddress.Loopback, gone.EndPoint.Port, gone.ProductId, [.. gone.Mac[..5], lastMacByte], "Another device", behaviour);
+    }
+
     public Task WriteAsync(string key, string value) =>
         Plugin.SendDeviceCommandAsync(SourceId, key, $$"""{"{{key}}":"{{value}}"}""", CancellationToken.None);
 
@@ -98,7 +109,7 @@ internal sealed class Rig : IAsyncDisposable
     {
         FlowId = "flow-1",
         UserId = Guid.Parse("11111111-2222-3333-4444-555555555555"),
-        PluginInstanceId = Guid.Parse("7a1f3c9e-2b64-4d0a-9c11-5e8f0a6b7d21"),
+        PluginInstanceId = InstanceId,
         ActionId = actionId,
         PriorStepAnswers = form is null
             ? new Dictionary<string, IReadOnlyDictionary<string, object?>>()

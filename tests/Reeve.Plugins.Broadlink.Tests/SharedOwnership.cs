@@ -18,7 +18,9 @@ internal sealed class SharedOwnership
     {
         lock (gate)
         {
+            var fenced = holders.GetValueOrDefault(resourceId);
             holders[resourceId] = new Lease(this, new Replica(this), resourceId);
+            fenced?.Fence();
         }
     }
 
@@ -45,11 +47,33 @@ internal sealed class SharedOwnership
 
         public Task SendDeviceCommandToHolderAsync(
             string resourceId, string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken) =>
-            Holder(resourceId).SendDeviceCommandAsync(deviceSourceId, command, cancellationToken);
+            RelayAsync(resourceId, holder => holder.SendDeviceCommandAsync(deviceSourceId, command, cancellationToken));
 
         public Task SendDeviceCommandToHolderAsync(
             string resourceId, string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken) =>
-            Holder(resourceId).SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken);
+            RelayAsync(resourceId, holder => holder.SendDeviceCommandAsync(deviceSourceId, commandName, payloadJson, cancellationToken));
+
+        public Task TriggerResyncOnHolderAsync(string resourceId, CancellationToken cancellationToken) =>
+            RelayAsync(resourceId, holder => holder.TriggerResyncAsync(cancellationToken));
+
+        private async Task RelayAsync(string resourceId, Func<IInputPlugin, Task> call)
+        {
+            var holder = Holder(resourceId);
+            try
+            {
+                await call(holder);
+            }
+            catch (Exception ex)
+            {
+                throw new PluginHolderCallFailedException(resourceId, ex switch
+                {
+                    NotSupportedException => "not-supported",
+                    ArgumentException => "invalid-argument",
+                    TimeoutException => "timeout",
+                    _ => "error",
+                });
+            }
+        }
 
         private IInputPlugin Holder(string resourceId)
         {
@@ -68,7 +92,13 @@ internal sealed class SharedOwnership
 
     private sealed class Lease(SharedOwnership owner, Replica replica, string resourceId) : IPluginConnectionLease
     {
+        private readonly CancellationTokenSource lost = new();
+
         public Replica Replica => replica;
+
+        public CancellationToken Lost => lost.Token;
+
+        public void Fence() => lost.Cancel();
 
         public string ResourceId => resourceId;
 

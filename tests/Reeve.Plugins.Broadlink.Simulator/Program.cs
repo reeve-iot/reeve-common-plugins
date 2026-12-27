@@ -10,8 +10,7 @@ if (args.Length < 2 || !int.TryParse(args[0], NumberStyles.None, CultureInfo.Inv
 }
 
 var autoLearn = args.Contains("--auto-learn");
-var devices = new List<SimulatedDevice>();
-var reports = new List<EventReport>();
+var devices = new List<(string Kind, SimulatedDevice Device)>();
 foreach (var spec in args.Skip(1).Where(a => a != "--auto-learn"))
 {
     var parts = spec.Split('@');
@@ -22,11 +21,11 @@ foreach (var spec in args.Skip(1).Where(a => a != "--auto-learn"))
         remote.HeldRadioMegahertz = 433.92;
     }
 
-    devices.Add(device);
-    reports.Add(new EventReport(parts[0], device.Behaviour));
+    devices.Add((parts[0], device));
     Console.WriteLine($"listening {parts[0]} {device.EndPoint}");
 }
 
+var log = new EventLog();
 using var done = new ManualResetEventSlim();
 Console.CancelKeyPress += (_, e) =>
 {
@@ -37,13 +36,10 @@ AppDomain.CurrentDomain.ProcessExit += (_, _) => done.Set();
 
 while (!done.Wait(200))
 {
-    foreach (var line in reports.SelectMany(report => report.TakeNew()))
-    {
-        Console.WriteLine(line);
-    }
+    log.WriteNew(devices);
 }
 
-foreach (var device in devices)
+foreach (var (_, device) in devices)
 {
     await device.DisposeAsync();
 }

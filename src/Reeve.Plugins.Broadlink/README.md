@@ -12,7 +12,7 @@ One instance serves one device and creates one device in Reeve; three plugs are 
   from every Reeve backend replica, since any replica may become the one that talks to it.
 - A fixed IP address for the device. Reserve one on your router: the plugin does not search the network.
 - The device must not be locked. In the Broadlink app, open the device's properties and turn **Lock device** off.
-- A Reeve host with Reeve SDK 1.14.1 support.
+- A Reeve host with Reeve SDK 1.16.0 support.
 
 ## Installation
 
@@ -23,8 +23,8 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | | The device's IPv4 address as four plain decimal numbers, such as `192.0.2.33`. A host name, an IPv6 address and a part with a leading zero are refused. |
-| `PollIntervalSeconds` | Integer | no | 10 for A1 and A2, 60 for every other device | Poll period. A value below 5 is raised to 5 with a warning. |
+| `Host` | Text | yes | | The device's IPv4 address as four plain decimal numbers, such as `192.0.2.33`. A host name, an IPv6 address, a part with a leading zero, and an address that starts with 0 or with 224 and above are refused. |
+| `PollIntervalSeconds` | Integer | no | 10 for A1 and A2, 60 for every other device | Poll period, at most 120. A value below 5 is raised to 5 with a warning; one above 120 is refused. |
 | `Port` | Integer | no | `80` | The device's UDP port, 1–65535. Change it only behind NAT. |
 
 Invalid configuration makes the instance NotConfigured with a message naming the field; starting it never fails.
@@ -33,7 +33,7 @@ Invalid configuration makes the instance NotConfigured with a message naming the
 
 | Permission | Required | Used for |
 |---|---|---|
-| `storage` | no | Keeping the codes a universal remote has learned. Without it a remote still sends raw codes, but learning is refused. |
+| `storage` | no | Keeping the codes a universal remote has learned, encrypted, and which device the instance served last. Without it a remote still sends raw codes, but learning is refused, and a device that is off while the plugin starts is not marked offline. |
 
 The plugin opens a raw UDP socket, which is not subject to the host's outbound HTTP host list.
 
@@ -54,7 +54,7 @@ The device tells the plugin its product id, and the plugin picks the family from
 | RM | RM mini 3, RM pro, RM pro+, RM home, RM plus, RM Max, RM4 mini, RM4C mini, RM4S, RM4 TV mate, RM4 pro, RM4C pro, RM5 plus | Remote (see below) |
 
 Not supported: the SP1 (it cannot report whether it is on), the LB1 and LB2 bulbs, the Hysen thermostats, the
-LIFAair purifier, covers, alarm kits and hubs. An instance pointed at one of them stays NotConfigured and names the
+LIFAair purifier, the BG Electrical EHC31 extension lead, covers, alarm kits and hubs. An instance pointed at one of them stays NotConfigured and names the
 model.
 
 ## Devices and capabilities
@@ -83,7 +83,7 @@ and an RM4 with its sensor cable), and two writable properties:
 | Property | Value | What writing it does |
 |---|---|---|
 | `broadlink.send_command` | the name of a learned code | Transmits that code. The property lists the learned names as its allowed values. |
-| `broadlink.send_code` | a Broadlink code in base64, with or without a `b64:` prefix | Transmits the code as it is. Codes learned with Home Assistant or the Broadlink tools work unchanged. |
+| `broadlink.send_code` | a Broadlink code in base64, with or without a `b64:` prefix | Transmits the code as it is. Codes learned with Home Assistant or the Broadlink tools work unchanged. A remote without a radio refuses a radio code: one whose first byte is `0xB0`–`0xBF` or `0xD0`–`0xDF`, or that has the header of an RM4 pro radio capture. |
 
 Write them from the device's page in the operator surface, from a workflow with the **Set Raw Device Property**
 block, or through `POST /api/devices/{id}/raw-properties`. Both properties read as empty: a remote does not know what
@@ -113,8 +113,13 @@ Learned codes belong to the plugin instance. Deleting the instance and adding it
 | `The device at … cannot be reached or misbehaves: The device did not answer within 5 s.` | No answer over UDP. | Check that the device is powered, that the address is the device's, and that no firewall or VLAN boundary blocks UDP port 80 between the backend and the device. |
 | `The device at … reports the product id 0x…, which this plugin does not know.` | A model newer than the plugin. | Report the product id and the model so it can be added. |
 | `The device at … is a …, which this plugin does not support.` | A Broadlink device outside the supported families. | Nothing; see [Supported devices](#supported-devices). |
+| `The system refuses to send to …` | The address is probably the broadcast address of a network. | Enter the address of the device itself. |
 | `follower — another replica holds the device connection` | Normal on a host with several replicas. | Nothing. |
 
-A command sent while the device is unreachable fails and says that nothing was sent.
+A command sent while the device is unreachable fails and says that nothing was sent. A command that the device does
+not confirm ends in a timeout that says it may have been executed.
+
+A command is also refused when a different Broadlink device answers at the configured address, which happens when the
+router gives the address away. Correct the address of the instance, or reserve it on the router.
 
 How the plugin works inside is in the [Broadlink internals](../../docs/reference/broadlink.md).

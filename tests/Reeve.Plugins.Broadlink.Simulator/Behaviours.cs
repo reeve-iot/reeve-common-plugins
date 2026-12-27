@@ -18,65 +18,59 @@ public sealed class PlugBehaviour(PlugGeneration generation) : IDeviceBehaviour
     {
         if (generation == PlugGeneration.MeteredS3 && request.Length >= 10 && request[0] == 8 && request[2] == 254)
         {
-            return Outcome.Ok(DecimalMeter());
+            return Outcome.Ok(DecimalDigitMeter());
         }
 
         switch (request[0])
         {
             case 1:
-                return Outcome.Ok(PowerState());
+            {
+                var reply = new byte[16];
+                reply[0] = 1;
+                reply[4] = StateBits();
+                return Outcome.Ok(reply);
+            }
             case 2:
-                Switch(request[4]);
+                On = (request[4] & 1) != 0;
+                if (generation == PlugGeneration.NightLight)
+                {
+                    NightLight = (request[4] & 2) != 0;
+                }
+
+                Switched.Add(On);
                 return Outcome.Ok(new byte[16]);
             case 4 when generation == PlugGeneration.MeteredS2:
-                return Outcome.Ok(BinaryMeter());
+            {
+                var milliwatts = (int)Math.Round(Watts * 1000);
+                var reply = new byte[16];
+                reply[4] = (byte)(milliwatts & 0xff);
+                reply[5] = (byte)(milliwatts >> 8 & 0xff);
+                reply[6] = (byte)(milliwatts >> 16 & 0xff);
+                return Outcome.Ok(reply);
+            }
             default:
                 return Outcome.Refused(-4);
         }
     }
 
-    private byte[] PowerState()
+    private byte StateBits()
     {
-        var state = On ? 1 : 0;
+        var bits = On ? 1 : 0;
         if (generation == PlugGeneration.NightLight && NightLight)
         {
-            state |= 2;
+            bits |= 2;
         }
 
-        var reply = new byte[16];
-        reply[0] = 1;
-        reply[4] = (byte)state;
-        return reply;
+        return (byte)bits;
     }
 
-    private void Switch(byte state)
-    {
-        On = (state & 1) != 0;
-        if (generation == PlugGeneration.NightLight)
-        {
-            NightLight = (state & 2) != 0;
-        }
-
-        Switched.Add(On);
-    }
-
-    private byte[] DecimalMeter()
+    private byte[] DecimalDigitMeter()
     {
         var hundredths = ((long)Math.Round(Watts * 100)).ToString("D6", CultureInfo.InvariantCulture);
         var reply = new byte[16];
         reply[7] = Convert.ToByte(hundredths[..2], 16);
         reply[6] = Convert.ToByte(hundredths[2..4], 16);
         reply[5] = Convert.ToByte(hundredths[4..], 16);
-        return reply;
-    }
-
-    private byte[] BinaryMeter()
-    {
-        var milliwatts = (int)Math.Round(Watts * 1000);
-        var reply = new byte[16];
-        reply[4] = (byte)(milliwatts & 0xff);
-        reply[5] = (byte)(milliwatts >> 8 & 0xff);
-        reply[6] = (byte)(milliwatts >> 16 & 0xff);
         return reply;
     }
 }
@@ -303,6 +297,8 @@ public sealed class ParticleSensorBehaviour : IDeviceBehaviour
 
 public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, bool radio) : IDeviceBehaviour
 {
+    private const string Idle = "nothing";
+
     private byte[]? heard;
     private bool sweeping;
 
@@ -310,7 +306,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
 
     public double Humidity { get; set; }
 
-    public ListeningMode ListeningFor { get; private set; } = ListeningMode.Nothing;
+    public string ListeningFor { get; private set; } = Idle;
 
     public double? ListeningMegahertz { get; private set; }
 
@@ -320,9 +316,9 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
 
     public List<byte[]> Transmitted { get; } = [];
 
-    public event Action? CommandReceived;
-
     public void Hear(byte[] code) => heard = code;
+
+    public void StopListening() => ListeningFor = Idle;
 
     public Outcome Handle(byte[] request)
     {
@@ -332,7 +328,6 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
             ? request[6..(2 + BitConverter.ToUInt16(request, 0))]
             : request[4..];
         var outcome = Run(command, data);
-        CommandReceived?.Invoke();
         if (outcome.Error != 0)
         {
             return outcome;
@@ -366,22 +361,22 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
             }
             case 0x02:
                 Transmitted.Add(lengthPrefixed ? data : TrimPadding(data));
-                ListeningFor = ListeningMode.Nothing;
+                ListeningFor = Idle;
                 return Outcome.Ok([]);
             case 0x03:
-                ListeningFor = ListeningMode.Infrared;
+                ListeningFor = "infrared";
                 heard = HearsOnNextLearn;
                 return Outcome.Ok([]);
             case 0x04:
             {
-                if (ListeningFor == ListeningMode.Nothing || heard is null)
+                if (ListeningFor == Idle || heard is null)
                 {
                     return Outcome.Refused(-5);
                 }
 
                 var code = heard;
                 heard = null;
-                ListeningFor = ListeningMode.Nothing;
+                ListeningFor = Idle;
                 return Outcome.Ok(code);
             }
             case 0x19 when radio:
@@ -397,7 +392,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
             }
             case 0x1b when radio:
                 sweeping = false;
-                ListeningFor = ListeningMode.Radio;
+                ListeningFor = "radio";
                 ListeningMegahertz = data.Length >= 4 && BitConverter.ToUInt32(data, 0) != 0
                     ? BitConverter.ToUInt32(data, 0) / 1000.0
                     : null;
@@ -405,7 +400,7 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
                 return Outcome.Ok([]);
             case 0x1e:
                 sweeping = false;
-                ListeningFor = ListeningMode.Nothing;
+                ListeningFor = Idle;
                 return Outcome.Ok([]);
             case 0x24 when sensors == RemoteSensors.TemperatureAndHumidityHundredths:
             {
@@ -436,13 +431,6 @@ public sealed class RemoteBehaviour(bool lengthPrefixed, RemoteSensors sensors, 
         target[at] = unchecked((byte)(sbyte)(scaled / scale));
         target[at + 1] = unchecked((byte)(sbyte)(scaled % scale));
     }
-}
-
-public enum ListeningMode
-{
-    Nothing,
-    Infrared,
-    Radio,
 }
 
 public enum RemoteSensors

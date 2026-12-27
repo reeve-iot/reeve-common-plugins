@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
@@ -26,7 +27,7 @@ public sealed class ReplicaTests
 
         public required BroadlinkPlugin Follower { get; init; }
 
-        public static async Task<Pair> StartAsync(string kind)
+        public static async Task<Pair> StartAsync(string kind, Action<BroadlinkPlugin>? configure = null)
         {
             var simulated = Rig.Simulate(kind);
             var shared = new SharedOwnership();
@@ -36,6 +37,8 @@ public sealed class ReplicaTests
             var hostB = Rig.NewHost().With<IPluginConnectionOwnership>(replicaB);
             var a = Rig.NewPlugin(simulated, hostA);
             var b = Rig.NewPlugin(simulated, hostB);
+            configure?.Invoke(a);
+            configure?.Invoke(b);
             replicaA.Plugin = a;
             replicaB.Plugin = b;
 
@@ -142,6 +145,90 @@ public sealed class ReplicaTests
         await Wait.Until(() => pair.FollowerHost.DeviceEventSink.CanonicalStateChanges.Count > 0, "the follower publishes");
         pair.Follower.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
         pair.Simulated.AuthenticationCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task A_holder_whose_lease_is_fenced_lets_go_without_waiting_for_the_next_poll()
+    {
+        await using var pair = await Pair.StartAsync("sp2", plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1));
+
+        pair.Shared.TakeOverByAnotherHost("127.0.0.1:" + pair.Simulated.EndPoint.Port);
+
+        await Wait.Until(() => pair.Holder.GetHealth().Message == BroadlinkPlugin.FollowerNote, "the old holder follows");
+    }
+
+    [Fact]
+    public async Task A_lost_lease_is_asked_for_again_only_after_the_follower_interval()
+    {
+        await using var simulated = Rig.Simulate("sp2");
+        var lease = Substitute.For<IPluginConnectionLease>();
+        lease.IsStillOwnedAsync(Arg.Any<CancellationToken>()).Returns(false);
+        var ownership = Substitute.For<IPluginConnectionOwnership>();
+        ownership.TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(lease);
+        using var host = Rig.NewHost().With(ownership);
+        var time = new ParkingTime(TimeSpan.FromMinutes(1));
+        await using var plugin = Rig.NewPlugin(simulated, host);
+        plugin.Time = time;
+        plugin.FollowerRetryInterval = TimeSpan.FromMinutes(1);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await time.Parked.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await ownership.Received(1).TryAcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        plugin.GetHealth().Message.Should().Be(BroadlinkPlugin.FollowerNote);
+    }
+
+    [Fact]
+    public async Task A_resync_on_the_follower_makes_the_holder_announce_the_device_again()
+    {
+        await using var pair = await Pair.StartAsync("sp2", plugin => plugin.PollIntervalOverride = TimeSpan.FromHours(1));
+
+        await pair.Follower.TriggerResyncAsync(CancellationToken.None);
+
+        pair.HolderHost.DeviceEventSink.Discovered.Should().HaveCount(2);
+        pair.FollowerHost.DeviceEventSink.Discovered.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_learn_flow_on_the_follower_keeps_its_instructions_when_the_holder_refuses_a_step()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+        var remote = (RemoteBehaviour)pair.Simulated.Behaviour;
+        var flow = pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "learn-code");
+        var form = new Dictionary<string, object?> { [BroadlinkLearnActionFlow.FieldName] = "tv.power" };
+        Task<ConfigFlowResult> SubmitAsync(string step) => flow.SubmitAsync(
+            step, form, new InstanceContext(pair.FollowerHost, form).Value, CancellationToken.None);
+
+        await SubmitAsync(BroadlinkLearnActionFlow.StepForm);
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepPress)).Should().BeOfType<ConfigFlowResult.Retry>()
+            .Which.Message.Should().Contain("Press the button on your remote and continue");
+        remote.Hear(Convert.FromBase64String("JgAMAAABKJMTEhM3EwANBQ=="));
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepPress)).Should().BeOfType<ConfigFlowResult.Finish>();
+
+        (await SubmitAsync(BroadlinkLearnActionFlow.StepForm)).Should().BeOfType<ConfigFlowResult.Retry>()
+            .Which.Message.Should().Contain("exists already");
+    }
+
+    [Fact]
+    public async Task An_unknown_code_name_sent_through_the_follower_is_named_as_the_reason()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+
+        var act = () => pair.Follower.SendDeviceCommandAsync(
+            "broadlink-34ea3400000f", BroadlinkKeys.SendCommand,
+            $$"""{"{{BroadlinkKeys.SendCommand}}":"tv.power"}""", CancellationToken.None);
+
+        (await act.Should().ThrowAsync<InvalidOperationException>()).WithMessage("No learned code has this name*");
+    }
+
+    [Fact]
+    public async Task The_delete_form_on_the_follower_points_to_the_names_instead_of_denying_them()
+    {
+        await using var pair = await Pair.StartAsync("rm4mini");
+
+        var form = pair.Follower.InstanceActionFlows.Single(f => f.ActionId == "delete-code").StartStep;
+
+        form.Fields!.Single().Description.Should().Contain("Send learned code");
     }
 
     private sealed class InstanceContext(FakePluginHostServices host, Dictionary<string, object?> form)
