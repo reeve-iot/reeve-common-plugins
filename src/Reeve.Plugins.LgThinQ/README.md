@@ -102,8 +102,7 @@ and the push connection is down too.
 - Add an LG account once and keep the instance. Each new instance registers one more client at LG, and LG warns that many
   clients can get the calls blocked.
 - After an instance is stopped or deleted, its client and notification subscriptions stay registered at LG; event
-  subscriptions run out within 24 hours. To end the plugin's access, delete the access token at
-  <https://connect-pat.lgthinq.com>.
+  subscriptions run out within 24 hours.
 - Temperatures are read and set in Celsius.
 - After a command Reeve shows the new state when LG reports it, within about 10 seconds.
 - Keep `RefreshIntervalMinutes` at its default: LG pushes changes as they happen, and the refresh only repeats them.
