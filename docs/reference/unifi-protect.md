@@ -7,7 +7,10 @@ Configuration, the device tables and troubleshooting are in the
 
 The plugin speaks only the console's official integration API, as the vendor's OpenAPI document describes it. It
 does not use the private Protect API, and it ships no third-party library: the client is `HttpClient`,
-`ClientWebSocket` and `System.Text.Json`.
+`ClientWebSocket` and `System.Text.Json`. The document does not say when a sensor's reading counts, nor that the
+console sends partial and already ended event updates; those rules come from
+[uiprotect](https://github.com/uilibs/uiprotect), and the light behaviour from Home Assistant's integration. See
+[third-party code](../../CONTRIBUTING.md#third-party-code).
 
 Every request goes to `<ControllerUrl>/proxy/protect/integration/v1` with the key in `X-API-KEY`:
 
@@ -35,12 +38,14 @@ A device update on the stream is partial. It is merged into the stored device me
 included, and the device is projected again from the merged state. An update may name several ids at once. A device
 is declared again when its name or the set of capabilities it advertises changes.
 
-An event update repeats the whole event, as the OpenAPI document describes it; one that carries only the event id and
-the members that changed is understood too. The plugin keeps every open camera event by id. An object or sound type is reported once per event, and an
-event that arrives already ended is still reported. Ended event ids are remembered (the last 256), because the
-console repeats the closing update. An event that is never ended is dropped after ten silent minutes, so a lost
-closing message cannot hold a camera in motion. A resync keeps the open events. A lost connection ends every motion,
-because nothing reports its end, and keeps the other events, so a ring or a detection is not reported twice.
+After the first message, a console sends only the event id and the members that changed, as uiprotect's sources
+show. The OpenAPI document describes an update as the whole event, and the plugin understands both. The plugin keeps
+every open camera event by id. An object or sound type is reported once per event, and a detection, sound or ring
+that arrives already ended is still reported; a motion that arrives already ended is not, because it is a state and
+there is nothing left to show. Ended event ids are remembered (the last 256), because the console repeats the closing
+update. An event that is never ended is dropped after ten silent minutes, so a lost closing message cannot hold a
+camera in motion. A resync keeps the open events. A lost connection ends every motion, because nothing reports its
+end, and keeps the other events, so a ring or a detection is not reported twice.
 
 The source time of an event is the console's `start` time. The source time of a state is the time of receipt; only
 the replica that holds the lease receives the streams.
@@ -54,14 +59,20 @@ it, retries every 10 to 15 s and reports Healthy.
 
 Commands and media questions need no session: any replica writes a command with one `PATCH` and reads the stream
 address with one `GET`. The state change comes back on the holder's stream. A resync on a replica without the lease
-is forwarded to the holder. A resync whose connection ends before it is done fails and says so.
+is forwarded to the holder. A resync without a connection to the console, or whose connection ends before it is done,
+fails and says so.
 
 ## Commands
 
 A command is turned into one `PATCH` body before anything is sent, so a command with a value the plugin cannot
 carry is refused whole. Only canonical commands are accepted. A source id that is not `camera-`, `light-` or
 `sensor-` followed by letters, digits and dashes is refused, so a command can address nothing else on the console.
-A command the console does not answer within 10 s fails as a timeout, because the console may have carried it out.
+A command whose answer does not arrive within 10 s, is cut off, or is a gateway error (502, 504) fails as a timeout,
+because the console may have carried it out. Any success status counts, whatever the answer holds.
+
+A brightness command first reads the light and sends its whole `lightDeviceSettings` back with the new level, as Home
+Assistant does, because the document does not say whether the console merges a partial object or replaces it. The
+status light of a camera is sent as `ledSettings.isEnabled` alone, also as Home Assistant does.
 
 ## Failure handling
 
@@ -72,8 +83,11 @@ values. The new session lists the devices again and
 publishes them. A device that the console no longer lists after a reconnect is reported unavailable; a device the
 console removes while connected is removed in Reeve.
 
-The host reads any state report as a sign that the device is online, so the state of a device the console calls
-disconnected is always followed by a report that it is unavailable.
+The host reads any state report as a sign that the device is online, so a device already reported unavailable gets no
+state report until the console calls it connected again.
+
+What happens while there is no connection is lost: the API has no call for past events, so a ring or a detection during
+an outage is never reported.
 
 A response of more than 8 MiB or a stream message of more than 1 MiB ends the session. A stream message that is not
 a JSON object is skipped.
@@ -81,10 +95,10 @@ a JSON object is skipped.
 ## Testing
 
 `tests/Reeve.Plugins.UniFiProtect.Simulator` is a stand-in console written from the vendor's OpenAPI document: the
-REST endpoints, both WebSocket streams, key checking and a self-signed certificate. It shares no code with the
-plugin. Its seed devices validate against the OpenAPI schemas. The end-to-end tests load the plugin through the
-SDK's `PluginHarness` and drive it against the simulator. Run alone (`dotnet run --project
-tests/Reeve.Plugins.UniFiProtect.Simulator -- <port> <api key>`), the simulator also serves another client, and
-its `/sim` endpoints push device changes and events.
+REST endpoints, both WebSocket streams with whole or partial event updates, key checking and a self-signed
+certificate. It shares no code with the plugin. Its seed devices validate against the OpenAPI schemas. The end-to-end
+tests load the plugin through the SDK's `PluginHarness` and drive it against the simulator. Run alone (`dotnet run
+--project tests/Reeve.Plugins.UniFiProtect.Simulator -- <port> <api key>`), the simulator also serves another client,
+and its `/sim` endpoints push device changes and events.
 
 No real console was available when the plugin was written, so how a real console fills its updates is not shown.

@@ -94,13 +94,18 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
         => new()
         {
             Timeout = TimeSpan.FromSeconds(10),
-            TrustedCertificates = configuration.PinnedCertSha256 is { } pin
-                ? new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
-                {
-                    [configuration.BaseUri.IdnHost] = new PluginTrustedCertificate { Sha256Thumbprints = [pin] },
-                }
-                : null,
+            TrustedCertificates = configuration.PinnedCertSha256 is { } pin ? Pinned(configuration.BaseUri, pin) : null,
         };
+
+    private static Dictionary<string, PluginTrustedCertificate> Pinned(Uri console, string pin)
+    {
+        var trusted = new PluginTrustedCertificate { Sha256Thumbprints = [pin] };
+        return new Dictionary<string, PluginTrustedCertificate>(StringComparer.OrdinalIgnoreCase)
+        {
+            [console.Host] = trusted,
+            [console.IdnHost] = trusted,
+        };
+    }
 
     private async Task RunAsync(ProtectConfiguration configuration, CancellationToken stopping)
     {
@@ -161,6 +166,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
         }
 
         _events.ForgetMotion();
+        _reportedOnline.Clear();
         LogLeaseLost(_logger, configuration.BaseUri.Authority);
     }
 
@@ -261,6 +267,7 @@ public sealed partial class UniFiProtectPlugin : IInputPlugin
             LinkStatus.Standby => new PluginHealthReport(
                 PluginHealthStatus.Healthy, $"Another replica holds the connection to the console at {console}.", now),
             LinkStatus.Failed => new PluginHealthReport(PluginHealthStatus.Degraded, link.Message, now),
+            LinkStatus.Stopped => new PluginHealthReport(PluginHealthStatus.Unknown, "The plugin is stopped.", now),
             _ => new PluginHealthReport(PluginHealthStatus.Healthy, $"Connecting to the console at {console}.", now),
         };
     }

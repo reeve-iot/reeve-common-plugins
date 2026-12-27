@@ -31,7 +31,7 @@ instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-co
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `ControllerUrl` | Text | yes | | The console's address, e.g. `https://192.0.2.1`. It must be an `https` address without a login, path or query. An IPv4 address is written as four decimal numbers without leading zeros; any other form is refused. |
+| `ControllerUrl` | Text | yes | | The console's address, e.g. `https://192.0.2.1`. It must be an `https` address without a login, path or query. An IPv4 address is written as four decimal numbers without leading zeros; any other form is refused, and so is an unspecified, multicast or broadcast address. |
 | `ApiKey` | Password | yes | | Console API key, sent as `X-API-KEY`. Stored encrypted and never logged. |
 | `PinnedCertSha256` | Text | no | | SHA-256 of the console's leaf certificate (DER) in hex, any letter case; `:`, `-` and spaces are ignored. When set, the console is trusted by this pin alone. Needed for a console that uses its default self-signed certificate. |
 
@@ -138,12 +138,15 @@ A sensor whose mount or settings change is declared again with its new capabilit
 |---|---|
 | NotConfigured | a setting is missing or unusable; the message names it |
 | Healthy | connected (`Connected to UniFi Protect <version> at <host>: N camera(s), N light(s), N sensor(s).`), connecting, or another replica holds the connection |
+| Unknown | the plugin is stopped |
 | Degraded | `http.outbound` is not granted, or the last attempt to reach the console failed; the message gives the reason |
 
 ## Limits
 
 - One instance is one console.
 - Requests time out after 10 s. A lost connection is retried every 10 to 15 s.
+- Rings, detections and motion during an outage are lost; the console has no call to read them later.
+- A brightness below 17 % is refused; turn the light off instead.
 - A sensor whose `featureFlags` the console does not report is left out, with a warning in the log.
 
 ## Troubleshooting

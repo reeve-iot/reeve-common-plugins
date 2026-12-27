@@ -40,17 +40,18 @@ The plugins never write a secret into a log line, an error message or a health r
 
 ## Replicas
 
-Every plugin instance loads on every backend replica. Cast, DLNA, ESPHome, Midea AC, NUT, Zigbee2MQTT and Home
-Assistant discovery connect to a device, or to the broker, only from the replica that holds its lease. The other
-replicas wait, and one takes over at its next attempt once the holder stops, or once a failed holder's lease
+Every plugin instance loads on every backend replica. Cast, DLNA, ESPHome, Midea AC, NUT, UniFi Protect, Zigbee2MQTT
+and Home Assistant discovery connect to a device, or to the broker, only from the replica that holds its lease. The
+other replicas wait, and one takes over at its next attempt once the holder stops, or once a failed holder's lease
 expires.
 
-A replica that holds nothing reports Healthy. NUT and Midea add a note that another replica holds the connection,
+A replica that holds nothing reports Healthy. NUT, Midea and UniFi Protect add a note that another replica holds the connection,
 Zigbee2MQTT and Home Assistant discovery a `Standby:` note, and Cast, DLNA and ESPHome report the count of devices
 that replica is connected to, which can be zero. The health Reeve shows for an instance combines the reports of all
 replicas; see Reeve's [plugin instance health](https://github.com/reeve-iot/reeve/blob/v1.0.0/docs/reference/plugins.md#plugin-instance-health).
 
 A command that reaches a replica without the device connection is run by the backend on the replica that holds it.
+UniFi Protect is the exception: every replica sends a command to the console itself.
 Reeve retries none of the outcomes:
 
 | Outcome | Message | What to do |

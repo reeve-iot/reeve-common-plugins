@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Sockets;
 
 namespace Reeve.Plugins.UniFiProtect;
 
@@ -67,21 +69,39 @@ internal sealed record ProtectConfiguration(Uri BaseUri, string ApiKey, string? 
             return null;
         }
 
-        if (uri.HostNameType == UriHostNameType.IPv4 && !IsWrittenAs(raw, uri.Host))
+        if (ReadsAsIpv4(uri) && !(IPAddress.TryParse(TypedHost(raw), out var typed) && typed.ToString() == TypedHost(raw)))
         {
             problems.Add($"{ControllerUrlKey}: this IP address can be read in more than one way. "
                        + "Write it as four decimal numbers without leading zeros, e.g. https://192.0.2.1");
             return null;
         }
 
+        if (IPAddress.TryParse(uri.IdnHost, out var address) && !IsOneDevice(address))
+        {
+            problems.Add($"{ControllerUrlKey}: enter the address of the console itself, "
+                       + "not an unspecified, multicast or broadcast address.");
+            return null;
+        }
+
         return uri;
     }
 
-    private static bool IsWrittenAs(string raw, string host)
+    private static bool ReadsAsIpv4(Uri uri) => uri.HostNameType == UriHostNameType.IPv4
+        || (uri.HostNameType == UriHostNameType.Dns && uri.IdnHost.TrimEnd('.').Split('.')[^1].All(char.IsAsciiDigit));
+
+    private static string TypedHost(string raw)
     {
         var authority = raw[(raw.IndexOf("://", StringComparison.Ordinal) + 3)..];
-        return authority.StartsWith(host, StringComparison.Ordinal)
-            && (authority.Length == host.Length || authority[host.Length] is ':' or '/');
+        var end = authority.IndexOfAny([':', '/']);
+        return end < 0 ? authority : authority[..end];
+    }
+
+    private static bool IsOneDevice(IPAddress address)
+    {
+        var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return plain.AddressFamily == AddressFamily.InterNetwork
+            ? plain.GetAddressBytes()[0] is > 0 and < 224
+            : !plain.IsIPv6Multicast && !plain.Equals(IPAddress.IPv6Any);
     }
 
     private static string? ReadApiKey(string? raw, List<string> problems)

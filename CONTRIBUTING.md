@@ -176,6 +176,11 @@ reading rules from Home Assistant's Broadlink integration (Apache-2.0). The Broa
 written from the protocol description and shares no code with the plugin, so the two check each other; keep it that
 way.
 
+The UniFi Protect client is written from Ubiquiti's OpenAPI document for the Protect integration API, which is not
+kept in this repository. The rules for what a sensor can measure and for partial and already ended event updates come
+from uiprotect (MIT), and the choice of devices and the light behaviour from Home Assistant's UniFi Protect
+integration (Apache-2.0); all of it is rewritten. The simulator under `tests/` shares no code with the plugin.
+
 ## Proposing a change
 
 Open a pull request against `main`. Keep it to one topic, update the documentation the change affects in the same

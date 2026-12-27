@@ -14,12 +14,14 @@ internal sealed class ProtectApiClient : IDisposable
     private readonly HttpClient _http;
     private readonly Uri _apiBase;
     private readonly string _console;
+    private readonly string _apiKey;
 
     public ProtectApiClient(HttpClient http, ProtectConfiguration configuration)
     {
         _http = http;
         _apiBase = configuration.ApiBase;
         _console = configuration.BaseUri.Authority;
+        _apiKey = configuration.ApiKey;
         if (_http.MaxResponseContentBufferSize > MaxResponseBytes)
         {
             _http.MaxResponseContentBufferSize = MaxResponseBytes;
@@ -31,7 +33,7 @@ internal sealed class ProtectApiClient : IDisposable
 
     public async Task<string> GetApplicationVersionAsync(CancellationToken cancellationToken)
     {
-        var info = await SendAsync(HttpMethod.Get, "meta/info", null, "the application information", cancellationToken)
+        var info = await ReadAsync("meta/info", "the application information", cancellationToken)
             .ConfigureAwait(false);
         return (info as JsonObject)?.Text("applicationVersion")
             ?? throw new ProtectApiException($"The console at {_console} did not name its Protect version.");
@@ -40,11 +42,18 @@ internal sealed class ProtectApiClient : IDisposable
     public async Task<IReadOnlyList<JsonObject>> ListAsync(ProtectDeviceKind kind, CancellationToken cancellationToken)
     {
         var what = $"the list of {kind.Collection()}";
-        var listed = await SendAsync(HttpMethod.Get, kind.Collection(), null, what, cancellationToken)
+        var listed = await ReadAsync(kind.Collection(), what, cancellationToken)
             .ConfigureAwait(false);
         return listed is JsonArray array
             ? array.OfType<JsonObject>().ToList()
             : throw new ProtectApiException($"The console at {_console} did not answer {what} with a list.");
+    }
+
+    public async Task<JsonObject> GetAsync(ProtectDeviceKind kind, string id, CancellationToken cancellationToken)
+    {
+        var what = $"the settings of {kind.Singular()} {id}";
+        return await ReadAsync($"{kind.Collection()}/{id}", what, cancellationToken).ConfigureAwait(false) as JsonObject
+            ?? throw new ProtectApiException($"The console at {_console} did not answer {what} with an object.");
     }
 
     public Task PatchAsync(ProtectDeviceKind kind, string id, JsonObject change, CancellationToken cancellationToken)
@@ -54,13 +63,26 @@ internal sealed class ProtectApiClient : IDisposable
     public async Task<JsonObject> GetRtspsStreamsAsync(string cameraId, CancellationToken cancellationToken)
     {
         var what = $"the RTSPS streams of camera {cameraId}";
-        var streams = await SendAsync(HttpMethod.Get, $"cameras/{cameraId}/rtsps-stream", null, what, cancellationToken)
+        var streams = await ReadAsync($"cameras/{cameraId}/rtsps-stream", what, cancellationToken)
             .ConfigureAwait(false);
         return streams as JsonObject
             ?? throw new ProtectApiException($"The console at {_console} did not answer {what} with an object.");
     }
 
-    private async Task<JsonNode?> SendAsync(
+    private async Task<JsonNode?> ReadAsync(string path, string what, CancellationToken cancellationToken)
+    {
+        var text = await SendAsync(HttpMethod.Get, path, null, what, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return text.Length == 0 ? null : JsonNode.Parse(text);
+        }
+        catch (JsonException ex)
+        {
+            throw new ProtectApiException($"The console at {_console} answered {what} with unreadable JSON.", ex);
+        }
+    }
+
+    private async Task<string> SendAsync(
         HttpMethod method, string path, JsonObject? body, string what, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, new Uri(_apiBase, path));
@@ -78,19 +100,15 @@ internal sealed class ProtectApiClient : IDisposable
                 throw Refused(response.StatusCode, text, what);
             }
 
-            return text.Length == 0 ? null : JsonNode.Parse(text);
-        }
-        catch (JsonException ex)
-        {
-            throw new ProtectApiException($"The console at {_console} answered {what} with unreadable JSON.", ex);
+            return text;
         }
         catch (HttpRequestException ex)
         {
-            throw new ProtectApiException($"The console at {_console} could not be reached for {what}: {Innermost(ex)}", ex);
+            throw new ProtectApiException($"The console at {_console} could not be reached for {what}: {Innermost(ex)}", ex, mayHaveRun: !FailedBeforeSending(ex));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new ProtectApiException($"The console at {_console} did not answer {what} in time.", ex);
+            throw new ProtectApiException($"The console at {_console} did not answer {what} in time.", ex, mayHaveRun: true);
         }
     }
 
@@ -106,14 +124,24 @@ internal sealed class ProtectApiClient : IDisposable
         var reason = ErrorText(body);
         return new ProtectApiException(
             $"The console at {_console} answered HTTP {(int)status} for {what}"
-          + (reason is null ? "." : $": {reason}"));
+          + (reason is null ? "." : $": {reason}"),
+            mayHaveRun: status is HttpStatusCode.BadGateway or HttpStatusCode.GatewayTimeout);
     }
 
-    private static string? ErrorText(string body)
+    private static bool FailedBeforeSending(HttpRequestException exception) => exception.HttpRequestError
+        is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError
+        or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError;
+
+    private string? ErrorText(string body)
     {
         try
         {
             var error = (JsonNode.Parse(body) as JsonObject)?.Text("error");
+            if (error?.Contains(_apiKey, StringComparison.OrdinalIgnoreCase) is true)
+            {
+                return null;
+            }
+
             return error is { Length: > 200 } ? error[..200] : error;
         }
         catch (JsonException)

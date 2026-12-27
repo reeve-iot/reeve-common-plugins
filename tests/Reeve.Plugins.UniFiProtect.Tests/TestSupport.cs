@@ -1,11 +1,15 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
+using Reeve.PluginAbstractions.Repairs;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.UniFiProtect.Simulator;
 
@@ -37,7 +41,7 @@ internal sealed class PinningEgress : IHttpEgress
 {
     public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
     {
-        var handler = new SocketsHttpHandler();
+        var handler = new SocketsHttpHandler { UseProxy = false };
         if (options?.TrustedCertificates is { Count: > 0 } trusted)
         {
             handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, _, errors) =>
@@ -52,15 +56,79 @@ internal sealed class PinningEgress : IHttpEgress
     }
 }
 
-internal sealed class SilentEgress : IHttpEgress
+internal sealed class RoutedPinningEgress(Uri console, bool inProcess) : IHttpEgress
 {
-    public PluginHttpClientOptions? Requested { get; private set; }
-
     public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
     {
-        Requested = options;
-        return new HttpClient(new TimingOutHandler());
+        var pins = options?.TrustedCertificates ?? new Dictionary<string, PluginTrustedCertificate>();
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectCallback = async (context, cancellationToken) =>
+            {
+                var tcp = new TcpClient();
+                await tcp.ConnectAsync(console.Host, console.Port, cancellationToken);
+                if (!inProcess)
+                {
+                    return tcp.GetStream();
+                }
+
+                var tls = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+                    (_, certificate, _, _) => Accepts(pins, context.DnsEndPoint.Host, certificate));
+                await tls.AuthenticateAsClientAsync(
+                    new SslClientAuthenticationOptions { TargetHost = context.DnsEndPoint.Host }, cancellationToken);
+                return tls;
+            },
+        };
+        handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, _, _) =>
+            Accepts(pins, ((SslStream)sender).TargetHostName, certificate);
+        return new HttpClient(handler);
     }
+
+    private static bool Accepts(
+        IReadOnlyDictionary<string, PluginTrustedCertificate> pins, string host, X509Certificate? certificate)
+        => certificate is not null && pins.TryGetValue(host, out var pin) && pin.Sha256Thumbprints.Contains(
+            Convert.ToHexString(SHA256.HashData(certificate.GetRawCertData())), StringComparer.OrdinalIgnoreCase);
+}
+
+internal sealed class InterceptedHost(FakePluginHostServices inner, Action onUnavailable)
+    : IPluginHostServices, IDeviceEventSink
+{
+    public IPluginAuditSink AuditSink => inner.AuditSink;
+    public IDeviceEventSink DeviceEvents => this;
+    public IMemoryCache Cache => inner.Cache;
+    public ILogger Logger => inner.Logger;
+    public IPluginIssueRegistry IssueRegistry => inner.IssueRegistry;
+    public IPluginDataProtector DataProtector => inner.DataProtector;
+    public string ReplicaId => inner.ReplicaId;
+    public IReadOnlyCollection<string> GrantedPermissions => inner.GrantedPermissions;
+    public PluginDeviceTypeScope GrantedDeviceTypes => inner.GrantedDeviceTypes;
+    public T? TryGet<T>()
+        where T : class => inner.TryGet<T>();
+
+    public Task DeviceDiscoveredAsync(TypedDiscoveredDevice device, CancellationToken cancellationToken)
+        => inner.DeviceEvents.DeviceDiscoveredAsync(device, cancellationToken);
+
+    public Task DeviceRemovedAsync(string deviceSourceId, CancellationToken cancellationToken)
+        => inner.DeviceEvents.DeviceRemovedAsync(deviceSourceId, cancellationToken);
+
+    public Task DeviceStateChangedAsync(string deviceSourceId, string statePayload, CancellationToken cancellationToken)
+        => inner.DeviceEvents.DeviceStateChangedAsync(deviceSourceId, statePayload, cancellationToken);
+
+    public Task DeviceAvailabilityChangedAsync(string deviceSourceId, bool online, CancellationToken cancellationToken)
+    {
+        if (!online && deviceSourceId == $"light-{World.Floodlight}")
+        {
+            onUnavailable();
+        }
+
+        return inner.DeviceEvents.DeviceAvailabilityChangedAsync(deviceSourceId, online, cancellationToken);
+    }
+}
+
+internal sealed class SilentEgress : IHttpEgress
+{
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new(new TimingOutHandler());
 
     private sealed class TimingOutHandler : HttpMessageHandler
     {
@@ -87,10 +155,11 @@ internal sealed class RecordingLogger : ILogger
 
 internal sealed class DirectPlugin : IAsyncDisposable
 {
-    private DirectPlugin(ProtectSimulator simulator, FakePluginHostServices host)
+    private DirectPlugin(ProtectSimulator simulator, FakePluginHostServices host, Action? onUnavailable)
     {
         (Simulator, Host) = (simulator, host);
-        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(simulator), host, Clock);
+        Plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(simulator),
+            onUnavailable is null ? host : new InterceptedHost(host, onUnavailable), Clock);
     }
 
     public ProtectSimulator Simulator { get; }
@@ -102,7 +171,8 @@ internal sealed class DirectPlugin : IAsyncDisposable
     public UniFiProtectPlugin Plugin { get; }
 
     public static async Task<DirectPlugin> StartAsync(
-        IPluginConnectionOwnership? ownership = null, Action<ProtectSimulator>? prepare = null, ILogger? logger = null)
+        IPluginConnectionOwnership? ownership = null, Action<ProtectSimulator>? prepare = null, ILogger? logger = null,
+        Action? onUnavailable = null)
     {
         var simulator = await ProtectSimulator.StartAsync();
         prepare?.Invoke(simulator);
@@ -112,7 +182,7 @@ internal sealed class DirectPlugin : IAsyncDisposable
             host.With(ownership);
         }
 
-        var direct = new DirectPlugin(simulator, host);
+        var direct = new DirectPlugin(simulator, host, onUnavailable);
         await direct.Plugin.StartAsync(CancellationToken.None);
         return direct;
     }

@@ -46,11 +46,27 @@ public sealed class ProtectConfigurationTests
     [InlineData("https://192.168.1")]
     [InlineData("https://3232235777")]
     [InlineData("https://0x7f.0.0.1/")]
+    [InlineData("https://192.0.2.1.")]
+    [InlineData("https://１９２.0.2.1")]
     public void An_ip_address_that_can_be_read_in_more_than_one_way_is_refused(string url)
     {
         ProtectConfiguration.TryRead(Config(url), out _, out var errors).Should().BeFalse();
 
         errors.Should().ContainSingle().Which.Should().StartWith("ControllerUrl:").And.Contain("more than one way");
+    }
+
+    [Theory]
+    [InlineData("https://0.0.0.0")]
+    [InlineData("https://224.0.0.251")]
+    [InlineData("https://255.255.255.255:8443")]
+    [InlineData("https://[::]")]
+    [InlineData("https://[ff02::1]")]
+    [InlineData("https://[::ffff:224.0.0.1]")]
+    public void An_address_that_is_not_one_device_is_refused(string url)
+    {
+        ProtectConfiguration.TryRead(Config(url), out _, out var errors).Should().BeFalse();
+
+        errors.Should().ContainSingle().Which.Should().StartWith("ControllerUrl:").And.Contain("multicast");
     }
 
     [Theory]

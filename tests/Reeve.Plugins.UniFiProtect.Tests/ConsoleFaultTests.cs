@@ -3,6 +3,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAuthoring.TestKit;
 using Reeve.Plugins.UniFiProtect.Protocol;
+using Reeve.Plugins.UniFiProtect.Simulator;
 
 namespace Reeve.Plugins.UniFiProtect.Tests;
 
@@ -232,18 +233,99 @@ public sealed class ConsoleFaultTests
     }
 
     [Theory]
-    [InlineData("https://[2001:db8::1]:8443", "2001:db8::1")]
-    [InlineData("https://192.0.2.1", "192.0.2.1")]
-    [InlineData("https://Console.Example", "console.example")]
-    public async Task The_pin_is_registered_for_the_name_the_tls_handshake_uses(string url, string host)
+    [InlineData("https://[2001:db8::1]:8443", true)]
+    [InlineData("https://[2001:db8::1]:8443", false)]
+    [InlineData("https://Console.Example", true)]
+    [InlineData("https://Console.Example", false)]
+    public async Task The_pin_is_honoured_by_the_in_process_and_the_pool_egress(string url, bool inProcess)
     {
-        var egress = new SilentEgress();
-        using var services = new FakePluginHostServices().With<IHttpEgress>(egress);
-        await using var plugin = new UniFiProtectPlugin(Guid.NewGuid(), World.Configuration(url), services, new ManualClock());
-
+        await using var simulator = await ProtectSimulator.StartAsync();
+        using var host = new FakePluginHostServices()
+            .With<IHttpEgress>(new RoutedPinningEgress(new Uri(simulator.BaseUrl), inProcess));
+        await using var plugin = new UniFiProtectPlugin(
+            Guid.NewGuid(), World.Configuration(url, simulator.ApiKey, simulator.CertificateSha256), host, new ManualClock());
         await plugin.StartAsync(CancellationToken.None);
 
-        egress.Requested!.TrustedCertificates!.Keys.Should().Equal(host);
+        await plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", TurnOn, CancellationToken.None);
+
+        simulator.Requests.Should().ContainSingle(request => request.Method == "PATCH");
+    }
+
+    [Theory]
+    [InlineData(PatchAnswer.ConnectionCut)]
+    [InlineData(PatchAnswer.GatewayTimeout)]
+    public async Task A_command_whose_answer_is_lost_is_reported_as_possibly_carried_out(PatchAnswer answer)
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.PatchAnswer = answer;
+
+        var command = () => direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", TurnOn, CancellationToken.None);
+
+        (await command.Should().ThrowAsync<TimeoutException>()).WithMessage("*may have carried it out*");
+    }
+
+    [Fact]
+    public async Task A_command_the_console_accepts_succeeds_whatever_the_answer_holds()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.PatchAnswer = PatchAnswer.Unreadable;
+
+        await direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", TurnOn, CancellationToken.None);
+
+        await direct.Host.EventuallyState<LightDevice>($"light-{World.Floodlight}", light => light.IsOn, "the light to be on");
+    }
+
+    [Fact]
+    public async Task A_console_that_echoes_the_key_does_not_get_it_into_the_error()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+        direct.Simulator.PatchAnswer = PatchAnswer.EchoesTheKey;
+
+        var command = () => direct.Plugin.SendDeviceCommandAsync($"light-{World.Floodlight}", TurnOn, CancellationToken.None);
+
+        (await command.Should().ThrowAsync<ProtectApiException>()).Which.ToString().Should()
+            .Contain("HTTP 400").And.NotContain(direct.Simulator.ApiKey);
+    }
+
+    [Fact]
+    public async Task A_lease_lost_while_the_host_refuses_a_report_does_not_end_the_plugin()
+    {
+        var ownership = new SwitchableOwnership(grants: true);
+        await using var direct = await DirectPlugin.StartAsync(ownership, onUnavailable: () =>
+        {
+            ownership.Revoke();
+            throw new IOException("the host did not take the report");
+        });
+        await direct.ConnectedAsync();
+
+        await direct.Simulator.DropSubscribersAsync();
+        await direct.StandingByAsync();
+
+        ownership.Grant();
+        await direct.Clock.AdvancePastPauseAsync(UniFiProtectPlugin.LeaseRetryInterval);
+        await direct.ConnectedAsync();
+    }
+
+    [Fact]
+    public async Task A_resync_without_a_connection_is_refused_with_the_reason()
+    {
+        await using var direct = await DirectPlugin.StartAsync(prepare: simulator => simulator.RefuseEveryKey = true);
+        await direct.FailedAsync();
+
+        var resync = () => direct.Plugin.TriggerResyncAsync(CancellationToken.None);
+
+        (await resync.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*nothing was read again*refused the API key*");
+    }
+
+    [Fact]
+    public async Task A_stopped_plugin_does_not_claim_to_be_connecting()
+    {
+        await using var direct = await DirectPlugin.StartConnectedAsync();
+
+        await direct.Plugin.StopAsync(CancellationToken.None);
+
+        direct.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Unknown && health.Message!.Contains("stopped"));
     }
 
     private static DeviceCommand TurnOn

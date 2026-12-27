@@ -13,6 +13,15 @@ namespace Reeve.Plugins.UniFiProtect.Simulator;
 
 public sealed record SimulatedRequest(string Method, string Path, string Body);
 
+public enum PatchAnswer
+{
+    Normal,
+    ConnectionCut,
+    GatewayTimeout,
+    Unreadable,
+    EchoesTheKey,
+}
+
 public sealed class HeldRequests
 {
     private readonly TaskCompletionSource _first = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -85,6 +94,10 @@ public sealed class ProtectSimulator : IAsyncDisposable
     public HeldRequests HeldStreams { get; } = new();
 
     public bool HoldLists { get; set; }
+
+    public bool PartialEventUpdates { get; set; }
+
+    public PatchAnswer PatchAnswer { get; set; }
 
     public HeldRequests HeldLists { get; } = new();
 
@@ -264,7 +277,28 @@ public sealed class ProtectSimulator : IAsyncDisposable
             change["isLightOn"] = forced.GetValue<bool>();
         }
 
-        return await UpdateDeviceAsync(collection, id, change) is { } updated ? Json(updated) : NotFound(collection, id);
+        if (PatchAnswer == PatchAnswer.EchoesTheKey)
+        {
+            return BadRequest($"The key {ApiKey} may not do this");
+        }
+
+        if (await UpdateDeviceAsync(collection, id, change) is not { } updated)
+        {
+            return NotFound(collection, id);
+        }
+
+        switch (PatchAnswer)
+        {
+            case PatchAnswer.ConnectionCut:
+                context.Abort();
+                return Results.Empty;
+            case PatchAnswer.GatewayTimeout:
+                return Results.Text("<html>504</html>", "text/html", Encoding.UTF8, 504);
+            case PatchAnswer.Unreadable:
+                return Results.Text("<html>", "text/html", Encoding.UTF8, 200);
+            default:
+                return Json(updated);
+        }
     }
 
     private static string? Refusal(JsonObject change)
@@ -485,7 +519,10 @@ public sealed class ProtectSimulator : IAsyncDisposable
         var item = Locked(() =>
         {
             Merge(_events[id], fields);
-            return (JsonObject)_events[id].DeepClone();
+            var update = (JsonObject)(PartialEventUpdates ? fields : _events[id]).DeepClone();
+            update["id"] = id;
+            update[ModelKey] = "event";
+            return update;
         });
         return SendEventAsync(new JsonObject { ["type"] = "update", ["item"] = item });
     }

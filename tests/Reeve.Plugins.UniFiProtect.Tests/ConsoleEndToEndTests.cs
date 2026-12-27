@@ -160,19 +160,42 @@ public sealed class ConsoleEndToEndTests
     }
 
     [Fact]
-    public async Task An_offline_camera_stays_unavailable_when_the_console_changes_something_else_on_it()
+    public async Task An_offline_camera_gets_no_state_report_because_the_host_would_read_it_as_online()
     {
         await using var running = await DirectPlugin.StartConnectedAsync();
         var source = $"camera-{World.Driveway}";
         await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "DISCONNECTED" });
         await running.Host.EventuallyUnavailable(source);
+        running.Host.DeviceEventSink.Reset();
 
         await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["micVolume"] = 41 });
+        await running.Simulator.UpdateDeviceAsync("lights", World.Floodlight, new JsonObject { ["isLightOn"] = true });
+        await running.Host.EventuallyState<LightDevice>($"light-{World.Floodlight}", light => light.IsOn, "a later update");
+        await running.Plugin.TriggerResyncAsync(CancellationToken.None);
 
-        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.MicrophoneVolume == 41, "the later update");
+        running.Host.DeviceEventSink.Discovered.Should().NotContain(device => device.SourceId == source);
+        running.Host.DeviceEventSink.CanonicalStateChanges.Should().NotContain(change => change.DeviceSourceId == source);
+
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "CONNECTED" });
+        await running.Host.EventuallyState<CameraDevice>(
+            source, camera => camera.Online && camera.MicrophoneVolume == 41, "the camera to come back with what changed");
         await Awaiting.Eventually(
-            () => running.Host.DeviceEventSink.AvailabilityChanges.Count(change => change.DeviceSourceId == source && !change.Online) == 2,
-            "the state report, which implies online, to be followed by unavailable");
+            () => running.Host.DeviceEventSink.AvailabilityChanges.LastOrDefault(change => change.DeviceSourceId == source)?.Online is true,
+            "the camera to be reported available");
+    }
+
+    [Fact]
+    public async Task A_camera_that_disconnects_in_motion_ends_its_motion()
+    {
+        await using var running = await DirectPlugin.StartConnectedAsync();
+        var source = $"camera-{World.Driveway}";
+        await running.Simulator.StartEventAsync("motion", World.Driveway);
+        await running.Host.EventuallyState<CameraDevice>(source, camera => camera.Motion == true, "motion to start");
+
+        await running.Simulator.UpdateDeviceAsync("cameras", World.Driveway, new JsonObject { ["state"] = "DISCONNECTED" });
+
+        await running.Host.EventuallyUnavailable(source);
+        running.Host.Latest<CameraDevice>(source)!.Motion.Should().BeFalse();
     }
 
     [Fact]
@@ -221,10 +244,13 @@ public sealed class ConsoleEndToEndTests
             occurred.Event.EventType == DeviceEventTypeTokens.CameraDoorbellPressed);
     }
 
-    [Fact]
-    public async Task A_smart_detection_is_reported_once_per_recognised_object_with_the_console_event_id()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_smart_detection_is_reported_once_per_recognised_object_with_the_console_event_id(bool partialUpdates)
     {
         await using var running = await DirectPlugin.StartConnectedAsync();
+        running.Simulator.PartialEventUpdates = partialUpdates;
         var source = $"camera-{World.Driveway}";
 
         var detection = await running.Simulator.StartEventAsync("smartDetectZone", World.Driveway, "person");
@@ -305,7 +331,7 @@ public sealed class ConsoleEndToEndTests
         running.Simulator.Requests.Should().ContainSingle().Which.Should().Match<SimulatedRequest>(request =>
             request.Method == "PATCH" && request.Path == $"/lights/{World.Floodlight}");
         JsonNode.Parse(running.Simulator.Requests.Single().Body)!.ToJsonString().Should().Be(
-            """{"isLightForceEnabled":true,"lightDeviceSettings":{"ledLevel":6}}""");
+            """{"isLightForceEnabled":true,"lightDeviceSettings":{"isIndicatorEnabled":true,"pirDuration":15000,"pirSensitivity":50,"ledLevel":6}}""");
         await running.Host.EventuallyState<LightDevice>(
             $"light-{World.Floodlight}", light => light.IsOn && light.Brightness == 100, "the light to read on at full level");
     }
@@ -343,7 +369,10 @@ public sealed class ConsoleEndToEndTests
             DeviceCommand.Single(DeviceType.Sensor, DeviceCommandValue.Toggle("sensor.contactOpen", true)), CancellationToken.None);
         var stranger = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync("camera-../../nvrs",
             DeviceCommand.Single(DeviceType.Camera, DeviceCommandValue.Toggle("camera.statusLight", true)), CancellationToken.None);
+        var dark = () => ((IInputPlugin)running.Plugin).SendDeviceCommandAsync($"light-{World.Floodlight}",
+            DeviceCommand.Single(DeviceType.Light, DeviceCommandValue.Number("light.brightness", 0)), CancellationToken.None);
 
+        (await dark.Should().ThrowAsync<ArgumentException>()).WithMessage("*from 17 to 100*nothing was sent*");
         (await half.Should().ThrowAsync<ArgumentException>()).WithMessage("*camera.pan*nothing was sent*");
         await sensor.Should().ThrowAsync<ArgumentException>();
         await stranger.Should().ThrowAsync<ArgumentException>();
@@ -418,15 +447,15 @@ public sealed class ConsoleEndToEndTests
     }
 
     [Fact]
-    public async Task A_resync_declares_and_publishes_every_device_again()
+    public async Task A_resync_declares_and_publishes_every_connected_device_again()
     {
         await using var running = await DirectPlugin.StartConnectedAsync();
         running.Host.DeviceEventSink.Reset();
 
         await ((IInputPlugin)running.Plugin).TriggerResyncAsync(CancellationToken.None);
 
-        running.Host.DeviceEventSink.Discovered.Should().HaveCount(6);
-        running.Host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(6);
+        running.Host.DeviceEventSink.Discovered.Should().HaveCount(5, "the camera already reported offline is left alone");
+        running.Host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(5);
     }
 
     [Fact]
@@ -444,6 +473,8 @@ public sealed class ConsoleEndToEndTests
         await running.Simulator.AddDeviceAsync("lights", adopted);
         await running.Host.EventuallyState<LightDevice>(
             "light-66d025b301ebc903e80003f1", light => light.IsOn && light.Brightness == 100, "the adopted light");
+        await Awaiting.Eventually(
+            () => running.Plugin.GetHealth().Message!.Contains("2 light(s)"), "the health report to count the adopted light");
 
         await running.Simulator.RemoveDeviceAsync("lights", "66d025b301ebc903e80003f1");
         await Awaiting.Eventually(

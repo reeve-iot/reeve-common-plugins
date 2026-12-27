@@ -13,4 +13,19 @@
     <InternalsVisibleTo Include="Reeve.Plugins.UniFiProtect.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="uiprotect"
+                         License="MIT"
+                         Copyright="Copyright (c) 2024 UI Protect Maintainers; Copyright (c) 2020 Bjarne Riis"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/uiprotect.txt"
+                         ShippedAs="the sensor capability rules and event update rules rewritten in Reeve.Plugins.UniFiProtect.dll"
+                         Source="https://github.com/uilibs/uiprotect" />
+    <ReeveThirdPartyWork Include="Home Assistant"
+                         License="Apache-2.0"
+                         Copyright="Copyright Home Assistant Core contributors"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the behaviour of the unifiprotect integration rewritten in Reeve.Plugins.UniFiProtect.dll"
+                         Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/unifiprotect" />
+  </ItemGroup>
+
 </Project>

@@ -6,6 +6,8 @@ namespace Reeve.Plugins.UniFiProtect;
 
 internal static class ProtectCommands
 {
+    private const string LightDeviceSettings = "lightDeviceSettings";
+
     public static JsonObject ToPatch(ProtectDeviceKind kind, DeviceCommand command)
     {
         if (command.Values.Count == 0)
@@ -20,6 +22,19 @@ internal static class ProtectCommands
         }
 
         return patch;
+    }
+
+    public static bool ChangesLightLevel(JsonObject patch) => patch.ContainsKey(LightDeviceSettings);
+
+    public static void CompleteLightSettings(JsonObject patch, JsonObject light)
+    {
+        if (light.Child(LightDeviceSettings)?.DeepClone() is not JsonObject settings)
+        {
+            return;
+        }
+
+        ProtectJson.MergeInto(settings, patch.Child(LightDeviceSettings)!);
+        patch[LightDeviceSettings] = settings;
     }
 
     private static void Apply(ProtectDeviceKind kind, DeviceCommandValue value, JsonObject patch)
@@ -39,9 +54,10 @@ internal static class ProtectCommands
                 patch["isLightForceEnabled"] = Toggle(value);
                 break;
             case (ProtectDeviceKind.Light, "light.brightness"):
-                patch["lightDeviceSettings"] = new JsonObject
+                patch[LightDeviceSettings] = new JsonObject
                 {
-                    ["ledLevel"] = ProtectVocabulary.PercentToLedLevel(Number(value, 0, 100)),
+                    ["ledLevel"] = ProtectVocabulary.PercentToLedLevel(
+                        Number(value, ProtectVocabulary.LedLevelToPercent(ProtectVocabulary.MinLedLevel), 100)),
                 };
                 break;
             default:

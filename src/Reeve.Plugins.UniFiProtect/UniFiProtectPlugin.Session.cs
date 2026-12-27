@@ -14,14 +14,15 @@ public sealed partial class UniFiProtectPlugin
     private const int InboxCapacity = 4096;
 
     private readonly Dictionary<ProtectDeviceRef, DeviceEntry> _devices = [];
+    private readonly Dictionary<ProtectDeviceRef, bool> _reportedOnline = [];
     private readonly ProtectEventTracker _events;
+    private string? _version;
     private volatile ChannelWriter<Inbound>? _inbox;
 
     private sealed class DeviceEntry(JsonObject state)
     {
         public JsonObject State { get; set; } = state;
         public string? DeclaredAs { get; set; }
-        public bool? PublishedOnline { get; set; }
     }
 
     private abstract record Inbound;
@@ -56,12 +57,12 @@ public sealed partial class UniFiProtectPlugin
         {
             await FirstOfAsync([Task.WhenAll(devicesOpen.Task, eventsOpen.Task), .. workers]).ConfigureAwait(false);
             _events.ForgetMotion();
-            var connected = await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            await BootstrapAsync(configuration, live).ConfigureAwait(false);
             _inbox = inbox.Writer;
             workers.Add(TickAsync(inbox.Writer, live));
             workers.Add(PumpAsync(configuration, inbox.Reader, live));
             workers.Add(ProbeLeaseAsync(lease, live));
-            _link = connected;
+            ReportConnected(configuration);
             await FirstOfAsync(workers).ConfigureAwait(false);
         }
         finally
@@ -118,7 +119,7 @@ public sealed partial class UniFiProtectPlugin
             switch (inbound)
             {
                 case DeviceMessage device:
-                    await ApplyDeviceMessageAsync(device.Message, live).ConfigureAwait(false);
+                    await ApplyDeviceMessageAsync(configuration, device.Message, live).ConfigureAwait(false);
                     break;
                 case EventMessage occurred:
                     await ApplyEventMessageAsync(occurred.Message, live).ConfigureAwait(false);
@@ -137,7 +138,8 @@ public sealed partial class UniFiProtectPlugin
     {
         try
         {
-            _link = await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            await BootstrapAsync(configuration, live).ConfigureAwait(false);
+            ReportConnected(configuration);
             resync.Done.TrySetResult();
         }
         catch (Exception ex)
@@ -147,10 +149,10 @@ public sealed partial class UniFiProtectPlugin
         }
     }
 
-    private async Task<Link> BootstrapAsync(ProtectConfiguration configuration, CancellationToken live)
+    private async Task BootstrapAsync(ProtectConfiguration configuration, CancellationToken live)
     {
         var api = _api!;
-        var version = await api.GetApplicationVersionAsync(live).ConfigureAwait(false);
+        _version = await api.GetApplicationVersionAsync(live).ConfigureAwait(false);
         var listed = new Dictionary<ProtectDeviceRef, JsonObject>();
         foreach (var kind in ProtectDeviceKinds.All)
         {
@@ -166,21 +168,31 @@ public sealed partial class UniFiProtectPlugin
         foreach (var gone in _devices.Keys.Where(known => !listed.ContainsKey(known)).ToList())
         {
             _devices.Remove(gone);
+            _reportedOnline.Remove(gone);
             await _host.DeviceEvents.DeviceAvailabilityChangedAsync(gone.SourceId, false, live).ConfigureAwait(false);
         }
 
         foreach (var (device, state) in listed)
         {
-            var entry = new DeviceEntry(state);
+            var entry = new DeviceEntry(state)
+            {
+                DeclaredAs = IsReportedOffline(device) && !ProtectProjection.Online(state)
+                    ? _devices.GetValueOrDefault(device)?.DeclaredAs
+                    : null,
+            };
             _devices[device] = entry;
             await PublishAsync(device, entry, live).ConfigureAwait(false);
         }
+    }
 
-        return new Link(LinkStatus.Connected,
-            $"Connected to UniFi Protect {version} at {configuration.BaseUri.Authority}: "
+    private void ReportConnected(ProtectConfiguration configuration)
+        => _link = new Link(LinkStatus.Connected,
+            $"Connected to UniFi Protect {_version} at {configuration.BaseUri.Authority}: "
           + $"{Count(ProtectDeviceKind.Camera)} camera(s), {Count(ProtectDeviceKind.Light)} light(s), "
           + $"{Count(ProtectDeviceKind.Sensor)} sensor(s).");
-    }
+
+    private bool IsReportedOffline(ProtectDeviceRef device)
+        => _reportedOnline.TryGetValue(device, out var online) && !online;
 
     private int Count(ProtectDeviceKind kind) => _devices.Keys.Count(device => device.Kind == kind);
 
@@ -203,6 +215,7 @@ public sealed partial class UniFiProtectPlugin
     private async Task PublishAsync(ProtectDeviceRef device, DeviceEntry entry, CancellationToken live)
     {
         var declaredAs = ProtectProjection.DescriptorKey(device.Kind, entry.State);
+        var stillOffline = IsReportedOffline(device) && !ProtectProjection.Online(entry.State);
         if (!string.Equals(declaredAs, entry.DeclaredAs, StringComparison.Ordinal))
         {
             await _host.DeviceEvents.DeviceDiscoveredAsync(ProtectProjection.Discovered(device, entry.State), live)
@@ -210,14 +223,19 @@ public sealed partial class UniFiProtectPlugin
             entry.DeclaredAs = declaredAs;
         }
 
-        var motion = device.Kind == ProtectDeviceKind.Camera && _events.HasMotion(device.Id);
+        var motion = device.Kind == ProtectDeviceKind.Camera && ProtectProjection.Online(entry.State)
+            && _events.HasMotion(device.Id);
         var canonical = ProtectProjection.Canonical(device, entry.State, motion, _clock.GetUtcNow());
-        await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, live).ConfigureAwait(false);
-        if (!canonical.Online || entry.PublishedOnline != true)
+        if (!stillOffline)
+        {
+            await _host.DeviceEvents.DeviceStateChangedAsync(device.SourceId, canonical, null, live).ConfigureAwait(false);
+        }
+
+        if (!canonical.Online || !_reportedOnline.GetValueOrDefault(device))
         {
             await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, canonical.Online, live)
                 .ConfigureAwait(false);
-            entry.PublishedOnline = canonical.Online;
+            _reportedOnline[device] = canonical.Online;
         }
     }
 
@@ -235,15 +253,18 @@ public sealed partial class UniFiProtectPlugin
             foreach (var device in _devices.Keys)
             {
                 await _host.DeviceEvents.DeviceAvailabilityChangedAsync(device.SourceId, false, held).ConfigureAwait(false);
+                _reportedOnline[device] = false;
             }
         }
-        catch (Exception ex) when (!held.IsCancellationRequested)
+        catch (Exception ex)
         {
+            held.ThrowIfCancellationRequested();
             LogMarkUnavailableFailed(_logger, ex.Message);
         }
     }
 
-    private async Task ApplyDeviceMessageAsync(JsonObject message, CancellationToken live)
+    private async Task ApplyDeviceMessageAsync(
+        ProtectConfiguration configuration, JsonObject message, CancellationToken live)
     {
         if (message.Child("item") is not { } item
             || ProtectDeviceKinds.FromModelKey(item.Text("modelKey")) is not { } kind)
@@ -258,12 +279,15 @@ public sealed partial class UniFiProtectPlugin
             {
                 case "add":
                     await AddAsync(device, item, live).ConfigureAwait(false);
+                    ReportConnected(configuration);
                     break;
                 case "update" when _devices.TryGetValue(device, out var entry):
                     ProtectJson.MergeInto(entry.State, Addressed(item, id));
                     await PublishAsync(device, entry, live).ConfigureAwait(false);
                     break;
                 case "remove" when _devices.Remove(device):
+                    _reportedOnline.Remove(device);
+                    ReportConnected(configuration);
                     await _host.DeviceEvents.DeviceRemovedAsync(device.SourceId, live).ConfigureAwait(false);
                     break;
             }
@@ -349,7 +373,7 @@ public sealed partial class UniFiProtectPlugin
     private async Task ReportAsync(string cameraId, DeviceEventOccurredEvent occurred, CancellationToken live)
     {
         var camera = new ProtectDeviceRef(ProtectDeviceKind.Camera, cameraId);
-        if (!_devices.ContainsKey(camera))
+        if (!_devices.ContainsKey(camera) || IsReportedOffline(camera))
         {
             return;
         }
@@ -379,7 +403,11 @@ public sealed partial class UniFiProtectPlugin
         if (_ownership is { } ownership && _link.Status == LinkStatus.Standby)
         {
             await ownership.TriggerResyncOnHolderAsync(LeaseResource, cancellationToken).ConfigureAwait(false);
+            return;
         }
+
+        throw new InvalidOperationException(
+            $"There is no connection to the UniFi Protect console, so nothing was read again: {GetHealth().Message}");
     }
 
     private static InvalidOperationException ResyncInterrupted()
