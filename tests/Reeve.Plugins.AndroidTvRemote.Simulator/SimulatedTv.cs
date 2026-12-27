@@ -97,6 +97,8 @@ public sealed class SimulatedTv : IAsyncDisposable
 
     public bool IgnoresCommands { get; set; }
 
+    public bool IgnoresLinks { get; set; }
+
     public bool RefusesCommands { get; set; }
 
     public bool SaysNothing { get; set; }
@@ -194,6 +196,8 @@ public sealed class SimulatedTv : IAsyncDisposable
         (Level, IsMuted) = (level, muted);
         return TellAsync(VolumeReport());
     }
+
+    public void ChangeQuietly(int level, bool muted) => (Level, IsMuted) = (level, muted);
 
     public Task OpenAppAsync(string app)
     {
@@ -479,7 +483,7 @@ public sealed class SimulatedTv : IAsyncDisposable
         links.Enqueue(link);
         Log?.Invoke($"link: {link}");
         Raise();
-        if (await RefusesAsync() || IgnoresCommands) return;
+        if (await RefusesAsync() || IgnoresCommands || IgnoresLinks) return;
         var app = link.StartsWith(market, StringComparison.Ordinal) ? link[market.Length..] : LinksToApps.GetValueOrDefault(link);
         if (app is null) return;
         App = app;

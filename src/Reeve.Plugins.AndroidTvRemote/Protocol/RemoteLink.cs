@@ -43,6 +43,8 @@ internal sealed record TvState(bool? IsOn = null, uint Level = 0, uint MaxLevel 
 {
     public bool HasVolume => MaxLevel > 0;
 
+    public bool VolumeIsCurrent { get; init; }
+
     public int VolumeReports { get; init; }
 
     public int Refusals { get; init; }
@@ -220,10 +222,19 @@ internal sealed class RemoteLink : IAsyncDisposable
 
     private static TvState Merge(TvState state, RemoteMessage message)
     {
-        if (message.Power is { } power) state = state with { IsOn = power.On };
+        if (message.Power is { } power) state = power.On
+            ? state with { IsOn = true }
+            : state with { IsOn = false, App = null, VolumeIsCurrent = false };
         if (message.Volume is { } volume)
-            state = state with { Level = volume.Level, MaxLevel = volume.Max, IsMuted = volume.Muted, VolumeReports = state.VolumeReports + 1 };
-        if (message.TextInput?.App?.Package is { Length: > 0 } app) state = state with { App = app };
+            state = state with
+            {
+                Level = volume.Level,
+                MaxLevel = volume.Max,
+                IsMuted = volume.Muted,
+                VolumeIsCurrent = state.IsOn is not false,
+                VolumeReports = state.VolumeReports + 1,
+            };
+        if (message.TextInput?.App?.Package is { Length: > 0 } app && state.IsOn is not false) state = state with { App = app };
         if (message.Refusal is { Refused: true }) state = state with { Refusals = state.Refusals + 1 };
         return state;
     }

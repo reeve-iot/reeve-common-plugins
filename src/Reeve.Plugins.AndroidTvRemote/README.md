@@ -88,6 +88,8 @@ The vendor property `androidtv.appId` is the package of the app that is open.
 | Opening an app whose package is known | The TV reports that the app is open. With `currentApp` off it cannot, and the command counts as done when it was sent |
 | Opening a link without a package, every key, playback commands | The command was sent. The protocol confirms none of these |
 
+In standby, switch the TV on first, or in the same command: apps, volume and mute are refused until it is on.
+
 A command the TV did not confirm in time, or during which the connection ended, fails as timed out and says that it may
 have been carried out. One the TV answers with an error fails. A command that is refused before it is sent changes
 nothing.

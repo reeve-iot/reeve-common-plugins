@@ -53,7 +53,7 @@ shows that nobody sits between Reeve and the TV, with the same chance of a miss.
 
 Each pairing makes a new 2048-bit key and certificate. After the proof the plugin connects to port 6466 once with it,
 to see that the TV accepts it and to learn the certificate the TV shows there, its name and its model. That
-certificate is taken as the TV\'s as it is, also when it is not the one of the pairing port.
+certificate is taken as the TV's as it is, also when it is not the one of the pairing port.
 
 ### Remote control, port 6466
 
@@ -116,6 +116,11 @@ volume, mute and app are left empty.
 
 When the TV sends an error, the plugin waits 2 s more for the report before the command fails, because an error does not
 say which key it belongs to. A key that is held is released before the connection is closed.
+
+What the TV told before standby does not count after it. The plugin forgets the open app when the TV goes to standby, and
+the first volume or mute key after a wake is there to hear the volume, before the plugin compares it with the wanted one.
+Apps, volume and mute are refused in standby unless the same command switches the TV on; keys and playback commands are
+sent.
 
 A TV that moves several levels with one press ends at the first level at or past the wanted one.
 

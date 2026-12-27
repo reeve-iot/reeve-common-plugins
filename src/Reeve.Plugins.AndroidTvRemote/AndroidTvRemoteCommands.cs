@@ -19,17 +19,20 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
             var app = settings.Apps.FirstOrDefault(known => known.Name == source)
                 ?? throw new InvalidOperationException($"No app named '{source}' is in the configuration of this instance.");
             RequireAppLinks();
-            steps.Add(ct => LaunchAsync(app, ct));
+            RequireOn(power);
+            steps.Add(ct => OpenAsync(app, ct));
         }
 
         if (reader.GetNumber(AndroidTvRemoteDeviceModel.VolumeKey) is { } percent)
         {
+            RequireOn(power);
             RequireVolume();
             steps.Add(ct => SetVolumeAsync(percent, ct));
         }
 
         if (reader.GetToggle(AndroidTvRemoteDeviceModel.IsMutedKey) is { } muted)
         {
+            RequireOn(power);
             RequireVolume();
             steps.Add(ct => MuteAsync(muted, ct));
         }
@@ -61,9 +64,15 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
         ct.ThrowIfCancellationRequested();
     }
 
-    public async Task LaunchAsync(TvApp app, CancellationToken ct)
+    public Task LaunchAsync(TvApp app, CancellationToken ct)
     {
         RequireAppLinks();
+        RequireOn(power: null);
+        return OpenAsync(app, ct);
+    }
+
+    private async Task OpenAsync(TvApp app, CancellationToken ct)
+    {
         if (app.Package is not { } package || !link.Features.HasFlag(TvFeatures.CurrentApp))
         {
             await link.OpenAsync(app.Target).ConfigureAwait(false);
@@ -83,6 +92,7 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
 
     private async Task MuteAsync(bool muted, CancellationToken ct)
     {
+        if (!link.State.VolumeIsCurrent) await PressForVolumeAsync(AndroidTvRemoteKeys.VolumeMute, ct).ConfigureAwait(false);
         if (link.State.IsMuted == muted) return;
         await ConfirmAsync(
             () => link.PressAsync(AndroidTvRemoteKeys.VolumeMute, KeyAction.Press), state => state.IsMuted == muted, times.Report,
@@ -92,6 +102,7 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
     private async Task SetVolumeAsync(double percent, CancellationToken ct)
     {
         var start = clock.GetTimestamp();
+        if (!link.State.VolumeIsCurrent) await PressForVolumeAsync(KeyTowards(TargetLevel(percent)), ct).ConfigureAwait(false);
         var target = TargetLevel(percent);
         var up = target > link.State.Level;
         var stuck = 0;
@@ -100,15 +111,23 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
             var before = link.State;
             if (stuck == MostStuckPresses || clock.GetElapsedTime(start) >= times.Volume)
                 throw new TimeoutException($"The volume of the TV stopped at {before.Level} of {before.MaxLevel}, before it reached {target}.");
-            await ConfirmAsync(
-                () => link.PressAsync(up ? AndroidTvRemoteKeys.VolumeUp : AndroidTvRemoteKeys.VolumeDown, KeyAction.Press),
-                state => state.VolumeReports > before.VolumeReports, times.Report, "a new volume", ct).ConfigureAwait(false);
+            await PressForVolumeAsync(up ? AndroidTvRemoteKeys.VolumeUp : AndroidTvRemoteKeys.VolumeDown, ct).ConfigureAwait(false);
             if (!link.State.HasVolume)
                 throw new TimeoutException($"The TV stopped telling its volume before it reached {target}. It was last at {before.Level} of {before.MaxLevel}.");
             target = TargetLevel(percent);
             stuck = link.State.Level == before.Level ? stuck + 1 : 0;
         }
     }
+
+    private Task PressForVolumeAsync(int key, CancellationToken ct)
+    {
+        var reports = link.State.VolumeReports;
+        return ConfirmAsync(
+            () => link.PressAsync(key, KeyAction.Press), state => state.VolumeReports > reports, times.Report, "a new volume", ct);
+    }
+
+    private int KeyTowards(uint target) =>
+        target > link.State.Level || link.State.Level == 0 ? AndroidTvRemoteKeys.VolumeUp : AndroidTvRemoteKeys.VolumeDown;
 
     private uint TargetLevel(double percent) =>
         (uint)Math.Round(Math.Clamp(percent, 0, 100) * link.State.MaxLevel / 100, MidpointRounding.AwayFromZero);
@@ -122,6 +141,12 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
         if (held || (told && await link.WaitAsync(holds, times.AfterAnError, ct).ConfigureAwait(false))) return;
         if (told) throw new InvalidOperationException($"The TV answered with an error and did not report {what}.");
         throw new TimeoutException($"The TV did not report {what} within {limit.TotalSeconds:0} seconds. The command may have been carried out.");
+    }
+
+    private void RequireOn(bool? power)
+    {
+        if (link.State.IsOn is false && power is not true)
+            throw new InvalidOperationException("The TV is in standby, so the command was not sent. Switch the TV on first.");
     }
 
     private void RequireKeys()

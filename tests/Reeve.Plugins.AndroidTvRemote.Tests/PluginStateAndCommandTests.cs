@@ -341,6 +341,115 @@ public sealed class PluginStateAndCommandTests
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*answered with an error*");
     }
 
+    private static async Task<AndroidTvRemotePlugin> InStandbyAsync(ObservedHost host, SimulatedTv tv, AndroidTvRemoteCommandTimes? times = null)
+    {
+        var plugin = await Tv.StartedAsync(host, tv, times);
+        await tv.OpenAppAsync("com.example.video");
+        await host.StateAsync(s => s.Source == "Video", "the app");
+        await tv.SwitchAsync(false);
+        await host.StateAsync(s => s.IsOn is false, "the TV off");
+        return plugin;
+    }
+
+    private static DeviceCommand OnAnd(DeviceCommandValue value) =>
+        Tv.Command(DeviceCommandValue.Toggle(AndroidTvRemoteDeviceModel.IsOnKey, true), value);
+
+    [Fact]
+    public async Task An_app_that_was_open_before_standby_does_not_count_as_opened_after_it()
+    {
+        await using var tv = new SimulatedTv { IgnoresLinks = true };
+        using var host = new ObservedHost();
+        await using var plugin = await InStandbyAsync(host, tv, Tv.Long with { Launch = TimeSpan.FromMilliseconds(20) });
+
+        var act = () => plugin.SendDeviceCommandAsync(
+            Tv.DeviceId, OnAnd(DeviceCommandValue.OpenEnum(AndroidTvRemoteDeviceModel.SourceKey, "Video")), CancellationToken.None);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*did not report that the app is open*");
+        tv.IsOn.Should().BeTrue();
+        host.State!.AppId().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_app_reported_in_standby_is_not_the_open_one_after_it()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await InStandbyAsync(host, tv);
+
+        await tv.OpenAppAsync("com.example.radio");
+        await tv.SwitchAsync(true);
+        var woken = await host.StateAsync(s => s.IsOn is true, "the TV on");
+        await tv.OpenAppAsync("com.example.launcher");
+        var told = await host.StateAsync(s => s.AppId() is not null, "an app after the wake");
+
+        woken.AppId().Should().BeNull();
+        told.AppId().Should().Be("com.example.launcher");
+    }
+
+    [Theory]
+    [InlineData("app")]
+    [InlineData("link")]
+    [InlineData("volume")]
+    [InlineData("mute")]
+    public async Task In_standby_a_command_that_needs_the_TV_on_is_refused_and_not_sent(string name)
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await InStandbyAsync(host, tv);
+
+        var act = () => name switch
+        {
+            "app" => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Source("Video"), CancellationToken.None),
+            "link" => plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"app":"https://video.example/title"}""", CancellationToken.None),
+            "volume" => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Volume(17), CancellationToken.None),
+            _ => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Mute(false), CancellationToken.None),
+        };
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*standby*not sent*");
+        tv.Keys.Should().BeEmpty();
+        tv.Links.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Mute_after_standby_follows_what_the_TV_tells_then_and_not_what_it_told_before(bool wanted, bool mutedNow)
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await tv.SetVolumeAsync(10, wanted);
+        await using var plugin = await InStandbyAsync(host, tv);
+        tv.ChangeQuietly(10, mutedNow);
+
+        await plugin.SendDeviceCommandAsync(
+            Tv.DeviceId, OnAnd(DeviceCommandValue.Toggle(AndroidTvRemoteDeviceModel.IsMutedKey, wanted)), CancellationToken.None);
+
+        tv.IsMuted.Should().Be(wanted);
+    }
+
+    [Theory]
+    [InlineData(40, 10)]
+    [InlineData(5, 10)]
+    [InlineData(10, 10)]
+    [InlineData(0, 0)]
+    [InlineData(60, 60)]
+    [InlineData(20, 0)]
+    public async Task The_volume_after_standby_follows_what_the_TV_tells_then_and_not_what_it_told_before(int levelNow, int wanted)
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await tv.SetVolumeAsync(wanted, false);
+        await using var plugin = await InStandbyAsync(host, tv);
+        tv.ChangeQuietly(levelNow, false);
+
+        await plugin.SendDeviceCommandAsync(
+            Tv.DeviceId, OnAnd(DeviceCommandValue.Number(AndroidTvRemoteDeviceModel.VolumeKey, wanted * 100.0 / 60)), CancellationToken.None);
+
+        tv.Level.Should().Be(wanted);
+    }
+
     [Fact]
     public async Task An_error_that_belongs_to_an_earlier_key_does_not_fail_a_command_the_TV_carries_out()
     {

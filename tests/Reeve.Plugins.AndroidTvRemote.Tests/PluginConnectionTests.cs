@@ -212,6 +212,26 @@ public sealed class PluginConnectionTests
     }
 
     [Fact]
+    public async Task Every_message_of_the_TV_starts_the_silence_limit_again()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        var clock = new ManualTimeProvider();
+        await using var plugin = Tv.Plugin(host, tv, await Tv.ConfigAsync(tv), Distinct, clock: clock);
+        await plugin.StartAsync(CancellationToken.None);
+        await host.StateAsync(s => s.AppId() is not null, "the last thing the TV tells");
+
+        foreach (var level in new[] { 12, 24, 36 })
+        {
+            clock.Advance(Tv.Links.Silence * 0.6);
+            await tv.SetVolumeAsync(level, false);
+            await host.StateAsync(s => s.Volume == level * 100 / 60, "the volume");
+        }
+
+        host.Recorded.AvailabilityChanges.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task A_TV_that_never_tells_its_state_is_not_online()
     {
         await using var tv = new SimulatedTv { SaysNothing = true };
