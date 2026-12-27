@@ -1,0 +1,14 @@
+{
+  "pluginTypeId": "sonos",
+  "displayName": "Sonos",
+  "description": "Control Sonos speakers from Reeve: playback, volume, sources and favourites.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.Sonos.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.15.0",
+  "permissions": [
+    { "code": "http.outbound", "required": true }
+  ],
+  "hosts": [ "*" ]
+}

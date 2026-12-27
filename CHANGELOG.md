@@ -9,6 +9,12 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- Sonos (`sonos`): a new plugin that finds Sonos speakers over SSDP or from one static address and exposes each room as a
+  media player with playback, volume, mute, seek, the line-in and TV inputs and the Sonos favourites as sources. Group,
+  shuffle, repeat, album and battery are read-only vendor properties.
+
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.15.0 and declares `minSdkVersion` 1.15.0, so update Reeve first.
