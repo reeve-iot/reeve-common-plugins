@@ -1,0 +1,53 @@
+{
+  "gcode_state": "PAUSE",
+  "print_type": "local",
+  "stg_cur": 16,
+  "mc_percent": 10,
+  "mc_remaining_time": 5000,
+  "layer_num": 3,
+  "total_layer_num": 80,
+  "subtask_name": "bracket",
+  "spd_lvl": 3,
+  "print_error": 117473286,
+  "hms": [
+    { "attr": 50331904, "code": 65543 }
+  ],
+  "wifi_signal": "-40dBm",
+  "nozzle_temper": 250,
+  "nozzle_target_temper": 250,
+  "fun": "",
+  "flag3": 65552,
+  "device": {
+    "extruder": {
+      "info": [
+        { "id": 0, "snow": 259, "temp": 14418140 },
+        { "id": 1, "snow": 3, "temp": 5767327 }
+      ],
+      "state": 2
+    },
+    "bed": { "info": { "temp": 6553700 }, "state": 2 },
+    "ctc": { "info": { "temp": 2621483 }, "state": 0 },
+    "airduct": {
+      "modeCur": 0,
+      "parts": [
+        { "id": 16, "state": 70 },
+        { "id": 32, "state": 30 },
+        { "id": 48, "state": 0 }
+      ]
+    }
+  },
+  "lights_report": [
+    { "node": "chamber_light", "mode": "off" },
+    { "node": "chamber_light2", "mode": "on" }
+  ],
+  "ipcam": {
+    "ipcam_record": "enable",
+    "rtsp_url": "disable"
+  },
+  "ams": {
+    "ams": [
+      { "id": "0", "humidity": "3", "humidity_raw": "31", "temp": "29.1", "tray": [ { "id": "0", "tray_type": "PLA", "tray_color": "112233FF", "remain": 50 } ] },
+      { "id": "128", "humidity": "1", "humidity_raw": "12", "temp": "44.0", "tray": [ { "id": "0", "tray_type": "PA-CF", "tray_color": "101010FF", "remain": 90 } ] }
+    ]
+  }
+}

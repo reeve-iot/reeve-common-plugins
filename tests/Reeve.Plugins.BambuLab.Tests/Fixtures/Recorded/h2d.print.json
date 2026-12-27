@@ -1,0 +1,185 @@
+{
+ "command": "push_status",
+ "sequence_id": "2021",
+ "gcode_state": "RUNNING",
+ "print_type": "local",
+ "stg_cur": 0,
+ "mc_percent": 6,
+ "mc_remaining_time": 549,
+ "layer_num": 1,
+ "total_layer_num": 200,
+ "spd_lvl": 2,
+ "print_error": 0,
+ "hms": [],
+ "wifi_signal": "-46dBm",
+ "nozzle_diameter": "0.4",
+ "nozzle_type": "stainless_steel",
+ "nozzle_temper": 245.0,
+ "nozzle_target_temper": 245.0,
+ "bed_temper": 70.0,
+ "bed_target_temper": 70.0,
+ "chamber_temper": 36.0,
+ "cooling_fan_speed": "0",
+ "big_fan1_speed": "0",
+ "big_fan2_speed": "4",
+ "heatbreak_fan_speed": "15",
+ "fun": "1AFFF9CFF",
+ "lights_report": [
+  {
+   "mode": "on",
+   "node": "chamber_light"
+  },
+  {
+   "mode": "flashing",
+   "node": "work_light"
+  },
+  {
+   "mode": "on",
+   "node": "chamber_light2"
+  }
+ ],
+ "device": {
+  "airduct": {
+   "modeCur": 0,
+   "parts": [
+    {
+     "id": 16,
+     "state": 0
+    },
+    {
+     "id": 32,
+     "state": 0
+    },
+    {
+     "id": 48,
+     "state": 30
+    },
+    {
+     "id": 96,
+     "state": 0
+    }
+   ]
+  },
+  "bed": {
+   "info": {
+    "temp": 4587590
+   },
+   "state": 2
+  },
+  "ctc": {
+   "info": {
+    "temp": 35
+   },
+   "state": 0
+  },
+  "extruder": {
+   "info": [
+    {
+     "id": 0,
+     "temp": 16056565
+    },
+    {
+     "id": 1,
+     "temp": 47
+    }
+   ],
+   "state": 2
+  },
+  "nozzle": {
+   "info": [
+    {
+     "id": 0,
+     "type": "HS01",
+     "diameter": 0.4
+    },
+    {
+     "id": 1,
+     "type": "HS01",
+     "diameter": 0.4
+    }
+   ]
+  }
+ },
+ "ipcam": {
+  "rtsp_url": "disable"
+ },
+ "ams": {
+  "ams": [
+   {
+    "humidity": "5",
+    "humidity_raw": "1",
+    "id": "0",
+    "info": "2103",
+    "temp": "27.0",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PLA-S",
+      "tray_color": "FFFFFFFF",
+      "remain": 1
+     },
+     {
+      "id": "1",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "FFFFFFFF",
+      "remain": 31
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "PETG",
+      "tray_color": "FFFFFFFF",
+      "remain": 100
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "FFFFFFFF",
+      "remain": 100
+     }
+    ]
+   },
+   {
+    "humidity": "5",
+    "humidity_raw": "6",
+    "id": "1",
+    "info": "2003",
+    "temp": "29.7",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "000000FF",
+      "remain": 55
+     },
+     {
+      "id": "1",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "000000FF",
+      "remain": 100
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "PETG-CF",
+      "tray_color": "000000FF",
+      "remain": 100
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "PETG",
+      "tray_color": "ADB1B2FF",
+      "remain": 51
+     }
+    ]
+   }
+  ],
+  "tray_exist_bits": "ff"
+ }
+}
