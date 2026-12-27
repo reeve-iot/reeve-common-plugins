@@ -12,6 +12,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- Denon and Marantz: a sound mode sent together with a power or source value is confirmed only by a report that names
+  the mode or its family. When the current mode cannot be read first, the other values of the command are still sent.
+- Denon and Marantz: the address of a discovered receiver is filled in when it is added.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
   Degraded.
