@@ -25,7 +25,8 @@ internal static class BambuDevices
         _ => "chamber fan",
     };
 
-    public static string AmsName(int id) => id >= 128 ? $"AMS HT {id - 127}" : $"AMS {id + 1}";
+    public static string AmsName(AmsReading ams) =>
+        ams.RackModel ?? (ams.Id >= 128 ? $"AMS HT {ams.Id - 127}" : $"AMS {ams.Id + 1}");
 
     private static string FanSlug(BambuFan fan) => fan switch
     {

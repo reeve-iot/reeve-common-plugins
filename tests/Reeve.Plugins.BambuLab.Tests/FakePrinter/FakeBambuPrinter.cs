@@ -44,6 +44,10 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
 
     public bool AnswersVersion { get; set; } = true;
 
+    public bool AnswersPushAll { get; set; } = true;
+
+    public bool AcceptsLogins { get; set; } = true;
+
     public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
     public string Fingerprint => certificate.GetCertHashString(HashAlgorithmName.SHA256);
@@ -85,8 +89,20 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
             Overlay(Print, changes);
             var body = (JsonObject)changes.DeepClone();
             body["command"] = "push_status";
+            body["msg"] = 1;
             body["sequence_id"] = NextSequence();
             message = new JsonObject { ["print"] = body };
+        }
+
+        await BroadcastAsync(message);
+    }
+
+    public async Task ReportInFullAsync()
+    {
+        JsonObject message;
+        lock (gate)
+        {
+            message = FullReport();
         }
 
         await BroadcastAsync(message);
@@ -203,6 +219,9 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     {
         switch (packet.Type)
         {
+            case MqttWire.ConnectType when !AcceptsLogins:
+                return false;
+
             case MqttWire.ConnectType:
                 var login = MqttWire.ParseConnect(packet.Body);
                 var accepted = login.Username == "bblp" && login.Password == AccessCode;
@@ -259,11 +278,7 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     {
         if (request["pushing"] is JsonObject pushing && (string?)pushing["command"] == "pushall")
         {
-            var full = (JsonObject)Print.DeepClone();
-            full["command"] = "push_status";
-            full["msg"] = 0;
-            full["sequence_id"] = NextSequence();
-            return new JsonObject { ["print"] = full };
+            return AnswersPushAll ? FullReport() : null;
         }
 
         if (request["info"] is JsonObject info && (string?)info["command"] == "get_version")
@@ -295,6 +310,15 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
         }
 
         return request["print"] is JsonObject print ? AnswerPrint(print) : null;
+    }
+
+    private JsonObject FullReport()
+    {
+        var full = (JsonObject)Print.DeepClone();
+        full["command"] = "push_status";
+        full["msg"] = 0;
+        full["sequence_id"] = NextSequence();
+        return new JsonObject { ["print"] = full };
     }
 
     private JsonObject? AnswerPrint(JsonObject print)
@@ -355,6 +379,7 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
     private JsonObject Status(JsonObject changes)
     {
         changes["command"] = "push_status";
+        changes["msg"] = 1;
         changes["sequence_id"] = NextSequence();
         return new JsonObject { ["print"] = changes };
     }

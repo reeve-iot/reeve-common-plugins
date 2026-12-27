@@ -54,6 +54,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     private volatile bool started;
     private volatile bool isLeader;
     private volatile bool following;
+    private volatile bool resyncRequested;
     private volatile BambuPrinterLink? link;
     private volatile PrinterSnapshot? current;
     private volatile ChannelWriter<WorkItem>? work;
@@ -99,6 +100,8 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     internal TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
     internal TimeSpan SilenceLimit { get; set; } = TimeSpan.FromMinutes(5);
+
+    internal TimeSpan FullReportLimit { get; set; } = TimeSpan.FromMinutes(1);
 
     internal TimeSpan MinPublishInterval { get; set; } = TimeSpan.FromSeconds(2);
 
@@ -180,6 +183,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             return;
         }
 
+        resyncRequested = true;
         work?.TryWrite(new WorkItem(WorkKind.Resync, null, null));
     }
 
@@ -405,7 +409,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     {
         var now = DateTimeOffset.UtcNow;
         var wait = pump.LeaseCheckAt - now;
-        if (!pump.Dirty)
+        if (!pump.Dirty || !pump.HasFullState)
         {
             return wait;
         }
@@ -422,10 +426,10 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             case WorkKind.Report:
                 pump.LastReportAt = DateTimeOffset.UtcNow;
                 pump.Dirty |= Apply(item.Report!);
+                pump.HasFullState |= item.Report!["print"] is JsonObject report && BambuReportMerger.IsFullState(report);
                 break;
             case WorkKind.Resync:
                 pump.Dirty = true;
-                pump.Force = true;
                 break;
             default:
                 throw new IOException($"The printer connection closed: {item.Reason}");
@@ -436,17 +440,28 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
     {
         var now = DateTimeOffset.UtcNow;
         var versionKnown = modules is not null || now >= pump.ConnectedAt + VersionWait;
-        if (!pump.Dirty || now < pump.PublishAllowedAt || !versionKnown)
+        if (!pump.Dirty || !pump.HasFullState || now < pump.PublishAllowedAt || !versionKnown)
         {
             return;
         }
 
         try
         {
-            if (await PublishAsync(pump.Force, ct).ConfigureAwait(false))
+            var force = resyncRequested;
+            resyncRequested = false;
+            var taken = false;
+            try
+            {
+                taken = await PublishAsync(force, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                resyncRequested |= force && !taken;
+            }
+
+            if (taken)
             {
                 onStable();
-                pump.Force = false;
             }
 
             pump.Dirty = false;
@@ -477,6 +492,18 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
         if (now - pump.LastReportAt > SilenceLimit)
         {
             throw new TimeoutException($"The printer sent no report for {(now - pump.LastReportAt).TotalSeconds:0} s.");
+        }
+
+        if (!pump.HasFullState && now - pump.ConnectedAt > FullReportLimit)
+        {
+            throw new TimeoutException(
+                $"The printer accepted the connection but sent no full state for serial number {config!.Serial}. Check the " +
+                "serial number.");
+        }
+
+        if (BambuModels.Firmware(modules) is null)
+        {
+            await link!.SendAsync(requests.GetVersion(), ct).ConfigureAwait(false);
         }
 
         pump.LeaseCheckAt = now + LeaseProbeInterval;
@@ -631,7 +658,7 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
                 : null;
         }
 
-        if (isLeader)
+        if (isLeader && await StillOwnsLeaseAsync(ct).ConfigureAwait(false))
         {
             await MarkOfflineAsync(ct).ConfigureAwait(false);
         }
@@ -823,6 +850,6 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
 
         public bool Dirty { get; set; }
 
-        public bool Force { get; set; }
+        public bool HasFullState { get; set; }
     }
 }

@@ -1,0 +1,201 @@
+{
+ "command": "push_status",
+ "msg": 0,
+ "sequence_id": "30534",
+ "gcode_state": "FINISH",
+ "print_type": "",
+ "stg_cur": -1,
+ "mc_percent": 100,
+ "mc_remaining_time": 0,
+ "layer_num": 480,
+ "total_layer_num": 480,
+ "spd_lvl": 2,
+ "print_error": 0,
+ "hms": [],
+ "wifi_signal": "-66dBm",
+ "nozzle_diameter": "0.4",
+ "nozzle_type": "hardened_steel",
+ "nozzle_temper": 26.0,
+ "nozzle_target_temper": 0.0,
+ "bed_temper": 23.0,
+ "bed_target_temper": 0.0,
+ "cooling_fan_speed": "0",
+ "big_fan1_speed": "0",
+ "big_fan2_speed": "0",
+ "heatbreak_fan_speed": "0",
+ "fun": "11A30F9CFB",
+ "lights_report": [
+  {
+   "mode": "on",
+   "node": "chamber_light"
+  },
+  {
+   "mode": "flashing",
+   "node": "work_light"
+  }
+ ],
+ "device": {
+  "bed": {
+   "info": {
+    "temp": 23
+   },
+   "state": 0
+  },
+  "ctc": {
+   "info": {
+    "temp": 25
+   },
+   "state": 0
+  },
+  "extruder": {
+   "info": [
+    {
+     "id": 0,
+     "temp": 26
+    }
+   ],
+   "state": 1
+  },
+  "nozzle": {
+   "info": [
+    {
+     "id": 0,
+     "type": "HX01",
+     "diameter": 0.4
+    }
+   ]
+  }
+ },
+ "ipcam": {
+  "rtsp_url": "disable"
+ },
+ "ams": {
+  "ams": [
+   {
+    "humidity": "5",
+    "humidity_raw": "8",
+    "id": "0",
+    "info": "1001",
+    "temp": "26.2",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "000000FF",
+      "remain": 93
+     },
+     {
+      "id": "1",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "7D6556FF",
+      "remain": 100
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "4D3324FF",
+      "remain": 100
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "PLA",
+      "tray_color": "AE835BFF",
+      "remain": 83
+     }
+    ]
+   },
+   {
+    "humidity": "5",
+    "humidity_raw": "4",
+    "id": "1",
+    "info": "1001",
+    "temp": "25.4",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "D32941FF",
+      "remain": 21
+     },
+     {
+      "id": "1",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "489FDFFF",
+      "remain": 20
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "FFFFFFFF",
+      "remain": 71
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "87909AFF",
+      "remain": 100
+     }
+    ]
+   },
+   {
+    "humidity": "4",
+    "humidity_raw": "9",
+    "id": "2",
+    "info": "142023",
+    "temp": "65.0",
+    "tray": [
+     {
+      "id": "0",
+      "state": 0
+     },
+     {
+      "id": "1",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "FF6A13FF",
+      "remain": 100
+     },
+     {
+      "id": "2",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "789D4AFF",
+      "remain": 62
+     },
+     {
+      "id": "3",
+      "state": 11,
+      "tray_type": "ABS",
+      "tray_color": "000000FF",
+      "remain": 100
+     }
+    ]
+   },
+   {
+    "humidity": "5",
+    "humidity_raw": "8",
+    "id": "128",
+    "info": "2004",
+    "temp": "45.2",
+    "tray": [
+     {
+      "id": "0",
+      "state": 11,
+      "tray_type": "PA-CF",
+      "tray_color": "000000FF",
+      "remain": 100
+     }
+    ]
+   }
+  ],
+  "tray_exist_bits": "10eff"
+ }
+}

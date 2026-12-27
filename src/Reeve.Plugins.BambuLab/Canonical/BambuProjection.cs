@@ -211,7 +211,7 @@ internal static class BambuProjection
         }
 
         return new DiscoveredSensorDevice(
-            BambuDevices.Ams(config.Serial, ams.Id), $"{config.Name} {BambuDevices.AmsName(ams.Id)}", SourceTopic: null,
+            BambuDevices.Ams(config.Serial, ams.Id), $"{config.Name} {BambuDevices.AmsName(ams)}", SourceTopic: null,
             Temperature: ams.Temperature is null
                 ? null
                 : new DiscoveredNumericFeature(BambuKeys.SensorTemperature, "Temperature", IsControllable: false),
@@ -238,7 +238,7 @@ internal static class BambuProjection
 
         var id = BambuDevices.Ams(config.Serial, ams.Id);
         return new SensorDevice(
-            BambuDevices.IdFor(id), id, $"{config.Name} {BambuDevices.AmsName(ams.Id)}", true, now,
+            BambuDevices.IdFor(id), id, $"{config.Name} {BambuDevices.AmsName(ams)}", true, now,
             Temperature: ams.Temperature,
             Humidity: ams.Humidity,
             UnmappedProperties: new ValueList<CanonicalUnmappedProperty>(unmapped));

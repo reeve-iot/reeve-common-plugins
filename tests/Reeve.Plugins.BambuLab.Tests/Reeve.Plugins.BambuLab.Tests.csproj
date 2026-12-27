@@ -30,7 +30,7 @@
 
   <ItemGroup>
     <None Include="..\..\src\Reeve.Plugins.BambuLab\reeve-plugin.json" Link="reeve-plugin.json" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

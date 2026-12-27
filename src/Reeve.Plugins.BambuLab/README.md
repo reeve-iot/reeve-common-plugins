@@ -29,7 +29,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | | Host name or IP address of the printer, without a scheme, a port or a path. An IPv4 address is four plain decimal numbers. |
+| `Host` | Text | yes | | Host name or IP address of the printer, without a scheme, a port or a path. An IPv4 address is four plain decimal numbers; an IPv6 address carries no zone. |
 | `Serial` | Text | yes | | The printer's serial number, 8 to 32 letters and digits. |
 | `AccessCode` | Password | yes | | The LAN access code. The printer makes a new one when its LAN access is reset. |
 | `CertificateSha256` | Text | no | | SHA-256 fingerprint of the printer's TLS certificate, 64 hexadecimal digits with or without colons. |
@@ -46,11 +46,18 @@ plugin then opens a TLS connection without logging in, and its health reports th
 Check that the address is your printer, copy the fingerprint into `CertificateSha256` and save. From then on the
 plugin sends the access code only to a printer that presents that certificate.
 
-The same fingerprint can be read on any computer in the network:
+The first fingerprint is taken on trust: it proves that later connections reach the same device, not that the first
+one was the printer. To check it, read the fingerprint from another computer, best one next to the printer, and
+compare:
 
 ```bash
 openssl s_client -connect <printer>:8883 </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256
 ```
+
+When the printer presents another certificate, the plugin closes the connection before it sends the access code, marks
+the devices offline and turns NotConfigured, with the new fingerprint in the message. It never accepts a new
+certificate by itself. It tries again about once a minute, so a printer that presents the old certificate again
+reconnects without a change.
 
 ## Permissions
 
@@ -90,7 +97,9 @@ with a chamber sensor: the X1 family, and every printer that reports its tempera
 Read-only vendor properties of the printer: `bambu.printStatus` (the printer's own state: `idle`, `init`, `prepare`,
 `slicing`, `running`, `pause`, `finish`, `failed`), `bambu.progress` (%), `bambu.currentLayer`, `bambu.totalLayers`,
 `bambu.jobName`, `bambu.hms` (the health messages as `HMS_xxxx_xxxx_xxxx_xxxx` codes, comma-separated),
-`bambu.wifiSignal` (dBm), `bambu.model`, `bambu.firmware`, `bambu.nozzleDiameter` (mm) and `bambu.nozzleType`.
+`bambu.wifiSignal` (dBm), `bambu.model`, `bambu.firmware`, `bambu.nozzleDiameter` (mm) and `bambu.nozzleType`, such as
+`hardened_steel` (both of the right nozzle on a dual-nozzle printer; no value while no tool is mounted on a
+tool-changing printer).
 
 A finished and a failed print both leave the printer `stopped`; `bambu.printStatus` tells them apart. The error and
 health codes are looked up in Bambu Lab's wiki; the plugin carries no texts for them.
@@ -106,7 +115,9 @@ and chamber fans are declared for every printer except the A1 family, which has 
 Each AMS is a sensor with `humidity` (%) and `temperature` (°C) where the unit measures them. The vendor properties
 are `bambu.humidityIndex` (the 1–5 level older units report instead of a percentage) and, for each slot,
 `bambu.tray<n>.material`, `bambu.tray<n>.color` (`#RRGGBB`) and `bambu.tray<n>.remaining` (%). An empty slot has no
-values. A temperature of exactly 0 °C is what a unit without a sensor reports, and is read as no value.
+values. A temperature of exactly 0 °C is what a unit without a sensor reports, and is read as no value. The units built
+into the H3C and P3C (AMS 3H and AMS 3P) measure per zone, which the plugin does not read, so they report their slots
+only.
 
 ### Camera
 
@@ -131,6 +142,7 @@ liveview turned off reports no stream and gets no camera.
 | NotConfigured, "presented a certificate with the SHA-256 fingerprint …, not the configured one" | The printer was reset or replaced, or something else answers at the address | Enter the new fingerprint only if the printer is yours |
 | NotConfigured, "refused the access code" | The access code is wrong or was renewed | Enter the code the printer's screen shows now |
 | Degraded, "refused the subscription to the reports of serial number …" | The serial number is not this printer's | Correct the serial number |
+| Degraded, "sent no full state for serial number …" | The printer accepted the connection but does not answer for this serial number | Correct the serial number; if it is right, restart the printer |
 | Degraded, "No connection to the printer at …" | The printer is off or unreachable | The plugin reconnects by itself; check power and network |
 | Healthy, "Read-only: the printer accepts only signed commands…" | Developer Mode is off | Turn on LAN Only Mode and Developer Mode to control the printer |
 | Healthy, "follower — another replica holds the printer connection" | Another backend replica is connected | Nothing; see [replicas](../../docs/operations/configuration.md#replicas) |

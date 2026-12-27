@@ -9,7 +9,8 @@ other replicas retry the acquire every 15 s plus up to 7.5 s of jitter and repor
 the plugin always connects.
 
 The leader probes the lease every 15 s; a probe that throws counts as lost. Losing the lease closes the connection
-and stops publishing without marking the devices offline, since the new owner publishes them. Stop closes the
+and stops publishing without marking the devices offline, since the new owner publishes them. When a connection drops,
+the lease is probed before anything is marked offline, for the same reason. Stop closes the
 connection and releases the lease.
 
 A dropped connection, or a printer that sends no report for 5 minutes, marks every device offline and reconnects
@@ -20,14 +21,15 @@ configuration does. The lease is kept while reconnecting.
 A state that the host refuses is published again after 2 s, and the instance is Degraded until it is taken. The
 printer connection stays open meanwhile.
 
-A command on a replica without the connection is forwarded to the holder, and so is a resync.
+A command on a replica without the connection is forwarded to the holder, and so is a resync. A resync asked for while
+the printer is away is carried out with the first state after the reconnect.
 
 ## Protocol
 
 The printer is an MQTT 3.1.1 broker over TLS 1.2 on port 8883. The plugin logs in as `bblp` with the access code,
 subscribes to `device/<serial>/report` and publishes to `device/<serial>/request` at QoS 0. After connecting it
-sends `get_version` once, for the model and firmware, and `pushall` once, for the full state. It sends no further
-`pushall`; a resync publishes again from the state the plugin holds.
+sends `get_version`, for the model and firmware, and `pushall` once, for the full state. While the firmware is unknown,
+as on a printer that is still starting, `get_version` is repeated with each lease probe. It sends no further `pushall`; a resync publishes again from the state the plugin holds.
 
 Trust is one pinned certificate. The validation callback compares the SHA-256 fingerprint of the certificate the
 printer presents with the configured one and ignores the chain and the name. Without a configured fingerprint the
@@ -36,13 +38,16 @@ starts, so the access code never leaves the host. The plugin ships no Bambu Lab 
 
 The X1 family repeats its full state about every second. The P1 and A1 families send only what changed. The plugin
 therefore keeps one merged copy of the `print` object per connection: objects are merged member by member, arrays
-of objects that carry an `id` or a `node` are merged element by element, and anything else is replaced. The copy is
+of objects that carry an `id` or a `node` are merged element by element, and anything else is replaced. A tray that
+arrives with nothing but its `id` is an emptied slot and replaces the old one. The copy is
 dropped with the connection, so an AMS that was unplugged disappears at the next reconnect.
 
 ## State mapping
 
-The first state is published once the printer has sent its print state and its version; a printer that never
-answers `get_version` is published after 10 s without a model. Each later report is merged, and a device is
+The first state is published once the printer has sent a full report (`push_status` with `msg` 0 or without `msg`) and
+its version; a partial report alone would announce the printer without most of its parts. A printer that never answers
+`get_version` is published after 10 s without a model. One that sends no full report within a minute is reported and
+connected again. Each later report is merged, and a device is
 published again only when its canonical state differs from the last one published. Publishing is limited to once
 every 2 s, so a burst of reports becomes one update. Readings are stamped with the time they were received, which
 is safe because only the lease holder hears them.
@@ -55,6 +60,11 @@ Newer firmware reports temperatures packed in the `device` block, the current va
 target in the high 16 bits, and fan speeds as percentages in `device.airduct.parts`. Where a printer sends both the
 packed and the older fields, the packed ones win. An older fan speed is a step from 0 to 15, published as the
 10 % setting it serves.
+
+The nozzle comes from entry 0 of `device.nozzle.info` where the printer sends that list, and from `nozzle_type` and
+`nozzle_diameter` otherwise, because the older fields keep a default on newer printers. A tray with a `state` holds a
+spool when the state is 3, or above that when bits `0x01` and `0x08` are set. The low four bits of a unit's `info` tell
+the AMS 3H (6) and AMS 3P (7) apart from the numbered units.
 
 A printer wants signed commands when bit `0x20000000` of `fun` is set, or, on firmware that leaves `fun` empty,
 bit `0x10` of `flag3`. The plugin then declares every control read-only and refuses commands before sending.
@@ -85,6 +95,7 @@ port 322 and path `/streaming/live/1`; the host asks only for a camera the leade
 
 ## Sources
 
-The printer model, print stage and report field tables follow
+The printer model, print stage, nozzle and report field tables, the rules that read them and the request formats follow
 [ha-bambulab](https://github.com/greghesp/ha-bambulab) (MIT), which is declared in the plugin's third-party notices.
-The MQTT connection, the state merge and the canonical mapping are written for this plugin.
+The MQTT connection, the state merge and the canonical mapping are written for this plugin. The tests replay printer
+reports recorded by that project, cut down to the fields the plugin reads.

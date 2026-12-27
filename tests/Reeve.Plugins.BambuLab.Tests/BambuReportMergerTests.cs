@@ -47,6 +47,33 @@ public sealed class BambuReportMergerTests
         trays.Single(t => t.Slot == 1).RemainingPercent.Should().Be(80);
     }
 
+    [Theory]
+    [InlineData("""{"id":"0"}""")]
+    [InlineData("""{"id":"0","state":10}""")]
+    public void A_spool_taken_out_leaves_an_empty_slot(string tray)
+    {
+        var state = Fixture.Print("x1c");
+        var update = JsonNode.Parse("""{"ams":{"ams":[{"id":"0","tray":[TRAY]}]}}""".Replace("TRAY", tray))!.AsObject();
+
+        BambuReportMerger.MergeReport(state, update).Should().BeTrue();
+
+        var trays = BambuReportReader.Read(state, null).Ams.Single().Trays;
+        trays.Single(t => t.Slot == 1).Should().Be(new TrayReading(1, null, null, null));
+        trays.Single(t => t.Slot == 4).Material.Should().Be("ABS");
+    }
+
+    [Fact]
+    public void A_tray_state_of_a_loaded_spool_keeps_what_the_slot_holds()
+    {
+        var state = Fixture.Print("x1c");
+        var update = JsonNode.Parse("""{"ams":{"ams":[{"id":"0","tray":[{"id":"0","state":11}]}]}}""")!.AsObject();
+
+        BambuReportMerger.MergeReport(state, update);
+
+        BambuReportReader.Read(state, null).Ams.Single().Trays.Single(t => t.Slot == 1)
+            .Should().Be(new TrayReading(1, "PLA", "#FFFF00", 80));
+    }
+
     [Fact]
     public void A_light_report_for_one_light_keeps_the_other()
     {

@@ -26,7 +26,7 @@
                          License="MIT"
                          Copyright="Copyright (c) 2023 ha-bambulab contributors"
                          LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/ha-bambulab.txt"
-                         ShippedAs="the printer model, print stage and report field tables ported into Reeve.Plugins.BambuLab.dll"
+                         ShippedAs="the printer model, print stage, nozzle and report field tables, the rules that read them and the request formats ported into Reeve.Plugins.BambuLab.dll"
                          Source="https://github.com/greghesp/ha-bambulab" />
   </ItemGroup>
 

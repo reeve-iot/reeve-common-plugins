@@ -19,6 +19,17 @@ internal static class Fixture
 
     public static FakeBambuPrinter Printer(string name) => new(Serial, AccessCode, Print(name), Modules(name));
 
+    public static JsonObject RecordedPrint(string name) => (JsonObject)Load(Path.Combine("Recorded", $"{name}.print.json"));
+
+    public static JsonArray RecordedModules(string name) => (JsonArray)Load(Path.Combine("Recorded", $"{name}.modules.json"));
+
+    public static PrinterSnapshot RecordedSnapshot(string name)
+    {
+        var print = new JsonObject();
+        BambuReportMerger.MergeReport(print, RecordedPrint(name));
+        return BambuReportReader.Read(print, RecordedModules(name));
+    }
+
     public static BambuLabConfig Config(string name = "Printer") =>
         new("192.0.2.10", 8883, Serial, AccessCode, new string('A', 64), name);
 

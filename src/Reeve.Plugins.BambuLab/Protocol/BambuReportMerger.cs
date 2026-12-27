@@ -11,6 +11,9 @@ internal static class BambuReportMerger
         "sequence_id", "command", "msg", "result", "reason",
     };
 
+    public static bool IsFullState(JsonObject report) =>
+        BambuJson.Text(report["command"]) == "push_status" && (report["msg"] is null || BambuJson.Integer(report["msg"]) == 0);
+
     public static bool MergeReport(JsonObject target, JsonObject report)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -50,7 +53,7 @@ internal static class BambuReportMerger
         if (value is JsonArray incomingArray && existing is JsonArray currentArray
             && ElementKey(incomingArray) is { } key && ElementKey(currentArray) == key)
         {
-            return MergeElements(currentArray, incomingArray, key);
+            return MergeElements(currentArray, incomingArray, key, bareElementIsEmpty: name == "tray");
         }
 
         if (JsonNode.DeepEquals(existing, value))
@@ -62,7 +65,7 @@ internal static class BambuReportMerger
         return true;
     }
 
-    private static bool MergeElements(JsonArray current, JsonArray incoming, string key)
+    private static bool MergeElements(JsonArray current, JsonArray incoming, string key, bool bareElementIsEmpty)
     {
         var changed = false;
         foreach (var element in incoming)
@@ -74,6 +77,11 @@ internal static class BambuReportMerger
             {
                 current.Add(update.DeepClone());
                 changed = true;
+            }
+            else if (bareElementIsEmpty && update.Count == 1)
+            {
+                changed |= match.Count > 1;
+                current[current.IndexOf(match)] = update.DeepClone();
             }
             else
             {

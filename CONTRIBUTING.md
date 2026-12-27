@@ -165,9 +165,10 @@ Noise transport are written from scratch; the Midea appliance semantics and clou
 (MIT). The Noise transport is checked against the cacophony test vectors, and
 X25519 comes from BouncyCastle.Cryptography (MIT).
 
-The Bambu Lab plugin takes its printer model, print stage and report field tables from ha-bambulab (MIT). Bambu
-Studio (AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu
-Lab certificate and pins the printer's own certificate instead.
+The Bambu Lab plugin takes its printer model, print stage, nozzle and report field tables, the rules that read them
+and the request formats from ha-bambulab (MIT), and its tests replay the printer reports recorded there. Bambu Studio
+(AGPL-3.0) is a reference only: no code and no file is copied from it, which is why the plugin ships no Bambu Lab
+certificate and pins the printer's own certificate instead.
 
 ## Proposing a change
 

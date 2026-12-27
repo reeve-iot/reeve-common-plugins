@@ -16,7 +16,7 @@ internal sealed record FanReading(BambuFan Fan, int Percent);
 
 internal sealed record TrayReading(int Slot, string? Material, string? Color, int? RemainingPercent);
 
-internal sealed record AmsReading(int Id, double? Humidity, int? HumidityIndex, double? Temperature, ValueList<TrayReading> Trays);
+internal sealed record AmsReading(int Id, string? RackModel, double? Humidity, int? HumidityIndex, double? Temperature, ValueList<TrayReading> Trays);
 
 internal sealed record PrinterSnapshot(
     bool Ready,
@@ -53,6 +53,9 @@ internal static class BambuReportReader
     private const int IdleStage = 255;
     private const long SignatureRequiredFlag = 0x20000000;
     private const int AuthorizationControlFlag = 0x10;
+    private const int SpoolPresent = 0x01;
+    private const int SpoolSteady = 0x08;
+    private const int LegacySpoolLoaded = 3;
 
     private static readonly HashSet<string> PrintStatuses = new(StringComparer.Ordinal)
     {
@@ -67,6 +70,7 @@ internal static class BambuReportReader
         var gcodeState = BambuJson.Text(print["gcode_state"]);
         var status = gcodeState?.ToLowerInvariant() is { } lowered && PrintStatuses.Contains(lowered) ? lowered : null;
         var (chamberLight, secondLight) = ReadLights(print);
+        var (nozzleDiameter, nozzleType) = ReadMountedNozzle(print);
 
         return new PrinterSnapshot(
             Ready: gcodeState is not null,
@@ -83,8 +87,8 @@ internal static class BambuReportReader
             PrintError: ReadPrintError(print),
             Hms: new ValueList<string>(ReadHms(print)),
             WifiSignal: ReadWifiSignal(print),
-            NozzleDiameter: BambuJson.Number(print["nozzle_diameter"]),
-            NozzleType: BambuJson.NonEmptyText(print["nozzle_type"]),
+            NozzleDiameter: nozzleDiameter,
+            NozzleType: nozzleType,
             SignatureRequired: ReadSignatureRequired(print),
             Zones: new ValueList<TemperatureZone>(ReadZones(print, model)),
             ChamberLight: chamberLight,
@@ -152,6 +156,39 @@ internal static class BambuReportReader
         }
 
         return BambuJson.Integer(print["flag3"]) is { } flag3 && (flag3 & AuthorizationControlFlag) != 0;
+    }
+
+    private static (double? Diameter, string? Type) ReadMountedNozzle(JsonObject print)
+    {
+        if (BambuJson.Child(print["device"], "nozzle", "info") is not JsonArray nozzles)
+        {
+            return (BambuJson.Number(print["nozzle_diameter"]), BambuJson.NonEmptyText(print["nozzle_type"]));
+        }
+
+        var mounted = BambuJson.Objects(nozzles).FirstOrDefault(n => BambuJson.Integer(n["id"]) == 0);
+        return (BambuJson.Number(mounted?["diameter"]), NozzleTypeName(BambuJson.Text(mounted?["type"])));
+    }
+
+    private static string? NozzleTypeName(string? code)
+    {
+        if (code is not { Length: >= 4 })
+        {
+            return null;
+        }
+
+        if (code[1] == 'U')
+        {
+            return "tpu_high_flow";
+        }
+
+        var material = code[2..4] switch
+        {
+            "00" => "stainless_steel",
+            "01" => "hardened_steel",
+            "05" => "tungsten_carbide",
+            _ => null,
+        };
+        return material is not null && code[1] is 'H' or 'E' ? $"high_flow_{material}" : material;
     }
 
     private static List<TemperatureZone> ReadZones(JsonObject print, string? model)
@@ -293,6 +330,7 @@ internal static class BambuReportReader
             var temperature = BambuJson.Number(unit["temp"]);
             units.Add(new AmsReading(
                 id,
+                RackModel(BambuJson.Text(unit["info"])),
                 BambuJson.IntegerIn(unit["humidity_raw"], 1, 100),
                 BambuJson.IntegerIn(unit["humidity"], 1, 5),
                 temperature is > 0 and <= 100 ? temperature : null,
@@ -303,11 +341,29 @@ internal static class BambuReportReader
         return units;
     }
 
+    private static string? RackModel(string? info) =>
+        long.TryParse(info, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var bits)
+            ? (bits & 0xF) switch
+            {
+                6 => "AMS 3H",
+                7 => "AMS 3P",
+                _ => null,
+            }
+            : null;
+
+    private static bool HoldsSpool(int state) =>
+        (state & SpoolPresent) != 0 && (state <= LegacySpoolLoaded ? state == LegacySpoolLoaded : (state & SpoolSteady) != 0);
+
     private static TrayReading? ReadTray(JsonObject tray)
     {
         if (BambuJson.IntegerIn(tray["id"], 0, int.MaxValue) is not { } id)
         {
             return null;
+        }
+
+        if (BambuJson.Integer(tray["state"]) is { } state && !HoldsSpool(state))
+        {
+            return new TrayReading(id + 1, null, null, null);
         }
 
         var color = BambuJson.Text(tray["tray_color"]);

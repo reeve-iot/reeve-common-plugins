@@ -25,7 +25,7 @@ item in the csproj of the plugin it is compiled into, with its licence text in `
 
 | Component | Used in | Licence | Licence text |
 |---|---|---|---|
-| [ha-bambulab](https://github.com/greghesp/ha-bambulab) | the printer model, print stage and report field tables in `src/Reeve.Plugins.BambuLab` | MIT | [ha-bambulab.txt](tools/third-party-notices/licenses/ha-bambulab.txt) |
+| [ha-bambulab](https://github.com/greghesp/ha-bambulab) | the printer model, print stage, nozzle and report field tables, the rules that read them and the request formats in `src/Reeve.Plugins.BambuLab`, and the recorded printer reports in `tests/Reeve.Plugins.BambuLab.Tests/Fixtures/Recorded` | MIT | [ha-bambulab.txt](tools/third-party-notices/licenses/ha-bambulab.txt) |
 | [msmart-ng](https://github.com/mill1000/midea-msmart) | the Midea protocol implementation in `src/Reeve.Plugins.MideaAc` | MIT | [msmart-ng.txt](tools/third-party-notices/licenses/msmart-ng.txt) |
 | [ESPHome](https://github.com/esphome/esphome) native API definitions, as also published in [aioesphomeapi](https://github.com/esphome/aioesphomeapi) | `src/Reeve.Plugins.ESPHome/Protos/api.proto`, `api_options.proto` | MIT | [ESPHome.txt](tools/third-party-notices/licenses/ESPHome.txt), [aioesphomeapi.txt](tools/third-party-notices/licenses/aioesphomeapi.txt) |
 | [Chromium](https://chromium.googlesource.com/chromium/src) Cast channel protocol | `src/Reeve.Plugins.Cast/Protos/cast_channel.proto` | BSD-3-Clause | [Chromium-cast_channel.txt](tools/third-party-notices/licenses/Chromium-cast_channel.txt) |
