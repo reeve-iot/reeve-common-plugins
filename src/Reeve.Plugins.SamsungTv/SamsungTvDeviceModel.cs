@@ -30,6 +30,8 @@ internal static class SamsungTvDeviceModel
         .Map(MediaPlayerCommandTokens.Previous, "KEY_CHDOWN")
         .Build();
 
+    private const string SendKeyName = "Press a remote control key";
+
     private static readonly string[] ReportedStates = [MediaPlayerStateTokens.On, MediaPlayerStateTokens.Off];
 
     public static IReadOnlyList<string> Sources(IReadOnlyList<SamsungTvApp>? apps) =>
@@ -44,7 +46,12 @@ internal static class SamsungTvDeviceModel
             : null,
         IsMuted: hasVolume ? new DiscoveredToggleFeature("isMuted", "Muted", IsControllable: true) : null,
         Source: new DiscoveredEnumFeature("source", "Source", IsControllable: true, sources),
-        Command: new DiscoveredEnumFeature("command", "Command", IsControllable: true, MediaPlayerCommandTokens.All))
+        Command: new DiscoveredEnumFeature("command", "Command", IsControllable: true, MediaPlayerCommandTokens.All),
+        UnmappedProperties:
+        [
+            new DiscoveredUnmappedProperty(
+                SamsungTvPlugin.SendKeyCommand, SendKeyName, IsControllable: true, nameof(UnmappedPropertyValueType.String)),
+        ])
     {
         IsOn = new DiscoveredToggleFeature("isOn", "Power", IsControllable: true),
     };
@@ -70,6 +77,12 @@ internal static class SamsungTvDeviceModel
             .WithState(state.IsOn ? MediaPlayerStateTokens.On : MediaPlayerStateTokens.Off);
         if (state.IsOn)
             builder.WithVolumePercent(state.VolumePercent).WithIsMuted(state.Muted);
+        builder.AddUnmapped(
+        [
+            new CanonicalUnmappedProperty(
+                SamsungTvPlugin.SendKeyCommand, UnmappedPropertyValueType.String, null, SendKeyName,
+                Writable: true, Description: "A key such as KEY_HOME."),
+        ]);
         return builder.Build() with { IsOn = state.IsOn };
     }
 }

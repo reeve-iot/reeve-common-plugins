@@ -18,7 +18,9 @@ dotnet build ReeveCommonPlugins.slnx -c Release
 dotnet test ReeveCommonPlugins.slnx -c Release --filter "FullyQualifiedName!~IntegrationTests"
 ```
 
-The `*.IntegrationTests.Docker` suites need Docker. CI always covers all plugins, so a breaking SDK change fails all.
+The `*.IntegrationTests.Docker` suites need Docker. CI tests the plugins a change touches; a change of the SDK version in
+`Directory.Packages.props` tests all of them, so a breaking SDK change fails all. See
+[Which tests run](CONTRIBUTING.md#which-tests-run).
 
 ## Packages and releases
 

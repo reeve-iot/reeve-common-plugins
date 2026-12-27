@@ -83,8 +83,6 @@ A reading the device does not give is left without a value, never zero.
 
 ## Limits
 
-- No real Meross device was available when this plugin was written. It is tested against recorded answers of real
-  devices; see the [reference page](../../docs/reference/meross.md#verification).
 - Local HTTP only. The plugin does not listen for the device's MQTT messages, so a change made at the device or in
   the Meross app appears on the next poll.
 - A device that accepts only encrypted local messages (it lists `Appliance.Encrypt.ECDHE`) is refused.

@@ -110,5 +110,3 @@ certificate. It shares no code with the plugin. Its seed devices validate agains
 tests load the plugin through the SDK's `PluginHarness` and drive it against the simulator. Run alone (`dotnet run
 --project tests/Reeve.Plugins.UniFiProtect.Simulator -- <port> <api key>`), the simulator also serves another client,
 and its `/sim` endpoints push device changes and events.
-
-No real console was available when the plugin was written, so how a real console fills its updates is not shown.

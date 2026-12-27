@@ -360,6 +360,7 @@ public sealed class BambuLabPluginTests
 
         await plugin.StartAsync(CancellationToken.None);
         await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.NotConfigured, "the plugin asks for the fingerprint");
+        await Wait.Until(() => printer.ConnectionsEnded > 0, "the printer has seen the whole connection");
 
         plugin.GetHealth().Message.Should().Contain(BambuLabConfig.FormatFingerprint(printer.Fingerprint));
         printer.Handshakes.Should().BePositive();
@@ -378,6 +379,7 @@ public sealed class BambuLabPluginTests
 
         await plugin.StartAsync(CancellationToken.None);
         await Wait.Until(() => plugin.GetHealth().Status == PluginHealthStatus.NotConfigured, "the mismatch is reported");
+        await Wait.Until(() => printer.ConnectionsEnded > 0, "the printer has seen the whole connection");
 
         plugin.GetHealth().Message.Should().Contain(BambuLabConfig.FormatFingerprint(printer.Fingerprint));
         printer.Logins.Should().Be(0);
