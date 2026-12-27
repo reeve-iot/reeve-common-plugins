@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Reeve.Plugins.Sonos.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.Contracts" />
+    <PackageReference Include="Reeve.PluginAuthoring" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/HolderCommand.cs" Link="Shared/HolderCommand.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Shared/ConnectionLeaseRetry.cs" Link="Shared/ConnectionLeaseRetry.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ReeveThirdPartyWork Include="Home Assistant"
+                         License="Apache-2.0"
+                         ShippedAs="the media state, source and favourite handling ported from the Home Assistant sonos integration into Reeve.Plugins.Sonos.dll"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         Copyright="Copyright Home Assistant contributors"
+                         Source="https://github.com/home-assistant/core" />
+    <ReeveThirdPartyWork Include="SoCo"
+                         License="MIT"
+                         ShippedAs="the reading of track metadata and music source URIs in Reeve.Plugins.Sonos.dll, which follows SoCo"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/SoCo.txt"
+                         Copyright="Copyright (c) Rahim Sonawalla and individual contributors"
+                         Source="https://github.com/SoCo/SoCo" />
+  </ItemGroup>
+
+</Project>
