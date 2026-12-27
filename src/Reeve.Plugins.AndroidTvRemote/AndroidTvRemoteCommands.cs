@@ -7,6 +7,7 @@ namespace Reeve.Plugins.AndroidTvRemote;
 internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSettings settings, AndroidTvRemoteCommandTimes times, TimeProvider clock)
 {
     private const int MostStuckPresses = 3;
+    private const int MostRounds = 3;
 
     public IReadOnlyList<Func<CancellationToken, Task>> Plan(DeviceCommand command)
     {
@@ -90,22 +91,43 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
             on ? "that it is on" : "that it is off", ct).ConfigureAwait(false);
     }
 
+    private bool JustWoken => !link.State.VolumeIsCurrent || (link.State.WokenAt is { } at && link.Elapsed - at < times.AfterWake);
+
     private async Task MuteAsync(bool muted, CancellationToken ct)
     {
-        if (!link.State.VolumeIsCurrent) await PressForVolumeAsync(AndroidTvRemoteKeys.VolumeMute, ct).ConfigureAwait(false);
+        var settles = JustWoken;
+        if (settles) await HearVolumeAsync(AndroidTvRemoteKeys.VolumeMute, ct).ConfigureAwait(false);
         if (link.State.IsMuted == muted) return;
         await ConfirmAsync(
             () => link.PressAsync(AndroidTvRemoteKeys.VolumeMute, KeyAction.Press), state => state.IsMuted == muted, times.Report,
             muted ? "that it is muted" : "that it is no longer muted", ct).ConfigureAwait(false);
+        if (!settles) return;
+        await SettleAsync(ct).ConfigureAwait(false);
+        if (link.State.IsMuted != muted) throw Unsettled();
     }
 
     private async Task SetVolumeAsync(double percent, CancellationToken ct)
     {
+        var settles = JustWoken;
+        if (settles) await HearVolumeAsync(KeyTowards(TargetLevel(percent)), ct).ConfigureAwait(false);
         var start = clock.GetTimestamp();
-        if (!link.State.VolumeIsCurrent) await PressForVolumeAsync(KeyTowards(TargetLevel(percent)), ct).ConfigureAwait(false);
+        for (var round = 0; round < MostRounds; round++)
+        {
+            var step = await StepToAsync(percent, start, ct).ConfigureAwait(false);
+            if (!settles) return;
+            await SettleAsync(ct).ConfigureAwait(false);
+            if (Math.Abs((long)link.State.Level - TargetLevel(percent)) < Math.Max(1, step)) return;
+        }
+
+        throw Unsettled();
+    }
+
+    private async Task<long> StepToAsync(double percent, long start, CancellationToken ct)
+    {
         var target = TargetLevel(percent);
         var up = target > link.State.Level;
         var stuck = 0;
+        long step = 0;
         while (up ? link.State.Level < target : link.State.Level > target)
         {
             var before = link.State;
@@ -115,9 +137,35 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
             if (!link.State.HasVolume)
                 throw new TimeoutException($"The TV stopped telling its volume before it reached {target}. It was last at {before.Level} of {before.MaxLevel}.");
             target = TargetLevel(percent);
-            stuck = link.State.Level == before.Level ? stuck + 1 : 0;
+            step = Math.Abs((long)link.State.Level - before.Level);
+            stuck = step == 0 ? stuck + 1 : 0;
         }
+
+        return step;
     }
+
+    private async Task HearVolumeAsync(int key, CancellationToken ct)
+    {
+        if (!await link.WaitAsync(state => state.VolumeIsCurrent, times.OwnReport, ct).ConfigureAwait(false))
+            await PressForVolumeAsync(key, ct).ConfigureAwait(false);
+        await SettleAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task SettleAsync(CancellationToken ct)
+    {
+        var start = clock.GetTimestamp();
+        while (true)
+        {
+            var reports = link.State.VolumeReports;
+            if (!await link.WaitAsync(state => state.VolumeReports > reports, times.Quiet, ct).ConfigureAwait(false)) break;
+            if (clock.GetElapsedTime(start) >= times.Settling) throw Unsettled();
+        }
+
+        if (!link.State.VolumeIsCurrent || !link.State.HasVolume) throw Unsettled();
+    }
+
+    private static TimeoutException Unsettled() =>
+        new("The TV reports its volume differently each time, so the outcome is not known. The command may have been carried out.");
 
     private Task PressForVolumeAsync(int key, CancellationToken ct)
     {
@@ -177,6 +225,14 @@ internal sealed record AndroidTvRemoteCommandTimes
     public TimeSpan Launch { get; init; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan Report { get; init; } = TimeSpan.FromSeconds(3);
+
+    public TimeSpan OwnReport { get; init; } = TimeSpan.FromSeconds(3);
+
+    public TimeSpan Quiet { get; init; } = TimeSpan.FromSeconds(1);
+
+    public TimeSpan Settling { get; init; } = TimeSpan.FromSeconds(10);
+
+    public TimeSpan AfterWake { get; init; } = TimeSpan.FromSeconds(10);
 
     public TimeSpan AfterAnError { get; init; } = TimeSpan.FromSeconds(2);
 

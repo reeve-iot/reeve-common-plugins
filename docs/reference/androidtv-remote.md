@@ -117,8 +117,12 @@ volume, mute and app are left empty.
 When the TV sends an error, the plugin waits 2 s more for the report before the command fails, because an error does not
 say which key it belongs to. A key that is held is released before the connection is closed.
 
-What the TV told before standby does not count after it. The plugin forgets the open app when the TV goes to standby, and
-the first volume or mute key after a wake is there to hear the volume, before the plugin compares it with the wanted one.
+What the TV told before standby does not count after it, and neither does what it told during standby, except for the
+last second before it reports on. For 10 s after a wake, and until the TV told its volume, mute and volume work with more
+care: the plugin waits up to 3 s for the TV's own report and presses a key to hear the volume only when none comes. It
+then waits until no report arrived for 1 s before it compares, corrects and compares again. When the reports do not come
+to rest within 10 s or contradict the keys, the command ends as one that may have been carried out.
+
 Apps, volume and mute are refused in standby unless the same command switches the TV on; keys and playback commands are
 sent.
 

@@ -65,6 +65,8 @@ internal static class Tv
         Report = TimeSpan.FromMinutes(5),
         Volume = TimeSpan.FromMinutes(5),
         AfterAnError = TimeSpan.FromMilliseconds(1),
+        OwnReport = TimeSpan.FromMilliseconds(1),
+        Quiet = TimeSpan.FromMilliseconds(1),
         Hold = TimeSpan.FromMilliseconds(1),
         BetweenKeys = TimeSpan.FromMilliseconds(1),
     };

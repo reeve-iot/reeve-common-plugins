@@ -369,23 +369,6 @@ public sealed class PluginStateAndCommandTests
         host.State!.AppId().Should().BeNull();
     }
 
-    [Fact]
-    public async Task An_app_reported_in_standby_is_not_the_open_one_after_it()
-    {
-        await using var tv = new SimulatedTv();
-        using var host = new ObservedHost();
-        await using var plugin = await InStandbyAsync(host, tv);
-
-        await tv.OpenAppAsync("com.example.radio");
-        await tv.SwitchAsync(true);
-        var woken = await host.StateAsync(s => s.IsOn is true, "the TV on");
-        await tv.OpenAppAsync("com.example.launcher");
-        var told = await host.StateAsync(s => s.AppId() is not null, "an app after the wake");
-
-        woken.AppId().Should().BeNull();
-        told.AppId().Should().Be("com.example.launcher");
-    }
-
     [Theory]
     [InlineData("app")]
     [InlineData("link")]

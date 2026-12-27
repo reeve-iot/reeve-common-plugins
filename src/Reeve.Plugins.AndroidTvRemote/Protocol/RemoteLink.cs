@@ -41,6 +41,8 @@ internal sealed record TvPairing(string Host, X509Certificate2 Certificate, stri
 
 internal sealed record TvState(bool? IsOn = null, uint Level = 0, uint MaxLevel = 0, bool IsMuted = false, string? App = null)
 {
+    public static readonly TimeSpan JustBeforeOn = TimeSpan.FromSeconds(1);
+
     public bool HasVolume => MaxLevel > 0;
 
     public bool VolumeIsCurrent { get; init; }
@@ -48,6 +50,44 @@ internal sealed record TvState(bool? IsOn = null, uint Level = 0, uint MaxLevel 
     public int VolumeReports { get; init; }
 
     public int Refusals { get; init; }
+
+    public TimeSpan? WokenAt { get; init; }
+
+    private TimeSpan OffSince { get; init; }
+
+    private TimeSpan? VolumeInStandbyAt { get; init; }
+
+    private (string Package, TimeSpan At)? AppInStandby { get; init; }
+
+    public TvState WithPower(bool on, TimeSpan now)
+    {
+        if (on == IsOn) return this;
+        if (!on)
+            return this with { IsOn = false, App = null, VolumeIsCurrent = false, OffSince = now, VolumeInStandbyAt = null, AppInStandby = null };
+        if (IsOn is null) return this with { IsOn = true };
+        return this with
+        {
+            IsOn = true,
+            WokenAt = now,
+            VolumeIsCurrent = VolumeInStandbyAt is { } told && BelongsToTheWake(told, now),
+            App = AppInStandby is { } app && BelongsToTheWake(app.At, now) ? app.Package : null,
+        };
+    }
+
+    public TvState WithVolume(uint level, uint maxLevel, bool isMuted, TimeSpan now) => this with
+    {
+        Level = level,
+        MaxLevel = maxLevel,
+        IsMuted = isMuted,
+        VolumeIsCurrent = IsOn is not false,
+        VolumeInStandbyAt = IsOn is false ? now : null,
+        VolumeReports = VolumeReports + 1,
+    };
+
+    public TvState WithApp(string package, TimeSpan now) =>
+        IsOn is false ? this with { AppInStandby = (package, now) } : this with { App = package };
+
+    private bool BelongsToTheWake(TimeSpan told, TimeSpan now) => told - OffSince > JustBeforeOn && now - told <= JustBeforeOn;
 }
 
 internal sealed class RemoteLink : IAsyncDisposable
@@ -63,6 +103,7 @@ internal sealed class RemoteLink : IAsyncDisposable
     private readonly TimeProvider clock;
     private readonly CancellationTokenSource stopping = new();
     private readonly TaskCompletionSource<Exception> closed = NewSignal<Exception>();
+    private readonly long opened;
     private readonly Task reading;
     private volatile TaskCompletionSource<bool> changed = NewSignal<bool>();
     private volatile TvState state = new();
@@ -74,6 +115,7 @@ internal sealed class RemoteLink : IAsyncDisposable
         this.pairing = pairing;
         this.times = times;
         this.clock = clock;
+        opened = clock.GetTimestamp();
         reading = Task.Run(() => ReadAsync(stopping.Token), CancellationToken.None);
     }
 
@@ -90,6 +132,8 @@ internal sealed class RemoteLink : IAsyncDisposable
     public string TvFingerprint => TvIdentity.FingerprintOf(channel.TvCertificate);
 
     public X509Certificate2 TvCertificate => channel.TvCertificate;
+
+    public TimeSpan Elapsed => clock.GetElapsedTime(opened);
 
     public Task<Exception> Closed => closed.Task;
 
@@ -220,21 +264,12 @@ internal sealed class RemoteLink : IAsyncDisposable
         }).ConfigureAwait(false);
     }
 
-    private static TvState Merge(TvState state, RemoteMessage message)
+    private TvState Merge(TvState state, RemoteMessage message)
     {
-        if (message.Power is { } power) state = power.On
-            ? state with { IsOn = true }
-            : state with { IsOn = false, App = null, VolumeIsCurrent = false };
-        if (message.Volume is { } volume)
-            state = state with
-            {
-                Level = volume.Level,
-                MaxLevel = volume.Max,
-                IsMuted = volume.Muted,
-                VolumeIsCurrent = state.IsOn is not false,
-                VolumeReports = state.VolumeReports + 1,
-            };
-        if (message.TextInput?.App?.Package is { Length: > 0 } app && state.IsOn is not false) state = state with { App = app };
+        var now = Elapsed;
+        if (message.Power is { } power) state = state.WithPower(power.On, now);
+        if (message.Volume is { } volume) state = state.WithVolume(volume.Level, volume.Max, volume.Muted, now);
+        if (message.TextInput?.App?.Package is { Length: > 0 } app) state = state.WithApp(app, now);
         if (message.Refusal is { Refused: true }) state = state with { Refusals = state.Refusals + 1 };
         return state;
     }
