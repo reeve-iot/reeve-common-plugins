@@ -72,6 +72,7 @@ public sealed class LightTests
         await rig.SendAsync(DeviceCommandValue.Number("light.brightness", 40), DeviceType.Light);
 
         var light = rig.Device.Sets.Single().Payload["light"]!;
+        light["capacity"]!.GetValue<int>().Should().Be(4);
         light["luminance"]!.GetValue<int>().Should().Be(40);
         light["rgb"]!.GetValue<int>().Should().Be(62719);
         rig.State<LightDevice>().Brightness.Should().Be(40);
@@ -129,5 +130,24 @@ public sealed class LightTests
         described.Brightness.Should().NotBeNull();
         described.Color.Should().BeNull();
         described.ColorTemperature.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_brightness_sent_with_a_colour_keeps_the_colour_mode()
+    {
+        await using var rig = await Rig.StartedAsync("msl450");
+
+        await rig.Plugin.SendDeviceCommandAsync(
+            Rig.Root,
+            new DeviceCommand(DeviceType.Light,
+            [
+                DeviceCommandValue.Color("light.color", new ColorValue(255, 16, 0)),
+                DeviceCommandValue.Number("light.brightness", 40),
+            ]),
+            CancellationToken.None);
+
+        rig.Device.Sets.Single().Payload["light"]!["capacity"]!.GetValue<int>().Should().Be(5);
+        rig.State<LightDevice>().Brightness.Should().Be(40);
+        rig.State<LightDevice>().Color.Should().Be(new ColorValue(255, 16, 0));
     }
 }

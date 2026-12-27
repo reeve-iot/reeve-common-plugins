@@ -78,6 +78,8 @@ public sealed partial class MerossPlugin : IInputPlugin
 
     internal bool IsLeader => isLeader;
 
+    internal int ConsecutiveFailures => Volatile.Read(ref failedAttempts);
+
     internal TimeSpan FollowerRetryInterval { get; set; } = TimeSpan.FromSeconds(45);
 
     internal TimeSpan? PollIntervalOverride { get; set; }
@@ -111,8 +113,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         client = new MerossClient(http, config.Host, config.Key);
         lifetimeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lifetimeToken = lifetimeCts.Token;
-        announcedSignature = null;
-        announcedUuid = null;
+        ForgetDevice();
         lastError = null;
         started = true;
 
@@ -125,6 +126,20 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         workerTask = Task.Run(() => RunAsync(lifetimeToken), CancellationToken.None);
         return Task.CompletedTask;
+    }
+
+    private void ForgetDevice()
+    {
+        slowReplies.Clear();
+        announcedSourceIds.Clear();
+        subdeviceKinds.Clear();
+        abilities = null;
+        layout = null;
+        lastSnapshot = null;
+        announcedSignature = null;
+        announcedUuid = null;
+        reportedUnavailable = false;
+        Volatile.Write(ref failedAttempts, 0);
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
@@ -249,7 +264,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         }
 
         var age = now - new DateTimeOffset(ticks, TimeSpan.Zero);
-        return age > (PollIntervalOverride ?? config.PollInterval) * 3
+        return age > config.PollInterval * 3
             ? new PluginHealthReport(PluginHealthStatus.Degraded, $"Last answer from the device {age.TotalSeconds:0} s ago.", now)
             : new PluginHealthReport(PluginHealthStatus.Healthy, null, now);
     }
@@ -279,7 +294,7 @@ public sealed partial class MerossPlugin : IInputPlugin
             }
             catch (Exception ex)
             {
-                failedAttempts++;
+                Interlocked.Increment(ref failedAttempts);
                 var delay = RetryBaseDelay * Math.Pow(2, Math.Min(failedAttempts - 1, 6));
                 logger.LogWarning(ex,
                     "Polling the Meross device at {Host} failed (attempt {Attempt}); retrying in {Delay}.", config!.Host, failedAttempts, delay);
@@ -327,7 +342,6 @@ public sealed partial class MerossPlugin : IInputPlugin
             try
             {
                 await PollAndPublishAsync(cancellationToken).ConfigureAwait(false);
-                failedAttempts = 0;
             }
             finally
             {
@@ -342,13 +356,7 @@ public sealed partial class MerossPlugin : IInputPlugin
     {
         abilities ??= await ReadAbilitiesAsync(cancellationToken).ConfigureAwait(false);
 
-        var all = await client!.GetAsync(MerossNamespaces.SystemAll, new JsonObject { ["all"] = new JsonObject() }, cancellationToken).ConfigureAwait(false);
-        var identity = MerossIdentity.Read(all, abilities);
-        if (announcedUuid is not null && announcedUuid != identity.Uuid)
-        {
-            throw new MerossOtherDeviceException();
-        }
-
+        var (all, identity) = await ReadIdentityAsync(abilities, cancellationToken).ConfigureAwait(false);
         var current = MerossLayoutBuilder.Build(identity, all, config!.FriendlyName ?? $"Meross {identity.Type}", subdeviceKinds);
 
         if (current.Units.Count == 0)
@@ -357,7 +365,7 @@ public sealed partial class MerossPlugin : IInputPlugin
                 $"The device type {identity.Type} offers no function this plugin supports.");
         }
 
-        var snapshot = new MerossSnapshot(all, await RunPollsAsync(current.Polls, cancellationToken).ConfigureAwait(false));
+        var snapshot = new MerossSnapshot(all, await RunPollsAsync(current.Polls, identity.Uuid, cancellationToken).ConfigureAwait(false));
         var now = DateTimeOffset.UtcNow;
 
         layout = current;
@@ -383,12 +391,23 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         reportedUnavailable = false;
         Volatile.Write(ref lastSuccessfulPollTicks, now.UtcTicks);
+        Volatile.Write(ref failedAttempts, 0);
         lastError = null;
+    }
+
+    private async Task<(JsonObject All, MerossIdentity Identity)> ReadIdentityAsync(JsonObject deviceAbilities, CancellationToken cancellationToken)
+    {
+        var all = await client!.GetAsync(
+            MerossNamespaces.SystemAll, new JsonObject { [MerossKeys.All] = new JsonObject() }, announcedUuid, cancellationToken).ConfigureAwait(false);
+        var identity = MerossIdentity.Read(all, deviceAbilities);
+        return announcedUuid is null || announcedUuid == identity.Uuid
+            ? (all, identity)
+            : throw new MerossOtherDeviceException();
     }
 
     private async Task<JsonObject> ReadAbilitiesAsync(CancellationToken cancellationToken)
     {
-        var reply = await client!.GetAsync(MerossNamespaces.SystemAbility, new JsonObject { ["ability"] = new JsonObject() }, cancellationToken).ConfigureAwait(false);
+        var reply = await client!.GetAsync(MerossNamespaces.SystemAbility, new JsonObject { ["ability"] = new JsonObject() }, announcedUuid, cancellationToken).ConfigureAwait(false);
         var read = reply.Child("ability")
             ?? throw new MerossProtocolException("The device's ability list is missing from its answer.");
 
@@ -402,14 +421,14 @@ public sealed partial class MerossPlugin : IInputPlugin
     }
 
     private async Task<Dictionary<string, IReadOnlyList<JsonObject>>> RunPollsAsync(
-        IReadOnlyList<MerossPoll> polls, CancellationToken cancellationToken)
+        IReadOnlyList<MerossPoll> polls, string uuid, CancellationToken cancellationToken)
     {
         var replies = new Dictionary<string, IReadOnlyList<JsonObject>>(StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow;
 
         foreach (var poll in polls)
         {
-            var reply = await RunPollAsync(poll, now, cancellationToken).ConfigureAwait(false);
+            var reply = await RunPollAsync(poll, uuid, now, cancellationToken).ConfigureAwait(false);
             if (reply is null)
             {
                 continue;
@@ -426,7 +445,7 @@ public sealed partial class MerossPlugin : IInputPlugin
         return replies;
     }
 
-    private async Task<JsonObject?> RunPollAsync(MerossPoll poll, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<JsonObject?> RunPollAsync(MerossPoll poll, string uuid, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (poll.Slow && slowReplies.TryGetValue(poll.Id, out var cached) && now - cached.At < SlowPollInterval)
         {
@@ -435,7 +454,7 @@ public sealed partial class MerossPlugin : IInputPlugin
 
         try
         {
-            var reply = await client!.GetAsync(poll.Namespace, poll.Payload, cancellationToken).ConfigureAwait(false);
+            var reply = await client!.GetAsync(poll.Namespace, poll.Payload, uuid, cancellationToken).ConfigureAwait(false);
             if (poll.Slow)
             {
                 slowReplies[poll.Id] = (reply, now);
@@ -495,23 +514,14 @@ public sealed partial class MerossPlugin : IInputPlugin
         var unit = layout.Units.FirstOrDefault(candidate => candidate.SourceId == deviceSourceId)
             ?? throw new InvalidOperationException($"The Meross device has no part with the id {deviceSourceId}.");
 
-        var requests = unit.Translate(command, lastSnapshot);
+        var snapshot = lastSnapshot.With(await ConfirmDeviceAsync(cancellationToken).ConfigureAwait(false));
+        var requests = unit.Translate(command, snapshot);
         if (requests.Count == 0)
         {
             throw new NotSupportedException($"The command for {unit.FriendlyName} carries no value.");
         }
 
-        try
-        {
-            foreach (var request in requests)
-            {
-                await client!.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        catch (TimeoutException ex)
-        {
-            throw new TimeoutException($"{ex.Message} The command may have been carried out.", ex);
-        }
+        await SendCommandAsync(requests, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -520,6 +530,45 @@ public sealed partial class MerossPlugin : IInputPlugin
         catch (Exception ex)
         {
             logger.LogDebug(ex, "Reading the state back after a command failed; the next poll publishes it.");
+            Wake();
+        }
+    }
+
+    private async Task<JsonObject> ConfirmDeviceAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var (all, _) = await ReadIdentityAsync(abilities ?? [], cancellationToken).ConfigureAwait(false);
+            return all;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Wake();
+            throw new InvalidOperationException($"{ex.Message} The command was not sent.", ex);
+        }
+    }
+
+    private async Task SendCommandAsync(IReadOnlyList<MerossRequest> requests, CancellationToken cancellationToken)
+    {
+        for (var done = 0; done < requests.Count; done++)
+        {
+            try
+            {
+                await client!.SendAsync(requests[done], announcedUuid, cancellationToken).ConfigureAwait(false);
+            }
+            catch (MerossDeviceErrorException ex) when (done == 0)
+            {
+                throw new InvalidOperationException($"{ex.Message} The command was not carried out.", ex);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Wake();
+                throw new TimeoutException(
+                    done == 0
+                        ? $"{ex.Message} The command may have been carried out."
+                        : $"{ex.Message} {done} of {requests.Count} parts of the command were carried out before.",
+                    ex);
+            }
         }
     }
 

@@ -10,10 +10,10 @@ internal sealed class MerossClient(HttpClient http, string host, string key)
 {
     private readonly Uri endpoint = new($"{Uri.UriSchemeHttp}://{host}/config");
 
-    public Task<JsonObject> GetAsync(string @namespace, JsonObject payload, CancellationToken cancellationToken) =>
-        SendAsync(new MerossRequest(@namespace, MerossMethods.Get, payload), cancellationToken);
+    public Task<JsonObject> GetAsync(string @namespace, JsonObject payload, string? expectedUuid, CancellationToken cancellationToken) =>
+        SendAsync(new MerossRequest(@namespace, MerossMethods.Get, payload), expectedUuid, cancellationToken);
 
-    public async Task<JsonObject> SendAsync(MerossRequest request, CancellationToken cancellationToken)
+    public async Task<JsonObject> SendAsync(MerossRequest request, string? expectedUuid, CancellationToken cancellationToken)
     {
         var message = MerossMessage.Build(
             request.Namespace, request.Method, request.Payload, key,
@@ -31,7 +31,7 @@ internal sealed class MerossClient(HttpClient http, string host, string key)
             }
 
             var text = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            return MerossMessage.ReadReply(text, request.Namespace, request.Method);
+            return MerossMessage.ReadReply(text, request.Namespace, request.Method, expectedUuid);
         }
         catch (HttpRequestException ex)
         {

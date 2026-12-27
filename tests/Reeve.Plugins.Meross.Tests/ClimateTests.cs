@@ -123,4 +123,46 @@ public sealed class ClimateTests
 
         rig.State<ClimateDevice>().RunningState.Should().BeNull();
     }
+
+    [Fact]
+    public async Task A_thermostat_in_summer_mode_cools()
+    {
+        var rig = new Rig("mts200b");
+        await using var _ = rig;
+        rig.Device.Change((state, _) =>
+        {
+            state["thermostat"]!["summerMode"] = SummerMode(2);
+            state["thermostat"]!["mode"]![0]!["state"] = 1;
+        });
+
+        await rig.StartAsync();
+
+        var described = rig.Described<DiscoveredClimateDevice>();
+        described.Mode!.AllowedValues.Should().Equal(ClimateModeTokens.SystemOff, ClimateModeTokens.Cool);
+        described.RunningState!.AllowedValues.Should().Equal(ClimateRunningStateTokens.Idle, ClimateRunningStateTokens.Cool);
+        rig.State<ClimateDevice>().Mode.Should().Be(ClimateModeTokens.Cool);
+        rig.State<ClimateDevice>().RunningState.Should().Be(ClimateRunningStateTokens.Cool);
+
+        var heat = () => rig.SendAsync(DeviceCommandValue.Enum("climate.mode", ClimateModeTokens.Heat), DeviceType.Climate);
+        await heat.Should().ThrowAsync<NotSupportedException>();
+        rig.Device.Sets.Should().BeEmpty();
+
+        await rig.SendAsync(DeviceCommandValue.Enum("climate.mode", ClimateModeTokens.Cool), DeviceType.Climate);
+        rig.Device.Sets.Single().Payload["mode"]![0]!["onoff"]!.GetValue<int>().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_thermostat_switched_to_summer_mode_offers_cooling_from_then_on()
+    {
+        await using var rig = await Rig.StartedAsync("mts200b");
+        rig.State<ClimateDevice>().Mode.Should().Be(ClimateModeTokens.Heat);
+
+        rig.Device.Change((state, _) => state["thermostat"]!["summerMode"] = SummerMode(2));
+
+        await rig.Eventually(() => rig.State<ClimateDevice>().Mode == ClimateModeTokens.Cool, "the thermostat cools");
+        rig.Described<DiscoveredClimateDevice>().Mode!.AllowedValues.Should().Contain(ClimateModeTokens.Cool);
+    }
+
+    private static System.Text.Json.Nodes.JsonArray SummerMode(int mode) =>
+        [new System.Text.Json.Nodes.JsonObject { ["channel"] = 0, ["mode"] = mode }];
 }

@@ -271,4 +271,16 @@ public sealed class HubTests
         rig.State<SensorDevice>(Sensor).Temperature.Should().Be(15.2);
         rig.Described<DiscoveredSensorDevice>(Sensor).FriendlyName.Should().Contain("ms100f");
     }
+
+    [Fact]
+    public async Task A_command_that_failed_halfway_says_what_was_carried_out()
+    {
+        await using var rig = await Rig.StartedAsync("msh300");
+        rig.Device.Refuses = "Appliance.Hub.Mts100.Temperature";
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Number("climate.targetTemperature", 19.5), DeviceType.Climate, Valve);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*1 of 2*");
+        await rig.Eventually(() => rig.State<ClimateDevice>(Valve).Preset == ClimatePresetTokens.Manual, "the part that was applied is published");
+    }
 }

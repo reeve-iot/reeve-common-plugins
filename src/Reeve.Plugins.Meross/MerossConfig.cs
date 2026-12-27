@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.Meross;
@@ -53,6 +54,19 @@ internal sealed record MerossConfig(string Host, string Key, TimeSpan PollInterv
             throw new ArgumentException(
                 "Host looks like an IPv4 address but is not four decimal numbers from 0 to 255 without leading zeros.");
         }
+
+        if (IPAddress.TryParse(uri.IdnHost, out var target) && !IsUnicast(target))
+        {
+            throw new ArgumentException("Host must be the address of one device, not an unspecified, multicast or broadcast address.");
+        }
+    }
+
+    private static bool IsUnicast(IPAddress address)
+    {
+        var plain = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return plain.AddressFamily == AddressFamily.InterNetwork
+            ? plain.GetAddressBytes()[0] is > 0 and < 224
+            : !plain.IsIPv6Multicast && !plain.Equals(IPAddress.IPv6Any);
     }
 
     private static (string Name, string? Port) SplitPort(string host)

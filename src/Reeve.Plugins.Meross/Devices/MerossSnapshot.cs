@@ -13,6 +13,8 @@ internal sealed class MerossSnapshot(JsonObject allPayload, IReadOnlyDictionary<
 
     public DateOnly? DeviceDate { get; } = ReadDeviceDate(allPayload.Child(MerossKeys.All).Child("system").Child("time"));
 
+    public MerossSnapshot With(JsonObject newAllPayload) => new(newAllPayload, replies);
+
     public JsonObject? Reply(string @namespace) =>
         replies.TryGetValue(@namespace, out var payloads) && payloads.Count > 0 ? payloads[0] : null;
 

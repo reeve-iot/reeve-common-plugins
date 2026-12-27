@@ -36,7 +36,7 @@ internal static class MerossMessage
             ["payload"] = payload.DeepClone(),
         };
 
-    public static JsonObject ReadReply(string text, string @namespace, string requestMethod)
+    public static JsonObject ReadReply(string text, string @namespace, string requestMethod, string? expectedUuid = null)
     {
         JsonObject? reply;
         try
@@ -51,6 +51,12 @@ internal static class MerossMessage
 
         var header = reply.Child("header")
             ?? throw new MerossProtocolException($"The device answered {@namespace} without a message header.");
+        if (expectedUuid is not null && SenderUuid(header) is { } sender
+            && !string.Equals(sender, expectedUuid, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new MerossOtherDeviceException();
+        }
+
         var payload = reply.Child("payload") ?? [];
         var method = header.Text("method");
 
@@ -69,4 +75,8 @@ internal static class MerossMessage
 
         return payload;
     }
+
+    private static string? SenderUuid(JsonObject header) =>
+        header.Text("uuid")
+        ?? (header.Text("from")?.Split('/') is ["", "appliance", { Length: > 0 } uuid, ..] ? uuid : null);
 }

@@ -27,13 +27,15 @@ Every message is a JSON object with a `header` and a `payload`, posted to `http:
 the `namespace`, the `method` (`GET` or `SET`), a random 32-digit `messageId`, the `timestamp` in seconds, and
 `sign`: the MD5 digest, in lower-case hex, of the message id, the device key and the timestamp written one after
 another. The device answers with `GETACK` or `SETACK` in the same namespace, or with `ERROR` and a code; code 5001
-means the signature, and so the key, was wrong. The plugin does not check the signature of an answer.
+means the signature, and so the key, was wrong. The plugin does not check the signature of an answer. It does check
+the sender: `from` (or `uuid`) in the header names the device, and an answer of another device than the one
+announced is refused, so nothing it reports is published.
 
 An answer is refused when it is not complete JSON, has no header, or names another namespace or method than the
 request. A device has a small reply buffer and cuts a longer answer off, so the subdevices of a hub are asked for
 four at a time.
 
-On start, and again after every failure, the plugin asks for `Appliance.System.Ability`, which a device that
+On start, and again after it gave up the lease, the plugin asks for `Appliance.System.Ability`, which a device that
 requires encryption still answers in the clear, and refuses the device when the list holds
 `Appliance.Encrypt.ECDHE`. Each poll then asks:
 
@@ -61,14 +63,19 @@ a description changes.
 
 ## Commands
 
-A command is translated completely before its first message is sent, so a command with a value the device does not
-accept sends nothing. After the last message the plugin polls once and publishes the result.
+Before a command the plugin asks for `Appliance.System.All` and compares the uuid, and sends nothing when another
+device has taken over the address: the devices of one account share the key, so it would accept the command. The
+answer to each command message is checked the same way, for an address that moves in between. The command is then
+translated completely from that reading before its first message is sent, so a command with a value the device does
+not accept sends nothing. A failure before the first message, or an error code in answer to it, is reported as not
+sent or not carried out. Any later failure is reported as a timeout that says what may have been carried out. After
+the last message the plugin polls once and publishes the result.
 
 | Canonical key | Message |
 |---|---|
 | `outlet.channels[n].isOn`, `switch.channels[n].isOn` | `Appliance.Control.ToggleX` with the device's channel, or `Appliance.Control.Toggle` on old firmware |
 | `light.isOn` | `Appliance.Control.ToggleX`, or `onoff` in `Appliance.Control.Light` on a light whose channel is not in the digest's `togglex` |
-| `light.brightness`, `light.colorTemperature`, `light.color` | one `Appliance.Control.Light` that restates the light's current colour or temperature and brightness and sets `capacity` to the mode asked for (1 colour, 2 temperature, 4 brightness) |
+| `light.brightness`, `light.colorTemperature`, `light.color` | one `Appliance.Control.Light` that restates the light's current colour or temperature and brightness and sets `capacity` to what is changed: 5 for a colour, 6 for a temperature, 4 for the brightness alone, after which the light keeps its mode |
 | `cover.state`, `cover.position` on a garage door | `Appliance.GarageDoor.State` with `open` 1 or 0; only open, close, 100 and 0 are accepted |
 | `cover.state`, `cover.position` on a roller shutter | `Appliance.RollerShutter.Position` with 100, 0, the position, or -1 for stop; on firmware below 6.6.6 only 100, 0 and -1 |
 | `climate.mode`, `climate.targetTemperature`, `climate.preset` on a thermostat | one `Appliance.Control.Thermostat.Mode` entry: `onoff`, and `mode` 4 with `manualTemp` for a temperature, or the preset's `mode` with `onoff` 1 |
@@ -83,8 +90,8 @@ accept sends nothing. After the last message the plugin polls once and publishes
 | Energy | `value` of the `ConsumptionX` entry with the latest `time`; 0 when its `date` is before the device's current date, which comes from `timestamp` and `timeRule` in `Appliance.System.All` |
 | Cover state of a roller shutter | `opening` and `closing` while it moves; at rest `close` at position 0 and `open` above it; no value while the position is unknown (-1) |
 | Temperatures | tenths of a degree Celsius |
-| Climate mode | `heat` when `onoff` is 1, otherwise `system_off` |
-| Running state | `idle` when the device is off; otherwise `heat` or `idle` from `state` on a thermostat and `heating` on a valve, and no value when it is missing. An `mts150` always reports `heating` 0, so its motor decides: `heat` when `motorCurLocation` in the subdevice list is above 0, no value while `motorTotalPath` is 0 |
+| Climate mode | `system_off` when `onoff` is 0; otherwise `cool` on a thermostat whose `summerMode` in the digest is 2, and `heat` on every other. The modes offered follow, and are announced again when the summer mode changes |
+| Running state | `idle` when the device is off; otherwise `heat` (`cool` in summer mode) or `idle` from `state` on a thermostat and `heating` on a valve, and no value when it is missing. An `mts150` always reports `heating` 0, so its motor decides: `heat` when `motorCurLocation` in the subdevice list is above 0, no value while `motorTotalPath` is 0 |
 | Thermostat preset | `mode` 0 `comfort`, 1 `sleep`, 2 `eco`, 4 `manual`; 3 (schedule) has no value |
 | Valve preset | `state` 0 `manual`, 1 `comfort`, 2 `eco`, 4 `away`; 3 (schedule) has no value |
 | Smoke alarm | `status` 170 normal; 23 test; 24–27 alarm (`critical`), with smoke for 25 and 27; 17–22 fault (`warning`); 20–22, 26 and 27 muted; any other status leaves the fields without a value |

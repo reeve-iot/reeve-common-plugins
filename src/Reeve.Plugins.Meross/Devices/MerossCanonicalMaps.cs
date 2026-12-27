@@ -14,6 +14,7 @@ internal static class MerossCanonicalMaps
     private const int LightTemperatureMax = 100;
 
     public const int ThermostatManualMode = 4;
+    public const int ThermostatSummerModeCool = 2;
     public const int ValveCustomMode = 0;
 
     public const int RollerShutterIdle = 0;

@@ -27,6 +27,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
     private Action? movement;
     private TaskCompletionSource? held;
     private int failuresLeft;
+    private string uuid = Uuid;
     private int missedAnswers;
 
     public MerossSimulator(string fixture)
@@ -58,6 +59,12 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
     public string? SilentTo { get; set; }
 
     public Action<string>? Arriving { get; set; }
+
+    public Action<string>? Answered { get; set; }
+
+    public string? ResetAfter { get; set; }
+
+    public string? Refuses { get; set; }
 
     public int MissedAnswers => Volatile.Read(ref missedAnswers);
 
@@ -128,6 +135,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
     {
         lock (gate)
         {
+            this.uuid = uuid;
             all["system"]!["hardware"]!["uuid"] = uuid;
         }
     }
@@ -180,6 +188,13 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
             answer = Answer(message["header"]!.AsObject(), message["payload"]!);
         }
 
+        Answered?.Invoke(name);
+
+        if (name == ResetAfter)
+        {
+            throw new HttpRequestException("Connection reset by peer");
+        }
+
         if (CutRepliesAt is { } limit && answer.Length > limit)
         {
             answer = answer[..limit];
@@ -209,7 +224,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
 
         requests.Add(new SimulatedRequest(name, method, payload.DeepClone()));
 
-        var reply = method == "SET" ? Set(name, payload.AsObject()) : Get(name, payload.AsObject());
+        var reply = name == Refuses ? null : method == "SET" ? Set(name, payload.AsObject()) : Get(name, payload.AsObject());
         return reply is null
             ? Envelope(name, "ERROR", messageId, Error(Refused))
             : Envelope(name, method + "ACK", messageId, reply);
@@ -221,7 +236,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
         Convert.ToHexString(MD5.HashData(Encoding.ASCII.GetBytes(
             string.Concat(messageId, Key, timestamp.ToString(CultureInfo.InvariantCulture))))).ToLowerInvariant();
 
-    private static string Envelope(string name, string method, string messageId, JsonObject payload)
+    private string Envelope(string name, string method, string messageId, JsonObject payload)
     {
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         return new JsonObject
@@ -232,7 +247,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
                 ["namespace"] = name,
                 ["method"] = method,
                 ["payloadVersion"] = 1,
-                ["from"] = $"/appliance/{Uuid}/publish",
+                ["from"] = $"/appliance/{uuid}/publish",
                 ["timestamp"] = timestamp,
                 ["timestampMs"] = 0,
                 ["sign"] = Digest(messageId, timestamp),
@@ -282,7 +297,7 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
         {
             "Appliance.Control.ToggleX" => SetToggleX(payload["togglex"]!),
             "Appliance.Control.Toggle" => Merge(State["toggle"]!.AsObject(), payload["toggle"]!.AsObject()),
-            "Appliance.Control.Light" => Merge(State["light"]!.AsObject(), payload["light"]!.AsObject()),
+            "Appliance.Control.Light" => SetLight(State["light"]!.AsObject(), payload["light"]!.AsObject()),
             "Appliance.GarageDoor.State" => SetGarageDoor(payload["state"]!.AsObject()),
             "Appliance.RollerShutter.Position" => SetShutter(payload["position"]!.AsObject()),
             "Appliance.Control.Thermostat.Mode" => SetThermostat(payload["mode"]!.AsArray()),
@@ -301,6 +316,18 @@ internal sealed class MerossSimulator : HttpMessageHandler, IHttpEgress
             {
                 target[member] = value!.DeepClone();
             }
+        }
+
+        return [];
+    }
+
+    private static JsonObject SetLight(JsonObject light, JsonObject change)
+    {
+        var mode = light["capacity"]!.DeepClone();
+        Merge(light, change);
+        if (light["capacity"]!.GetValue<int>() == 4)
+        {
+            light["capacity"] = mode;
         }
 
         return [];

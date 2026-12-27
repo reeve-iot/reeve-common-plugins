@@ -124,9 +124,7 @@ internal sealed class LightUnit(string sourceId, string friendlyName, int channe
 
     private JsonObject Restate(JsonObject current)
     {
-        var mode = (current.Integer(MerossKeys.Capacity) ?? 0)
-            & (MerossCanonicalMaps.LightCapacityRgb | MerossCanonicalMaps.LightCapacityTemperature | MerossCanonicalMaps.LightCapacityLuminance);
-        var restated = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.Capacity] = mode | LuminanceFlag() };
+        var restated = new JsonObject { [MerossKeys.Channel] = channel, [MerossKeys.Capacity] = LuminanceFlag() };
         foreach (var key in (string[])[MerossKeys.Rgb, MerossKeys.Temperature, MerossKeys.Luminance])
         {
             if (current.Integer(key) is { } value)

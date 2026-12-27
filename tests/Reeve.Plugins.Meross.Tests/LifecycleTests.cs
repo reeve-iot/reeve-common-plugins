@@ -7,7 +7,10 @@ namespace Reeve.Plugins.Meross.Tests;
 
 public sealed class LifecycleTests
 {
+    private const string OtherUuid = "99990000000000000000aabbccddeeff";
+
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Never = TimeSpan.FromHours(1);
 
     [Fact]
     public async Task The_device_is_asked_at_the_address_the_owner_typed()
@@ -224,7 +227,7 @@ public sealed class LifecycleTests
     {
         await using var rig = await Rig.StartedAsync("mss310r");
 
-        rig.Device.ReplaceDevice("99990000000000000000aabbccddeeff");
+        rig.Device.ReplaceDevice(OtherUuid);
         await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Rig.Root, Online: false }), "the plug goes offline");
 
         rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
@@ -381,5 +384,113 @@ public sealed class LifecycleTests
             caller.Token);
 
         rig.Device.Sets.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_command_is_not_sent_to_another_device_that_took_the_address()
+    {
+        var rig = new Rig("mss310r", pollInterval: Never);
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.ReplaceDevice(OtherUuid);
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Another Meross device*not sent*");
+        rig.Device.Sets.Should().BeEmpty();
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Rig.Root, Online: false }), "the plug goes offline");
+        rig.Plugin.GetHealth().Message.Should().Contain("Another Meross device");
+    }
+
+    [Fact]
+    public async Task An_address_that_changes_hands_after_the_check_fails_the_command()
+    {
+        var rig = new Rig("mss310r", pollInterval: Never);
+        await using var _ = rig;
+        await rig.StartAsync();
+        rig.Device.Answered = name =>
+        {
+            if (name == "Appliance.System.All")
+            {
+                rig.Device.ReplaceDevice(OtherUuid);
+            }
+        };
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*Another Meross device*");
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the other device is reported");
+    }
+
+    [Fact]
+    public async Task Readings_of_another_device_are_not_published()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.Answered = name =>
+        {
+            if (name == "Appliance.System.All")
+            {
+                rig.Device.Change((_, replies) => replies["Appliance.Control.Electricity"]["electricity"]!["power"] = 999000);
+                rig.Device.ReplaceDevice(OtherUuid);
+            }
+        };
+
+        await rig.Eventually(() => rig.Sink.AvailabilityChanges.Any(change => change is { DeviceSourceId: Rig.Root, Online: false }), "the plug goes offline");
+
+        rig.Sink.CanonicalStateChanges.Should().OnlyContain(change => ((OutletDevice)change.State).Power!.Power != 999);
+    }
+
+    [Fact]
+    public async Task A_connection_that_breaks_after_the_command_says_it_may_have_been_carried_out()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.ResetAfter = "Appliance.Control.ToggleX";
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<TimeoutException>().WithMessage("*may have been carried out*");
+    }
+
+    [Fact]
+    public async Task A_command_the_device_refuses_was_not_carried_out()
+    {
+        await using var rig = await Rig.StartedAsync("mss310r");
+        rig.Device.Refuses = "Appliance.Control.ToggleX";
+
+        var act = () => rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*error code*not carried out*");
+    }
+
+    [Fact]
+    public async Task Misses_with_an_answered_command_between_them_do_not_take_the_device_offline()
+    {
+        var rig = new Rig("mss310r", pollInterval: Never) { Plugin = { RetryBaseDelay = Never } };
+        await using var _ = rig;
+        await rig.StartAsync();
+
+        rig.Device.FailNext(1);
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the first miss is reported");
+        await rig.SendAsync(DeviceCommandValue.Toggle("outlet.channels[1].isOn", false), DeviceType.Outlet);
+
+        rig.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+        rig.Plugin.ConsecutiveFailures.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_restart_after_the_device_was_replaced_starts_from_nothing()
+    {
+        await using var rig = await Rig.StartedAsync("mss310-toggle");
+        rig.State<OutletDevice>().Power!.Energy.Should().Be(468);
+        await rig.Plugin.StopAsync(CancellationToken.None);
+
+        rig.Device.ReplaceDevice(OtherUuid);
+        rig.Device.Change((_, replies) => replies["Appliance.Control.ConsumptionX"]["consumptionx"]!.AsArray()
+            .MaxBy(entry => entry!["time"]!.GetValue<long>())!["value"] = 7);
+        await rig.StartAsync();
+
+        rig.State<OutletDevice>($"meross:{OtherUuid}").Power!.Energy.Should().Be(7);
+        rig.Sink.Removed.Should().BeEmpty();
     }
 }

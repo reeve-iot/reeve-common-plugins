@@ -41,7 +41,7 @@ internal static class MerossLayoutBuilder
         }
         else if (digest.Child(MerossKeys.Thermostat)?[MerossKeys.Mode] is { } modes)
         {
-            AddThermostats(modes, root, friendlyName, units);
+            AddThermostats(modes, digest.Child(MerossKeys.Thermostat)?[MerossKeys.SummerMode], root, friendlyName, units);
         }
         else if (digest["garageDoor"] is { } doors)
         {
@@ -110,7 +110,8 @@ internal static class MerossLayoutBuilder
         }
     }
 
-    private static void AddThermostats(JsonNode modes, string root, string friendlyName, List<MerossUnit> units)
+    private static void AddThermostats(
+        JsonNode modes, JsonNode? summerModes, string root, string friendlyName, List<MerossUnit> units)
     {
         var entries = MerossJson.Items(modes).ToList();
         foreach (var entry in entries)
@@ -121,7 +122,10 @@ internal static class MerossLayoutBuilder
                 entries.Count == 1 ? friendlyName : $"{friendlyName} {channel}",
                 channel,
                 MerossCanonicalMaps.Temperature(entry.Number(MerossKeys.Min)),
-                MerossCanonicalMaps.Temperature(entry.Number(MerossKeys.Max))));
+                MerossCanonicalMaps.Temperature(entry.Number(MerossKeys.Max)),
+                MerossJson.ByChannel(summerModes, channel).Integer(MerossKeys.Mode) == MerossCanonicalMaps.ThermostatSummerModeCool
+                    ? ClimateDirection.Cooling
+                    : ClimateDirection.Heating));
         }
     }
 

@@ -26,7 +26,7 @@ under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-common-plug
 
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
-| `Host` | Text | yes | | IP address or host name of the device, with an optional port: `192.0.2.20`, `plug.example`, `192.0.2.20:8080`. An IPv6 address stands in square brackets. An IPv4 address in octal, hexadecimal or shortened form is refused. |
+| `Host` | Text | yes | | IP address or host name of the device, with an optional port: `192.0.2.20`, `plug.example`, `192.0.2.20:8080`. An IPv6 address stands in square brackets. An IPv4 address in octal, hexadecimal or shortened form is refused, and so is an unspecified, multicast or broadcast address. |
 | `Key` | Password | no | empty | The device key. |
 | `PollIntervalSeconds` | Integer | no | `30` | How often the device is asked for its state. A value below 10 is raised to 10 with a warning; one above 86400 (a day) is refused. |
 | `FriendlyName` | Text | no | `Meross <model>` | Initial name of the device. |
@@ -53,7 +53,7 @@ creates devices from that, not from the model name. `<uuid>` is the device's own
 | Bulb, light strip, dimmer | Light | `meross:<uuid>` | on and off, and what the device offers of brightness (1–100 %), colour temperature (2700–6500 K) and colour |
 | Garage door opener | Cover, class `garage` | `meross:<uuid>`, or `meross:<uuid>:door<n>` per door of an opener for several | open and close; position 0 or 100 |
 | Roller shutter | Cover | `meross:<uuid>` | open, close, stop, moving, position 0–100 %; a position between open and closed can be set from firmware 6.6.6 on |
-| Thermostat (`mts200`) | Climate | `meross:<uuid>` | off and heat, target temperature, current temperature, running state, presets `comfort`, `sleep`, `eco` and `manual` |
+| Thermostat (`mts200`) | Climate | `meross:<uuid>` | off and heat, or off and cool while the thermostat is in summer mode; target temperature, current temperature, running state, presets `comfort`, `sleep`, `eco` and `manual` |
 | Hub (`msh300`) | Coordinator | `meross:<uuid>` | firmware version, address, number of paired subdevices |
 | Radiator valve on a hub (`mts100`, `mts100v3`, `mts150`, `mts150p`) | Climate | `meross:<uuid>:<subdevice id>` | off and heat, target temperature, current temperature, running state, presets `manual`, `comfort`, `eco` and `away`, battery |
 | Temperature and humidity sensor on a hub (`ms100`, `ms100f`) | Sensor | `meross:<uuid>:<subdevice id>` | temperature, humidity, battery |
@@ -89,10 +89,11 @@ A reading the device does not give is left without a value, never zero.
 - A device that accepts only encrypted local messages (it lists `Appliance.Encrypt.ECDHE`) is refused.
 - A roller shutter with firmware below 6.6.6 reports only the last end position it reached. After a stop on the way it
   still reports that one, so Reeve can show it closed while it is partly open.
-- Not supported: diffusers (`mod100`), humidifiers (`msxh0`; only its light is created), fans (`mfc100`; only its light
-  is created), energy monitors (`em06`), presence sensors (`ms600`), the thermostats `mts960` and `mts300`, the
-  sprinkler timers, the leak sensor and the `ms130` on a hub, readings per socket (`Appliance.Control.ElectricityX`),
-  the power readings of a thermostat, light effects, child lock, schedules and the device's own settings.
+- Not supported: diffusers (`mod100`), humidifiers (`msxh0`; only its light is created), fans (`mfc100`; only its
+  light is created), energy monitors (`em06`), presence sensors (`ms600`), the thermostats `mts960` and `mts300`,
+  the sprinkler timers, the leak sensor and the `ms130` on a hub, readings per socket
+  (`Appliance.Control.ElectricityX`), the power readings of a thermostat, light effects, switching a thermostat
+  between winter and summer mode, child lock, schedules and the device's own settings.
 - The device key is not fetched for you.
 
 ## Troubleshooting
@@ -105,7 +106,8 @@ A reading the device does not give is left without a value, never zero.
 | Degraded: `Another Meross device answers at this address …` | The router gave the address to another device. The known devices stay offline until the right device answers again. If you replaced the device, restart the instance, which then announces the new one; remove the old one in Reeve if it is still listed. |
 | Degraded: `The device type … offers no function this plugin supports.` | See Limits. |
 | Degraded: `… text that is not complete JSON …` | The device cut its answer off. Report the device model. |
-| A command fails with `… may have been carried out` | The device did not answer in time, or the plugin stopped during the command. Look at the device's state before you send it again. |
+| A command fails with `… was not sent` or `… was not carried out` | The device did not answer the check before the command, another device has the address, or the device refused the command. The message names the reason. |
+| A command fails with `… may have been carried out` or `… parts of the command were carried out before` | The device's answer did not arrive or was cut off, or the plugin stopped during the command. Look at the device's state before you send it again. |
 | A command fails with `… has not answered yet …` | The device has not been read since the instance started. Send the command again when the instance is Healthy. |
 
 ## How it works

@@ -19,6 +19,7 @@ internal static class MerossKeys
     public const string Rgb = "rgb";
     public const string State = "state";
     public const string Status = "status";
+    public const string SummerMode = "summerMode";
     public const string Subdevice = "subdevice";
     public const string Temperature = "temperature";
     public const string Thermostat = "thermostat";

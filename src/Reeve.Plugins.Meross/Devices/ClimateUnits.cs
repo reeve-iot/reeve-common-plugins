@@ -6,6 +6,12 @@ using Reeve.Plugins.Meross.Protocol;
 
 namespace Reeve.Plugins.Meross.Devices;
 
+internal sealed record ClimateDirection(string Mode, string Running)
+{
+    public static readonly ClimateDirection Heating = new(ClimateModeTokens.Heat, ClimateRunningStateTokens.Heat);
+    public static readonly ClimateDirection Cooling = new(ClimateModeTokens.Cool, ClimateRunningStateTokens.Cool);
+}
+
 internal static class ClimateKeys
 {
     public const string Mode = "climate.mode";
@@ -13,30 +19,27 @@ internal static class ClimateKeys
     public const string Preset = "climate.preset";
     public const double Step = 0.5;
 
-    public static readonly string[] Modes = [ClimateModeTokens.SystemOff, ClimateModeTokens.Heat];
-    public static readonly string[] RunningStates = [ClimateRunningStateTokens.Idle, ClimateRunningStateTokens.Heat];
-
     public static DiscoveredClimateDevice Describe(
-        string sourceId, string friendlyName, double? min, double? max, IReadOnlyCollection<string> presets, bool battery) =>
+        string sourceId, string friendlyName, double? min, double? max, IReadOnlyCollection<string> presets, bool battery,
+        ClimateDirection direction) =>
         new(sourceId, friendlyName, null,
             CurrentTemperature: new DiscoveredNumericFeature("currentTemperature", "Current Temperature", false, Unit: "°C"),
             TargetTemperature: new DiscoveredNumericFeature("targetTemperature", "Target Temperature", true, min, max, Step, "°C"),
-            Mode: new DiscoveredEnumFeature("mode", "Mode", true, Modes),
-            RunningState: new DiscoveredEnumFeature("runningState", "Running State", false, RunningStates),
+            Mode: new DiscoveredEnumFeature("mode", "Mode", true, [ClimateModeTokens.SystemOff, direction.Mode]),
+            RunningState: new DiscoveredEnumFeature("runningState", "Running State", false,
+                [ClimateRunningStateTokens.Idle, direction.Running]),
             Preset: new DiscoveredEnumFeature("preset", "Preset", true, presets),
             BatteryLevel: battery ? new DiscoveredNumericFeature("battery", "Battery", false, 0, 100, 1, "%") : null);
 
-    public static bool? ModeCommand(DeviceCommandValue value) => value.TokenValue switch
-    {
-        ClimateModeTokens.Heat => true,
-        ClimateModeTokens.SystemOff => false,
-        _ => null,
-    };
+    public static bool? ModeCommand(DeviceCommandValue value, ClimateDirection direction) =>
+        value.TokenValue == direction.Mode ? true
+        : value.TokenValue == ClimateModeTokens.SystemOff ? false
+        : null;
 
-    public static string? RunningState(bool on, bool? heating) => (on, heating) switch
+    public static string? RunningState(bool on, bool? active, ClimateDirection direction) => (on, active) switch
     {
         (false, _) or (true, false) => ClimateRunningStateTokens.Idle,
-        (true, true) => ClimateRunningStateTokens.Heat,
+        (true, true) => direction.Running,
         _ => null,
     };
 
@@ -52,13 +55,13 @@ internal static class ClimateKeys
     }
 }
 
-internal sealed class ThermostatUnit(string sourceId, string friendlyName, int channel, double? min, double? max)
+internal sealed class ThermostatUnit(string sourceId, string friendlyName, int channel, double? min, double? max, ClimateDirection direction)
     : MerossUnit(sourceId, friendlyName)
 {
-    public override string Signature => $"thermostat:{channel}:{min}:{max}";
+    public override string Signature => $"thermostat:{channel}:{min}:{max}:{direction.Mode}";
 
     public override TypedDiscoveredDevice Describe() =>
-        ClimateKeys.Describe(SourceId, FriendlyName, min, max, MerossCanonicalMaps.ThermostatPresetTokens, battery: false);
+        ClimateKeys.Describe(SourceId, FriendlyName, min, max, MerossCanonicalMaps.ThermostatPresetTokens, battery: false, direction);
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
@@ -73,8 +76,8 @@ internal sealed class ThermostatUnit(string sourceId, string friendlyName, int c
             TargetTemperature: MerossCanonicalMaps.Temperature(mode.Number("targetTemp")),
             SetpointMin: MerossCanonicalMaps.Temperature(mode.Number(MerossKeys.Min)),
             SetpointMax: MerossCanonicalMaps.Temperature(mode.Number(MerossKeys.Max)),
-            Mode: onoff != 0 ? ClimateModeTokens.Heat : ClimateModeTokens.SystemOff,
-            RunningState: ClimateKeys.RunningState(onoff != 0, mode.Integer(MerossKeys.State) is { } state ? state != 0 : null),
+            Mode: onoff != 0 ? direction.Mode : ClimateModeTokens.SystemOff,
+            RunningState: ClimateKeys.RunningState(onoff != 0, mode.Integer(MerossKeys.State) is { } state ? state != 0 : null, direction),
             Preset: MerossCanonicalMaps.ThermostatPreset(mode.Integer(MerossKeys.Mode)));
     }
 
@@ -85,7 +88,7 @@ internal sealed class ThermostatUnit(string sourceId, string friendlyName, int c
         {
             switch (value.Key)
             {
-                case ClimateKeys.Mode when ClimateKeys.ModeCommand(value) is { } on:
+                case ClimateKeys.Mode when ClimateKeys.ModeCommand(value, direction) is { } on:
                     change[MerossKeys.OnOff] = on ? 1 : 0;
                     break;
                 case ClimateKeys.TargetTemperature when value.NumberValue is { } celsius:
@@ -113,7 +116,7 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
     public override string Signature => $"valve:{SubdeviceId}";
 
     public override TypedDiscoveredDevice Describe() =>
-        ClimateKeys.Describe(SourceId, FriendlyName, null, null, MerossCanonicalMaps.ValvePresetTokens, battery: true);
+        ClimateKeys.Describe(SourceId, FriendlyName, null, null, MerossCanonicalMaps.ValvePresetTokens, battery: true, ClimateDirection.Heating);
 
     public override CanonicalDevice? Read(MerossSnapshot snapshot, DateTimeOffset observedAt)
     {
@@ -130,7 +133,7 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
             SetpointMin: MerossCanonicalMaps.Temperature(temperature.Number(MerossKeys.Min)),
             SetpointMax: MerossCanonicalMaps.Temperature(temperature.Number(MerossKeys.Max)),
             Mode: onoff != 0 ? ClimateModeTokens.Heat : ClimateModeTokens.SystemOff,
-            RunningState: ClimateKeys.RunningState(onoff != 0, IsHeating(snapshot, temperature)),
+            RunningState: ClimateKeys.RunningState(onoff != 0, IsHeating(snapshot, temperature), ClimateDirection.Heating),
             Preset: MerossCanonicalMaps.ValvePreset(entry.Child(MerossKeys.Mode).Integer(MerossKeys.State)),
             BatteryLevel: Battery(snapshot));
     }
@@ -145,7 +148,7 @@ internal sealed class HubValveUnit(string sourceId, string friendlyName, string 
         {
             switch (value.Key)
             {
-                case ClimateKeys.Mode when ClimateKeys.ModeCommand(value) is { } on:
+                case ClimateKeys.Mode when ClimateKeys.ModeCommand(value, ClimateDirection.Heating) is { } on:
                     onoff = on ? 1 : 0;
                     break;
                 case ClimateKeys.TargetTemperature when value.NumberValue is { } celsius:

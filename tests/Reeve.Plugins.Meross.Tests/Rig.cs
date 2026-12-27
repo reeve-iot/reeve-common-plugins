@@ -11,7 +11,8 @@ internal sealed class Rig : IAsyncDisposable
 
     private static readonly TimeSpan Fast = TimeSpan.FromMilliseconds(20);
 
-    public Rig(string fixture, string key = MerossSimulator.Key, IPluginConnectionOwnership? ownership = null, bool grantHttp = true)
+    public Rig(string fixture, string key = MerossSimulator.Key, IPluginConnectionOwnership? ownership = null, bool grantHttp = true,
+        TimeSpan? pollInterval = null)
     {
         Device = new MerossSimulator(fixture);
         Host = new FakePluginHostServices();
@@ -30,7 +31,7 @@ internal sealed class Rig : IAsyncDisposable
             new Dictionary<string, string> { [MerossConfig.HostKey] = "192.0.2.20", [MerossConfig.KeyKey] = key },
             Host)
         {
-            PollIntervalOverride = Fast,
+            PollIntervalOverride = pollInterval ?? Fast,
             RetryBaseDelay = Fast,
             RefusedRetryDelay = Fast,
             FollowerRetryInterval = Fast,
