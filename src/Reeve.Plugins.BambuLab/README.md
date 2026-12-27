@@ -142,6 +142,7 @@ liveview turned off reports no stream and gets no camera.
 | NotConfigured, "presents a TLS certificate with the SHA-256 fingerprint …" | No fingerprint is configured yet | Check the address and enter the fingerprint |
 | NotConfigured, "presented a certificate with the SHA-256 fingerprint …, not the configured one" | The printer was reset or replaced, or something else answers at the address | Enter the new fingerprint only if the printer is yours |
 | NotConfigured, "refused the access code" | The access code is wrong or was renewed | Enter the code the printer's screen shows now |
+| NotConfigured, "has the serial number …, not the configured …" | Another printer answers at the address | Correct the address or the serial number |
 | Degraded, "refused the subscription to the reports of serial number …" | The serial number is not this printer's | Correct the serial number |
 | Degraded, "sent no full state for serial number …" | The printer accepted the connection but does not answer for this serial number | Correct the serial number; if it is right, restart the printer |
 | Degraded, "No connection to the printer at …" | The printer is off or unreachable | The plugin reconnects by itself; check power and network |

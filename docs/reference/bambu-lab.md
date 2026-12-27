@@ -17,9 +17,10 @@ Connecting, logging in and subscribing together may take 15 s. The lease is prob
 connecting and between attempts, so a replica that lost it steps down then too.
 
 A dropped connection, or a printer that sends no report for 5 minutes, marks every device offline and reconnects
-with exponential backoff from 2 s, capped at 40 s plus up to 50 % jitter. A refused access code, a certificate other
-than the configured one and an unsupported device are retried at the cap only, because nothing changes until the
-configuration does. The lease is kept while reconnecting.
+with exponential backoff from 2 s, capped at 40 s plus up to 50 % jitter. A refused access code, a serial number in
+the version answer that is not the configured one, a certificate other than the configured one and an unsupported
+device are retried at the cap only, because nothing changes until the configuration does. The lease is kept while
+reconnecting.
 
 A new holder does not know what an earlier one announced, so it treats every `sourceId` this plugin can have as
 possibly online: the printer, the light, the fans, the camera and each AMS id. When it cannot connect it marks them all

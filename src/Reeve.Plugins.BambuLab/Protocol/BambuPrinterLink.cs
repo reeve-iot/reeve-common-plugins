@@ -22,6 +22,12 @@ internal sealed class BambuCertificateMismatchException(string presentedFingerpr
 internal sealed class BambuAccessDeniedException()
     : Exception("The printer refused the access code.");
 
+internal sealed class BambuOtherPrinterException(string serial)
+    : Exception($"The printer names itself {serial}.")
+{
+    public string Serial { get; } = serial;
+}
+
 internal sealed class BambuUnsupportedDeviceException(string model)
     : Exception($"The Bambu Lab {model} is not a 3D printer.")
 {

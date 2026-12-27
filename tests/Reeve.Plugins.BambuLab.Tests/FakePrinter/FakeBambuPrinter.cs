@@ -30,6 +30,7 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
         AccessCode = accessCode;
         Print = print;
         Modules = modules;
+        ReportSerial(serial);
         certificate = CreateCertificate(serial);
         listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -111,6 +112,14 @@ internal sealed class FakeBambuPrinter : IAsyncDisposable
         }
 
         await BroadcastAsync(message);
+    }
+
+    public void ReportSerial(string? serial)
+    {
+        foreach (var module in Modules.OfType<JsonObject>().Where(m => (string?)m["name"] == "ota"))
+        {
+            module["sn"] = serial;
+        }
     }
 
     public async Task ReportInFullAsync()

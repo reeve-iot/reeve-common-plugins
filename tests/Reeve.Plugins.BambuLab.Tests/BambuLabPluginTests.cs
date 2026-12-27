@@ -462,6 +462,38 @@ public sealed class BambuLabPluginTests
     }
 
     [Fact]
+    public async Task A_printer_that_names_another_serial_number_is_refused()
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.ReportSerial("00M00A999999999");
+        using var host = new FakePluginHostServices();
+        await using var plugin = NewPlugin(printer, host);
+
+        await plugin.StartAsync(CancellationToken.None);
+        await Wait.Until(() => plugin.GetHealth().Status is PluginHealthStatus.NotConfigured or PluginHealthStatus.Healthy, "the plugin decides");
+
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.NotConfigured);
+        plugin.GetHealth().Message.Should().Contain("00M00A999999999").And.Contain("serial number");
+        host.DeviceEventSink.Discovered.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("N/A")]
+    [InlineData("00m00a000000000")]
+    public async Task A_printer_that_names_no_or_the_same_serial_number_is_taken(string? serial)
+    {
+        await using var printer = Fixture.Printer("x1c");
+        printer.ReportSerial(serial);
+        using var host = new FakePluginHostServices();
+
+        await using var plugin = await StartedAsync(printer, host);
+
+        host.DeviceEventSink.Discovered.Should().HaveCount(7);
+    }
+
+    [Fact]
     public async Task A_laser_engraver_is_refused()
     {
         var modules = JsonNode.Parse("""[{ "name": "ota", "product_name": "Bambu Lab R1", "sw_ver": "01.00.00.00" }]""")!.AsArray();

@@ -611,6 +611,12 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             && info["module"] is JsonArray reportedModules
             && !JsonNode.DeepEquals(modules, reportedModules))
         {
+            if (BambuModels.Serial(reportedModules) is { } serial
+                && !string.Equals(serial, config!.Serial, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new BambuOtherPrinterException(serial);
+            }
+
             modules = (JsonArray)reportedModules.DeepClone();
             return true;
         }
@@ -695,6 +701,9 @@ internal sealed partial class BambuLabPlugin : IInputPlugin, ICameraPlaneIngestS
             BambuAccessDeniedException =>
                 $"The printer at {config!.Endpoint} refused the access code. Enter the code its screen shows now; the " +
                 "printer makes a new one when LAN access is reset.",
+            BambuOtherPrinterException other =>
+                $"The printer at {config!.Endpoint} has the serial number {other.Serial}, not the configured {config.Serial}. " +
+                "Correct the address or the serial number.",
             BambuUnsupportedDeviceException unsupported =>
                 $"The device at {config!.Endpoint} is a Bambu Lab {unsupported.Model} laser engraver. This plugin supports " +
                 "the 3D printers only.",

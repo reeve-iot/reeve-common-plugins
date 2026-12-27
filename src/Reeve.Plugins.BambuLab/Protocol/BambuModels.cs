@@ -6,6 +6,7 @@ internal static class BambuModels
 {
     public const string LaserEngraver = "R1";
 
+    private const string UnknownSerial = "N/A";
     private const string ProductPrefix = "Bambu Lab ";
 
     private static readonly HashSet<string> Products = new(StringComparer.Ordinal)
@@ -49,6 +50,12 @@ internal static class BambuModels
             _ => null,
         };
     }
+
+    public static string? Serial(JsonArray? modules) =>
+        BambuJson.Objects(modules)
+            .Where(m => BambuJson.Text(m["name"]) == "ota")
+            .Select(m => BambuJson.NonEmptyText(m["sn"]))
+            .FirstOrDefault(serial => serial != UnknownSerial);
 
     public static string? Firmware(JsonArray? modules) =>
         BambuJson.Objects(modules)
