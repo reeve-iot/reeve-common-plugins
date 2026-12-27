@@ -7,6 +7,12 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Fixed
+
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.

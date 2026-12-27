@@ -18,6 +18,7 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
     internal const string NeedsAirPlay =
         "This needs the AirPlay pairing, which this instance does not have. Edit the instance and pair it with Now playing switched on.";
 
+    private const string StoppedBeforeSending = "The Apple TV plugin was stopped, so the command was not sent.";
     private const string CompanionErrorAnswer = "Command failed:";
 
     private readonly Guid instanceId;
@@ -408,7 +409,14 @@ internal sealed partial class AppleTvPlugin : IInputPlugin, IPluginDiagnostics
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException("The Apple TV plugin was stopped, so the command was not sent.");
+            throw new InvalidOperationException(StoppedBeforeSending);
+        }
+
+        if (cancellationToken.IsCancellationRequested || stopping.IsCancellationRequested)
+        {
+            commandGate.Release();
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException(StoppedBeforeSending);
         }
 
         try
