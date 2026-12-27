@@ -19,21 +19,16 @@ internal sealed partial class HaComponentIntake(
     public Task ProcessAsync(string componentType, string nodeId, string objectId, string payload, bool retained, CancellationToken cancellationToken) =>
         ProcessAsync(new HaBufferedConfig(componentType, nodeId, objectId, payload), retained, fromRetainedFlush: false, cancellationToken);
 
-    public async Task<HaAppliedRetainedConfigs> ApplyRetainedAsync(string deviceId, HaBufferedConfig[] configs, CancellationToken cancellationToken)
+    public async Task ApplyRetainedAsync(string deviceId, HaBufferedConfig[] configs, CancellationToken cancellationToken)
     {
         channelNumbers.Numbers.AssignInitialSorted(deviceId, configs
             .Where(x => x.Type.Equals("switch", StringComparison.OrdinalIgnoreCase))
             .Select(x => (x.Object, HaDeviceRegistry.ChannelIdentity(HaComponentConfig.Parse(x.Type, x.Node, x.Object, x.Payload)!))));
-        TypedDiscoveredDevice? latest = null;
         foreach (var config in configs)
-        {
             await ProcessAsync(config, retained: false, fromRetainedFlush: true, cancellationToken);
-            if (ingest.Registry.TryGetDiscoveredDevice(deviceId, out var found)) latest = found;
-        }
-        return new HaAppliedRetainedConfigs(latest);
     }
 
-    public async Task PublishRetainedAsync(string deviceId, HaAppliedRetainedConfigs applied, CancellationToken cancellationToken)
+    public async Task PublishRetainedAsync(string deviceId, CancellationToken cancellationToken)
     {
         try
         {
@@ -44,8 +39,8 @@ internal sealed partial class HaComponentIntake(
             RefuseRenumberedDevices();
         }
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
-        if (applied.Latest is not null && !channelNumbers.IsRenumbered(deviceId))
-            await hostServices.DeviceEvents.DeviceDiscoveredAsync(applied.Latest, cancellationToken);
+        if (!channelNumbers.IsRenumbered(deviceId) && ingest.Registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
+            await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
     }
 
     public static bool IsRemoval(string payload) =>

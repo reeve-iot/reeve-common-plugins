@@ -227,13 +227,68 @@ public sealed class RetainedFlushTests
         await rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", Switch("b"), retained: true, default);
         rig.Clock.NextDueAt.Should().BeNull("a config buffered during its device's flush waits for that flush, not for a new quiet period");
         release.SetResult();
+        await WhenEarlierFlushesEndedAsync(rig);
 
-        await rig.Discovered.WhenCountAsync(1);
-        rig.Discovered.Devices.Should().ContainSingle().Which.Should().Match<TypedDiscoveredDevice>(device =>
-            Channels(device).SetEquals(Both));
-        rig.Plugin.RetainedConfigCount.Should().Be(0);
+        rig.Discovered.Devices.Where(device => device.SourceId == "relay").Should().ContainSingle()
+            .Which.Should().Match<TypedDiscoveredDevice>(device => Channels(device).SetEquals(Both));
+        (await rig.Plugin.RedescribeDeviceAsync("relay", new RedescribeOptions(), default))
+            .Should().BeOfType<RedescribeResult.Described>("nothing of the device stays buffered after its flush");
         await rig.Plugin.StopAsync(default);
     });
+
+    [Fact]
+    public Task A_component_removed_while_its_device_is_being_flushed_is_left_out_of_that_flush() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var release = await FlushUntilNumbersAreSavedAsync(rig, "a", "b");
+
+        var removal = rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", string.Empty, retained: false, default);
+        release.SetResult();
+        await removal;
+        await WhenEarlierFlushesEndedAsync(rig);
+
+        rig.Discovered.Devices.Where(device => device.SourceId == "relay").Should().NotBeEmpty()
+            .And.OnlyContain(device => Channels(device).SetEquals(OnlyFirst));
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_device_removed_while_it_is_being_flushed_is_not_published_again() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var release = await FlushUntilNumbersAreSavedAsync(rig, "a");
+
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/a/config", string.Empty, retained: false, default);
+        await rig.Sink.Received(1).DeviceRemovedAsync("relay", Arg.Any<CancellationToken>());
+        release.SetResult();
+        await WhenEarlierFlushesEndedAsync(rig);
+
+        rig.Discovered.Devices.Should().NotContain(device => device.SourceId == "relay");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    private static async Task<TaskCompletionSource> FlushUntilNumbersAreSavedAsync(Rig rig, params string[] switches)
+    {
+        await rig.Plugin.StartAsync(default);
+        foreach (var id in switches)
+            await rig.Plugin.ProcessMessageAsync($"homeassistant/switch/{id}/config", Switch(id), retained: true, default);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Settings.Gate = release.Task;
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await rig.Settings.WhenGateTaken.WaitAsync(TimeSpan.FromSeconds(5));
+        return release;
+    }
+
+    private static async Task WhenEarlierFlushesEndedAsync(Rig rig)
+    {
+        var published = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.When(sink => sink.DeviceDiscoveredAsync(Arg.Is<TypedDiscoveredDevice>(device => device.SourceId == "probe"), Arg.Any<CancellationToken>()))
+            .Do(_ => published.TrySetResult());
+        await rig.Plugin.ProcessMessageAsync("homeassistant/sensor/probe/config",
+            """{"unique_id":"probe","state_topic":"probe/state","device":{"identifiers":["probe"],"name":"Probe"}}""", retained: true, default);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await published.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
 
     [Fact]
     public Task A_config_that_arrives_while_its_device_is_published_is_flushed_again_in_the_same_pass() => Task.Run(async () =>

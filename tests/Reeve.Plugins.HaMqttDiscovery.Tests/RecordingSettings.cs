@@ -11,7 +11,9 @@ internal sealed class RecordingSettings : ISettingsStoreAccess
     public int SaveAttempts => Volatile.Read(ref saveAttempts);
     public string? Value { get; set; }
     public Task? Gate { get; set; }
-    public bool GateTaken { get; private set; }
+    private readonly TaskCompletionSource gateTaken = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public bool GateTaken => gateTaken.Task.IsCompleted;
+    public Task WhenGateTaken => gateTaken.Task;
     public Action? OnSave { get; set; }
     public Task WithSettingsStoreAsync(Func<IIntegrationSettingsStore, CancellationToken, Task> action, CancellationToken ct) => action(new Store(this), ct);
     public Task<T> WithSettingsStoreAsync<T>(Func<IIntegrationSettingsStore, CancellationToken, Task<T>> action, CancellationToken ct) => action(new Store(this), ct);
@@ -37,7 +39,7 @@ internal sealed class RecordingSettings : ISettingsStoreAccess
         {
             if (owner.Gate is { } gate)
             {
-                owner.GateTaken = true;
+                owner.gateTaken.TrySetResult();
                 await gate.WaitAsync(ct);
             }
 

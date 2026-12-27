@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -9,8 +8,6 @@ internal readonly record struct HaBufferedConfig(string Type, string Node, strin
         Type.Equals(type, StringComparison.OrdinalIgnoreCase) && Node.Equals(node, StringComparison.OrdinalIgnoreCase) &&
         Object.Equals(obj, StringComparison.OrdinalIgnoreCase);
 }
-
-internal sealed record HaAppliedRetainedConfigs(TypedDiscoveredDevice? Latest);
 
 internal sealed class HaRetainedConfigBuffer : IDisposable
 {
@@ -27,8 +24,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private readonly TimeSpan _settleQuiet;
     private readonly TimeSpan _settleMaximum;
     private readonly HaIngestState _ingest;
-    private readonly Func<string, HaBufferedConfig[], CancellationToken, Task<HaAppliedRetainedConfigs>> _applyAsync;
-    private readonly Func<string, HaAppliedRetainedConfigs, CancellationToken, Task> _publishAsync;
+    private readonly Func<string, HaBufferedConfig[], CancellationToken, Task> _applyAsync;
+    private readonly Func<string, CancellationToken, Task> _publishAsync;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _flushLock = new(1, 1);
     private readonly Dictionary<string, List<HaBufferedConfig>> _configs = new(StringComparer.OrdinalIgnoreCase);
@@ -59,8 +56,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         TimeProvider timeProvider,
         HaMqttDiscoverySettings settings,
         HaIngestState ingest,
-        Func<string, HaBufferedConfig[], CancellationToken, Task<HaAppliedRetainedConfigs>> applyAsync,
-        Func<string, HaAppliedRetainedConfigs, CancellationToken, Task> publishAsync)
+        Func<string, HaBufferedConfig[], CancellationToken, Task> applyAsync,
+        Func<string, CancellationToken, Task> publishAsync)
     {
         _instanceId = instanceId;
         _logger = logger;
@@ -308,11 +305,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         {
             lock (_lock)
             {
-                if (generation == _settleGeneration)
-                {
-                    _settleCts?.Dispose();
-                    _settleCts = null;
-                }
+                if (generation == _settleGeneration) _settleCts = null;
             }
         }
     }
@@ -468,9 +461,9 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
                 if (!_configs.TryGetValue(deviceId, out var buffered) || buffered.Count == 0) break;
                 configs = buffered.ToArray();
             }
-            var applied = await _applyAsync(deviceId, configs, cancellationToken);
+            await _applyAsync(deviceId, configs, cancellationToken);
             if (HasConfigsBeyond(deviceId, configs)) continue;
-            await _publishAsync(deviceId, applied, cancellationToken);
+            await _publishAsync(deviceId, cancellationToken);
             if (!RemoveFlushed(deviceId, configs)) return true;
         }
         lock (_lock) return !_configs.ContainsKey(deviceId);

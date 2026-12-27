@@ -326,7 +326,6 @@ public class ChannelNumberStabilityTests
     [Fact]
     public async Task StopDuringRetainedBurstCancelsWithoutPublishing()
     {
-        Assert.SkipWhen(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("REEVE_RUN_MACHINE_SPEED_TESTS")), "Timing-flaky under load; set REEVE_RUN_MACHINE_SPEED_TESTS=1 to run.");
         var sink = Substitute.For<IDeviceEventSink>();
         var host = Substitute.For<IPluginHostServices>();
         host.TryGet<IPluginConnectionOwnership>().Returns(LoneReplica.Granting());

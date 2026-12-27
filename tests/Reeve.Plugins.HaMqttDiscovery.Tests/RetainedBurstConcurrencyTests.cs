@@ -133,6 +133,59 @@ public class RetainedBurstConcurrencyTests
     }
 
     [Fact]
+    public void Stop_succeeds_when_a_settle_ends_while_the_settles_are_being_cancelled()
+    {
+        var previous = SynchronizationContext.Current;
+        var context = new QueueContext();
+        SynchronizationContext.SetSynchronizationContext(context);
+        try
+        {
+            var clock = new ProbeClock();
+            var flushed = new List<string>();
+            var buffer = new HaRetainedConfigBuffer(Guid.NewGuid(), NullLogger.Instance, clock,
+                HaMqttDiscoverySettings.Read(new Dictionary<string, string> { ["Host"] = "broker.local", ["RetainedConfigSettleSeconds"] = "2" }),
+                new HaIngestState(new HaChannelNumberMap(), "homeassistant"),
+                (deviceId, _, _) =>
+                {
+                    flushed.Add(deviceId);
+                    return Task.CompletedTask;
+                },
+                (_, _) => Task.CompletedTask);
+            var cancelledFirst = new TaskCompletionSource();
+            using var cancelledFirstCts = new CancellationTokenSource();
+            using var settleEnds = cancelledFirstCts.Token.Register(() =>
+            {
+                RunWithoutStackForInlineContinuations(context.RunAll);
+                cancelledFirst.SetResult();
+            });
+            buffer.RegisterSettleTask(cancelledFirst.Task, cancelledFirstCts);
+            buffer.Defer("relay", new HaBufferedConfig("switch", "", "a", Sw("a")), retained: true, fromRetainedFlush: false);
+            AdvanceOutside(clock, TimeSpan.FromSeconds(3));
+            context.Pending.Should().BeGreaterThan(0, "the settle must end inside the stop");
+
+            var stop = buffer.StopAsync();
+
+            flushed.Should().Equal("relay");
+            Sync(stop);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+
+    private static void RunWithoutStackForInlineContinuations(Action action)
+    {
+        Span<byte> used = stackalloc byte[1024];
+        used.Clear();
+        if (System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            RunWithoutStackForInlineContinuations(action);
+        else
+            action();
+        used.Clear();
+    }
+
+    [Fact]
     public void RetainedMessageDuringSettleDoesNotStrandBatch()
     {
         var previous = SynchronizationContext.Current;

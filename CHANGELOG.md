@@ -7,6 +7,19 @@ All notable changes to this project are documented in this file. The format foll
 A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of one plugin has a section
 `## <pluginTypeId> X.Y.Z - YYYY-MM-DD`.
 
+## Unreleased
+
+### Fixed
+
+- Home Assistant MQTT discovery: a component or device that is removed while its retained configs are being processed
+  no longer comes back.
+- Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
+  closes the broker connection. The stop could fail and leave the connection open.
+- Home Assistant MQTT discovery: a supported template is no longer refused as unsupported on a busy host, which left the
+  component without the value or command it covers.
+- Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
+  no longer fails after it went out, and one queued behind it no longer hangs.
+
 ## homekit-controller 1.7.1 - 2026-12-27
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
