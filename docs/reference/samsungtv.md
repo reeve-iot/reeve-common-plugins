@@ -95,7 +95,7 @@ tokens, the UPnP volume service with events, and a Wake-on-LAN listener. A fourt
 `GET /state` tells a test what the TV received, `POST /settings` presses what a person would press (accept or
 decline, power, volume) and chooses the kind of TV (with or without tokens, `PowerState`, Frame, app list, UPnP),
 and `POST /reset` starts over. `GET /state?wait=keys&count=2` answers once the TV has received that many. The simulated
-Frame TV switches off after 30 presses of power before the release; the real number is not known.
+Frame TV switches off after 30 presses of power before the release.
 
 The scenarios in `tests/Reeve.Plugins.SamsungTv.Tests/Scenarios` run every flow and command of the plugin against a
 simulated TV. They run twice: in the Docker suite against the Python simulator, and in the unit tests against

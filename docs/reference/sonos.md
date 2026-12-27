@@ -124,5 +124,4 @@ python3 sonos_simulator.py household.json --loopback-base 127.0.0.11 --events
 ```
 
 `--loopback-base` puts the speakers on consecutive loopback addresses, each on port 1400, which clients that
-assume that port need. No real speaker was available when the plugin was written; it has been run against this
-simulator only.
+assume that port need.

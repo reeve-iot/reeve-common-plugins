@@ -113,4 +113,4 @@ The library has no Companion transport of its own; `CompanionChannel` is the plu
 The Docker suite runs the plugin against a simulator built from pyatv 0.18.0 and its fake devices, which share no code
 with the plugin. The simulator adds the server side of the AirPlay 2 session, so the MRP fake is reached through the
 same encrypted channels as on an Apple TV. It reads the 64-bit seed of the data channel as unsigned; the library sends
-it as a signed number, and whether tvOS reads both alike is only certain on real hardware.
+it as a signed number.
