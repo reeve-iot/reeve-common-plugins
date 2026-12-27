@@ -31,15 +31,18 @@ To run one plugin's tests, pass its test project, for example
 The Broadlink tests start simulated devices from `tests/Reeve.Plugins.Broadlink.Simulator` on loopback UDP ports and
 need nothing else.
 
-The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy and Sonos) start real servers in containers with
+The `*.IntegrationTests.Docker` suites (DLNA, Denon, ntfy, Samsung TV and Sonos) start real servers in containers with
 Testcontainers; the Sonos suite starts the household simulator in its `simulator/` folder, because no Sonos speaker
 runs in a container, and the Denon suite starts a receiver simulator for the same reason. They need a Docker daemon and
-skip when none is reachable:
+skip when none is reachable. The Samsung TV suite builds its simulated TV from
+`tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker/simulator`; where a proxy re-signs TLS, put its CA as `ca.crt`
+beside the copy of that Dockerfile in the test output:
 
 ```bash
 dotnet test tests/Reeve.Plugins.Ntfy.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DLNA.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.DenonAvr.IntegrationTests.Docker -c Release
+dotnet test tests/Reeve.Plugins.SamsungTv.IntegrationTests.Docker -c Release
 dotnet test tests/Reeve.Plugins.Sonos.IntegrationTests.Docker -c Release
 ```
 
@@ -185,6 +188,11 @@ The Reolink plugin implements the device's HTTP API itself. The capability mappi
 (MIT). Release 0.9.11, which predates that project's `baichuan` package, already has every one of them. The `baichuan`
 package states that it is based on neolink (AGPL-3.0), so nothing in it is read, copied or translated, and the plugin
 does not speak the Baichuan protocol.
+
+The Samsung TV plugin ports the behaviour of Home Assistant's `samsungtv` integration (Apache-2.0) and implements
+the TV's protocol from its description. `samsungtvws` (LGPL-3.0, with an encrypted-pairing module derived from
+SmartCrypto, AGPL-3.0) is a reference only: no code may be copied or translated from it. The plugin is checked
+against a simulated TV that the unchanged library also drives.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome
