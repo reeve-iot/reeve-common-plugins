@@ -111,9 +111,29 @@ public sealed class SonosProtocolTests
     [InlineData("user@192.0.2.50")]
     [InlineData("http://192.0.2.50")]
     [InlineData("192.0.2.50?x=1")]
+    [InlineData("192.0.2.050")]
+    [InlineData("192.0.2.08")]
+    [InlineData("192.0.2.256")]
+    [InlineData("010.0.0.1.")]
+    [InlineData("192.0.2.0x32.")]
+    [InlineData("192.0.2")]
+    [InlineData("3221226034")]
+    [InlineData("\uFF11\uFF19\uFF12.0.2.50")]
+    [InlineData("192.0.2.50:")]
+    [InlineData("192.0.2.50:0")]
+    [InlineData("2001:db8::1")]
+    [InlineData("-speaker")]
     public void A_static_speaker_that_is_not_a_plain_address_is_refused(string entry)
     {
         SonosDiscovery.StaticLocation(entry).Should().BeNull();
+    }
+
+    [Fact]
+    public void Xml_nested_deeper_than_any_speaker_sends_is_rejected()
+    {
+        var nested = string.Concat(Enumerable.Repeat("<a>", 1000)) + string.Concat(Enumerable.Repeat("</a>", 1000));
+
+        SonosTopology.TryParse(nested).Should().BeNull();
     }
 
     [Fact]

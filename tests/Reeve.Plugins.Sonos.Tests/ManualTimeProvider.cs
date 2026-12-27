@@ -23,8 +23,6 @@ internal sealed class ManualTimeProvider : TimeProvider
         return timer;
     }
 
-    public Task WhenAnyTimerArmedAsync() => WhenArmedAsync(AnyArmedLocked);
-
     public Task WhenArmedAtAsync(DateTimeOffset at) => WhenArmedAsync(() => ArmedAtLocked(at));
 
     private Task WhenArmedAsync(Func<bool> armed)
@@ -49,14 +47,7 @@ internal sealed class ManualTimeProvider : TimeProvider
         foreach (var timer in due) timer.Fire();
     }
 
-    public bool IsArmedAt(DateTimeOffset at)
-    {
-        lock (sync) return ArmedAtLocked(at);
-    }
-
     private bool ArmedAtLocked(DateTimeOffset at) => timers.Any(timer => timer.DueAt == at);
-
-    private bool AnyArmedLocked() => timers.Any(timer => timer.DueAt is { } at && at > now);
 
     private void Arm(ManualTimer timer, TimeSpan dueTime, TimeSpan period)
     {

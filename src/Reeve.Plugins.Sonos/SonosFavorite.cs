@@ -6,7 +6,7 @@ internal sealed record SonosFavorite(string Title, string Uri, string Metadata, 
 {
     internal const string FavoritesObjectId = "FV:2";
     internal const string AudioBookClass = "object.item.audioItem.audioBook";
-    internal const int MaxFavorites = 200;
+    internal const int MaxFavorites = 100;
 
     private static readonly XNamespace Didl = "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/";
     private static readonly XNamespace Dc = "http://purl.org/dc/elements/1.1/";

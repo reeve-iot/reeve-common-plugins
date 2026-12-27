@@ -36,16 +36,16 @@ internal static class SonosCanonicalMaps
         _ => null,
     };
 
-    public static IReadOnlyList<string> InputsOf(string modelName)
+    public static IReadOnlyList<string> InputsOf(string? modelName)
     {
-        var model = modelName.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.ToUpperInvariant() ?? "";
+        var model = modelName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault()?.ToUpperInvariant() ?? "";
         if (LineInOnlyModels.Contains(model)) return [SourceLineIn];
         if (TvOnlyModels.Contains(model)) return [SourceTv];
         if (LineInAndTvModels.Contains(model)) return [SourceLineIn, SourceTv];
         return [];
     }
 
-    public static IReadOnlyList<string> SourceList(string coordinatorModelName, IEnumerable<SonosFavorite> favorites)
+    public static IReadOnlyList<string> SourceList(string? coordinatorModelName, IEnumerable<SonosFavorite> favorites)
     {
         var sources = InputsOf(coordinatorModelName).ToList();
         foreach (var favorite in favorites)

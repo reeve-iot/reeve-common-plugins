@@ -6,6 +6,7 @@ namespace Reeve.Plugins.Sonos;
 internal static class SonosXml
 {
     internal const long MaxCharactersInDocument = 4 * 1024 * 1024;
+    internal const int MaxDepth = 64;
 
     private static readonly XmlReaderSettings Settings = new()
     {
@@ -22,6 +23,7 @@ internal static class SonosXml
         if (string.IsNullOrWhiteSpace(xml)) return null;
         try
         {
+            if (IsNestedTooDeeply(xml)) return null;
             using var reader = XmlReader.Create(new StringReader(xml), Settings);
             return XDocument.Load(reader);
         }
@@ -29,6 +31,14 @@ internal static class SonosXml
         {
             return null;
         }
+    }
+
+    private static bool IsNestedTooDeeply(string xml)
+    {
+        using var reader = XmlReader.Create(new StringReader(xml), Settings);
+        while (reader.Read())
+            if (reader.Depth > MaxDepth) return true;
+        return false;
     }
 
     public static string? Text(XContainer parent, string localName) =>

@@ -25,15 +25,16 @@ suggests it for speakers it finds.
 | Key | Type | Required | Default | Meaning |
 |---|---|---|---|---|
 | `DiscoveryMode` | Select | yes | `Both` | `Both`: the plugin's own SSDP search plus the static speakers. `StaticOnly`: the static speakers alone. |
-| `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin looks for speakers, 1–1440; values outside are clamped. |
-| `PollIntervalSeconds` | Integer | no | `10` | How often each speaker is polled, 1–3600; values outside are clamped. |
+| `ScanIntervalMinutes` | Integer | yes | `5` | How often the plugin looks for speakers, 1–1440. A value outside is moved to the nearest limit, with a warning in the log. |
+| `PollIntervalSeconds` | Integer | no | `10` | How often each speaker is polled, 1–3600. A value outside is moved to the nearest limit, with a warning in the log. |
 | `StaticSpeakers` | Text | no | empty | Comma-separated speaker addresses, e.g. `192.0.2.50`: a host name or IP address, optionally with a port (1400 when left out). |
 
 One speaker of a household is enough, found by SSDP or named in `StaticSpeakers`: the plugin asks it for the
 household's zone groups and adds every room it lists.
 
-A static speaker written as a URL, with a path, or as an IP address in octal or hexadecimal notation is refused, and
-the instance is NotConfigured until it is corrected.
+A static speaker is refused when it is written as a URL, with a path, with a colon but no port, or as an IPv4 address
+that could be read in two ways: with leading zeros, in hexadecimal, shortened, or with a number no address has. The
+instance is NotConfigured until it is corrected.
 
 ## Permissions
 
@@ -103,10 +104,14 @@ browser, and the sound settings (bass, treble, balance, loudness, night sound, s
 subwoofer and surround levels, status light, touch controls). Reeve's media player model has no capability for
 them.
 
+Sonos playlists are not offered as sources, unlike in Home Assistant, which lists them with the favourites. A playlist
+saved as a Sonos favourite is.
+
 A command fails, instead of reporting success, when it carries no value a speaker accepts or the speaker refuses
-it. `play`, `pause`, `stop`, `next`, `previous` and a seek that the speaker refuses because of its current
-state, such as pausing a paused speaker or skipping past the last track, are not failures. On a cluster, a command
-reaching a replica that does not poll the speaker is run by the replica that does; what each outcome means is in
+it. A command the speaker does not answer in time fails as a timeout, and the speaker may still carry it out. `play`,
+`pause`, `stop`, `next`, `previous` and a seek that the speaker refuses because of its current state, such as pausing
+a paused speaker or skipping past the last track, are not failures. On a cluster, a command reaching a replica that
+does not poll the speaker is run by the replica that does; what each outcome means is in
 [replicas](../../docs/operations/configuration.md#replicas).
 
 ## Health
@@ -128,8 +133,9 @@ reaching a replica that does not poll the speaker is run by the replica that doe
   speaker is trusted to name hosts the plugin then sends requests to.
 - A speaker that leaves the household or is bonded into another room goes offline and is never dropped; it stays in
   the count, and the instance Degraded, until the instance restarts.
-- Requests time out after 10 s. Speaker XML is parsed with DTDs ignored and is capped at 4 MiB; titles, artists
-  and albums are cut to 512 characters, and at most 200 favourites are listed.
+- Requests time out after 10 s, and after 30 s where the speaker first has to reach a music service to load or start a
+  favourite. Speaker XML is parsed with DTDs ignored and refused when it is larger than 4 MiB or nested deeper than 64
+  levels; titles, artists and albums are cut to 512 characters, and at most 100 favourites are listed.
 
 ## Troubleshooting
 
@@ -137,7 +143,7 @@ reaching a replica that does not poll the speaker is run by the replica that doe
 |---|---|
 | No speakers appear | SSDP does not reach the backend. Put one speaker's IP address in `StaticSpeakers`; the Sonos app shows it under About My System. |
 | NotConfigured, naming a static speaker | An entry is not a plain host name or IP address with an optional port. Remove `http://`, any path, and leading zeros. |
-| A speaker goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log) and the next successful one brings it back. A group member also goes offline while its coordinator cannot be reached. |
+| A speaker goes offline and back | A failed poll marks it offline (`poll failed; marking offline` in the log, once until it is back) and the next successful one brings it back. A group member also goes offline while its coordinator cannot be reached. |
 | Every request is refused with HTTP 403 | UPnP is turned off for the Sonos system. Turn it on in the Sonos app under Account, Privacy & Security, Connection Security. |
 | A favourite cannot be selected | Two favourites share its title, or it was removed. Rename one in the Sonos app. |
 

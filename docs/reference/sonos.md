@@ -7,7 +7,8 @@ Configuration, capabilities and troubleshooting are in the [plugin README](../..
 Each speaker of an instance is polled by one replica only: the one holding that instance's connection-ownership
 lease for the speaker, whose resource id is the speaker's id (`RINCON_…`). A replica refused the lease retries
 every 10–15 s until it wins it. The holder probes the lease every 30 s; a lost lease, or a probe that throws, stops
-the poll loop, releases the lease and puts the speaker back on the retry schedule. On a single-replica host the
+the poll loop, releases the lease and puts the speaker back on the retry schedule. A poll that is under way then
+publishes nothing, so a replica that let a speaker go never reports it offline. On a single-replica host the
 plugin always polls.
 
 Discovery runs on every replica, every `ScanIntervalMinutes`: the SSDP search for
@@ -97,6 +98,8 @@ mute, position, transport command.
 the description, the service descriptions, the SOAP actions above and those the Home Assistant integration needs,
 the battery page, GENA subscriptions and, with `--ssdp`, SSDP answers. `household.json` is the household the tests
 read: a group of two rooms with a bonded subwoofer, a radio stream, a paused battery speaker and an idle amplifier.
+A speaker patched with `transitionReads` answers `TRANSITIONING` that many times after a play or a track change. The
+discovery test runs the simulator on the network of the test host, where it answers the plugin's own multicast search.
 
 The simulator also runs on its own, for the Home Assistant integration or any other client:
 

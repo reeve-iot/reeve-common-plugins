@@ -10,13 +10,10 @@ internal sealed class SharedOwnership
 
     private readonly Lock gate = new();
     private readonly Dictionary<string, Lease> holders = [];
+    private readonly Signal attempted = new();
     private int holderCalls;
 
     public int HolderCalls => Volatile.Read(ref holderCalls);
-
-    public Exception? CarrierFailure { get; set; }
-
-    public Exception? HolderFailure { get; set; }
 
     public Replica ForReplica() => new(this);
 
@@ -28,29 +25,58 @@ internal sealed class SharedOwnership
         }
     }
 
+    public void MoveToPeer(string resourceId)
+    {
+        lock (gate)
+        {
+            holders[resourceId] = new Lease(this, resourceId, new Replica(this));
+        }
+    }
+
+    public void Free(string resourceId)
+    {
+        lock (gate)
+        {
+            holders.Remove(resourceId);
+        }
+    }
+
     internal sealed class Replica(SharedOwnership owner) : IPluginConnectionOwnership
     {
         private int acquireAttempts;
+        private int releaseAttempts;
 
         public IInputPlugin? Plugin { get; set; }
 
         public int AcquireAttempts => Volatile.Read(ref acquireAttempts);
 
+        public Exception? ReleaseFailure { get; set; }
+
+        public Func<string, Task> BeforeAcquire { get; set; } = _ => Task.CompletedTask;
+
+        public int ReleaseAttempts => Volatile.Read(ref releaseAttempts);
+
+        internal void CountRelease() => Interlocked.Increment(ref releaseAttempts);
+
+        public Task WhenAttemptedAsync(int attempts) => owner.attempted.WhenAsync(() => AcquireAttempts >= attempts);
+
         public bool IsMultiReplica => true;
 
-        public Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
+        public async Task<IPluginConnectionLease?> TryAcquireAsync(string resourceId, CancellationToken cancellationToken = default)
         {
+            await BeforeAcquire(resourceId);
             Interlocked.Increment(ref acquireAttempts);
+            owner.attempted.Raise();
             lock (owner.gate)
             {
                 if (owner.holders.ContainsKey(resourceId))
                 {
-                    return Task.FromResult<IPluginConnectionLease?>(null);
+                    return null;
                 }
 
                 var lease = new Lease(owner, resourceId, this);
                 owner.holders[resourceId] = lease;
-                return Task.FromResult<IPluginConnectionLease?>(lease);
+                return lease;
             }
         }
 
@@ -85,16 +111,6 @@ internal sealed class SharedOwnership
             {
                 await RunForwardedAsync(Plugin!, call);
                 return;
-            }
-
-            if (owner.CarrierFailure is { } failure)
-            {
-                throw failure;
-            }
-
-            if (owner.HolderFailure is { } holderFailure)
-            {
-                throw new PluginHolderCallFailedException(resourceId, ReasonOf(holderFailure));
             }
 
             var plugin = holder.Plugin
@@ -144,6 +160,9 @@ internal sealed class SharedOwnership
 
         public ValueTask DisposeAsync()
         {
+            holder.CountRelease();
+            if (holder.ReleaseFailure is { } failure) return ValueTask.FromException(failure);
+
             lock (owner.gate)
             {
                 if (!released)

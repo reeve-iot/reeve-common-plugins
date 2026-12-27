@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
@@ -10,7 +11,7 @@ namespace Reeve.Plugins.Sonos;
 
 internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 {
-    internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan HttpTimeout = SonosSoapClient.MusicServiceTimeout + TimeSpan.FromSeconds(5);
 
     private readonly Guid instanceId;
     private readonly IPluginHostServices host;
@@ -61,8 +62,8 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
             configurationError =
                 $"Discovery mode is not one of {SonosPluginFactory.DiscoveryModeBoth}, {SonosPluginFactory.DiscoveryModeStaticOnly}.";
 
-        scanIntervalMinutes = Math.Clamp(IntOf(config, SonosPluginFactory.ScanIntervalKey, 5), 1, 1440);
-        pollIntervalSeconds = Math.Clamp(IntOf(config, SonosPluginFactory.PollIntervalKey, 10), 1, 3600);
+        scanIntervalMinutes = IntervalOf(config, SonosPluginFactory.ScanIntervalKey, 5, 1440);
+        pollIntervalSeconds = IntervalOf(config, SonosPluginFactory.PollIntervalKey, 10, 3600);
 
         var entries = (config.GetValueOrDefault(SonosPluginFactory.StaticSpeakersKey) ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -73,8 +74,17 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
                 "A static speaker is not a plain host name or IP address, optionally followed by a port. Write each as it is shown in the Sonos app, e.g. 192.0.2.50.";
     }
 
-    private static int IntOf(IReadOnlyDictionary<string, string> config, string key, int fallback) =>
-        config.TryGetValue(key, out var text) && int.TryParse(text, out var value) ? value : fallback;
+    private int IntervalOf(IReadOnlyDictionary<string, string> config, string key, int fallback, int max)
+    {
+        if (!config.TryGetValue(key, out var text) || string.IsNullOrWhiteSpace(text)) return fallback;
+
+        var isNumber = int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value);
+        if (isNumber && value >= 1 && value <= max) return value;
+
+        var used = isNumber ? Math.Clamp(value, 1, max) : fallback;
+        logger.LogWarning("[sonos:{Id}] {Key} is not a whole number from 1 to {Max}; using {Used}.", instanceId, key, max, used);
+        return used;
+    }
 
     public bool SupportsTypedCommands => true;
 
@@ -95,7 +105,7 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 
         cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = cts.Token;
-        soap = new SonosSoapClient(http);
+        soap = new SonosSoapClient(http, Clock);
         var discovery = new SonosDiscovery(soap, logger, ssdpScan ? SsdpSearch : _ => Task.FromResult<IReadOnlyList<Uri>>([]));
         discoveryLoop = Task.Run(() => RunDiscoveryLoopAsync(discovery, token), token);
         return Task.CompletedTask;
@@ -129,6 +139,8 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         foreach (var location in staticLocations)
             await discovery.ResolveHouseholdAsync(location, found, token);
 
+        foreach (var description in found.Values)
+            known[description.Uid] = description;
         foreach (var description in found.Values)
             await ConnectAsync(description);
         lastDiscoveryAt = Clock.GetUtcNow();
@@ -179,7 +191,7 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
 
         var speaker = new SonosSpeaker(description, soap!, host, lease, logger, Clock,
             modelOf: other => known.TryGetValue(other, out var d) ? d.ModelName : null,
-            onLeaseLost: () => ReleaseAsync(uid, description)) { FenceInterval = OwnershipFenceInterval };
+            onLeaseLost: ReleaseAsync) { FenceInterval = OwnershipFenceInterval };
 
         if (speakers.TryAdd(uid, speaker))
             _ = speaker.StartAsync(TimeSpan.FromSeconds(pollIntervalSeconds), ct);
@@ -189,14 +201,14 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         return true;
     }
 
-    private async Task ReleaseAsync(string uid, SonosSpeakerDescription description)
+    private async Task ReleaseAsync(SonosSpeaker speaker)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         releases.TryAdd(done.Task, 0);
         var released = false;
         try
         {
-            if (speakers.TryRemove(uid, out var speaker))
+            if (speakers.TryRemove(KeyValuePair.Create(speaker.Uid, speaker)))
             {
                 await speaker.DisposeAsync();
                 released = true;
@@ -209,7 +221,7 @@ internal sealed partial class SonosPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         if (released && cts is { IsCancellationRequested: false })
-            leaseRetry.Schedule(uid, description, cts.Token);
+            leaseRetry.Schedule(speaker.Uid, speaker.Description, cts.Token);
     }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)

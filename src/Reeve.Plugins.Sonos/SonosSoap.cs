@@ -51,10 +51,22 @@ internal static class SonosSoapEnvelope
     }
 }
 
-internal sealed class SonosSoapClient(HttpClient http)
+internal sealed class SonosSoapClient(HttpClient http, TimeProvider clock)
 {
-    public async Task<SonosSoapReply> InvokeAsync(
-        Uri speaker, SonosService service, string action, CancellationToken ct, params (string Name, string Value)[] args)
+    internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan MusicServiceTimeout = TimeSpan.FromSeconds(30);
+
+    public Task<SonosSoapReply> InvokeAsync(
+        Uri speaker, SonosService service, string action, CancellationToken ct, params (string Name, string Value)[] args) =>
+        InvokeAsync(speaker, service, action, RequestTimeout, ct, args);
+
+    public Task<SonosSoapReply> InvokeAsync(
+        Uri speaker, SonosService service, string action, TimeSpan timeout, CancellationToken ct,
+        params (string Name, string Value)[] args) =>
+        WithinAsync(timeout, speaker, action, token => SendAsync(speaker, service, action, args, token), ct);
+
+    private async Task<SonosSoapReply> SendAsync(
+        Uri speaker, SonosService service, string action, (string Name, string Value)[] args, CancellationToken ct)
     {
         var (body, soapAction) = SonosSoapEnvelope.Build(service, action, args);
         var url = new Uri(speaker, service.ControlPath);
@@ -77,7 +89,26 @@ internal sealed class SonosSoapClient(HttpClient http)
             ?? throw new InvalidDataException($"The speaker at {speaker.Host} answered {action} with something that is not XML."));
     }
 
-    public async Task<HttpResponseMessage> GetAsync(Uri url, CancellationToken ct)
+    public Task<HttpResponseMessage> GetAsync(Uri url, CancellationToken ct) =>
+        WithinAsync(RequestTimeout, url, url.AbsolutePath, token => FetchAsync(url, token), ct);
+
+    private async Task<T> WithinAsync<T>(
+        TimeSpan timeout, Uri speaker, string request, Func<CancellationToken, Task<T>> send, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(timeout, clock);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            return await send(limited.Token);
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"The speaker at {speaker.Host} did not answer {request} within {timeout.TotalSeconds:0} s. It may still carry it out.", ex);
+        }
+    }
+
+    private async Task<HttpResponseMessage> FetchAsync(Uri url, CancellationToken ct)
     {
         var response = await http.GetAsync(url, ct);
         try

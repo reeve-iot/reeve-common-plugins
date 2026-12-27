@@ -39,14 +39,23 @@ internal sealed partial class SonosDiscovery(
 
     internal static Uri? StaticLocation(string entry)
     {
-        if (!Uri.TryCreate($"{Uri.UriSchemeHttp}{Uri.SchemeDelimiter}{entry}", UriKind.Absolute, out var uri)) return null;
+        if (!entry.All(char.IsAscii) || entry.EndsWith(':')) return null;
+        if (!Uri.TryCreate($"http://{entry}", UriKind.Absolute, out var uri) || uri.Port == 0) return null;
         if (uri.AbsolutePath != "/" || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0) return null;
 
         var typedHost = entry.StartsWith('[') ? entry[..(entry.IndexOf(']') + 1)] : entry.Split(':')[0];
         if (!string.Equals(uri.Host, typedHost, StringComparison.OrdinalIgnoreCase)) return null;
+        if (uri.HostNameType == UriHostNameType.Basic) return null;
+        if (uri.HostNameType == UriHostNameType.Dns && EndsLikeAnIPv4Address(typedHost)) return null;
 
         var port = entry.Length > typedHost.Length ? uri.Port : DefaultPort;
         return new UriBuilder(Uri.UriSchemeHttp, uri.Host, port, SonosSpeakerDescription.DescriptionPath).Uri;
+    }
+
+    private static bool EndsLikeAnIPv4Address(string host)
+    {
+        var lastLabel = host.TrimEnd('.').Split('.')[^1];
+        return lastLabel.All(char.IsAsciiDigit) || lastLabel.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
     }
 
     public async Task<IReadOnlyList<SonosSpeakerDescription>> DiscoverAsync(CancellationToken ct)

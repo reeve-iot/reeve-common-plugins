@@ -8,7 +8,8 @@ internal enum SonosTarget { Speaker, Coordinator }
 
 internal sealed record SonosStep(
     SonosTarget Target, SonosService Service, string Action,
-    IReadOnlyList<(string Name, string Value)> Args, bool IgnoreTransitionErrors = false);
+    IReadOnlyList<(string Name, string Value)> Args, bool IgnoreTransitionErrors = false,
+    bool WaitsForMusicService = false);
 
 internal static class SonosCommandPlan
 {
@@ -65,7 +66,7 @@ internal static class SonosCommandPlan
 
         var favorite = matches[0];
         if (favorite.PlaysDirectly)
-            return [SetUri(favorite.Uri, favorite.Metadata), Play()];
+            return [SetUri(favorite.Uri, favorite.Metadata) with { WaitsForMusicService = true }, Play()];
 
         return
         [
@@ -74,7 +75,7 @@ internal static class SonosCommandPlan
             [
                 (InstanceId, "0"), ("EnqueuedURI", favorite.Uri), ("EnqueuedURIMetaData", favorite.Metadata),
                 ("DesiredFirstTrackNumberEnqueued", "0"), ("EnqueueAsNext", "0"),
-            ]),
+            ], WaitsForMusicService: true),
             SetUri($"x-rincon-queue:{coordinatorUid}#0", ""),
             new(SonosTarget.Coordinator, SonosService.AvTransport, "Seek", [(InstanceId, "0"), ("Unit", "TRACK_NR"), ("Target", "1")]),
             Play(),
@@ -86,7 +87,8 @@ internal static class SonosCommandPlan
             [(InstanceId, "0"), ("CurrentURI", uri), ("CurrentURIMetaData", metadata)]);
 
     private static SonosStep Play() =>
-        new(SonosTarget.Coordinator, SonosService.AvTransport, "Play", [(InstanceId, "0"), ("Speed", "1")]);
+        new(SonosTarget.Coordinator, SonosService.AvTransport, "Play", [(InstanceId, "0"), ("Speed", "1")],
+            WaitsForMusicService: true);
 
     private static SonosStep Transport(string action, IReadOnlyList<(string, string)> args) =>
         new(SonosTarget.Coordinator, SonosService.AvTransport, action, args, IgnoreTransitionErrors: true);

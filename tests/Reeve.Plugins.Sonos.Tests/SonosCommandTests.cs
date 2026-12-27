@@ -248,4 +248,36 @@ public sealed class SonosCommandTests
 
         await send.Should().ThrowAsync<InvalidOperationException>();
     }
+
+    [Fact]
+    public async Task Queueing_a_favourite_may_take_longer_than_an_ordinary_request()
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, _) = Grouped(test.Household);
+        test.Household.Favorites.Add(new("Evening Jazz", "x-rincon-cpcontainer:1", "object.container.playlistContainer"));
+        var queued = test.Household.Held["AddURIToQueue"] = new TaskCompletionSource();
+        var send = test.Speaker(coordinator).SendTypedCommandAsync(Source("Evening Jazz"), default);
+        await test.Household.WhenReceivedAsync("AddURIToQueue");
+
+        test.Clock.Advance(SonosSoapClient.RequestTimeout + TimeSpan.FromSeconds(1));
+        queued.SetResult();
+        await send;
+
+        test.Household.Commands.Last().Action.Should().Be("Play");
+    }
+
+    [Fact]
+    public async Task A_command_the_speaker_does_not_answer_in_time_fails_as_a_timeout_that_may_have_run()
+    {
+        await using var test = new SonosTestHost();
+        var (coordinator, _) = Grouped(test.Household);
+        test.Household.Held["Pause"] = new TaskCompletionSource();
+        var send = test.Speaker(coordinator).SendTypedCommandAsync(Command(MediaPlayerCommandTokens.Pause), default);
+        await test.Household.WhenReceivedAsync("Pause");
+
+        test.Clock.Advance(SonosSoapClient.RequestTimeout);
+
+        var failure = () => send;
+        (await failure.Should().ThrowAsync<TimeoutException>()).Which.Message.Should().Contain("Pause").And.Contain("may still carry it out");
+    }
 }

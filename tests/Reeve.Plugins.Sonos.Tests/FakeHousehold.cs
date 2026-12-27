@@ -49,6 +49,12 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     public List<FakeFavorite> Favorites { get; } = [];
     public ConcurrentQueue<ReceivedAction> Received { get; } = new();
     public ConcurrentDictionary<string, string> UpnpErrors { get; } = new();
+    public ConcurrentDictionary<string, TaskCompletionSource> Held { get; } = new();
+    public bool ListCoordinatorLast { get; set; }
+
+    private readonly Signal received = new();
+
+    public Task WhenReceivedAsync(string action) => received.WhenAsync(() => Received.Any(a => a.Action == action));
 
     public FakeRoom Add(string uid, string name, string model = "Sonos One")
     {
@@ -67,7 +73,25 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     public IEnumerable<ReceivedAction> Commands =>
         Received.Where(a => !a.Action.StartsWith("Get", StringComparison.Ordinal) && a.Action != "Browse");
 
-    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null) => new(this, disposeHandler: false);
+    public ConcurrentBag<TrackedClient> Clients { get; } = [];
+
+    public HttpClient CreateHttpClient(PluginHttpClientOptions? options = null)
+    {
+        var client = new TrackedClient(this);
+        Clients.Add(client);
+        return client;
+    }
+
+    internal sealed class TrackedClient(HttpMessageHandler handler) : HttpClient(handler, disposeHandler: false)
+    {
+        public bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -88,6 +112,8 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
         var action = call.Name.LocalName;
         var args = call.Elements().ToDictionary(e => e.Name.LocalName, e => e.Value);
         Received.Enqueue(new ReceivedAction(room.Uid, action, args));
+        received.Raise();
+        if (Held.TryGetValue(action, out var hold)) await hold.Task.WaitAsync(cancellationToken);
 
         if (UpnpErrors.TryGetValue(action, out var code))
             return Xml(HttpStatusCode.InternalServerError, FaultOf(code));
@@ -128,7 +154,7 @@ internal sealed class FakeHousehold : HttpMessageHandler, IHttpEgress
     private string ZoneGroupState() => new XElement("ZoneGroupState",
         new XElement("ZoneGroups", Groups.Select(group => new XElement("ZoneGroup",
             new XAttribute("Coordinator", group[0]), new XAttribute("ID", group[0] + ":1"),
-            group.Select(uid => Rooms.Single(r => r.Uid == uid)).Select(room => new XElement("ZoneGroupMember",
+            (ListCoordinatorLast ? group.Reverse() : group).Select(uid => Rooms.Single(r => r.Uid == uid)).Select(room => new XElement("ZoneGroupMember",
                 new XAttribute("UUID", room.Uid),
                 new XAttribute("Location", $"http://127.0.0.1:{room.Port}/xml/device_description.xml"),
                 new XAttribute("ZoneName", room.Name),

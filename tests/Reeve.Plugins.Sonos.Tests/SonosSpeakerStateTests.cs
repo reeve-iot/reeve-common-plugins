@@ -339,17 +339,93 @@ public sealed class SonosSpeakerStateTests
         await using var test = new SonosTestHost();
         var room = PlayingTrack(test.Household);
         var speaker = test.Speaker(room);
-        var interval = TimeSpan.FromSeconds(10);
+        var interval = TimeSpan.FromSeconds(60);
 
         _ = speaker.StartAsync(interval, default);
-        await test.Clock.WhenAnyTimerArmedAsync();
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + interval);
         test.StateOf(room).State.Should().Be(MediaPlayerStateTokens.Playing);
 
         room.TransportState = "PAUSED_PLAYBACK";
         test.Clock.Advance(interval);
-        await test.Clock.WhenAnyTimerArmedAsync();
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + interval);
 
         test.Host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(2);
         test.StateOf(room).State.Should().Be(MediaPlayerStateTokens.Paused);
+    }
+
+    [Fact]
+    public async Task A_speaker_that_cannot_be_read_from_the_start_is_reported_offline_once()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        room.Unreachable = true;
+        var speaker = test.Speaker(room);
+
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_speaker_released_while_it_is_being_read_publishes_nothing_more()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        test.Household.Held["GetVolume"] = new TaskCompletionSource();
+        var speaker = test.Speaker(room);
+        var poll = speaker.PollOnceAsync(forceFavorites: false, default);
+        await test.Household.WhenReceivedAsync("GetVolume");
+
+        await speaker.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+        await poll;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("another replica may be publishing the speaker already");
+        test.Host.DeviceEventSink.CanonicalStateChanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_speaker_that_does_not_answer_in_time_goes_offline()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        test.Household.Held["GetVolume"] = new TaskCompletionSource();
+        var poll = test.Speaker(room).PollOnceAsync(forceFavorites: false, default);
+        await test.Household.WhenReceivedAsync("GetVolume");
+
+        test.Clock.Advance(SonosSoapClient.RequestTimeout);
+        await poll;
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().ContainSingle().Which.Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_member_whose_coordinator_was_not_discovered_offers_no_inputs()
+    {
+        await using var test = new SonosTestHost();
+        var coordinator = PlayingTrack(test.Household);
+        var member = test.Household.Add(Kitchen, "Kitchen", "Sonos Arc");
+        test.Household.Group(coordinator, member);
+        test.UndiscoveredUids.Add(coordinator.Uid);
+
+        await test.PollAsync(member);
+
+        test.Host.DeviceEventSink.CapabilityChanges.Last().Descriptor.Capabilities
+            .Single(c => c.Key == "mediaplayer.source").AllowedTokens.Should().BeNullOrEmpty("the member's own TV input is not the group's");
+    }
+
+    [Theory]
+    [InlineData("http://192.0.2.80/music/So%20What.ogg", "So What", "So What")]
+    [InlineData("http://192.0.2.80/music/So%20What.ogg", "192.0.2.80/music", null)]
+    [InlineData("x-sonos-http:So%20What.mp3?sid=2", "So What", null)]
+    public async Task A_title_that_repeats_the_address_is_dropped_unless_it_names_the_file(string uri, string title, string? expected)
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        room.TrackUri = uri;
+        room.Title = title;
+
+        (await test.PollAsync(room)).MediaTitle.Should().Be(expected);
     }
 }
