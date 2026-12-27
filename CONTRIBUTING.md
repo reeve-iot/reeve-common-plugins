@@ -164,11 +164,13 @@ CI runs every test project under `tests/`, and the release workflow finds every 
 Each plugin's artifact carries a generated `THIRD-PARTY-NOTICES.md`; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for how it is built and how copied code is declared.
 
-The HomeKit plugin's protocol layer (pairing, session encryption, HTTP framing) is written from scratch against the
-protocol's public behaviour, with Ed25519 and X25519 from BouncyCastle.Cryptography (MIT), and its SRP exchange is
-checked against aiohomekit (Apache-2.0). Its mapping of services onto devices is ported from Home Assistant's
-`homekit_controller` integration (Apache-2.0). HAP-python (Apache-2.0) is its test-time simulator and ships in no
-artifact. HomeKitDotNet (AGPL-3.0) must not be read for or copied into the plugin.
+The HomeKit plugin's SRP client is rewritten from aiohomekit's `crypto/srp.py` (Apache-2.0) and checked against it.
+The rest of its protocol layer (pairing messages, session encryption, HTTP framing) copies no project's code; its
+behaviour is compared with aiohomekit and HAP-python. Ed25519 and X25519 come from BouncyCastle.Cryptography (MIT).
+Apple's HomeKit Accessory Protocol specification comes under a licence of its own and is not a source for this
+repository. The plugin's mapping of services onto devices is ported from Home Assistant's `homekit_controller`
+integration (Apache-2.0). HAP-python (Apache-2.0) is its test-time simulator and ships in no artifact. HomeKitDotNet
+(AGPL-3.0) must not be read for or copied into the plugin.
 
 Some upstream projects are references only. openHAB's `mideaac` binding (EPL-2.0) and ESPHome's Noise frame helper
 (GPL-3.0) are read for behaviour, and no code may be copied from them. The Midea protocol layer and the ESPHome

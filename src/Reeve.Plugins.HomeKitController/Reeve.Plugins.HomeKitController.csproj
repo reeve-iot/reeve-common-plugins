@@ -34,5 +34,11 @@
                          LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
                          ShippedAs="the mapping of HomeKit services and values onto devices, ported to C# and changed, in Reeve.Plugins.HomeKitController.dll"
                          Source="https://github.com/home-assistant/core/tree/dev/homeassistant/components/homekit_controller" />
+    <ReeveThirdPartyWork Include="aiohomekit"
+                         License="Apache-2.0"
+                         Copyright="Copyright 2019 aiohomekit team"
+                         LicenseFile="$(MSBuildThisFileDirectory)../../tools/third-party-notices/licenses/Apache-2.0.txt"
+                         ShippedAs="the SRP client of the pairing exchange, rewritten in C# from its crypto/srp.py and changed, in Reeve.Plugins.HomeKitController.dll"
+                         Source="https://github.com/Jc2k/aiohomekit" />
   </ItemGroup>
 </Project>

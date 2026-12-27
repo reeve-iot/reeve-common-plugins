@@ -30,35 +30,43 @@ instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-co
 |---|---|---|---|---|
 | `Host` | Text | yes | | The accessory's IP address or host name, without a scheme, path or port. An IPv4 address must be in plain dotted decimal form. |
 | `Port` | Integer | no | | The accessory's HomeKit TCP port, 1–65535. Empty means the port is looked up over mDNS before every connection. |
-| `PollIntervalSeconds` | Integer | no | `60` | How often every value is read again, besides the changes the accessory pushes. A value below 10 is raised to 10 with a warning. |
+| `PollIntervalSeconds` | Integer | no | `60` | How often every value is read again, besides the changes the accessory pushes. A value below 10 is raised to 10 with a warning, and one above 3600 is refused. |
 
 Invalid configuration makes the instance NotConfigured with a message naming the problem; starting it never fails.
 
 Many accessories pick a new port whenever they restart and announce it over mDNS (`_hap._tcp`). Leave `Port` empty
-where multicast reaches the backend. Set it where it does not, for example across VLANs or when the backend runs in
-a container network, and give the accessory a fixed port if it offers one. With `Port` empty the plugin finds the
-accessory by the configured address before pairing and by its HomeKit identifier afterwards, and it always
-connects to the configured address.
+where multicast reaches the backend. Set it where it does not, for example across VLANs or when the backend runs in a
+container network, and give the accessory a fixed port if it offers one. With `Port` empty the plugin looks for an
+accessory that announces the configured address, and once paired for the one with the paired HomeKit identifier there,
+so several accessories may share the address after pairing. It always connects to the configured address.
+
+Some older accessories carry an Apple authentication coprocessor and expect another pairing method. They say so in
+their announcement, so leave `Port` empty while pairing one.
 
 ## Pairing and unpairing
 
 A new instance reports NotConfigured with "Not paired yet" until it is paired. Run the instance action **Pair
-accessory** and enter the setup code. The code is used for that one exchange and is not stored. The long-term keys
-the pairing produces are kept in the plugin's object storage, marked sensitive, and the accessory's devices appear
-within a few seconds.
+accessory** and enter the setup code. The code is used for that one exchange and is not stored. The long-term keys the
+pairing produces are kept in the plugin's object storage, one entry per instance, marked sensitive so Reeve encrypts
+them, and the accessory's devices appear within a few seconds.
 
 | Message | Meaning |
 |---|---|
 | "The accessory did not accept the setup code." | The code is wrong. The form asks again. Accessories block pairing after several wrong codes until they are restarted. |
 | "The accessory is already paired with another controller…" | Remove it from the other controller or reset it. |
 | "The accessory has blocked pairing after too many failed attempts…" | Restart or reset the accessory. |
-| "No HomeKit accessory for … answered an mDNS query…" | `Port` is empty and no announcement for the address was heard, or several accessories share the address. Set `Port`. |
+| "No HomeKit accessory at … answered the mDNS query…" | `Port` is empty and no announcement for the address was heard. Set `Port` when multicast does not reach the backend. |
+| "Several HomeKit accessories answer at …" | `Port` is empty and more than one accessory announces the address, such as the child bridges of one server. Set `Port` to one of the ports the message lists. |
+| "The accessory accepted the pairing, but its keys could not be stored…" | Reeve's object storage failed. Reset the accessory's HomeKit pairing, then pair again. |
 | "This instance is already paired." | Run **Unpair accessory** first. |
 
 **Unpair accessory** removes the pairing from the accessory, deletes the stored keys and removes the accessory's
 devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked:
 then the keys are deleted although the accessory was not told, and the accessory needs a factory reset before it
 can be paired again. Deleting the instance without unpairing leaves the pairing on the accessory in the same way.
+
+The plugin removes only devices it has announced since the backend started. A device that left its bridge, or an
+accessory that was unpaired with **Forget**, while the plugin had no connection stays in Reeve and is deleted there.
 
 ## Permissions
 
@@ -117,11 +125,15 @@ not prevent the rest of the accessory from working.
 
 ## Troubleshooting
 
-- **Devices go unavailable after the accessory restarts.** The accessory came back on another port. Leave `Port`
-  empty so it is looked up, or fix the accessory's port.
-- **Commands fail with "The accessory connection is not open".** The instance is not paired, is still connecting
-  or is reconnecting after a failure. The command was not sent.
-- **A command is refused with "does not support the capability".** The device does not have that capability, or
-  the accessory does not allow writing it. Nothing was written, not even the other values of the same command.
-- **A device disappears.** The accessory or bridge no longer lists it. The plugin reads the accessory's device list
-  on every connection and removes what is gone.
+- **"The paired accessory is no longer at …".** The accessory got another address. The message lists the new one; put
+  it in `Host`, or reserve the address in the router.
+- **One device of a bridge is unavailable while the others work.** The bridge answers that it cannot reach that
+  device. The device returns with the first poll it answers.
+- **Devices go unavailable after the accessory restarts.** The accessory came back on another port. Leave `Port` empty
+  so it is looked up, or fix the accessory's port.
+- **Commands fail with "The accessory connection is not open".** The instance is not paired, is still connecting or is
+  reconnecting after a failure. The command was not sent.
+- **A command is refused with "does not support the capability".** The device does not have that capability, or the
+  accessory does not allow writing it. Nothing was written, not even the other values of the same command.
+- **A device disappears.** The accessory or bridge no longer lists it. The plugin reads the accessory's device list on
+  every connection and removes what is gone.
