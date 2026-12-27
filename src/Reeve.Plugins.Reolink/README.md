@@ -18,7 +18,8 @@ zoom, presets and siren.
 - A Reolink device whose HTTP or HTTPS port is enabled, under Network, Advanced, Port settings. Current firmware
   ships with HTTP off.
 - RTSP enabled on the device, on the same settings page, and reachable from the media plane.
-- An account on the device. Changing settings needs an administrator account.
+- An administrator account on the device. Another account may not be allowed to read the MAC address, which the plugin
+  needs, or to change settings.
 
 Battery cameras that connect only through the Reolink app, and devices without the HTTP API, are not supported. A
 battery camera behind a Home Hub or recorder is asked only for what does not wake it, so its floodlight, zoom and
@@ -60,8 +61,8 @@ NotConfigured and names the missing grant.
 
 ## Devices and capabilities
 
-Each channel that is connected becomes a Camera device with source id `reolink-<instanceId>-ch<channel>`, named after
-the channel. A camera or doorbell is a device with the single channel 0. A channel of a recorder that has no camera
+Each channel that is connected becomes a Camera device with source id `reolink-<instanceId>-<mac>-ch<channel>`, named
+after the channel. A camera or doorbell is a device with the single channel 0. A channel of a recorder that has no camera
 connected gets no device until one connects.
 
 | Capability | Key | When | Notes |
@@ -76,7 +77,7 @@ connected gets no device until one connects.
 | Zoom | `camera.zoom` | the device reports a zoom range | 0–100 % of the lens range |
 | Preset | `camera.ptzPreset` | at least one preset is saved on the camera | the saved preset names; write-only |
 
-A camera that advertises a siren also gets a Siren device, `reolink-<instanceId>-ch<channel>-siren`, named
+A camera that advertises a siren also gets a Siren device, `reolink-<instanceId>-<mac>-ch<channel>-siren`, named
 `<channel name> siren`, with `siren.isOn`. Turning it on sounds the siren until it is turned off. The device does not
 report whether its siren sounds, so the state is the last command this plugin sent. After a restart, or when another
 replica takes the device over, the plugin publishes no siren state until the next command. The same holds after a
@@ -85,6 +86,18 @@ command the device did not confirm: Reeve then still shows the state from before
 Settings are read once a minute. A setting changed in the Reolink app shows in Reeve within a minute, as does a new
 preset, a renamed channel or a camera connected to a recorder. A value the device does not report is shown as
 unknown, never as off or 0.
+
+### Another device at the same address
+
+An instance belongs to the device it found, known by its MAC address. The plugin checks the address after every login,
+before it sends anything else. When another device answers, for example after a new camera took over the IP address,
+the plugin sends it no command, reports the devices of the first one offline and becomes Degraded with
+`another device answers at this address`. Correct `Host`, or save the configuration again to use the new device. The new
+device gets devices of its own in Reeve; the old ones stay, with their history, until you delete them. The same happens
+when Reeve restarts, or another replica takes over, after the swap.
+
+A device can have different MAC addresses on its cable and on Wi-Fi, so moving it from one to the other can count as
+another device. A recorder is one device: a camera swapped on a channel of a recorder keeps the devices of that channel.
 
 ### Events
 
@@ -108,6 +121,7 @@ camera's motion unknown until the next one; a detection that starts in between a
 | Degraded | the device does not answer, refuses the login, or does not list its channels (`The device is not reachable: …`) |
 | Degraded | an unexpected failure, such as Reeve refusing a device (`The plugin failed unexpectedly …`); the log has the reason |
 | Degraded | RTSP is off on the device, or the device serves RTSP on another port than `RtspPort` |
+| Degraded | another device answers at the address, or the device does not report its MAC address |
 | Degraded | the device fails to read settings it has answered before (`… keeps the last known ones`); the cameras stay online with those values and the plugin asks again after 10 seconds |
 | Unknown | the plugin has started and the device has not answered yet |
 | Healthy | otherwise, including a replica that does not hold the device (`follower: …`) |

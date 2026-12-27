@@ -31,6 +31,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     private volatile bool _leader;
     private volatile bool _following;
     private volatile bool _described;
+    private volatile bool _otherDeviceAnswers;
+    private volatile string? _device;
     private volatile bool _describeNow;
     private volatile string? _unavailable;
     private volatile string? _problem;
@@ -186,7 +188,8 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
     public ValueTask<CameraPlaneIngest?> GetPlaneIngestAsync(
         string deviceSourceId, CancellationToken cancellationToken = default)
     {
-        if (_config is null || Parse(deviceSourceId) is not (var channel, false))
+        if (_config is null || Parse(deviceSourceId) is not (var device, var channel, false)
+            || _otherDeviceAnswers || (_device is { } known && known != device))
         {
             return ValueTask.FromResult<CameraPlaneIngest?>(null);
         }
@@ -211,19 +214,25 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         await _ownership.TriggerResyncOnHolderAsync(LeaseResourceId, cancellationToken).ConfigureAwait(false);
     }
 
-    private (int Channel, bool Siren)? Parse(string deviceSourceId)
+    private (string Device, int Channel, bool Siren)? Parse(string deviceSourceId)
     {
-        var prefix = $"reolink-{_instanceId}-ch";
+        var prefix = $"reolink-{_instanceId}-";
         if (!deviceSourceId.StartsWith(prefix, StringComparison.Ordinal))
         {
             return null;
         }
 
-        var rest = deviceSourceId.AsSpan(prefix.Length);
+        var parts = deviceSourceId[prefix.Length..].Split("-ch", 2);
+        if (parts.Length != 2)
+        {
+            return null;
+        }
+
+        var rest = parts[1].AsSpan();
         var siren = rest.EndsWith(SirenSuffix, StringComparison.Ordinal);
         var number = siren ? rest[..^SirenSuffix.Length] : rest;
         return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var channel)
-            ? (channel, siren)
+            ? (parts[0], channel, siren)
             : null;
     }
 
@@ -234,7 +243,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
             TimeSpan delay;
             try
             {
-                if (!await TryPromoteAsync(ct).ConfigureAwait(false))
+                if (!await TryPromoteAsync(api, ct).ConfigureAwait(false))
                 {
                     delay = FollowerRetryInterval * (1 + (Random.Shared.NextDouble() / 2));
                 }
@@ -293,6 +302,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
                 await PollDetectionsAsync(api, ct).ConfigureAwait(false);
             }
 
+            _otherDeviceAnswers = false;
             if (_problem is not null)
             {
                 _problem = null;
@@ -303,7 +313,10 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
         catch (ReolinkApiException ex)
         {
-            var problem = $"The device is not reachable: {ex.Message}.";
+            _otherDeviceAnswers = ex is ReolinkIdentityException;
+            var problem = _otherDeviceAnswers
+                ? $"Nothing is sent, because {ex.Message}. Correct the address, or save the configuration again to use the new device."
+                : $"The device is not reachable: {ex.Message}.";
             var known = _problem;
             _problem = problem;
             if (known != problem)
@@ -322,7 +335,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
     }
 
-    private async Task<bool> TryPromoteAsync(CancellationToken ct)
+    private async Task<bool> TryPromoteAsync(ReolinkApiClient api, CancellationToken ct)
     {
         if (_leader)
         {
@@ -349,6 +362,7 @@ public sealed partial class ReolinkPlugin : IInputPlugin, ICameraPlaneIngestSour
         }
 
         ForgetPublished();
+        api.ForgetIdentity();
         _leader = true;
         _following = false;
         return true;

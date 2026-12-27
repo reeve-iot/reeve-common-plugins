@@ -31,9 +31,9 @@ internal sealed class Rig : IAsyncDisposable
 
     public ReolinkPlugin Plugin { get; }
 
-    public static string Camera(int channel = 0) => $"reolink-{InstanceId}-ch{channel}";
+    public static string Camera(int channel = 0, string device = "ec71db000001") => $"reolink-{InstanceId}-{device}-ch{channel}";
 
-    public static string Siren(int channel = 0) => $"reolink-{InstanceId}-ch{channel}-siren";
+    public static string Siren(int channel = 0, string device = "ec71db000001") => $"{Camera(channel, device)}-siren";
 
     public static async Task<Rig> StartAsync(
         SimulatedDevice device, TestHost? host = null, Action<Dictionary<string, string>>? configure = null,

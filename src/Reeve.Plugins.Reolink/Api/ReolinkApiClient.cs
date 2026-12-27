@@ -20,6 +20,8 @@ internal sealed class ReolinkUnansweredException(string message, Exception? inne
 
 internal sealed class ReolinkDescriptionException(string message) : ReolinkApiException(message);
 
+internal sealed class ReolinkIdentityException(string message) : ReolinkApiException(message);
+
 internal sealed class ReolinkLoginException(string message, bool accountRefused) : ReolinkApiException(message)
 {
     public bool AccountRefused => accountRefused;
@@ -34,6 +36,7 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
     private const int LoginRefused = -7;
     private const int UnknownUser = -27;
     private const int MaxSessions = -5;
+    private const int MacDigits = 12;
 
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(5);
 
@@ -41,6 +44,9 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
     private readonly CancellationTokenSource _abort = new();
     private string? _token;
     private DateTimeOffset _tokenExpires;
+    private bool _recognised;
+
+    public string? Identity { get; private set; }
 
     public async Task<IReadOnlyList<ReolinkReply>> SendAsync(
         IReadOnlyList<ReolinkRequest> requests, CancellationToken cancellationToken)
@@ -61,6 +67,8 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
             _gate.Release();
         }
     }
+
+    public void ForgetIdentity() => Identity = null;
 
     public void Abort() => _abort.Cancel();
 
@@ -172,12 +180,59 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
     private async Task<string> TokenAsync(CancellationToken cancellationToken)
     {
-        if (_token is { } live && clock.GetUtcNow() < _tokenExpires - RenewBefore)
+        if (_token is null || clock.GetUtcNow() >= _tokenExpires - RenewBefore)
         {
-            return live;
+            await LogoutCoreAsync(cancellationToken).ConfigureAwait(false);
+            await LoginAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        await LogoutCoreAsync(cancellationToken).ConfigureAwait(false);
+        if (!_recognised)
+        {
+            await RecogniseAsync(_token!, cancellationToken).ConfigureAwait(false);
+        }
+
+        return _token!;
+    }
+
+    private async Task RecogniseAsync(string token, CancellationToken cancellationToken)
+    {
+        var replies = await PostAsync(
+            $"?cmd=GetLocalLink&token={token}", [new ReolinkRequest("GetLocalLink", [])], cancellationToken).ConfigureAwait(false);
+        var reply = replies.Count > 0 ? replies[0] : null;
+        if (reply is not { Succeeded: true })
+        {
+            _token = reply is not null && IsSessionUnknown(reply) ? null : _token;
+            throw new ReolinkApiException(
+                "the device did not answer GetLocalLink "
+                + $"(response code {reply?.ResponseCode?.ToString(CultureInfo.InvariantCulture) ?? "none"}), "
+                + "so Reeve cannot tell which device it is; use an administrator account");
+        }
+
+        if (MacOf(reply) is not { } found)
+        {
+            throw new ReolinkApiException("the device reports no MAC address, so Reeve cannot tell it from another device");
+        }
+
+        if (Identity is { } known && known != found)
+        {
+            await LogoutCoreAsync(cancellationToken).ConfigureAwait(false);
+            throw new ReolinkIdentityException(
+                $"another device answers at this address: its MAC address is {found} and this instance knows {known}");
+        }
+
+        Identity = found;
+        _recognised = true;
+    }
+
+    private static string? MacOf(ReolinkReply reply)
+    {
+        var hex = string.Concat((ReolinkJson.Text(ReolinkJson.Member(reply.Value, "LocalLink")?["mac"]) ?? string.Empty)
+            .Where(char.IsAsciiHexDigit)).ToLowerInvariant();
+        return hex.Length == MacDigits && hex.Any(digit => digit != '0') ? hex : null;
+    }
+
+    private async Task LoginAsync(CancellationToken cancellationToken)
+    {
 
         var login = new ReolinkRequest("Login", new JsonObject
         {
@@ -208,8 +263,8 @@ internal sealed class ReolinkApiClient(HttpClient http, Uri endpoint, string use
 
         _token = token;
         _tokenExpires = clock.GetUtcNow() + TimeSpan.FromSeconds(lease);
+        _recognised = false;
         cancellationToken.ThrowIfCancellationRequested();
-        return token;
     }
 
     private async Task<HttpResponseMessage> SendRawAsync(

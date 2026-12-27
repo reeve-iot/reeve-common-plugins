@@ -2,12 +2,14 @@ namespace Reeve.Plugins.Reolink.Simulator;
 
 public sealed class SimulatedDevice
 {
+    public const string DefaultMac = "ec:71:db:00:00:01";
+
     public required string Name { get; set; }
     public required string Model { get; init; }
     public required string Type { get; init; }
     public string Serial { get; init; } = "00000000065536";
     public string Uid { get; init; } = "95270000SIMULATR";
-    public string Mac { get; init; } = "ec:71:db:00:00:01";
+    public string Mac { get; init; } = DefaultMac;
     public string HardwareVersion { get; init; } = "IPC_SIM";
     public string FirmwareVersion { get; init; } = "v3.1.0.2347_23061923";
     public int RtspPort { get; init; } = 554;
@@ -24,8 +26,9 @@ public sealed class SimulatedDevice
         _ => throw new ArgumentException($"Unknown profile '{profile}'. Known profiles: camera, doorbell, nvr."),
     };
 
-    public static SimulatedDevice Camera() => new()
+    public static SimulatedDevice Camera(string mac = DefaultMac) => new()
     {
+        Mac = mac,
         Name = "Driveway",
         Model = "RLC-823A",
         Type = "IPC",
@@ -73,8 +76,9 @@ public sealed class SimulatedDevice
         ],
     };
 
-    public static SimulatedDevice Nvr() => new()
+    public static SimulatedDevice Nvr(string mac = DefaultMac) => new()
     {
+        Mac = mac,
         Name = "Recorder",
         Model = "RLN8-410",
         Type = "NVR",

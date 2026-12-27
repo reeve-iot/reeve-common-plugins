@@ -16,7 +16,7 @@ public sealed class ReolinkSimulator : IAsyncDisposable
 
     private ReolinkSimulator(SimulatedDevice device, WebApplication app) => (Device, _app) = (device, app);
 
-    public SimulatedDevice Device { get; }
+    public SimulatedDevice Device { get; private set; }
 
     public Uri BaseAddress { get; private set; } = null!;
 
@@ -78,6 +78,18 @@ public sealed class ReolinkSimulator : IAsyncDisposable
         lock (_gate)
         {
             _tokens.Clear();
+        }
+    }
+
+    public void Replace(SimulatedDevice device, bool acceptsTheOldSessions = false)
+    {
+        lock (_gate)
+        {
+            Device = device;
+            if (!acceptsTheOldSessions)
+            {
+                _tokens.Clear();
+            }
         }
     }
 

@@ -30,7 +30,7 @@ public class HarnessTests
             host,
             instanceId);
 
-        var garden = $"reolink-{instanceId}-ch0";
+        var garden = $"reolink-{instanceId}-ec71db000001-ch0";
         await host.Signal.UntilAsync(
             () => host.Recorded.AvailabilityChanges.Any(a => a.DeviceSourceId == garden && a.Online), "the first channel online");
         var input = plugin.Should().BeAssignableTo<IInputPlugin>().Subject;

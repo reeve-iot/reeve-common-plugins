@@ -47,9 +47,9 @@ internal static class ReolinkCanonical
         ["package"] = "package",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
-    public static string CameraSourceId(Guid instanceId, int channel) => $"reolink-{instanceId}-ch{channel}";
+    public static string CameraSourceId(Guid instanceId, string device, int channel) => $"reolink-{instanceId}-{device}-ch{channel}";
 
-    public static string SirenSourceId(Guid instanceId, int channel) => $"{CameraSourceId(instanceId, channel)}-siren";
+    public static string SirenSourceId(Guid instanceId, string device, int channel) => $"{CameraSourceId(instanceId, device, channel)}-siren";
 
     public static string SirenName(ReolinkChannel channel) => $"{channel.Name} siren";
 

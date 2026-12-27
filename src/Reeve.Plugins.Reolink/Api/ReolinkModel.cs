@@ -2,7 +2,7 @@ using System.Text.Json.Nodes;
 
 namespace Reeve.Plugins.Reolink.Api;
 
-internal sealed record ReolinkHost(int? RtspPort, bool RtspEnabled, IReadOnlyList<ReolinkChannel> Channels);
+internal sealed record ReolinkHost(string Identity, int? RtspPort, bool RtspEnabled, IReadOnlyList<ReolinkChannel> Channels);
 
 internal enum ReolinkEventSource
 {

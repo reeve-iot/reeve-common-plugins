@@ -74,6 +74,7 @@ internal static class ReolinkReader
         }
 
         return new ReolinkHost(
+            api.Identity!,
             ReolinkJson.Number(ports?["rtspPort"]),
             ReolinkJson.Flag(ports?["rtspEnable"]) ?? true,
             channels);

@@ -20,8 +20,14 @@ public sealed partial class ReolinkPlugin
     private DateTimeOffset _describeDue;
     private DateTimeOffset _loginNotBefore;
 
+    private string CameraId(int channel) => ReolinkCanonical.CameraSourceId(_instanceId, _device!, channel);
+
+    private string SirenId(int channel) => ReolinkCanonical.SirenSourceId(_instanceId, _device!, channel);
+
     private void ForgetPublished()
     {
+        _device = null;
+        _otherDeviceAnswers = false;
         _announced.Clear();
         _availability.Clear();
         _detections.Clear();
@@ -49,6 +55,7 @@ public sealed partial class ReolinkPlugin
         }
 
         var kept = host.Channels.Where(c => c.Kept.Count > 0).ToList();
+        _device = host.Identity;
         _hostState = host;
         _describeDue = Clock.GetUtcNow() + (kept.Count > 0 ? RetryInterval : DescribeInterval);
         _notice = RtspNotice(host) ?? KeptNotice(kept);
@@ -69,7 +76,7 @@ public sealed partial class ReolinkPlugin
     }
 
     private bool IsWaiting(ReolinkChannel channel) =>
-        channel is { Online: true, Pending: true } && !_announced.ContainsKey(ReolinkCanonical.CameraSourceId(_instanceId, channel.Index));
+        channel is { Online: true, Pending: true } && !_announced.ContainsKey(CameraId(channel.Index));
 
     private async Task PublishReadingAsync(ReolinkChannel channel, bool waiting, CancellationToken ct)
     {
@@ -85,7 +92,7 @@ public sealed partial class ReolinkPlugin
             return;
         }
 
-        var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
+        var sourceId = CameraId(channel.Index);
         await AnnounceAsync(sourceId, channel, ct).ConfigureAwait(false);
         await ReportAsync(sourceId, channel.Index, channel.Detections, ct).ConfigureAwait(false);
         await PublishStateAsync(channel, ct).ConfigureAwait(false);
@@ -134,7 +141,7 @@ public sealed partial class ReolinkPlugin
             var detections = ReolinkReader.ReadDetections(channel, [.. replies.Skip(offset).Take(requests[i].Count)]);
             offset += requests[i].Count;
 
-            var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
+            var sourceId = CameraId(channel.Index);
             await ReportAsync(sourceId, channel.Index, detections, ct).ConfigureAwait(false);
             if (detections?.Motion != channel.Detections?.Motion)
             {
@@ -171,7 +178,7 @@ public sealed partial class ReolinkPlugin
         if (channel.HasSiren)
         {
             await _host.DeviceEvents.DeviceDiscoveredAsync(
-                ReolinkCanonical.ToDiscoveredSiren(ReolinkCanonical.SirenSourceId(_instanceId, channel.Index), channel), ct)
+                ReolinkCanonical.ToDiscoveredSiren(SirenId(channel.Index), channel), ct)
                 .ConfigureAwait(false);
         }
 
@@ -182,12 +189,12 @@ public sealed partial class ReolinkPlugin
     private async Task PublishStateAsync(ReolinkChannel channel, CancellationToken ct)
     {
         var now = Clock.GetUtcNow();
-        var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
+        var sourceId = CameraId(channel.Index);
         await _host.DeviceEvents.DeviceStateChangedAsync(
             sourceId, ReolinkCanonical.ToCanonical(sourceId, channel, online: true, now), null, ct).ConfigureAwait(false);
         if (channel.HasSiren && _sirens.TryGetValue(channel.Index, out var sounding))
         {
-            var sirenId = ReolinkCanonical.SirenSourceId(_instanceId, channel.Index);
+            var sirenId = SirenId(channel.Index);
             await _host.DeviceEvents.DeviceStateChangedAsync(
                 sirenId,
                 ReolinkCanonical.ToCanonicalSiren(sirenId, channel, online: true, sounding, now),
@@ -199,16 +206,16 @@ public sealed partial class ReolinkPlugin
 
     private async Task PublishAvailabilityAsync(ReolinkChannel channel, bool online, CancellationToken ct)
     {
-        var sourceId = ReolinkCanonical.CameraSourceId(_instanceId, channel.Index);
+        var sourceId = CameraId(channel.Index);
         if (!_announced.ContainsKey(sourceId))
         {
             return;
         }
 
         await SetAvailabilityAsync(sourceId, online, ct).ConfigureAwait(false);
-        if (channel.HasSiren || _availability.ContainsKey(ReolinkCanonical.SirenSourceId(_instanceId, channel.Index)))
+        if (channel.HasSiren || _availability.ContainsKey(SirenId(channel.Index)))
         {
-            await SetAvailabilityAsync(ReolinkCanonical.SirenSourceId(_instanceId, channel.Index), online, ct)
+            await SetAvailabilityAsync(SirenId(channel.Index), online, ct)
                 .ConfigureAwait(false);
         }
     }

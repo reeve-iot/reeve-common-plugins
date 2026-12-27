@@ -23,7 +23,7 @@ public sealed partial class ReolinkPlugin
             throw new InvalidOperationException(NotRunning);
         }
 
-        if (Parse(deviceSourceId) is not var (index, siren))
+        if (Parse(deviceSourceId) is not var (device, index, siren))
         {
             throw new ArgumentException($"This plugin does not own {deviceSourceId}.");
         }
@@ -40,7 +40,7 @@ public sealed partial class ReolinkPlugin
 
                 if (_leader)
                 {
-                    await ExecuteAsync(api, index, siren, command, cancellationToken).ConfigureAwait(false);
+                    await ExecuteAsync(api, device, index, siren, command, cancellationToken).ConfigureAwait(false);
                     return;
                 }
             }
@@ -61,8 +61,14 @@ public sealed partial class ReolinkPlugin
     }
 
     private async Task ExecuteAsync(
-        ReolinkApiClient api, int index, bool siren, DeviceCommand command, CancellationToken cancellationToken)
+        ReolinkApiClient api, string device, int index, bool siren, DeviceCommand command, CancellationToken cancellationToken)
     {
+        if (_hostState is not null && device != _device)
+        {
+            throw new InvalidOperationException(
+                $"This belongs to the device with the MAC address {device}, and another one answers at its address, so nothing was sent.");
+        }
+
         var channel = _hostState?.Channels.FirstOrDefault(c => c.Index == index && c.Online)
             ?? throw new InvalidOperationException(
                 $"Channel {index} of the Reolink device is not reachable right now, so nothing was sent.");
@@ -94,7 +100,7 @@ public sealed partial class ReolinkPlugin
         await PublishStateAsync(Replace(translation.Expected), cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<ReolinkChannel> WithCurrentIspAsync(
+    private async Task<ReolinkChannel> WithCurrentIspAsync(
         ReolinkApiClient api, ReolinkChannel channel, CancellationToken cancellationToken)
     {
         try
@@ -103,6 +109,7 @@ public sealed partial class ReolinkPlugin
         }
         catch (ReolinkApiException ex)
         {
+            _describeNow = true;
             throw NothingSent(ex);
         }
     }
@@ -127,6 +134,7 @@ public sealed partial class ReolinkPlugin
         }
         catch (ReolinkApiException ex)
         {
+            _describeNow = true;
             throw NothingSent(ex);
         }
     }

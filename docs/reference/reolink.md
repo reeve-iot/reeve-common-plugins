@@ -22,6 +22,14 @@ The picture needs no lease: `GetPlaneIngestAsync` answers on every replica from 
 
 ## Session
 
+After every login the plugin asks `GetLocalLink` for the MAC address before it sends anything else with the new session.
+The first answer after the instance starts or takes the lease is the identity of the device and part of every source id;
+a later login that finds another MAC address is logged out and nothing else is sent. A device swapped behind a live
+session does not know its token, so the next request leads to a login and the same check. The MAC address is the identity
+because Home Assistant identifies the device by it too, and a serial number is reported but nothing shows that it is
+unique. The picture is an exception on a replica that does not hold the device: it knows only the configured address, so
+it can hand out the stream of the new device for a camera of the old one.
+
 `Login` returns a token and its lease time, and every later request carries the token in its query string. The
 client logs in again five minutes before the lease ends, after logging the old session out; what the device answers to
 the logout is not read, because some firmware answers with text that is not JSON. A reply with response
