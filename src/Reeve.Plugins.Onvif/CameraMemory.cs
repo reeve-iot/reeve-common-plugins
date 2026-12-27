@@ -10,6 +10,13 @@ namespace Reeve.Plugins.Onvif;
 
 internal sealed record RememberedCamera(string? Identity, IReadOnlyList<string> Devices);
 
+internal enum CameraMatch
+{
+    Same,
+    Unproven,
+    Another,
+}
+
 internal sealed partial class CameraMemory(IObjectStorage? storage, Guid instance, ILogger logger)
 {
     private const int MostDevices = 128;
@@ -22,23 +29,24 @@ internal sealed partial class CameraMemory(IObjectStorage? storage, Guid instanc
 
     public bool Lasts => storage is not null;
 
-    public async Task<bool> AdmitsAsync(DeviceInformation? information, CancellationToken cancellationToken)
+    public async Task<CameraMatch> MatchAsync(DeviceInformation? information, CancellationToken cancellationToken)
     {
-        if (IdentityOf(information) is not { } identity)
-        {
-            return true;
-        }
-
+        var identity = IdentityOf(information);
         await _work.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             await LoadAsync(cancellationToken).ConfigureAwait(false);
+            if (identity is null)
+            {
+                return _known.Identity is null ? CameraMatch.Same : CameraMatch.Unproven;
+            }
+
             if (_known.Identity is null)
             {
                 await SaveAsync(_known with { Identity = identity }, cancellationToken).ConfigureAwait(false);
             }
 
-            return _known.Identity == identity;
+            return _known.Identity == identity ? CameraMatch.Same : CameraMatch.Another;
         }
         finally
         {
@@ -135,10 +143,11 @@ internal sealed partial class CameraMemory(IObjectStorage? storage, Guid instanc
         }
     }
 
-    private static string? IdentityOf(DeviceInformation? information) =>
-        information?.Serial is { } serial && serial.Any(c => char.IsLetterOrDigit(c) && c != '0')
-            ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(serial)))[..32]
-            : null;
+    private static string? IdentityOf(DeviceInformation? information)
+    {
+        var serial = string.Concat((information?.Serial ?? "").Where(char.IsLetterOrDigit)).ToUpperInvariant();
+        return serial.Any(c => c != '0') ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(serial)))[..32] : null;
+    }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Which camera this instance belongs to could not be read: {Reason}")]
     private static partial void LogNotRead(ILogger logger, string reason);

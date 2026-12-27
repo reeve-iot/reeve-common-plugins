@@ -115,7 +115,7 @@ internal sealed partial class CameraMedia(
         {
         }
 
-        return await memory.AdmitsAsync(information, cancellationToken).ConfigureAwait(false);
+        return await memory.MatchAsync(information, cancellationToken).ConfigureAwait(false) != CameraMatch.Another;
     }
 
     private async Task<bool> IsOpenAsync(Uri address, CancellationToken cancellationToken)

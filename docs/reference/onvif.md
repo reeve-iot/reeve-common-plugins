@@ -75,6 +75,8 @@ the chosen profile, or another of the same video source when the chosen one has 
 ### Identity
 
 The first serial number an instance meets is its camera; one without a letter or a digit other than 0 does not count.
+Only its letters and digits are compared, without case, and nothing else of the device information. A camera that stops
+reporting the number is served and named in the health.
 With the `storage` permission a hash of it and the source ids of the devices are kept under `camera/<instanceId>`, and
 every description compares against it, on a follower before it hands out a picture. Another number takes the camera
 offline and is checked again after 10 seconds. The action `replace-camera` deletes the entry. Without `storage` both last

@@ -28,6 +28,7 @@ internal sealed partial class CameraSession(
 
     private CameraDescription? _camera;
     private bool _online;
+    private bool _unproven;
     private bool _settled;
     private bool _pulled;
     private DateTimeOffset _settleBy;
@@ -102,6 +103,12 @@ internal sealed partial class CameraSession(
                 : $"The camera has no picture in Reeve, because it has no profile named '{wantedProfile}'. {ProfileList(camera)}");
         }
 
+        if (_unproven)
+        {
+            notices.Add("The camera no longer tells its serial number, so Reeve cannot tell whether it is still the same camera. Its devices "
+                + "go on working; restart the camera, or run the action 'Use the camera at this address now' if it is the right one.");
+        }
+
         if (_eventsProblem is { } events)
         {
             notices.Add($"The camera reports no events: {events}.");
@@ -146,7 +153,8 @@ internal sealed partial class CameraSession(
             }
 
             var camera = await _reader.DescribeAsync(before, live).ConfigureAwait(false);
-            if (!await memory.AdmitsAsync(camera.Information, live).ConfigureAwait(false))
+            var match = await memory.MatchAsync(camera.Information, live).ConfigureAwait(false);
+            if (match == CameraMatch.Another)
             {
                 media.Forget();
                 Lose($"Another camera answers at this address: {OnvifCanonical.Name(camera.Information)}. Correct the address, or "
@@ -154,7 +162,7 @@ internal sealed partial class CameraSession(
                 return (timings.Retry, true);
             }
 
-            Accept(camera);
+            Accept(camera, match);
             media.Learn(camera);
             return (camera.Incomplete ? timings.Retry : timings.Describe, true);
         }
@@ -176,7 +184,7 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private void Accept(CameraDescription camera)
+    private void Accept(CameraDescription camera, CameraMatch match)
     {
         bool returned;
         lock (_gate)
@@ -187,7 +195,7 @@ internal sealed partial class CameraSession(
                 _settleBy = clock.GetUtcNow() + timings.Settle;
             }
 
-            (_camera, _online, _problem) = (camera, true, null);
+            (_camera, _online, _problem, _unproven) = (camera, true, null, match == CameraMatch.Unproven);
         }
 
         if (returned)

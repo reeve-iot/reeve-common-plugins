@@ -84,6 +84,37 @@ public class IdentityTests
         (await rig.Plugin.GetMediaOriginAsync(Rig.Camera)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("SN-0001")]
+    [InlineData(" sn0001 ")]
+    public async Task A_firmware_update_that_renames_the_model_leaves_the_camera_the_same(string serial)
+    {
+        var storage = TestHost.NewStorage();
+        await RememberAsync(storage);
+
+        await using var rig = await StartAsync(storage, c => (c.Manufacturer, c.Model, c.SerialNumber) = ("ACME Inc.", "Dome 4 v2", serial));
+
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+        await rig.UntilOnlineAsync();
+    }
+
+    [Fact]
+    public async Task A_camera_that_stops_telling_its_serial_number_goes_on_working_and_the_health_says_so()
+    {
+        var storage = TestHost.NewStorage();
+        await RememberAsync(storage);
+
+        await using var rig = await StartAsync(storage, c => c.SerialNumber = "");
+
+        await rig.UntilHealthAsync(PluginHealthStatus.Degraded, "no longer tells its serial number");
+        await rig.UntilOnlineAsync();
+        await rig.SendAsync(Rig.Camera, DeviceCommandValue.OpenEnum("camera.ptzPreset", "Gate"));
+
+        rig.Simulator.Change(c => c.SerialNumber = "SN-0001");
+        await rig.Plugin.TriggerResyncAsync(CancellationToken.None);
+        await rig.UntilHealthAsync(PluginHealthStatus.Healthy);
+    }
+
     [Fact]
     public async Task A_memory_that_cannot_be_read_is_not_written_over()
     {

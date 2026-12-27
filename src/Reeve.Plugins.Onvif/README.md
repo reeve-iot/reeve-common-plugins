@@ -110,7 +110,8 @@ A detection that is already going on when the plugin starts, or connects again, 
 An instance belongs to the camera it first met, known by its serial number. When another one answers at the address, the
 plugin sends it no command, shows no picture of it, reports the devices offline and becomes Degraded. Correct `Host`, or
 run the action **Use the camera at this address now**, and the new camera continues the devices with their history. A
-camera that reports no serial number is taken as it is.
+camera that never reported a serial number is taken as it is. One that stops reporting it goes on working, and the
+instance is Degraded with a message.
 
 ### Restarting the camera
 
@@ -124,6 +125,7 @@ The action **Restart the camera** of the instance asks for a confirmation and th
 | Degraded | the camera does not answer (`The camera is not reachable: …`), tried again every 10 seconds |
 | Degraded | the camera refuses the sign-in, tried again only every 5 minutes, because cameras lock an account after repeated wrong passwords; saving the configuration tries at once |
 | Degraded | another camera answers at the address (`Another camera answers at this address: …`) |
+| Degraded | the camera no longer reports its serial number; its devices go on working |
 | Degraded | the camera has no media profile, or not the one in `Profile`; the message lists the ones it has |
 | Degraded | the camera's events do not work (`The camera reports no events: …`); the picture and the controls do |
 | Degraded | the camera failed to tell a part of its description (`The camera did not tell …`); what it told before is kept |
