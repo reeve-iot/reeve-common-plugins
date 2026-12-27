@@ -161,31 +161,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
     private void MapRoutes()
     {
         _app.UseWebSockets();
-        _app.Use(async (context, next) =>
-        {
-            if (context.Request.Path.StartsWithSegments(Root)
-                && (RefuseEveryKey || context.Request.Headers[KeyHeader] != ApiKey))
-            {
-                await Fail(context, 401, "UNAUTHORIZED", "The API key is missing or not valid");
-                return;
-            }
-
-            if (HoldLists && context.Request.Path == Root + "/" + Cameras)
-            {
-                HeldLists.Arrived();
-                await _stopped.Task.WaitAsync(context.RequestAborted);
-                return;
-            }
-
-            if (HoldLightReads && context.Request.Method == "GET" && context.Request.Path.StartsWithSegments(Root + "/lights")
-                && context.Request.Path != Root + "/lights")
-            {
-                HeldLightReads.Arrived();
-                await HeldLightReads.ReleasedAsync(context.RequestAborted);
-            }
-
-            await next(context);
-        });
+        _app.Use(AdmitAsync);
         _app.Map("/elsewhere", () =>
         {
             Interlocked.Increment(ref _redirectsFollowed);
@@ -240,6 +216,34 @@ public sealed class ProtectSimulator : IAsyncDisposable
             .ToArray())));
     }
 
+    private async Task AdmitAsync(HttpContext context, RequestDelegate next)
+    {
+        if (context.Request.Path.StartsWithSegments(Root)
+            && (RefuseEveryKey || context.Request.Headers[KeyHeader] != ApiKey))
+        {
+            await Fail(context, 401, "UNAUTHORIZED", "The API key is missing or not valid");
+            return;
+        }
+
+        if (HoldLists && context.Request.Path == Root + "/" + Cameras)
+        {
+            HeldLists.Arrived();
+            await _stopped.Task.WaitAsync(context.RequestAborted);
+            return;
+        }
+
+        if (HoldLightReads && IsLightRead(context.Request))
+        {
+            HeldLightReads.Arrived();
+            await HeldLightReads.ReleasedAsync(context.RequestAborted);
+        }
+
+        await next(context);
+    }
+
+    private static bool IsLightRead(HttpRequest request)
+        => request.Method == "GET" && request.Path.StartsWithSegments(Root + "/lights", out var light) && light.HasValue;
+
     private T Locked<T>(Func<T> read)
     {
         lock (_gate)
@@ -259,17 +263,19 @@ public sealed class ProtectSimulator : IAsyncDisposable
     private static IResult Json(JsonNode node, int status = 200)
         => Results.Content(node.ToJsonString(), "application/json", Encoding.UTF8, status);
 
+    private static JsonObject Error(string error, string name) => new() { ["error"] = error, ["name"] = name };
+
     private static IResult NotFound(string collection, string id)
-        => Json(new JsonObject { ["error"] = $"No entry {id} in {collection}", ["name"] = "NOT_FOUND" }, 404);
+        => Json(Error($"No entry {id} in {collection}", "NOT_FOUND"), 404);
 
     private static IResult BadRequest(string reason)
-        => Json(new JsonObject { ["error"] = reason, ["name"] = "BAD_REQUEST" }, 400);
+        => Json(Error(reason, "BAD_REQUEST"), 400);
 
     private static async Task Fail(HttpContext context, int status, string name, string error)
     {
         context.Response.StatusCode = status;
         context.Response.ContentType = "application/json";
-        await context.Response.WriteAsync(new JsonObject { ["error"] = error, ["name"] = name }.ToJsonString(), context.RequestAborted);
+        await context.Response.WriteAsync(Error(error, name).ToJsonString(), context.RequestAborted);
     }
 
     private static async Task<string> ReadBodyAsync(HttpContext context)
@@ -309,7 +315,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
         if (PatchAnswer == PatchAnswer.ErrorAsSuccess)
         {
-            return Json(new JsonObject { ["error"] = "Something went wrong", ["name"] = "API_ERROR" });
+            return Json(Error("Something went wrong", "API_ERROR"));
         }
 
         if (await UpdateDeviceAsync(collection, id, change) is not { } updated)
@@ -384,7 +390,7 @@ public sealed class ProtectSimulator : IAsyncDisposable
 
         return camera["state"]!.GetValue<string>() == "CONNECTED"
             ? Results.Bytes(Jpeg, "image/jpeg")
-            : Json(new JsonObject { ["error"] = "The camera is offline", ["name"] = "CAMERA_OFFLINE" }, 503);
+            : Json(Error("The camera is offline", "CAMERA_OFFLINE"), 503);
     }
 
     private async Task SubscribeAsync(string stream, HttpContext context)
