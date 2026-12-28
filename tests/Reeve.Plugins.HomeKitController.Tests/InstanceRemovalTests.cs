@@ -161,6 +161,30 @@ public sealed class InstanceRemovalTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task A_removal_whose_keys_another_call_has_deleted_meanwhile_counts_as_released(bool answers)
+    {
+        await using var accessory = new ScriptedAccessory();
+        await Store.SaveAsync(accessory.Pairing, Cancel);
+
+        var removal = Plugin(accessory).OnInstanceRemovingAsync(Cancel);
+        await accessory.Requests.ReadAsync(Cancel);
+        await Store.DeleteAsync(Cancel);
+        accessory.RefusesUnpaired = true;
+        if (answers)
+        {
+            accessory.ReplyTlv(new Tlv8().Add(TlvType.State, 2).Add(TlvType.Error, (byte)HapPairingError.Authentication));
+        }
+        else
+        {
+            accessory.HangUp();
+        }
+
+        await removal.WaitAsync(Guard, Cancel);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_removal_the_accessory_refused_or_never_confirmed_fails_while_it_still_holds_the_pairing(bool answers)
     {
         await using var accessory = new ScriptedAccessory();

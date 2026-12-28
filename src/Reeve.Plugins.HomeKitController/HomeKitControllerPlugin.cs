@@ -152,14 +152,30 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 return;
             }
 
-            await WithdrawAsync(config, pairing, cancellationToken).ConfigureAwait(false);
-            await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+            await WithdrawStoredAsync(config, store, pairing, cancellationToken).ConfigureAwait(false);
             pairingStored = false;
         }
         catch (Exception ex)
         {
             LogPairingLeft(logger, ex, config.Host);
             throw;
+        }
+    }
+
+    private async Task WithdrawStoredAsync(
+        HomeKitConfig accessory, HomeKitPairingStore pairings, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WithdrawAsync(accessory, pairing, cancellationToken).ConfigureAwait(false);
+            await pairings.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (await pairings.LoadAsync(cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw;
+            }
         }
     }
 
@@ -456,7 +472,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 pairingRejected = true;
                 lastError = $"The accessory at {config!.Host} does not accept the stored pairing. If another accessory has this address now, " +
                     "correct the address. If the accessory was reset or its pairing was removed elsewhere, " +
-                    "run the Unpair action with Forget ticked and pair again.";
+                    "run the Unpair action, with Forget ticked if it is refused, and pair again.";
                 LogPairingRejected(logger, ex, config.Host);
                 await FailAsync(RejectedRetryInterval, cancellationToken).ConfigureAwait(false);
             }

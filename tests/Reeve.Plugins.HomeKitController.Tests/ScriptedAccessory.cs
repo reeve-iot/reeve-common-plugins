@@ -72,7 +72,7 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     public KeyAnswer KeyAnswer { get; init; }
 
-    public bool RefusesUnpaired { get; init; }
+    public bool RefusesUnpaired { get; set; }
 
     public Action? KeysReceived { get; set; }
 
