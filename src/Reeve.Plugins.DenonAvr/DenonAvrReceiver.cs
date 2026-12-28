@@ -366,7 +366,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
                 $"The receiver at {options.Host} reports the {expectation.Name} '{reported}' instead of '{expectation.Wanted}'.", true);
     }
 
-    private static void Report(IReadOnlyList<DenonAvrUnconfirmed> unconfirmed, bool others)
+    private static void Report(List<DenonAvrUnconfirmed> unconfirmed, bool others)
     {
         if (unconfirmed.Count == 0) return;
         var text = string.Join(" ", unconfirmed.Select(u => u.Text)) + (others ? " The other values of the command were sent." : "");
