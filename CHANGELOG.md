@@ -12,20 +12,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Changed
 
 - Every plugin is built against Reeve SDK 1.17.2 and declares `minSdkVersion` 1.17.2, so update Reeve first.
-- HomeKit Controller: deleting a running instance also removes the pairing from the accessory, so that it can be paired
-  again without a reset. The delete dialog says so.
-- LG ThinQ: deleting a running instance also deregisters its client at LG.
-- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
-  refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
-  clock that is more than 150 years off.
-
-### Fixed
-
-- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
 
 ## onvif 1.0.0 - 2026-12-28
 
-Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
 
 ### Added
 
@@ -37,7 +27,7 @@ Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so upd
 
 ## ha-mqtt-discovery 1.8.0 - 2026-12-28
 
-Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
 
 ### Changed
 
@@ -71,7 +61,7 @@ Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so upd
 
 ## zigbee2mqtt 1.8.0 - 2026-12-28
 
-Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
 
 ### Changed
 
@@ -89,7 +79,7 @@ Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so upd
 
 ## frigate-events 1.8.0 - 2026-12-28
 
-Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
 
 ### Changed
 
@@ -102,6 +92,41 @@ Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so upd
 - An instance whose MQTT broker refuses the login says so in its health.
 - An instance whose subscriptions the MQTT broker refuses is Degraded and says so, instead of Healthy.
 - An instance whose MQTT broker cannot be reached is Degraded instead of Healthy or connected.
+
+## homekit-controller 1.8.0 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
+### Changed
+
+- Deleting a running instance also removes the pairing from the accessory, so that it can be paired again without a
+  reset. The delete dialog says so.
+
+## lg-thinq 1.1.0 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
+### Changed
+
+- Deleting a running instance also deregisters its client at LG.
+
+## apple-tv 1.7.2 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
+### Fixed
+
+- A command that is still waiting when the plugin stops is no longer sent.
+
+## rtsp-camera 1.7.1 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
+### Changed
+
+- An ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is refused, so a
+  faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera clock that is
+  more than 150 years off.
 
 ## androidtv-remote 1.0.1 - 2026-12-28
 
