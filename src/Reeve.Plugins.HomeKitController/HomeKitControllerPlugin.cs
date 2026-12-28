@@ -281,6 +281,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         await TeardownAsync().ConfigureAwait(false);
         lifetimeCts?.Dispose();
         lifetimeCts = null;
+        instanceRemoval.Dispose();
     }
 
     public PluginHealthReport GetHealth()
