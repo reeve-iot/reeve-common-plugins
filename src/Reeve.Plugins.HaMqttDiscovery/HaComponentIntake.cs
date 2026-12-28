@@ -13,7 +13,6 @@ internal sealed partial class HaComponentIntake(
     HaRetainedConfigBuffer retainedConfigs)
 {
     private readonly ILogger _logger = hostServices.Logger;
-    private readonly SemaphoreSlim _publishLock = new(1, 1);
 
     public HaRefusedCommandTopicLog RefusedCommandTopics { get; } = new(instanceId, hostServices.Logger);
 
@@ -58,25 +57,33 @@ internal sealed partial class HaComponentIntake(
 
     private async Task PublishCurrentAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
     {
-        await _publishLock.WaitAsync(cancellationToken);
+        if (!registry.HandOvers.TryBeginOrLeaveToHolder(deviceId)) return;
         try
         {
-            if (channelNumbers.IsRenumbered(deviceId)) return;
-            if (registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
-            {
-                if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
-                registry.OweRemovalOnceGone(deviceId);
-                await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
-            }
-            else if (registry.OwesRemoval(deviceId))
-            {
-                await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
-                registry.SettleRemoval(deviceId);
-            }
+            do await HandOverAsync(registry, deviceId, numbersSaved, cancellationToken);
+            while (!registry.HandOvers.TryEnd(deviceId));
         }
-        finally
+        catch
         {
-            _publishLock.Release();
+            if (registry.HandOvers.AbandonAndTellWhetherOthersRelyOnIt(deviceId))
+                retainedConfigs.HoldUntilPublished(deviceId);
+            throw;
+        }
+    }
+
+    private async Task HandOverAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
+    {
+        if (channelNumbers.IsRenumbered(deviceId)) return;
+        if (registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
+        {
+            if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
+            registry.OweRemovalOnceGone(deviceId);
+            await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
+        }
+        else if (registry.OwesRemoval(deviceId))
+        {
+            await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
+            registry.SettleRemoval(deviceId);
         }
     }
 

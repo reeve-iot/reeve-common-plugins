@@ -383,6 +383,136 @@ public sealed class RetainedFlushTests
         await rig.Plugin.StopAsync(default);
     });
 
+    private static string SwitchOf(string device, string id) => System.Text.Json.JsonSerializer.Serialize(new
+    {
+        unique_id = id, state_topic = $"{device}/{id}/state", command_topic = $"{device}/{id}/set",
+        device = new { identifiers = new[] { device }, name = device }
+    });
+
+    private sealed record HeldHandOver(Rig Rig, Dictionary<string, HashSet<string>> InReeve, TaskCompletionSource Release)
+    {
+        public Task ConfigAsync(string device, string id, bool present, bool retained = false) =>
+            Rig.Plugin.ProcessMessageAsync($"homeassistant/switch/{device}/{id}/config", present ? SwitchOf(device, id) : string.Empty, retained, default)
+                .WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private static async Task<HeldHandOver> HoldTheHandOverOfAsync(string heldDevice, params string[] liveDevices)
+    {
+        var rig = Build();
+        var inReeve = new Dictionary<string, HashSet<string>>();
+        var taking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            var device = (TypedDiscoveredDevice)call[0];
+            if (device.SourceId == heldDevice && taking.TrySetResult()) await release.Task;
+            lock (inReeve) inReeve[device.SourceId] = Channels(device);
+        });
+        rig.Sink.When(sink => sink.DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()))
+            .Do(call => { lock (inReeve) inReeve.Remove((string)call[0]); });
+        var held = new HeldHandOver(rig, inReeve, release);
+        await rig.Plugin.StartAsync(default);
+        foreach (var device in liveDevices) await held.ConfigAsync(device, "a", present: true);
+        await held.ConfigAsync(heldDevice, "a", present: true, retained: true);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await taking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return held;
+    }
+
+    [Fact]
+    public Task Messages_of_other_devices_do_not_wait_for_a_device_the_host_is_taking() => Task.Run(async () =>
+    {
+        var held = await HoldTheHandOverOfAsync("slow", "lamp", "gone");
+
+        await held.ConfigAsync("new", "a", present: true);
+        await held.ConfigAsync("gone", "a", present: false);
+        await held.Rig.Plugin.ProcessMessageAsync("lamp/a/state", "ON", retained: false, default).WaitAsync(TimeSpan.FromSeconds(5));
+
+        lock (held.InReeve) held.InReeve.Keys.Should().BeEquivalentTo("lamp", "new");
+        await held.Rig.Sink.Received(1).DeviceStateChangedAsync("lamp", Arg.Any<Reeve.Contracts.Devices.Canonical.CanonicalDevice>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        held.Release.SetResult();
+        await held.Rig.Plugin.StopAsync(default);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Changes_of_the_device_the_host_is_taking_do_not_wait_and_reach_it_afterwards(bool announcedAgain) => Task.Run(async () =>
+    {
+        var held = await HoldTheHandOverOfAsync("slow", "lamp");
+
+        await held.ConfigAsync("slow", "b", present: true);
+        await held.ConfigAsync("slow", "a", present: false);
+        await held.ConfigAsync("slow", "b", present: false);
+        if (announcedAgain) await held.ConfigAsync("slow", "b", present: true);
+        await held.Rig.Plugin.ProcessMessageAsync("lamp/a/state", "ON", retained: false, default).WaitAsync(TimeSpan.FromSeconds(5));
+        held.Release.SetResult();
+        await WhenEarlierFlushesEndedAsync(held.Rig);
+
+        lock (held.InReeve)
+        {
+            held.InReeve.ContainsKey("slow").Should().Be(announcedAgain);
+            if (announcedAgain) held.InReeve["slow"].Should().BeEquivalentTo("b");
+        }
+        await held.Rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_removal_left_to_the_flush_that_is_handing_the_device_over_is_retried_when_the_host_fails_to_take_it() => Task.Run(async () =>
+    {
+        var held = await HoldTheHandOverOfAsync("slow");
+        var attempts = 0;
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        held.Rig.Sink.DeviceRemovedAsync("slow", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1) throw new InvalidOperationException("the host is busy");
+            removed.TrySetResult();
+            return Task.CompletedTask;
+        });
+
+        await held.ConfigAsync("slow", "a", present: false);
+        held.Release.SetResult();
+        await held.Rig.Clock.WhenAnyTimerArmedAsync();
+        held.Rig.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await held.Rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_removal_waiting_for_its_retry_survives_a_flush_whose_configs_of_that_device_are_gone() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var attempts = 0;
+        var removed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.DeviceRemovedAsync("gone", Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1) throw new InvalidOperationException("the host is busy");
+            removed.TrySetResult();
+            return Task.CompletedTask;
+        });
+        var taking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.DeviceDiscoveredAsync(Arg.Is<TypedDiscoveredDevice>(device => device.SourceId == "slow"), Arg.Any<CancellationToken>())
+            .Returns(_ => taking.TrySetResult() ? release.Task : Task.CompletedTask);
+        Task ConfigAsync(string device, string id, bool present, bool retained) => rig.Plugin.ProcessMessageAsync(
+            $"homeassistant/switch/{device}/{id}/config", present ? SwitchOf(device, id) : string.Empty, retained, default);
+        await rig.Plugin.StartAsync(default);
+        await ConfigAsync("gone", "a", present: true, retained: false);
+        await ConfigAsync("gone", "a", present: false, retained: false);
+        await ConfigAsync("slow", "a", present: true, retained: true);
+        await ConfigAsync("gone", "b", present: true, retained: true);
+        await rig.Clock.WhenAnyTimerArmedAsync();
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await taking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await ConfigAsync("gone", "b", present: false, retained: false);
+        release.SetResult();
+
+        await removed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rig.Plugin.StopAsync(default);
+    });
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

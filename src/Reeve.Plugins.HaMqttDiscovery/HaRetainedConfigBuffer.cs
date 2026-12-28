@@ -434,33 +434,46 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private async Task<bool> FlushSettledDevicesAsync(DateTimeOffset settledAsOf, CancellationToken cancellationToken)
     {
         string[] deviceIds;
-        string[] unpublished;
         lock (_lock)
         {
             deviceIds = TakeSettledDevicesLocked(Max(_timeProvider.GetUtcNow(), settledAsOf));
-            unpublished = _unpublished.Except(deviceIds, StringComparer.OrdinalIgnoreCase).ToArray();
-            _unpublished.Clear();
             foreach (var id in deviceIds) _phases[id] = DevicePhase.Flushing;
         }
         var pass = new FlushPass();
         foreach (var deviceId in deviceIds)
             await FlushDeviceAsync(deviceId, pass, cancellationToken);
+        string[] unpublished;
+        lock (_lock)
+            unpublished = _unpublished.Where(id => !_configs.ContainsKey(id) || !deviceIds.Contains(id, StringComparer.OrdinalIgnoreCase)).ToArray();
         foreach (var deviceId in unpublished)
             await PublishHeldAsync(deviceId, pass, cancellationToken);
         return pass.Progressed;
+    }
+
+    private async Task PublishAsync(string deviceId, CancellationToken cancellationToken)
+    {
+        lock (_lock) _unpublished.Remove(deviceId);
+        try
+        {
+            await _publishAsync(deviceId, cancellationToken);
+        }
+        catch
+        {
+            HoldUntilPublished(deviceId);
+            throw;
+        }
     }
 
     private async Task PublishHeldAsync(string deviceId, FlushPass pass, CancellationToken cancellationToken)
     {
         try
         {
-            await _publishAsync(deviceId, cancellationToken);
+            await PublishAsync(deviceId, cancellationToken);
             pass.Progressed = true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(ex, "[HaDiscovery:{Id}] Failed to publish device {DeviceId}; it is published again later.", _instanceId, HaLogText.Safe(deviceId));
-            HoldUntilPublished(deviceId);
         }
     }
 
@@ -501,7 +514,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             }
             await _applyAsync(deviceId, configs, cancellationToken);
             if (round < RoundsPerDevice && HasConfigsBeyond(deviceId, configs)) continue;
-            await _publishAsync(deviceId, cancellationToken);
+            await PublishAsync(deviceId, cancellationToken);
             pass.Progressed = true;
             if (!RemoveFlushed(deviceId, configs)) return true;
         }
