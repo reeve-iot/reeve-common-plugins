@@ -203,7 +203,7 @@ public class DenonAvrCommandTests
 
         var act = () => send;
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*did not switch*ROCK ARENA*within {seconds} seconds*may still switch*");
-        receiver.Requests.Count(IsSoundModeRead).Should().Be(seconds * 2 + 2);
+        receiver.Requests.Count(IsSoundModeRead).Should().Be(seconds * 2 + (powerOn ? 3 : 2));
     }
 
     [Fact]

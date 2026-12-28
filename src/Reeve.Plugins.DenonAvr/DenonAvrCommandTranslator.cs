@@ -6,11 +6,13 @@ namespace Reeve.Plugins.DenonAvr;
 
 internal enum DenonAvrPlaybackEffect { None, Resumed, Paused }
 
-internal sealed record DenonAvrSoundModeCheck(
-    int RequestIndex, string Mode, bool PowersOn, bool InStandby, bool OnlyChange, bool? NewPower, string? NewSource);
+internal sealed record DenonAvrSoundModeStep(int RequestIndex, string Mode, bool ChangesReport);
 
 internal sealed record DenonAvrCommandPlan(
-    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, DenonAvrSoundModeCheck? SoundMode);
+    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, bool? Power, string? Source, DenonAvrSoundModeStep? SoundMode)
+{
+    public bool SetsPowerOrSource => Power is not null || Source is not null;
+}
 
 internal static class DenonAvrCommandTranslator
 {
@@ -31,7 +33,7 @@ internal static class DenonAvrCommandTranslator
         var zone = state.Zone.ToString(CultureInfo.InvariantCulture);
         var requests = new List<DenonAvrRequest>();
         var playback = DenonAvrPlaybackEffect.None;
-        DenonAvrSoundModeCheck? check = null;
+        DenonAvrSoundModeStep? step = null;
 
         var power = reader.GetToggle("mediaplayer.isOn");
         if (power is { } on)
@@ -63,26 +65,14 @@ internal static class DenonAvrCommandTranslator
         {
             var steps = SoundMode(soundMode, state);
             requests.AddRange(steps);
-            check = Check(soundMode, state, power, sourceName, requests.Count - 1,
-                changesReport: steps.Count > 1 || playsSomething);
+            var mode = soundMode.Trim().ToUpperInvariant();
+            if (DenonAvrSoundModes.CanBeVerified(mode))
+                step = new DenonAvrSoundModeStep(requests.Count - 1, mode, ChangesReport: steps.Count > 1 || playsSomething);
         }
 
         if (requests.Count == 0)
             throw new InvalidOperationException("The command carries no value a Denon or Marantz receiver accepts.");
-        return new DenonAvrCommandPlan(requests, playback, check);
-    }
-
-    private static DenonAvrSoundModeCheck? Check(
-        string soundMode, DenonAvrZoneState state, bool? power, string? source, int requestIndex, bool changesReport)
-    {
-        var mode = soundMode.Trim().ToUpperInvariant();
-        if (!DenonAvrSoundModes.CanBeVerified(mode)) return null;
-
-        var newPower = power == state.Reading.On ? null : power;
-        var newSource = source == state.Sources.NameOf(state.Reading.SourceCode) ? null : source;
-        return new DenonAvrSoundModeCheck(requestIndex, mode,
-            PowersOn: newPower is true, InStandby: (power ?? state.Reading.On) is false,
-            OnlyChange: !changesReport && newPower is null && newSource is null, newPower, newSource);
+        return new DenonAvrCommandPlan(requests, playback, power, sourceName, step);
     }
 
     private static DenonAvrRequest Source(string requested, DenonAvrZoneState state)

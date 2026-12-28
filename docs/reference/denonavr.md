@@ -104,18 +104,20 @@ opens a new one 30 s later, so replacing a dead connection takes up to about 90 
 | `mediaplayer.soundMode` | `GET /goform/formiPhoneAppDirect.xml?MS<mode>`; `ALL ZONE STEREO` is `MNZST ON`, and leaving it sends `MNZST OFF` first |
 | `mediaplayer.command` | `play`, `pause`, `stop`: `GET /goform/formiPhoneAppDirect.xml?NS9A`, `NS9B`, `NS9C`; `next`, `previous`: `POST /NetAudio/index.put.asp` with `PutNetAudioCommand/CurDown` or `CurUp` |
 
-A receiver acknowledges nothing, and ignores a sound mode it does not support. So for a sound mode that can be
-checked the plugin reads the sound mode just before sending it and again afterwards, every 500 ms for up to 3 s (10 s when the
-same command switches the zone on), and
-takes the command as carried out when the report names the requested mode or differs from the one before. That holds
-only when nothing else in the command changes the report. With a power or source value the main zone does not have yet,
-a playback command, or `MNZST OFF` sent first, the plugin reads power and source together with the sound mode, and the
-report has to name the mode or its family for one second while it shows the new values; otherwise the command fails as
-sent but not confirmed. When the sound mode could not be read beforehand, the report has to name the mode too. `AUTO`,
-`STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not checked. An unchanged report that names the family
-of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`, `NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`,
-`DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure on a main zone in standby names standby as the cause, and a
-plugin stop during the reading reports the mode as sent but not confirmed.
+A receiver acknowledges nothing, and ignores a sound mode it does not support. So for a sound mode that can be checked
+the plugin reads the sound mode, power and source just before sending it and again afterwards, every 500 ms for up to
+3 s (10 s when the zone is being switched on), and takes the command as carried out when the report names the
+requested mode or differs from the one before. That holds only when nothing else changes the report. When the command
+also carries power or a source, the plugin reads them before the first step to see whether they are new; when this
+reading fails, they count as new. The report has to name the mode or its family for one second while it shows the new
+values, otherwise the command fails as sent but not confirmed, in these cases: a power or source value that is new, or
+that Reeve sent within the last 10 s (power, or a source with a power on) or 3 s (source); power or source changing
+while the plugin waits; a playback command; `MNZST OFF` sent first. When the sound mode could not be read beforehand,
+the report has to name the mode too. `AUTO`, `STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not
+checked. An unchanged report that names the family of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`,
+`NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`, `DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure on a
+main zone in standby names standby as the cause, and a plugin stop during the reading reports the mode as sent but not
+confirmed.
 
 `<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, volume, mute, transport,
 sound mode. A command starts a reading, whether it succeeded or not.

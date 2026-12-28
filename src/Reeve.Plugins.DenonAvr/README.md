@@ -72,7 +72,7 @@ the receiver with `Zone2` or `Zone3` appended.
 A receiver ignores a sound mode it does not support and says nothing, so after sending one the plugin reads the sound
 mode back for up to 3 seconds, or 10 seconds when the same command switches the zone on. The command fails, naming the
 mode, when the receiver neither reports it nor changes its report within that time. When the command also changes the
-power or the source, starts, stops or skips playback, or leaves `ALL ZONE STEREO`, the report changes for that reason
+power or the source, or Reeve did so a moment before, or the command starts, stops or skips playback, or leaves `ALL ZONE STEREO`, the report changes for that reason
 too. Then the receiver has to report the new power and source and, for one second, the mode or its family; otherwise
 the command fails as sent but not confirmed. That cannot be told for `AUTO`, `STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO`, which may
 rightly leave the report as it was or name another mode, so these are accepted once sent. `DOLBY DIGITAL`,
