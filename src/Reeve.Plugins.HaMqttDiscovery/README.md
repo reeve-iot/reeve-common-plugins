@@ -73,6 +73,14 @@ component. Each takes its platform from `p` and inherits the device-level `dev`,
 `p`, or missing from a re-published config, is removed; an empty payload removes them all. A component without
 `p` makes the whole config refused, with a warning.
 
+A component belongs to the config topic that describes it, and an empty payload removes only what came from its own
+topic. When several topics describe the same component (the same `unique_id`, or the same platform and object id, on the
+same device), a device-based config goes before a single one, and otherwise the config received last counts. The others
+wait: when the topic in force is emptied or drops the component, the next one carries it on. A device can therefore move
+between single topics and a device-based config without leaving Reeve, whether the new config comes before or after the
+old topics are emptied; to empty them first, publish Home Assistant's `{"migrate_discovery": true}` on them before. That
+payload is not a component: its topic gives up what it described, which stays as it is until another config describes it.
+
 Every `availability` entry with a topic, or `availability_topic`, is followed. A payload, after the entry's
 `value_template` or `availability_template`, means online when it equals `payload_available` (default `online`)
 and offline when it equals `payload_not_available` (default `offline`). Any other payload is ignored.
@@ -285,7 +293,7 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | A value never updates, and the log names a template | The component uses a template outside the supported grammar. Change it on the device if you can. |
 | A device appears only after up to 30 s | Its configs are still arriving; it is published when they settle or after `RetainedConfigSettleMaximumSeconds`. |
 | A command fails with `No Home Assistant discovery record with command topics for '…'` | The device is not registered yet, typically right after a failover while the retained configs settle. Send it again once the device appears. If health is Degraded with `… renumbered by another writer of the channel map …`, the device is refused; see that row. |
-| A device that no longer exists on the broker stays in Reeve | It was removed while Reeve was not connected to the broker, which keeps nothing that tells of it. Delete the device in Reeve. |
+| A device that no longer exists on the broker stays in Reeve | It was removed while Reeve was not connected to the broker or was just taking over, and the broker keeps nothing that tells of it. Delete the device in Reeve. |
 | Degraded: `<n> device(s) were renumbered by another writer of the channel map …` | Another replica saved the channel map after this one read it, for example a late save by the previous lease holder, and moved channels of a device this replica had already built. Its commands fail, it keeps its last state, and the log names it. Restart the instance; the devices are rebuilt from the saved numbers, so a moved channel takes its saved number. A device deleted on the broker in the meantime stays in Reeve; delete it there. |
 | A command fails with "No replica ran the call" or "may have run" | See [replicas](../../docs/operations/configuration.md#replicas). |
 

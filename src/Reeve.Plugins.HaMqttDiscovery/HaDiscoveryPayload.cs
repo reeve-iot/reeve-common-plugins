@@ -30,6 +30,23 @@ internal static class HaDiscoveryPayload
     /// </summary>
     public const int MaxExpandedChars = 4 * 1024 * 1024;
 
+    public static bool IsMigrationMarker(string json)
+    {
+        if (!json.Contains("migr", StringComparison.Ordinal))
+            return false;
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject { Count: 1 } root)
+                return false;
+            Rename(root, ComponentKeys);
+            return root["migrate_discovery"] is JsonValue value && value.TryGetValue<bool>(out var migrate) && migrate;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public static JsonDocument? Expand(string json)
     {
         if (JsonNode.Parse(json) is not JsonObject root)

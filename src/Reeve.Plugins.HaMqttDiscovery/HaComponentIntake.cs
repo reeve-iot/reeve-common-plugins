@@ -19,7 +19,10 @@ internal sealed partial class HaComponentIntake(
     public HaRefusedCommandTopicLog RefusedCommandTopics { get; } = new(instanceId, hostServices.Logger);
 
     public Task ProcessAsync(string componentType, string nodeId, string objectId, string payload, bool retained, CancellationToken cancellationToken) =>
-        ProcessAsync(new HaBufferedConfig(componentType, nodeId, objectId, payload), retained, fromRetainedFlush: false, cancellationToken);
+        ProcessAsync(new HaBufferedConfig(componentType, nodeId, objectId, payload), retained, cancellationToken);
+
+    public Task ProcessAsync(HaBufferedConfig config, bool retained, CancellationToken cancellationToken) =>
+        ProcessAsync(config, retained, fromRetainedFlush: false, cancellationToken);
 
     public async Task ApplyRetainedAsync(string deviceId, HaBufferedConfig[] configs, CancellationToken cancellationToken)
     {
@@ -91,6 +94,11 @@ internal sealed partial class HaComponentIntake(
         }
         else if (registry.OwesRemoval(deviceId))
         {
+            if (retainedConfigs.HasQueued(deviceId))
+            {
+                retainedConfigs.HoldUntilPublished(deviceId);
+                return;
+            }
             await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
             registry.SettleRemoval(deviceId);
         }
@@ -107,6 +115,11 @@ internal sealed partial class HaComponentIntake(
             await RemoveAsync(config, cancellationToken);
             return;
         }
+        if (HaDiscoveryPayload.IsMigrationMarker(config.Payload))
+        {
+            await GiveUpTopicAsync(config, cancellationToken);
+            return;
+        }
 
         if (Read(config) is not { } component) return;
         if (channelNumbers.IsRenumbered(component.DeviceSourceId!)) return;
@@ -117,9 +130,20 @@ internal sealed partial class HaComponentIntake(
 
     private async Task RemoveAsync(HaBufferedConfig config, CancellationToken cancellationToken)
     {
-        retainedConfigs.ForgetRemovedComponent(config.Type, config.Node, config.Object);
+        retainedConfigs.ForgetRemovedComponent(config, reportsEmptiedDevice: true);
         var registry = ingest.Registry;
-        var removal = registry.RemoveComponent(config.Type, config.Node, config.Object);
+        await PublishRemovalAsync(registry, registry.RemoveComponent(config.Type, config.Node, config.Object, config.Topic), config, cancellationToken);
+    }
+
+    private async Task GiveUpTopicAsync(HaBufferedConfig config, CancellationToken cancellationToken)
+    {
+        retainedConfigs.ForgetRemovedComponent(config, reportsEmptiedDevice: false);
+        var registry = ingest.Registry;
+        await PublishRemovalAsync(registry, registry.GiveUpTopic(config.Type, config.Node, config.Object, config.Topic), config, cancellationToken);
+    }
+
+    private async Task PublishRemovalAsync(HaDeviceRegistry registry, HaDeviceRegistry.RemovalResult removal, HaBufferedConfig config, CancellationToken cancellationToken)
+    {
         if (removal.RemovedDeviceSourceId is { } gone)
         {
             registry.OweRemovalOnceGone(gone);
@@ -127,6 +151,7 @@ internal sealed partial class HaComponentIntake(
         }
         if (!removal.WasRemoved) return;
 
+        await SubscribeNewTopicsAsync(removal.NewTopics ?? [], cancellationToken);
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
         if (removal.RemovedDeviceSourceId != null)
         {
@@ -167,6 +192,7 @@ internal sealed partial class HaComponentIntake(
     private HaComponentConfig? Read(HaBufferedConfig config)
     {
         var component = HaComponentConfig.Parse(config.Type, config.Node, config.Object, config.Payload, commandTopics);
+        component?.DiscoveryTopic = config.Topic;
         if (component is null)
         {
             _logger.LogWarning("[HaDiscovery:{Id}] Failed to parse discovery config for {ComponentType}/{NodeId}/{ObjectId}.",
@@ -195,7 +221,8 @@ internal sealed partial class HaComponentIntake(
         }
         if (fromRetainedFlush && retainedConfigs.WasRemoved(result.DeviceSourceId, config))
         {
-            ingest.Registry.RemoveComponent(config.Type, config.Node, config.Object);
+            var undone = registry.RemoveComponent(config.Type, config.Node, config.Object, config.Topic);
+            await SubscribeNewTopicsAsync(undone.NewTopics ?? [], cancellationToken);
             await UnsubscribeDroppedTopicsAsync(cancellationToken);
             return;
         }

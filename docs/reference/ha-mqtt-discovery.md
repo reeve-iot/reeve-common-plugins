@@ -42,8 +42,19 @@ without the removed component, or not at all when none is left. A device whose c
 removed when the batch settles, because an earlier lease term may have published it; Reeve ignores the report for a device
 it does not know.
 
-A device that is removed on the broker while no replica is connected stays in Reeve: the broker keeps nothing that tells
-of the removal. Delete it in Reeve.
+A device that is removed on the broker while no replica is connected, or whose removal reaches a replica that loses the
+lease before the device settles, stays in Reeve: the broker keeps nothing that tells of the removal. Delete it in Reeve.
+
+## Components and their topics
+
+Every component is kept with the config topic it came from; which topic counts when several describe one is in the README.
+The configs that do not count are kept too, subscribe to nothing and count towards the component limits. A device is
+reported as removed only when no topic describes a component of it any more and none of its configs is still buffered.
+
+`{"migrate_discovery": true}` releases the components of its topic: they stay registered without a topic, so an empty
+payload no longer removes them and the next config that describes them takes their place. Home Assistant unloads them
+instead. While the configs settle there is nothing registered to release, so the buffered config is dropped and the
+device is not reported as removed for it.
 
 A device is handed to Reeve by one caller at a time. A change that arrives while Reeve is taking its device does not wait:
 the device is handed over once more afterwards, as it is then. When it has changed again by then, it waits for the next

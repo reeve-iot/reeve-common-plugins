@@ -2,8 +2,10 @@ using Microsoft.Extensions.Logging;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-internal sealed class HaBufferedConfig(string type, string node, string obj, string payload)
+internal sealed class HaBufferedConfig(string type, string node, string obj, string payload, string? topic = null)
 {
+    public string Topic { get; } = topic ?? HaDiscoveryTopic.OfComponent(type, node, obj);
+
     public string Type { get; } = type;
 
     public string Node { get; } = node;
@@ -12,9 +14,9 @@ internal sealed class HaBufferedConfig(string type, string node, string obj, str
 
     public string Payload { get; } = payload;
 
-    public bool Matches(string otherType, string otherNode, string otherObject) =>
-        Type.Equals(otherType, StringComparison.OrdinalIgnoreCase) && Node.Equals(otherNode, StringComparison.OrdinalIgnoreCase) &&
-        Object.Equals(otherObject, StringComparison.OrdinalIgnoreCase);
+    public bool Matches(HaBufferedConfig other) =>
+        Type.Equals(other.Type, StringComparison.OrdinalIgnoreCase) && Node.Equals(other.Node, StringComparison.OrdinalIgnoreCase) &&
+        Object.Equals(other.Object, StringComparison.OrdinalIgnoreCase) && Topic.Equals(other.Topic, StringComparison.OrdinalIgnoreCase);
 }
 
 internal sealed class HaRetainedConfigBuffer : IDisposable
@@ -122,6 +124,11 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         lock (_lock) return _bursts.ContainsKey(deviceId);
     }
 
+    public bool HasQueued(string deviceId)
+    {
+        lock (_lock) return _configs.TryGetValue(deviceId, out var queued) && queued.Count > 0;
+    }
+
     public void RenewTenure()
     {
         if (!_tenureCts.IsCancellationRequested) return;
@@ -167,29 +174,29 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         await StopFlushRetryAsync();
     }
 
-    public void ForgetRemovedComponent(string type, string node, string obj)
+    public void ForgetRemovedComponent(HaBufferedConfig removed, bool reportsEmptiedDevice)
     {
         lock (_lock)
         {
-            var queuedDeviceIds = _configs.Where(pair => pair.Value.Any(item => item.Matches(type, node, obj))).Select(pair => pair.Key).ToArray();
+            var queuedDeviceIds = _configs.Where(pair => pair.Value.Any(item => item.Matches(removed))).Select(pair => pair.Key).ToArray();
             foreach (var deviceId in queuedDeviceIds)
             {
-                _removalTombstones.Add(ComponentKey(deviceId, type, node, obj));
-                RemoveQueuedLocked(deviceId, type, node, obj);
+                _removalTombstones.Add(ComponentKey(deviceId, removed));
+                RemoveQueuedLocked(deviceId, removed, reportsEmptiedDevice);
             }
         }
     }
 
     public bool WasRemoved(string deviceId, HaBufferedConfig config)
     {
-        lock (_lock) return _removalTombstones.Contains(ComponentKey(deviceId, config.Type, config.Node, config.Object));
+        lock (_lock) return _removalTombstones.Contains(ComponentKey(deviceId, config));
     }
 
     public bool Defer(string deviceId, HaBufferedConfig config, bool retained, bool fromRetainedFlush)
     {
         lock (_lock)
         {
-            var componentKey = ComponentKey(deviceId, config.Type, config.Node, config.Object);
+            var componentKey = ComponentKey(deviceId, config);
             if (fromRetainedFlush && _removalTombstones.Contains(componentKey)) return true;
             _removalTombstones.Remove(componentKey);
             var phase = _phases.GetValueOrDefault(deviceId, DevicePhase.Live);
@@ -233,7 +240,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private bool TryStoreLocked(string deviceId, HaBufferedConfig config)
     {
         var existing = _configs.GetValueOrDefault(deviceId);
-        var old = existing?.FindIndex(item => item.Matches(config.Type, config.Node, config.Object)) ?? -1;
+        var old = existing?.FindIndex(item => item.Matches(config)) ?? -1;
         if (old < 0 && !HasRoomLocked(config)) return false;
         if (existing is null)
             _configs[deviceId] = existing = [];
@@ -394,12 +401,12 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private void RemoveQueuedLocked(string deviceId, string type, string node, string obj)
+    private void RemoveQueuedLocked(string deviceId, HaBufferedConfig removed, bool reportsEmptiedDevice)
     {
         if (!_configs.TryGetValue(deviceId, out var queued)) return;
-        ForgetLocked(queued.RemoveAll(item => item.Matches(type, node, obj)));
+        ForgetLocked(queued.RemoveAll(item => item.Matches(removed)));
         if (queued.Count > 0) return;
-        if (!_ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
+        if (reportsEmptiedDevice && !_ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
         {
             _bursts[deviceId].Unflushed = true;
             return;
@@ -429,8 +436,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         if (_count == 0) _overflowLogged = false;
     }
 
-    private static string ComponentKey(string deviceId, string type, string node, string obj) =>
-        $"{deviceId}\u001f{type}\u001f{node}\u001f{obj}";
+    private static string ComponentKey(string deviceId, HaBufferedConfig config) =>
+        $"{deviceId}\u001f{config.Topic}\u001f{config.Type}\u001f{config.Node}\u001f{config.Object}";
 
     private async Task<bool> FlushAsync(CancellationToken cancellationToken, DateTimeOffset settledAsOf = default)
     {
