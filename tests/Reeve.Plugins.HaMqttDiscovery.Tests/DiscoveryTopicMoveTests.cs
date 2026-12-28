@@ -183,6 +183,19 @@ public sealed class DiscoveryTopicMoveTests
     }
 
     [Fact]
+    public async Task The_single_topic_received_last_carries_on_when_the_device_config_goes()
+    {
+        var harness = await PluginHarness.StartAsync();
+        foreach (var node in new[] { "first", "second", "third" })
+            await SendAsync(harness.Plugin, SingleTopic(node), Single("a").Replace("single/a/set", $"{node}/set", StringComparison.Ordinal));
+        await SendAsync(harness.Plugin, DeviceTopic, Device("a"));
+
+        await SendAsync(harness.Plugin, DeviceTopic, string.Empty);
+
+        (await CommandTopicOfFirstChannelAsync(harness)).Should().Be("third/set");
+    }
+
+    [Fact]
     public async Task A_component_that_changes_its_id_within_the_device_config_keeps_the_device()
     {
         var harness = await PluginHarness.StartAsync();
@@ -253,5 +266,29 @@ public sealed class DiscoveryTopicMoveTests
 
         Channels(discovered.Devices[1]).Should().BeEquivalentTo(Both);
         await sink.DidNotReceive().DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    });
+
+    [Fact]
+    public Task A_marker_while_the_configs_settle_keeps_the_device_when_its_other_configs_are_emptied() => Task.Run(async () =>
+    {
+        var clock = new ManualTimeProvider();
+        var sink = Substitute.For<IDeviceEventSink>();
+        var discovered = DiscoveryRecorder.AttachTo(sink);
+        var plugin = new HaMqttDiscoveryPlugin(Guid.NewGuid(),
+            new Dictionary<string, string> { ["Host"] = "broker.local", ["RetainedConfigSettleSeconds"] = "2" },
+            LoneReplica.Host(sink, new RecordingSettings()), clock);
+        foreach (var id in Both) await SendAsync(plugin, SingleTopic(id), Single(id), retained: true);
+
+        await SendAsync(plugin, SingleTopic("a"), Marker);
+        await SendAsync(plugin, SingleTopic("b"), string.Empty);
+        await SendAsync(plugin, "homeassistant/sensor/probe/config",
+            """{"unique_id":"probe","state_topic":"probe/state","device":{"identifiers":["probe"],"name":"Probe"}}""", retained: true);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await discovered.WhenCountAsync(1);
+        await SendAsync(plugin, DeviceTopic, Device("a"));
+
+        await sink.DidNotReceive().DeviceRemovedAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await SendAsync(plugin, DeviceTopic, string.Empty);
+        await sink.Received(1).DeviceRemovedAsync("relay", Arg.Any<CancellationToken>());
     });
 }

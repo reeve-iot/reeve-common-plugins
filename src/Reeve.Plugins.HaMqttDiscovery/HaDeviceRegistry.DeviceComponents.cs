@@ -58,7 +58,7 @@ public sealed partial class HaDeviceRegistry
         public List<HaComponentConfig> PromoteWaiting()
         {
             var promoted = new List<HaComponentConfig>();
-            foreach (var candidate in _waiting.OrderByDescending(Rank).ToArray())
+            foreach (var candidate in Enumerable.Reverse(_waiting).OrderByDescending(Rank).ToArray())
             {
                 if (InForce.Exists(item => AreTheSameComponent(item, candidate))) continue;
                 _waiting.Remove(candidate);

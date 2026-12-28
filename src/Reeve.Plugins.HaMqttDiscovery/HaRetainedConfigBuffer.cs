@@ -50,6 +50,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private bool _overflowLogged;
     private readonly HashSet<string> _removalTombstones = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _unpublished = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _movingDevices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Burst> _bursts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DevicePhase> _phases = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _flushRetryCts;
@@ -129,6 +130,16 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         lock (_lock) return _configs.TryGetValue(deviceId, out var queued) && queued.Count > 0;
     }
 
+    public bool IsMoving(string deviceId)
+    {
+        lock (_lock) return _movingDevices.Contains(deviceId);
+    }
+
+    public void EndMove(string deviceId)
+    {
+        lock (_lock) _movingDevices.Remove(deviceId);
+    }
+
     public void RenewTenure()
     {
         if (!_tenureCts.IsCancellationRequested) return;
@@ -156,6 +167,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             _overflowLogged = false;
             _removalTombstones.Clear();
             _unpublished.Clear();
+            _movingDevices.Clear();
             _bursts.Clear();
             _phases.Clear();
             _settleCts = null;
@@ -174,7 +186,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         await StopFlushRetryAsync();
     }
 
-    public void ForgetRemovedComponent(HaBufferedConfig removed, bool reportsEmptiedDevice)
+    public void ForgetRemovedComponent(HaBufferedConfig removed, bool isMoving)
     {
         lock (_lock)
         {
@@ -182,7 +194,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             foreach (var deviceId in queuedDeviceIds)
             {
                 _removalTombstones.Add(ComponentKey(deviceId, removed));
-                RemoveQueuedLocked(deviceId, removed, reportsEmptiedDevice);
+                if (isMoving) _movingDevices.Add(deviceId);
+                RemoveQueuedLocked(deviceId, removed);
             }
         }
     }
@@ -401,12 +414,12 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private void RemoveQueuedLocked(string deviceId, HaBufferedConfig removed, bool reportsEmptiedDevice)
+    private void RemoveQueuedLocked(string deviceId, HaBufferedConfig removed)
     {
         if (!_configs.TryGetValue(deviceId, out var queued)) return;
         ForgetLocked(queued.RemoveAll(item => item.Matches(removed)));
         if (queued.Count > 0) return;
-        if (reportsEmptiedDevice && !_ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
+        if (!_ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
         {
             _bursts[deviceId].Unflushed = true;
             return;

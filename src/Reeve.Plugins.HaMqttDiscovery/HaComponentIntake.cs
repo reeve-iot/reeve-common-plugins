@@ -86,6 +86,7 @@ internal sealed partial class HaComponentIntake(
     private async Task HandOverAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
     {
         if (channelNumbers.IsRenumbered(deviceId)) return;
+        var isMoving = retainedConfigs.IsMoving(deviceId);
         if (registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
         {
             if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
@@ -94,12 +95,12 @@ internal sealed partial class HaComponentIntake(
         }
         else if (registry.OwesRemoval(deviceId))
         {
-            if (retainedConfigs.HasQueued(deviceId))
+            if (retainedConfigs.HasQueued(deviceId) || IsBuilt(deviceId))
             {
                 retainedConfigs.HoldUntilPublished(deviceId);
                 return;
             }
-            await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
+            if (!isMoving) await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
             registry.SettleRemoval(deviceId);
         }
     }
@@ -130,14 +131,14 @@ internal sealed partial class HaComponentIntake(
 
     private async Task RemoveAsync(HaBufferedConfig config, CancellationToken cancellationToken)
     {
-        retainedConfigs.ForgetRemovedComponent(config, reportsEmptiedDevice: true);
+        retainedConfigs.ForgetRemovedComponent(config, isMoving: false);
         var registry = ingest.Registry;
         await PublishRemovalAsync(registry, registry.RemoveComponent(config.Type, config.Node, config.Object, config.Topic), config, cancellationToken);
     }
 
     private async Task GiveUpTopicAsync(HaBufferedConfig config, CancellationToken cancellationToken)
     {
-        retainedConfigs.ForgetRemovedComponent(config, reportsEmptiedDevice: false);
+        retainedConfigs.ForgetRemovedComponent(config, isMoving: true);
         var registry = ingest.Registry;
         await PublishRemovalAsync(registry, registry.GiveUpTopic(config.Type, config.Node, config.Object, config.Topic), config, cancellationToken);
     }
@@ -232,6 +233,7 @@ internal sealed partial class HaComponentIntake(
             await UnsubscribeDroppedTopicsAsync(cancellationToken);
             return;
         }
+        retainedConfigs.EndMove(result.DeviceSourceId);
         ReportRefusals(component, result, config);
         await SubscribeNewTopicsAsync(result.NewTopics, cancellationToken);
         await UnsubscribeDroppedTopicsAsync(cancellationToken);
