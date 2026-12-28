@@ -38,7 +38,12 @@ in one batch. All buffered devices settle together once no config has been buffe
 `RetainedConfigSettleSeconds`; a device also settles `RetainedConfigSettleMaximumSeconds` after its own first
 buffered config. A live config for a device that is not buffered is registered at once.
 A removal takes effect at once, also while its device is being registered from the batch: the device is then published
-without the removed component, or not at all when none is left.
+without the removed component, or not at all when none is left. A device whose configs are all removed before it is registered is reported to Reeve as
+removed when the batch settles, because an earlier lease term may have published it; Reeve ignores the report for a device
+it does not know.
+
+A device that is removed on the broker while no replica is connected stays in Reeve: the broker keeps nothing that tells
+of the removal. Delete it in Reeve.
 
 A device is handed to Reeve by one caller at a time. A change that arrives while Reeve is taking its device does not wait:
 the device is handed over once more afterwards, as it is then. When it has changed again by then, it waits for the next

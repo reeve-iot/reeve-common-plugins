@@ -554,6 +554,66 @@ public sealed class RetainedFlushTests
         calls.Should().Be(1);
     });
 
+    private static Task RelayConfigAsync(Rig rig, string id, bool present, bool retained) => rig.Plugin.ProcessMessageAsync(
+        $"homeassistant/switch/{id}/config", present ? Switch(id) : string.Empty, retained, default);
+
+    [Fact]
+    public Task A_device_whose_last_config_is_removed_while_it_settles_is_reported_as_removed_once_settled() => Task.Run(async () =>
+    {
+        var rig = Build();
+        await rig.Plugin.StartAsync(default);
+        foreach (var id in Both) await RelayConfigAsync(rig, id, present: true, retained: true);
+
+        foreach (var id in Both) await RelayConfigAsync(rig, id, present: false, retained: false);
+
+        await rig.Sink.DidNotReceiveWithAnyArgs().DeviceRemovedAsync(default!, default);
+        await WhenEarlierFlushesEndedAsync(rig);
+        await rig.Sink.Received(1).DeviceRemovedAsync("relay", Arg.Any<CancellationToken>());
+        rig.Discovered.Devices.Should().OnlyContain(device => device.SourceId == "probe");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task A_device_that_keeps_or_gets_a_config_while_it_settles_is_not_reported_as_removed(bool arrivesAfterTheRemoval) => Task.Run(async () =>
+    {
+        var rig = Build();
+        await rig.Plugin.StartAsync(default);
+        await RelayConfigAsync(rig, "a", present: true, retained: true);
+        if (!arrivesAfterTheRemoval) await RelayConfigAsync(rig, "b", present: true, retained: true);
+        await RelayConfigAsync(rig, "a", present: false, retained: false);
+        if (arrivesAfterTheRemoval) await RelayConfigAsync(rig, "b", present: true, retained: true);
+
+        await WhenEarlierFlushesEndedAsync(rig);
+
+        await rig.Sink.DidNotReceiveWithAnyArgs().DeviceRemovedAsync(default!, default);
+        Channels(rig.Discovered.Devices.Single(device => device.SourceId == "relay")).Should().BeEquivalentTo("b");
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task A_device_whose_last_config_is_removed_while_the_flush_takes_another_device_is_reported_as_removed() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var taking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.DeviceDiscoveredAsync(Arg.Is<TypedDiscoveredDevice>(device => device.SourceId == "slow"), Arg.Any<CancellationToken>())
+            .Returns(_ => taking.TrySetResult() ? release.Task : Task.CompletedTask);
+        await rig.Plugin.StartAsync(default);
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/slow/a/config", SwitchOf("slow", "a"), retained: true, default);
+        await RelayConfigAsync(rig, "a", present: true, retained: true);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await taking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await RelayConfigAsync(rig, "a", present: false, retained: false);
+        release.SetResult();
+        await WhenEarlierFlushesEndedAsync(rig);
+
+        await rig.Sink.Received(1).DeviceRemovedAsync("relay", Arg.Any<CancellationToken>());
+        await rig.Plugin.StopAsync(default);
+    });
+
     [Fact]
     public Task A_removal_waiting_for_its_retry_survives_a_flush_whose_configs_of_that_device_are_gone() => Task.Run(async () =>
     {

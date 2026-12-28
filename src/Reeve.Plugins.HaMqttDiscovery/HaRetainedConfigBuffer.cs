@@ -399,6 +399,12 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         if (!_configs.TryGetValue(deviceId, out var queued)) return;
         ForgetLocked(queued.RemoveAll(item => item.Matches(type, node, obj)));
         if (queued.Count > 0) return;
+        if (!_ingest.Registry.TryGetDiscoveredDevice(deviceId, out _))
+        {
+            _bursts[deviceId].Unflushed = true;
+            return;
+        }
+
         _configs.Remove(deviceId);
         if (_phases.GetValueOrDefault(deviceId, DevicePhase.Live) != DevicePhase.Buffering) return;
         _bursts.Remove(deviceId);
@@ -510,7 +516,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             HaBufferedConfig[] configs;
             lock (_lock)
             {
-                if (!_configs.TryGetValue(deviceId, out var buffered) || buffered.Count == 0) break;
+                if (!_configs.TryGetValue(deviceId, out var buffered)) break;
                 configs = buffered.ToArray();
             }
             await _applyAsync(deviceId, configs, cancellationToken);
@@ -526,14 +532,17 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private bool HasConfigsBeyond(string deviceId, HaBufferedConfig[] configs)
     {
         lock (_lock)
-            return _configs.TryGetValue(deviceId, out var queued) && queued.Any(item => !configs.Contains(item));
+            return _configs.TryGetValue(deviceId, out var queued)
+                && (queued.Any(item => !configs.Contains(item)) || EmptiedSince(queued, configs));
     }
+
+    private static bool EmptiedSince(List<HaBufferedConfig> queued, HaBufferedConfig[] configs) => queued.Count == 0 && configs.Length > 0;
 
     private bool RemoveFlushed(string deviceId, HaBufferedConfig[] configs)
     {
         lock (_lock)
         {
-            if (_configs.TryGetValue(deviceId, out var buffered))
+            if (_configs.TryGetValue(deviceId, out var buffered) && !EmptiedSince(buffered, configs))
             {
                 foreach (var item in configs)
                 {
@@ -582,12 +591,11 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     {
         lock (_lock)
         {
-            if (_configs.TryGetValue(deviceId, out var queued) && queued.Count > 0)
+            if (_configs.ContainsKey(deviceId))
             {
                 _phases[deviceId] = DevicePhase.Buffering;
                 return;
             }
-            _configs.Remove(deviceId);
             _bursts.Remove(deviceId);
             _phases[deviceId] = DevicePhase.Live;
         }

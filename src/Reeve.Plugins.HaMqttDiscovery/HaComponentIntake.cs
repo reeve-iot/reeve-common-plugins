@@ -28,6 +28,7 @@ internal sealed partial class HaComponentIntake(
             .Select(x => (x.Object, HaDeviceRegistry.ChannelIdentity(HaComponentConfig.Parse(x.Type, x.Node, x.Object, x.Payload)!))));
         foreach (var config in configs)
             await ProcessAsync(config, retained: false, fromRetainedFlush: true, cancellationToken);
+        if (configs.Length == 0) ingest.Registry.OweRemovalOnceGone(deviceId);
     }
 
     public async Task PublishRetainedAsync(string deviceId, CancellationToken cancellationToken)
