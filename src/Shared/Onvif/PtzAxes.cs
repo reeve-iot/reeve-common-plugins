@@ -1,7 +1,7 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 
-namespace Reeve.Plugins.RtspCamera.Onvif;
+namespace Reeve.Plugins.Shared.Onvif;
 
 public static class PtzAxes
 {

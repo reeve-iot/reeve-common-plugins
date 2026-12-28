@@ -4,6 +4,7 @@ using System.Text;
 using System.Xml.Linq;
 using AwesomeAssertions;
 using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 using Xunit;
 
 namespace Reeve.Plugins.RtspCamera.Tests;
@@ -220,6 +221,17 @@ public class OnvifPtzClientTests
         var describe = () => Client(camera).DescribeAsync(CancellationToken.None);
 
         await describe.Should().ThrowAsync<OnvifException>().WithMessage("*no profile*");
+    }
+
+    [Fact]
+    public async Task Refuses_an_answer_that_brings_its_own_document_type()
+    {
+        var camera = new FakeOnvifCamera { Absolute = true };
+        camera.Overrides["GetProfiles"] = "GetProfiles-DocumentType";
+
+        var describe = () => Client(camera).DescribeAsync(CancellationToken.None);
+
+        await describe.Should().ThrowAsync<OnvifException>().WithMessage("*no SOAP reply*");
     }
 
     [Fact]

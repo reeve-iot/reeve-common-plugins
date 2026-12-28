@@ -24,6 +24,7 @@ column. Rules shared by all plugins are in [Architecture](../architecture/README
 | [NUT UPS](nut.md) | [README](../../src/Reeve.Plugins.Nut/README.md) | `nut` |
 | [Broadlink](broadlink.md) | [README](../../src/Reeve.Plugins.Broadlink/README.md) | `broadlink` |
 | [RTSP Camera](rtsp-camera.md) | [README](../../src/Reeve.Plugins.RtspCamera/README.md) | `rtsp-camera` |
+| [ONVIF Camera](onvif.md) | [README](../../src/Reeve.Plugins.Onvif/README.md) | `onvif` |
 | [Reolink](reolink.md) | [README](../../src/Reeve.Plugins.Reolink/README.md) | `reolink` |
 | [Samsung Smart TV](samsungtv.md) | [README](../../src/Reeve.Plugins.SamsungTv/README.md) | `samsungtv` |
 | [HomeKit Device](homekit-controller.md) | [README](../../src/Reeve.Plugins.HomeKitController/README.md) | `homekit-controller` |

@@ -1,7 +1,7 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cameras;
-using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 
 namespace Reeve.Plugins.RtspCamera;
 
