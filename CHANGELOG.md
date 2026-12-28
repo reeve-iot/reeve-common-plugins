@@ -21,9 +21,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   cooling compartments. The sign-in uses a code, so Reeve needs no public address.
 - LG ThinQ (`lg-thinq`): a new plugin for the LG appliances of a ThinQ account, through LG's official ThinQ Connect
   cloud API with a personal access token and LG's API key. It watches and controls air conditioners, air purifiers,
-  dehumidifiers, hoods, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push connection, and
-  notifications such as the end of a wash become device events. The energy usage of appliances with a meter is read once
-  a day.
+  dehumidifiers, hoods, refrigerators, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push
+  connection, and notifications such as the end of a wash become device events. The energy usage of appliances with a
+  meter is read once a day.
 
 ### Fixed
 

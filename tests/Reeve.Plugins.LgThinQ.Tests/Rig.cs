@@ -39,6 +39,10 @@ internal sealed class Rig : IAsyncDisposable
 
     public TimeSpan FollowerRetryInterval { get; init; } = TimeSpan.FromMilliseconds(5);
 
+    public TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    public Func<Uri, bool> IsPushServer { get; init; } = server => server.IsLoopback;
+
     public Dictionary<string, string> Config { get; } = new()
     {
         [LgThinQConfig.AccessTokenKey] = SimulatedThinQCloud.AccessToken,
@@ -53,6 +57,8 @@ internal sealed class Rig : IAsyncDisposable
     public SimulatedAppliance Appliance => Cloud.Appliances[0];
 
     public string Source => $"lg-thinq:{Appliance.Id}";
+
+    public int Steps => Volatile.Read(ref steps);
 
     public int Waits => Volatile.Read(ref waits);
 
@@ -77,9 +83,10 @@ internal sealed class Rig : IAsyncDisposable
         CommandSpacing = TimeSpan.Zero,
         ConfirmationDelay = ConfirmationDelay,
         FollowerRetryInterval = FollowerRetryInterval,
+        IsPushServer = IsPushServer,
         StepCompleted = CountStep,
         Waiting = CountWait,
-        RequestTimeout = TimeSpan.FromSeconds(10),
+        RequestTimeout = RequestTimeout,
     };
 
     public async Task StartAsync()

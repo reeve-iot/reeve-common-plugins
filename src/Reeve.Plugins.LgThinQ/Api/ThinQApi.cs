@@ -21,6 +21,8 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
     private const string DevicePath = "devices/{deviceId}";
     private const int MaxCodeLength = 8;
 
+    public Func<Uri, bool> IsPushServer { get; init; } = ThinQRegions.IsPushServer;
+
     public async Task<IReadOnlyList<ThinQListedDevice>> GetDevicesAsync(CancellationToken ct)
     {
         var answer = await SendAsync(HttpMethod.Get, "devices", null, null, ct).ConfigureAwait(false);
@@ -77,9 +79,15 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
     public async Task<Uri> GetPushServerAsync(CancellationToken ct)
     {
         var answer = await SendAsync(HttpMethod.Get, "route", null, null, ct).ConfigureAwait(false);
-        return Uri.TryCreate((answer as JsonObject)?["mqttServer"].Text(), UriKind.Absolute, out var server) && server.Scheme == "mqtts"
+        if (!Uri.TryCreate((answer as JsonObject)?["mqttServer"].Text(), UriKind.Absolute, out var server) || server.Scheme != "mqtts")
+        {
+            throw Unreadable("push server address");
+        }
+
+        return IsPushServer(server)
             ? server
-            : throw Unreadable("push server address");
+            : throw new InvalidDataException(
+                $"LG names the push server {server.Host}, which is neither AWS IoT nor lgthinq.com, so the plugin does not connect to it. Update the plugin.");
     }
 
     public async Task<ThinQPushCertificate> IssueCertificateAsync(string signingRequest, CancellationToken ct)

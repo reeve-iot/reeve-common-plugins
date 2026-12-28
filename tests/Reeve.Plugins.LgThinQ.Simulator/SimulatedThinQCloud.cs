@@ -31,6 +31,8 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
     public Func<SimulatedCall, string?> ErrorFor { get; set; } = _ => null;
 
+    public Func<SimulatedCall, Task> Delay { get; set; } = _ => Task.CompletedTask;
+
     public bool Unreachable { get; set; }
 
     public bool PublishesReports { get; set; } = true;
@@ -78,13 +80,16 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var call = new SimulatedCall(request.Method.Method, request.RequestUri!.PathAndQuery, body, Header(request, "x-client-id"));
+        var injected = ErrorFor(call);
         lock (gate)
         {
             calls.Add(call);
         }
 
+        Changed?.Invoke();
+        await Delay(call).WaitAsync(cancellationToken);
         var (status, answer) = HeaderRefusal(request) is { } refused ? Error(refused)
-            : ErrorFor(call) is { } injected ? Error(injected)
+            : injected is not null ? Error(injected)
             : await RouteAsync(call, request.RequestUri);
         Changed?.Invoke();
         return new HttpResponseMessage(status) { Content = new StringContent(answer.ToJsonString(), Encoding.UTF8, "application/json") };

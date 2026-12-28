@@ -15,6 +15,9 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     private const string LeaseResource = "lg-thinq-account";
     private const int FailuresBeforeOffline = 2;
 
+    private static readonly TimeSpan LeaseProbeInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan ShortestIdleWait = TimeSpan.FromSeconds(1);
+
     private const string MissingHttp =
         "The http.outbound permission is not granted, so LG cannot be reached. Grant it on the plugin's permissions page.";
 
@@ -37,6 +40,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     private IPluginConnectionLease? lease;
     private Action<AssemblyLoadContext>? unloadHandler;
     private TaskCompletionSource wake = NewSignal();
+    private DateTimeOffset leaseProbedAt;
 
     private volatile ThinQAccount? account;
     private volatile Failure? failure;
@@ -83,6 +87,8 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     internal TimeSpan RequestTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    internal Func<Uri, bool> IsPushServer { get; init; } = ThinQRegions.IsPushServer;
 
     internal Action? StepCompleted { get; init; }
 
@@ -296,11 +302,12 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     {
         var identity = new ThinQClientIdentity(instanceId, host.TryGet<ISettingsStoreAccess>()!, host.DataProtector, Clock);
         var clientId = await identity.GetOrCreateAsync(ct).ConfigureAwait(false);
-        var api = new ThinQApi(http!, config!, clientId);
+        var api = new ThinQApi(http!, config!, clientId) { IsPushServer = IsPushServer };
         var held = new ThinQAccount(api, host.DeviceEvents, Wake, Clock, logger)
         {
             CommandSpacing = CommandSpacing,
             ConfirmationDelay = ConfirmationDelay,
+            BetweenAppliances = KeepLeaseAsync,
         };
         await using var channel = new ThinQPushChannel(
             api, clientId, host.TryGet<IHostTlsTrust>()!.ValidationCallback, message => TakeMessageAsync(held, message, ct), Wake, Clock, logger)
@@ -314,10 +321,19 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         while (await StillOwnsAsync(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
-            await StepAsync(held, channel, plan, ct).ConfigureAwait(false);
+            var readings = held.Readings;
+            try
+            {
+                await StepAsync(held, channel, plan, ct).ConfigureAwait(false);
+            }
+            catch (LeaseLostException)
+            {
+                break;
+            }
+
             StepCompleted?.Invoke();
             var now = Clock.GetUtcNow();
-            await WaitAsync(plan.IsPaused(now) ? Tick : held.TimeToNextRead(now, Tick), ct).ConfigureAwait(false);
+            await WaitAsync(plan.IsPaused(now) ? Tick : NextWait(held.TimeToNextRead(now, Tick), held.Readings > readings), ct).ConfigureAwait(false);
         }
 
         logger.LogWarning("Lost the connection lease; closing the LG connection so a peer can take over.");
@@ -354,6 +370,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
             held.ReviewTroubles();
             ready = true;
             await held.RenewSubscriptionsAsync(ct).ConfigureAwait(false);
+            held.ReviewTroubles();
             await held.ReadEnergyAsync(ct).ConfigureAwait(false);
             if (plan.TrySucceed(Clock.GetUtcNow()))
             {
@@ -451,8 +468,17 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         return !following;
     }
 
+    private async Task KeepLeaseAsync(CancellationToken ct)
+    {
+        if (Clock.GetUtcNow() - leaseProbedAt >= LeaseProbeInterval && !await StillOwnsAsync(ct).ConfigureAwait(false))
+        {
+            throw new LeaseLostException();
+        }
+    }
+
     private async Task<bool> StillOwnsAsync(CancellationToken ct)
     {
+        leaseProbedAt = Clock.GetUtcNow();
         if (ownership is null)
         {
             return true;
@@ -513,12 +539,17 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         }
     }
 
+    internal static TimeSpan NextWait(TimeSpan due, bool hasRead) =>
+        hasRead || due > ShortestIdleWait ? due : ShortestIdleWait;
+
     private static string Join(params string?[] parts) => string.Join(' ', parts.Where(part => !string.IsNullOrEmpty(part)));
 
     private static TimeSpan Jitter(TimeSpan interval) =>
         interval + TimeSpan.FromMilliseconds(RandomNumberGenerator.GetInt32(0, (int)interval.TotalMilliseconds + 1));
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private sealed class LeaseLostException : Exception;
 
     private sealed record Failure(string Message, bool NeedsOwner);
 
