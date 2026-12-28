@@ -164,7 +164,7 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
             var confirmed = await Task.WhenAll(
-                ConfirmValuesAsync(readBack, sending.Values, state.Reading, window, ct),
+                ConfirmValuesAsync(readBack, sending, state.Reading, window, ct),
                 ConfirmSoundModeAsync(
                     current, sending.SoundMode, () => !readBack.IsLatest(DenonAvrExpectation.SoundModeName, sending.SoundModeClaim), ct));
             Report(confirmed.SelectMany(u => u).ToList(), command.Values.Count);
@@ -343,14 +343,15 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     }
 
     private async Task<IReadOnlyList<DenonAvrUnconfirmed>> ConfirmValuesAsync(
-        DenonAvrReadBack readBack, IReadOnlyList<DenonAvrValueProof> values, DenonAvrZoneReading before, TimeSpan window, CancellationToken ct)
+        DenonAvrReadBack readBack, DenonAvrSending sending, DenonAvrZoneReading before, TimeSpan window, CancellationToken ct)
     {
-        var open = values.ToList();
+        var open = sending.Values.ToList();
         var started = clock.GetTimestamp();
         while (open.Count > 0)
         {
             var report = await readBack.NextAsync().WaitAsync(ct);
             open.RemoveAll(v => !readBack.IsLatest(v.Value.Name, v.Claim) || (report.Reading is { } reading && v.IsGivenBy(reading)));
+            foreach (var value in sending.Values.Where(v => v.Seen)) readBack.Sent.NoteSeen(sending, value.Value.Name);
             if (open.Count == 0) break;
             var settling = report.Failure is null && open.Exists(v => v.Settling);
             var over = clock.GetElapsedTime(started, report.StartedAt) >= window && !settling;

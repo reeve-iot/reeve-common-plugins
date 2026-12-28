@@ -118,7 +118,7 @@ switched it on within the last 10 s.
 A reading that fails does not decide: the plugin reads on until the window ends, and the last reading decides, which
 starts after the end of the window. After a reading that got no answer within the request timeout it starts no other.
 When a receiver that was switched off cannot be reached at the end, it has left the network and counts as off, unless
-Reeve switched it on within the last 10 s.
+Reeve switched it on within the last 10 s and the last reading still showed it in standby.
 
 | Reported at the end | Result |
 |---|---|

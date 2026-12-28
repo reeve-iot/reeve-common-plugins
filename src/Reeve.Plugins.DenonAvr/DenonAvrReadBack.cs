@@ -64,7 +64,7 @@ internal sealed class DenonAvrReadBack(
         var others = Sent.Others(value.Name, window, sender);
         var other = others.LastOrDefault(o => o.Wanted != value.Wanted);
         var shownBefore = value.Reported(shown) is null || value.IsMet(shown) || others.Any(o => o.Wanted == value.Wanted);
-        return new DenonAvrValueProof(value, Claim(value.Name), shownBefore ? other : null, settleTime, clock);
+        return new DenonAvrValueProof(value, Claim(value.Name), shownBefore && other is not null && !Sent.IsSeen(other) ? other : null, settleTime, clock);
     }
 
     public Task<DenonAvrZoneReport> NextAsync()

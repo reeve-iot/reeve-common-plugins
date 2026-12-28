@@ -4,7 +4,10 @@ internal sealed class DenonAvrSentValues(TimeProvider clock)
 {
     private const int Kept = 64;
 
-    private sealed record Entry(object Sender, DenonAvrExpectation Value, long At);
+    private sealed record Entry(object Sender, DenonAvrExpectation Value, long At)
+    {
+        public bool Seen { get; set; }
+    }
 
     private readonly Lock gate = new();
     private readonly List<Entry> entries = [];
@@ -22,6 +25,17 @@ internal sealed class DenonAvrSentValues(TimeProvider clock)
     public void TakeBack(object sender)
     {
         lock (gate) entries.RemoveAll(e => e.Sender == sender);
+    }
+
+    public void NoteSeen(object sender, string name)
+    {
+        lock (gate)
+            foreach (var entry in entries.Where(e => e.Sender == sender && e.Value.Name == name)) entry.Seen = true;
+    }
+
+    public bool IsSeen(DenonAvrExpectation value)
+    {
+        lock (gate) return entries.Exists(e => ReferenceEquals(e.Value, value) && e.Seen);
     }
 
     public DenonAvrExpectation? Latest(string name, TimeSpan window, object sender) =>
@@ -49,6 +63,8 @@ internal sealed class DenonAvrValueProof(
 
     public bool Settling => shownSince is not null;
 
+    public bool Seen { get; private set; }
+
     public bool IsGivenBy(DenonAvrZoneReading reading)
     {
         if (value.Reported(reading) is null) return true;
@@ -59,7 +75,7 @@ internal sealed class DenonAvrValueProof(
             return false;
         }
 
-        if (!MayBeOld) return true;
+        if (!MayBeOld) return Seen = true;
         shownSince ??= clock.GetTimestamp();
         return clock.GetElapsedTime(shownSince.Value) >= settleTime;
     }

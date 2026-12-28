@@ -233,13 +233,26 @@ public sealed class DenonAvrUnsteadyReceiverTests
     }
 
     [Theory]
+    [InlineData("volume")]
+    [InlineData("mute")]
+    public async Task A_value_that_goes_back_after_the_previous_command_was_confirmed_is_confirmed_at_once(string value)
+    {
+        var (first, next, _, _) = Pair(value);
+
+        var (failures, took) = await PlayAsync(new ScriptedReceiver(), [(0, first), (0.5, next)]);
+
+        failures.Should().OnlyContain(failure => failure == null);
+        took.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
     [InlineData("power")]
     [InlineData("volume")]
     [InlineData("mute")]
-    public async Task A_value_that_was_there_before_the_previous_command_has_to_stand(string value)
+    public async Task A_value_has_to_stand_when_the_previous_one_was_never_seen(string value)
     {
         var (first, next, _, _) = Pair(value);
-        var receiver = new ScriptedReceiver { On = value != "power" };
+        var receiver = new ScriptedReceiver { On = value != "power", Ignores = _ => true };
 
         var (failures, took) = await PlayAsync(receiver, [(0, first), (0, next)]);
 
