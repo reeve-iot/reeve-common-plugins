@@ -132,6 +132,64 @@ public sealed class RequestLimitTests
         await rig.Until(() => rig.Latest<ApplianceDevice>(id)!.OperationalState == "running", "the newer state");
     }
 
+    [Theory]
+    [InlineData(10, 409, "/programs")]
+    [InlineData(10, 409, "/settings", "/status", "/programs", "/commands")]
+    [InlineData(3, 409, "/settings", "/programs")]
+    [InlineData(2, 409, "/status", "/programs")]
+    [InlineData(10, 500, "/settings")]
+    public async Task Refused_reads_stay_below_ten_failures_in_a_row_within_ten_minutes(int appliances, int status, params string[] parts)
+    {
+        string[] types = ["Dishwasher", "Washer", "Dryer", "Oven", "CoffeeMaker", "Hood", "WasherDryer", "Hob", "AirConditioner", "Microwave"];
+        await using var rig = await Rig.StartAsync(types[..appliances]);
+        var inARow = new List<DateTimeOffset>();
+        var longest = 0;
+        rig.Simulator.Fail = request =>
+        {
+            var fails = parts.Any(part => IsRead(request, part));
+            inARow.RemoveAll(at => !fails || rig.Clock.GetUtcNow() - at >= TimeSpan.FromMinutes(10));
+            if (!fails)
+            {
+                return null;
+            }
+
+            inARow.Add(rig.Clock.GetUtcNow());
+            longest = Math.Max(longest, inARow.Count);
+            return new SimulatedError(status, $"{status}", "Not now");
+        };
+        rig.Simulator.CutStreams();
+        await rig.StreamOpenAsync(count: 2);
+
+        for (var step = 0; step < 4 * 45; step++)
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(20));
+            await rig.ApplianceAfterAsync(types[0], "NOTIFY");
+        }
+
+        longest.Should().BeInRange(1, 8, "commands keep room below the block at ten");
+        var stop = () => rig.SendAsync(rig.Id(types[0]), DeviceType.Appliance, DeviceCommandValue.Enum("appliance.command", "stop"));
+        await stop.Should().NotThrowAsync();
+    }
+
+    [Fact]
+    public void A_success_or_ten_minutes_end_the_pause_after_failures()
+    {
+        var clock = new ManualClock();
+        var budget = new Protocol.RequestBudget(clock);
+        FailFiveTimes();
+        budget.ReadsResumeAt(1).Should().Be(clock.GetUtcNow() + TimeSpan.FromMinutes(10));
+
+        clock.Advance(TimeSpan.FromMinutes(10));
+        budget.ReadsResumeAt(1).Should().BeNull();
+        FailFiveTimes();
+        budget.ReadsResumeAt(1).Should().NotBeNull();
+        budget.Accepted();
+
+        budget.ReadsResumeAt(4).Should().BeNull();
+
+        void FailFiveTimes() => Enumerable.Range(0, 5).ToList().ForEach(_ => budget.Failed());
+    }
+
     [Fact]
     public async Task Restarts_in_a_row_stay_below_the_limit_of_a_minute()
     {

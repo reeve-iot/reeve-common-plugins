@@ -28,6 +28,8 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
 
     public DateTimeOffset LastReadSentAt { get; private set; }
 
+    public DateTimeOffset? ReadsResumeAt(int requests) => budget.ReadsResumeAt(requests);
+
     public async Task<JsonElement> ReadAsync(HomeConnectRoute route, CancellationToken cancellationToken)
     {
         using var response = await SendReadAsync(route, cancellationToken).ConfigureAwait(false);
@@ -108,6 +110,11 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
         }
         catch (Exception ex) when (HomeConnectJson.IsTransportFailure(ex, cancellationToken))
         {
+            if (!NeverSent(ex))
+            {
+                budget.Failed();
+            }
+
             throw new HomeConnectException(
                 NeverSent(ex) ? HomeConnectFailure.Unreachable : HomeConnectFailure.Unclear, $"{api.Host} did not answer.", inner: ex);
         }
@@ -118,6 +125,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
             return response;
         }
 
+        budget.Failed();
         using (response)
         {
             throw await FailureAsync(response, accessToken, cancellationToken).ConfigureAwait(false);

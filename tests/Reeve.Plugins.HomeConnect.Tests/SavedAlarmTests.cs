@@ -183,6 +183,58 @@ public sealed class SavedAlarmTests
     }
 
     [Fact]
+    public async Task After_a_gap_an_ended_alarm_is_no_proof_that_all_is_well()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        await ReportAsync(rig, Off);
+        Alarms().Should().Be("none");
+
+        rig.Simulator.CutStreams();
+        await rig.StreamOpenAsync(count: 2);
+        await rig.Until(() => Alarms() == "unknown", "the doubt");
+
+        await rig.ApplianceAfterAsync("FridgeFreezer", "EVENT", (TooWarm, Off));
+        Alarms().Should().Be("none");
+
+        string? Alarms() => rig.Latest<ApplianceDevice>(rig.Id("FridgeFreezer"))!.Property("alarms");
+    }
+
+    private static async Task<(Rig Rig, List<string> Sources)> StoppedDishwasherAsync()
+    {
+        var rig = await Rig.StartAsync(["Dishwasher"]);
+        var sources = rig.Events.Discovered.Select(device => device.SourceId).Distinct().ToList();
+        sources.Should().HaveCountGreaterThan(1);
+        await rig.Plugin.StopAsync(CancellationToken.None);
+        return (rig, sources);
+    }
+
+    [Fact]
+    public async Task After_a_restart_every_device_of_an_offline_appliance_is_unavailable()
+    {
+        var (rig, sources) = await StoppedDishwasherAsync();
+        await using var _ = rig;
+        rig.Simulator.Appliances[0]["connected"] = false;
+
+        await rig.RestartAsync();
+        await rig.ConnectedAsync();
+
+        sources.Should().OnlyContain(source => rig.ReportedOnline(source) == false);
+        rig.Simulator.StreamsOpened.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task After_a_restart_without_a_connection_every_device_is_unavailable()
+    {
+        var (rig, sources) = await StoppedDishwasherAsync();
+        await using var _ = rig;
+        rig.Simulator.Fail = _ => new SimulatedError(503, "503", "Service unavailable");
+
+        await rig.RestartAsync();
+
+        await rig.Until(() => sources.TrueForAll(source => rig.ReportedOnline(source) == false), "the devices to be unavailable");
+    }
+
+    [Fact]
     public async Task An_alarm_of_an_appliance_that_was_offline_is_unconfirmed()
     {
         await using var rig = await Rig.StartAsync(["FridgeFreezer"]);

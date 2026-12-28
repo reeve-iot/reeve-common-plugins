@@ -39,6 +39,8 @@ internal sealed record ApplianceOffline(ApplianceJob Job) : ReadResult;
 
 internal sealed record ApplianceUnread(ApplianceJob Job) : ReadResult;
 
+internal sealed record ReadDeferred(ApplianceJob Job, DateTimeOffset Until) : ReadResult;
+
 internal sealed record OptionsRead(OptionsJob Job, ImmutableDictionary<string, ApplianceItem> Options) : ReadResult;
 
 internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogStore requests, TimeProvider clock, ILogger logger)
@@ -72,6 +74,8 @@ internal sealed partial class ApplianceReader(HomeConnectClient api, RequestLogS
         {
             case ListJob list:
                 return await ListAsync(list, live).ConfigureAwait(false);
+            case ApplianceJob tooEarly when api.ReadsResumeAt(tooEarly.Only?.Count ?? 1) is { } until:
+                return new ReadDeferred(tooEarly, until);
             case ApplianceJob appliance:
                 return await ReadApplianceAsync(appliance, live).ConfigureAwait(false);
             case OptionsJob options:

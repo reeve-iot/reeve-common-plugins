@@ -225,6 +225,10 @@ public sealed partial class HomeConnectPlugin
             case ApplianceOffline offline when Awaited(offline.Job) is not null:
                 await GoOfflineAsync(offline.Job.ApplianceId, live).ConfigureAwait(false);
                 break;
+            case ReadDeferred deferred when Awaited(deferred.Job) is { } pending:
+                pending.Job = null;
+                pending.RetryAt = deferred.Until;
+                break;
             case ApplianceUnread unread when Awaited(unread.Job) is { } pending:
                 pending.Job = null;
                 pending.RetryAt = _clock.GetUtcNow() + ReconnectDelay(++pending.Failures);
@@ -345,7 +349,6 @@ public sealed partial class HomeConnectPlugin
         if (_appliances.TryGetValue(applianceId, out var known))
         {
             await StoreAsync(_saved!.AddTo(known) with { Online = false }, live).ConfigureAwait(false);
-            return;
         }
 
         foreach (var source in _saved!.SourcesOf(applianceId))
@@ -562,7 +565,8 @@ public sealed partial class HomeConnectPlugin
             _appliances[appliance.Info.Id] = appliance with { Online = false };
         }
 
-        foreach (var source in _reportedOnline.Where(reported => reported.Value).Select(reported => reported.Key).ToList())
+        var shown = _reportedOnline.Where(reported => reported.Value).Select(reported => reported.Key);
+        foreach (var source in shown.Union(_saved!.Ids.SelectMany(_saved.SourcesOf), StringComparer.Ordinal).ToList())
         {
             await ReportOnlineAsync(source, false, held).ConfigureAwait(false);
         }

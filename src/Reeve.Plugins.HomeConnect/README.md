@@ -88,7 +88,7 @@ for example `BSH.Common.Status.DoorState`, `BSH.Common.Option.ProgramProgress` o
 values `present`, `confirmed` and `off`.
 
 The property `alarms` sums them up: `present`, `unconfirmed` for alarms from before a gap in the connection, `none`, and
-`unknown` until the appliance reports its first event.
+`unknown` until the appliance has reported its events since the connection was made.
 
 ### Starting a programme
 

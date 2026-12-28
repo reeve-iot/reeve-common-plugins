@@ -73,7 +73,12 @@ internal static class ApplianceProperties
         }
 
         var present = events.Where(item => item.Text == ApplianceProjection.Present).ToList();
-        return present.Count == 0 ? "none" : present.TrueForAll(item => item.InDoubtSince is not null) ? "unconfirmed" : "present";
+        if (present.Count == 0)
+        {
+            return events.Exists(item => item.InDoubtSince is not null) ? "unknown" : "none";
+        }
+
+        return present.TrueForAll(item => item.InDoubtSince is not null) ? "unconfirmed" : "present";
     }
 
     private static IEnumerable<KeyValuePair<string, PropertyShape>> Shown(ApplianceSnapshot snapshot)
