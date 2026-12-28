@@ -13,14 +13,29 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 - Every plugin is built against Reeve SDK 1.17.2 and declares `minSdkVersion` 1.17.2, so update Reeve first.
 
+## ha-mqtt-discovery 1.8.1 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
 ### Fixed
 
-- `ha-mqtt-discovery` and `zigbee2mqtt`: devices are offline while the MQTT broker cannot be reached and return with it.
-  Before, they stayed online although every command failed.
-- `zigbee2mqtt`: devices are offline while Zigbee2MQTT itself is stopped and return with it. Before, they stayed online,
-  and a command went to the broker with nobody to carry it out.
-- `ha-mqtt-discovery` and `zigbee2mqtt`: a device that its availability topic reports offline no longer turns online
-  when the broker replays its last state or the device is discovered again.
+- Devices are offline while the MQTT broker cannot be reached and return with it. Before, they stayed online although
+  every command failed.
+- A device that its availability topic reports offline no longer turns online when the broker replays its last state or
+  the device is discovered again.
+
+## zigbee2mqtt 1.8.1 - 2026-12-28
+
+Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so update Reeve first.
+
+### Fixed
+
+- Devices are offline while the MQTT broker cannot be reached and return with it. Before, they stayed online although
+  every command failed.
+- Devices are offline while Zigbee2MQTT itself is stopped and return with it. Before, they stayed online, and a command
+  went to the broker with nobody to carry it out.
+- A device that its availability topic reports offline no longer turns online when the broker replays its last state or
+  the device is discovered again.
 
 ## homekit-controller 1.8.1 - 2026-12-28
 
