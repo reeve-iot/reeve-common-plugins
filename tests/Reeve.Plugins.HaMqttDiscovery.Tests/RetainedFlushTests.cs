@@ -480,6 +480,81 @@ public sealed class RetainedFlushTests
     });
 
     [Fact]
+    public Task A_device_that_changes_whenever_the_host_takes_it_lets_the_others_through_and_ends_as_it_is() => Task.Run(async () =>
+    {
+        const int Enough = 40;
+        var rig = Build();
+        var restless = new HashSet<string>();
+        var changes = 0;
+        var failing = true;
+        var quietPublished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var restlessIsCurrent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task AnnounceAsync(string device, string id) =>
+            rig.Plugin.ProcessMessageAsync($"homeassistant/switch/{device}/{id}/config", SwitchOf(device, id), retained: false, default);
+        rig.Sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (failing) throw new InvalidOperationException("the host is busy");
+            var device = (TypedDiscoveredDevice)call[0];
+            if (device.SourceId == "quiet")
+            {
+                quietPublished.TrySetResult();
+                return;
+            }
+            if (!quietPublished.Task.IsCompleted && changes < Enough)
+            {
+                var next = $"n{changes++}";
+                restless.Add(next);
+                await AnnounceAsync("restless", next);
+            }
+            else if (Channels(device).SetEquals(restless)) restlessIsCurrent.TrySetResult();
+        });
+        await rig.Plugin.StartAsync(default);
+        restless.Add("a");
+        await AnnounceAsync("restless", "a");
+        await AnnounceAsync("quiet", "a");
+        failing = false;
+        await rig.Clock.WhenAnyTimerArmedAsync();
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+
+        await quietPublished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        changes.Should().BeLessThan(Enough, "the quiet device must not wait until the other one stops changing");
+        await rig.Clock.WhenAnyTimerArmedAsync();
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        await restlessIsCurrent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rig.Plugin.StopAsync(default);
+    });
+
+    [Fact]
+    public Task No_further_hand_over_begins_once_the_tenure_has_ended() => Task.Run(async () =>
+    {
+        var rig = Build();
+        var calls = 0;
+        var taking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Sink.DeviceDiscoveredAsync(Arg.Any<TypedDiscoveredDevice>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            if (Interlocked.Increment(ref calls) > 1) return;
+            using var onEnd = ((CancellationToken)call[1]).Register(() => ended.TrySetResult());
+            taking.TrySetResult();
+            await release.Task;
+        });
+        await rig.Plugin.StartAsync(default);
+        foreach (var id in Both)
+            await rig.Plugin.ProcessMessageAsync($"homeassistant/switch/{id}/config", Switch(id), retained: true, default);
+        rig.Clock.Advance(TimeSpan.FromSeconds(2));
+        await taking.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rig.Plugin.ProcessMessageAsync("homeassistant/switch/b/config", string.Empty, retained: false, default);
+
+        var stop = rig.Plugin.StopAsync(default);
+        await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        release.SetResult();
+        await stop;
+
+        calls.Should().Be(1);
+    });
+
+    [Fact]
     public Task A_removal_waiting_for_its_retry_survives_a_flush_whose_configs_of_that_device_are_gone() => Task.Run(async () =>
     {
         var rig = Build();

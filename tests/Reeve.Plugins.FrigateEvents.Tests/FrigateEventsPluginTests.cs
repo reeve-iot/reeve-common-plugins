@@ -92,6 +92,43 @@ public class FrigateEventsPluginTests
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_login_the_broker_refuses_is_named_in_the_health(bool heardBefore)
+    {
+        var mqtt = new FakeMqttAccess();
+        await using var plugin = Plugin(Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt));
+        await plugin.StartAsync(CancellationToken.None);
+        if (heardBefore) await mqtt.Connection.DeliverAsync("frigate/available", "online");
+        mqtt.Connection.LoginRefused = true;
+
+        var health = plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("refuses the login");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_broker_that_cannot_be_reached_is_not_reported_as_connected(bool heardBefore)
+    {
+        var mqtt = new FakeMqttAccess();
+        await using var plugin = Plugin(Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt));
+        await plugin.StartAsync(CancellationToken.None);
+        if (heardBefore) await mqtt.Connection.DeliverAsync("frigate/available", "online");
+        mqtt.Connection.Disconnect();
+
+        var lost = plugin.GetHealth();
+        await mqtt.Connection.ConnectAsync(CancellationToken.None);
+        await mqtt.Connection.DeliverAsync("frigate/available", "online");
+
+        lost.Status.Should().Be(PluginHealthStatus.Degraded);
+        lost.Message.Should().StartWith("Connecting to MQTT broker");
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
+    }
+
     [Fact]
     public async Task A_camera_id_nothing_answers_to_names_the_id_it_could_not_find()
     {

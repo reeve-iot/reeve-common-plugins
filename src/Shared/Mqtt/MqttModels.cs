@@ -52,6 +52,8 @@ internal interface IMqttConnection : IAsyncDisposable
 {
     bool IsConnected { get; }
 
+    bool LoginRefused { get; }
+
     Task ConnectAsync(CancellationToken cancellationToken);
 
     Task PublishAsync(MqttOutboundMessage message, CancellationToken cancellationToken);
@@ -59,6 +61,12 @@ internal interface IMqttConnection : IAsyncDisposable
     Task SubscribeAsync(MqttSubscription subscription, CancellationToken cancellationToken);
 
     Task UnsubscribeAsync(string topicFilter, CancellationToken cancellationToken);
+}
+
+internal static class MqttHealth
+{
+    public static string LoginRefused(string? host, int port) =>
+        $"The MQTT broker {host}:{port} refuses the login. Check the user name and password.";
 }
 
 internal interface IMqttBroker

@@ -41,7 +41,8 @@ A removal takes effect at once, also while its device is being registered from t
 without the removed component, or not at all when none is left.
 
 A device is handed to Reeve by one caller at a time. A change that arrives while Reeve is taking its device does not wait:
-the device is handed over once more afterwards, as it is then. A live config or removal of a device that is not being
+the device is handed over once more afterwards, as it is then. When it has changed again by then, it waits for the next
+retry, so the other devices get their turn. A live config or removal of a device that is not being
 handed over waits only for its own hand-over.
 
 ## Channel numbers

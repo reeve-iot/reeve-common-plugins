@@ -414,6 +414,16 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
             return Report(PluginHealthStatus.Degraded, $"Nothing is arriving from Frigate: {feed}.");
         }
 
+        if (_connection is { LoginRefused: true })
+        {
+            return Report(PluginHealthStatus.Degraded, MqttHealth.LoginRefused(_feed.MqttHost, _feed.MqttPort));
+        }
+
+        if (_connection is { IsConnected: false })
+        {
+            return Report(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {_feed.MqttHost}:{_feed.MqttPort}.");
+        }
+
         if (_feed is { SoundDetection: true } && _bridge?.Audio.Detection is false)
         {
             return Report(

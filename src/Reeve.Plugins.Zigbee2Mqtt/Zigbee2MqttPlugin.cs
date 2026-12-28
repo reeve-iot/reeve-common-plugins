@@ -254,6 +254,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var connection = link.Connection;
+        if (connection is { LoginRefused: true })
+        {
+            return new PluginHealthReport(PluginHealthStatus.Degraded, MqttHealth.LoginRefused(settings.Host, settings.Port), now);
+        }
+
         if (connection is not { IsConnected: true })
         {
             return new PluginHealthReport(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {settings.Host}:{settings.Port}.", now);

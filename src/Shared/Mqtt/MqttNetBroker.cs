@@ -46,6 +46,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
     private readonly SemaphoreSlim _wake = new(0, 1);
     private Task? _connectLoop;
     private int _disposed;
+    private volatile bool _loginRefused;
 
     internal MqttNetConnection(
         MqttConnectionOptions options,
@@ -78,6 +79,8 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         $"{replicaId}-{instanceId:N}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(role)))[..8]}";
 
     public bool IsConnected => _client.IsConnected;
+
+    public bool LoginRefused => _loginRefused;
 
     public Task ConnectAsync(CancellationToken cancellationToken)
     {
@@ -237,7 +240,15 @@ internal sealed partial class MqttNetConnection : IMqttConnection
 
     private async Task ConnectToBrokerAsync(ConnectLoopState state, CancellationToken ct)
     {
-        var result = await _client.ConnectAsync(_clientOptions, ct).ConfigureAwait(false);
+        MqttClientConnectResult? result = null;
+        try
+        {
+            result = await _client.ConnectAsync(_clientOptions, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _loginRefused = result?.ResultCode is MqttClientConnectResultCode.NotAuthorized or MqttClientConnectResultCode.BadUserNameOrPassword;
+        }
         if (result.ResultCode != MqttClientConnectResultCode.Success)
             throw new InvalidOperationException($"The broker refused the connection ({result.ResultCode}).");
         state.ConnectedAt = _time.GetTimestamp();

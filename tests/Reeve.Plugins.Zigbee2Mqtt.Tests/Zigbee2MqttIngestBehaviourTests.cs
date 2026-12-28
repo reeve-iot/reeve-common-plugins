@@ -213,6 +213,19 @@ public sealed class Zigbee2MqttIngestBehaviourTests
     }
 
     [Fact]
+    public async Task A_login_the_broker_refuses_is_named_in_the_health()
+    {
+        await using var instance = await StartAsync(new() { ["Username"] = "reeve-user", ["Password"] = "wrong-secret" });
+        instance.Connection.IsConnected = false;
+        instance.Connection.LoginRefused = true;
+
+        var health = instance.Plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("broker.example:1883 refuses the login").And.NotContainAny("reeve-user", "wrong-secret");
+    }
+
+    [Fact]
     public async Task The_bridge_state_drives_the_health_report()
     {
         await using var instance = await StartAsync();

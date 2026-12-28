@@ -34,9 +34,27 @@ public sealed class ConnectionFailureTests
         await harness.Plugin.StopAsync(default);
     }
 
+    [Fact]
+    public async Task A_login_the_broker_refuses_is_named_in_the_health()
+    {
+        var connection = Substitute.For<IMqttConnection>();
+        connection.LoginRefused.Returns(true);
+        var config = LoneReplica.Config();
+        config["Username"] = "reeve-user";
+        config["Password"] = "wrong-secret";
+        var harness = await PluginHarness.StartAsync(config, connection);
+
+        var health = harness.Plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("broker.local:1883 refuses the login").And.NotContainAny("reeve-user", "wrong-secret");
+    }
+
     private sealed class ConnectionThatFailsToClose : IMqttConnection
     {
         public bool IsConnected => true;
+
+        public bool LoginRefused => false;
 
         public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

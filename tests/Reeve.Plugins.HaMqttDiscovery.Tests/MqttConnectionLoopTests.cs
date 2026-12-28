@@ -46,6 +46,50 @@ public sealed class MqttConnectionLoopTests
         rig.Attempts.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(MqttClientConnectResultCode.NotAuthorized, true)]
+    [InlineData(MqttClientConnectResultCode.BadUserNameOrPassword, true)]
+    [InlineData(MqttClientConnectResultCode.ServerUnavailable, false)]
+    public async Task Only_a_refused_login_is_told_apart_from_other_failures_and_only_until_the_next_attempt(
+        MqttClientConnectResultCode refusal, bool isLogin)
+    {
+        await using var rig = new Rig(attempt => attempt switch
+        {
+            1 or 3 => new MqttClientConnectResult { ResultCode = refusal },
+            2 => throw new InvalidOperationException("broker unreachable"),
+            _ => new MqttClientConnectResult(),
+        });
+        await rig.Connection.ConnectAsync(CancellationToken.None);
+
+        foreach (var refused in new[] { isLogin, false, isLogin, false })
+        {
+            await rig.NextAttemptAsync();
+            await rig.Time.WhenAnyTimerArmedAsync();
+            rig.Connection.LoginRefused.Should().Be(refused);
+            rig.Time.Advance(TimeSpan.FromSeconds(66));
+        }
+    }
+
+    [Fact]
+    public async Task A_login_that_stays_refused_is_tried_ever_more_rarely()
+    {
+        await using var rig = new Rig(_ => new MqttClientConnectResult { ResultCode = MqttClientConnectResultCode.NotAuthorized });
+        await rig.Connection.ConnectAsync(CancellationToken.None);
+
+        var waits = new List<TimeSpan>();
+        for (var i = 0; i < 8; i++)
+        {
+            await rig.NextAttemptAsync();
+            await rig.Time.WhenAnyTimerArmedAsync();
+            var wait = rig.Time.NextDueAt!.Value - rig.Time.GetUtcNow();
+            waits.Add(wait);
+            rig.Time.Advance(wait);
+        }
+
+        waits[0].Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+        waits[^1].Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(60));
+    }
+
     [Fact]
     public async Task A_connection_that_drops_before_it_is_stable_waits_before_reconnecting()
     {
