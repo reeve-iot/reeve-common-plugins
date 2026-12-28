@@ -40,8 +40,8 @@ public sealed class PluginConnectionTests
         Steady = TimeSpan.FromMinutes(1),
     };
 
-    private static Task<TimeSpan> PauseOfAsync(ManualTimeProvider clock, double hours) =>
-        clock.WhenArmedWithinAsync(TimeSpan.FromHours(hours), TimeSpan.FromHours(hours * 1.5));
+    private static async Task<TimeSpan> PauseOfAsync(ManualTimeProvider clock, double hours) =>
+        (await clock.WhenArmedWithinAsync(TimeSpan.FromHours(hours), TimeSpan.FromHours(hours * 1.5))).Due;
 
     [Fact]
     public async Task A_TV_that_closes_at_once_is_asked_again_after_growing_pauses_or_a_resync_only()

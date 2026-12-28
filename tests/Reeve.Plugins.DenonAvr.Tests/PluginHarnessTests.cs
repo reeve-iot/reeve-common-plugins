@@ -42,4 +42,13 @@ public class PluginHarnessTests
         factory.RequestedHosts.Should().Equal("config:Host:host");
         factory.ConfigurationSchema.Should().Contain(f => f.Name == "Host" && f.Type == PluginConfigFieldType.Text && f.Required);
     }
+
+    [Fact]
+    public void A_discovered_receiver_brings_its_own_address()
+    {
+        var matcher = new DenonAvrPluginFactory().DiscoveryMatchers.Single();
+
+        matcher.Prefill.Should().ContainKey("Host").WhoseValue.Should().StartWith("$candidate.metadata.",
+            "Reeve fills in only values that name a metadata field of the discovered device");
+    }
 }

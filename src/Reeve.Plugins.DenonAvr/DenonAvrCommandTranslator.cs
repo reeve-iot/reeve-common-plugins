@@ -6,10 +6,13 @@ namespace Reeve.Plugins.DenonAvr;
 
 internal enum DenonAvrPlaybackEffect { None, Resumed, Paused }
 
-internal sealed record DenonAvrSoundModeCheck(int RequestIndex, string Mode, bool PowersOn, bool InStandby);
+internal sealed record DenonAvrSoundModeStep(int RequestIndex, string Mode, bool ChangesReport);
 
 internal sealed record DenonAvrCommandPlan(
-    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, DenonAvrSoundModeCheck? SoundMode);
+    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, bool? Power, string? Source, DenonAvrSoundModeStep? SoundMode)
+{
+    public bool SetsPowerOrSource => Power is not null || Source is not null;
+}
 
 internal static class DenonAvrCommandTranslator
 {
@@ -30,24 +33,17 @@ internal static class DenonAvrCommandTranslator
         var zone = state.Zone.ToString(CultureInfo.InvariantCulture);
         var requests = new List<DenonAvrRequest>();
         var playback = DenonAvrPlaybackEffect.None;
-        DenonAvrSoundModeCheck? check = null;
+        DenonAvrSoundModeStep? step = null;
 
         var power = reader.GetToggle("mediaplayer.isOn");
         if (power is { } on)
             requests.Add(new DenonAvrRequest($"/goform/formiPhoneAppPower.xml?{zone}+{(on ? "PowerOn" : "PowerStandby")}"));
 
-        if (reader.GetOpenEnumText("mediaplayer.source") is { } sourceName)
+        var sourceName = reader.GetOpenEnumText("mediaplayer.source");
+        if (sourceName is not null)
         {
             requests.Add(Source(sourceName, state));
             if (state.IsMain) playback = DenonAvrPlaybackEffect.Resumed;
-        }
-
-        if (reader.GetOpenEnumText("mediaplayer.soundMode") is { } soundMode)
-        {
-            requests.AddRange(SoundMode(soundMode, state));
-            var mode = soundMode.Trim().ToUpperInvariant();
-            if (DenonAvrSoundModes.CanBeVerified(mode)) check = new DenonAvrSoundModeCheck(requests.Count - 1, mode,
-                    PowersOn: power is true, InStandby: (power ?? state.Reading.On) is false);
         }
 
         if (reader.GetNumber("mediaplayer.volume") is { } percent)
@@ -57,15 +53,26 @@ internal static class DenonAvrCommandTranslator
         if (reader.GetToggle("mediaplayer.isMuted") is { } muted)
             requests.Add(new DenonAvrRequest($"/goform/formiPhoneAppMute.xml?{zone}+{(muted ? "MuteOn" : "MuteOff")}"));
 
+        var playsSomething = false;
         if (reader.GetToken("mediaplayer.command") is { } token)
         {
+            playsSomething = true;
             requests.Add(Transport(token, reader, state));
             playback = token == MediaPlayerCommandTokens.Pause ? DenonAvrPlaybackEffect.Paused : DenonAvrPlaybackEffect.Resumed;
         }
 
+        if (reader.GetOpenEnumText("mediaplayer.soundMode") is { } soundMode)
+        {
+            var steps = SoundMode(soundMode, state);
+            requests.AddRange(steps);
+            var mode = soundMode.Trim().ToUpperInvariant();
+            if (DenonAvrSoundModes.CanBeVerified(mode))
+                step = new DenonAvrSoundModeStep(requests.Count - 1, mode, ChangesReport: steps.Count > 1 || playsSomething);
+        }
+
         if (requests.Count == 0)
             throw new InvalidOperationException("The command carries no value a Denon or Marantz receiver accepts.");
-        return new DenonAvrCommandPlan(requests, playback, check);
+        return new DenonAvrCommandPlan(requests, playback, power, sourceName, step);
     }
 
     private static DenonAvrRequest Source(string requested, DenonAvrZoneState state)
@@ -76,7 +83,7 @@ internal static class DenonAvrCommandTranslator
         return new DenonAvrRequest(DirectPath + prefix + source.SelectCode);
     }
 
-    private static IEnumerable<DenonAvrRequest> SoundMode(string requested, DenonAvrZoneState state)
+    private static IReadOnlyList<DenonAvrRequest> SoundMode(string requested, DenonAvrZoneState state)
     {
         if (!state.HasSoundMode)
             throw new InvalidOperationException("Only the main zone of a receiver that reports its sound mode takes a sound mode.");
