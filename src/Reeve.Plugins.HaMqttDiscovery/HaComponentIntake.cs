@@ -224,6 +224,7 @@ internal sealed partial class HaComponentIntake(
         if (fromRetainedFlush && retainedConfigs.WasRemoved(result.DeviceSourceId, config))
         {
             var undone = registry.RemoveComponent(config.Type, config.Node, config.Object, config.Topic);
+            if (undone.RemovedDeviceSourceId is { } gone) registry.OweRemovalOnceGone(gone);
             await SubscribeNewTopicsAsync(undone.NewTopics ?? [], cancellationToken);
             await UnsubscribeDroppedTopicsAsync(cancellationToken);
             return;

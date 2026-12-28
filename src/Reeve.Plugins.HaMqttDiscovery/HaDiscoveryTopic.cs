@@ -2,8 +2,6 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 
 internal static class HaDiscoveryTopic
 {
-    public const string GivenUp = "";
-
     private const string DevicePrefix = "device/";
 
     public static string OfComponent(string componentType, string nodeId, string objectId) => $"{componentType}/{nodeId}/{objectId}";

@@ -40,9 +40,9 @@ public sealed class SwitchesWithTheSameObjectIdTests
         (await CommandTopicAsync(harness, "state_l2")).Should().Be("right/set");
         await harness.Plugin.ProcessMessageAsync("left/state", "ON", retained: false, default);
         await harness.Plugin.ProcessMessageAsync("right/state", "OFF", retained: false, default);
-        var raw = harness.RawStates[^1].Raw!;
-        JsonDocument.Parse(raw).RootElement.GetProperty("state").GetString().Should().Be("ON");
-        JsonDocument.Parse(raw).RootElement.GetProperty("state_l2").GetString().Should().Be("OFF");
+        var state = JsonElement.Parse(harness.RawStates[^1].Raw!);
+        state.GetProperty("state").GetString().Should().Be("ON");
+        state.GetProperty("state_l2").GetString().Should().Be("OFF");
     }
 
     [Fact]
@@ -89,13 +89,101 @@ public sealed class SwitchesWithTheSameObjectIdTests
     }
 
     [Fact]
-    public async Task A_device_config_still_replaces_the_single_topic_with_the_same_object_id()
+    public async Task An_old_topic_whose_unique_id_changed_with_the_move_is_a_channel_until_it_is_emptied()
     {
-        var harness = await StartAsync(("left", "u-left"));
+        var harness = await StartAsync(("left", "u-old"));
 
-        await harness.Plugin.ProcessMessageAsync("homeassistant/device/left/config",
-            """{"dev":{"ids":"board"},"cmps":{"relay":{"p":"switch","uniq_id":"u-new","stat_t":"box/state","cmd_t":"box/set"}}}""", retained: false, default);
+        await harness.Plugin.ProcessMessageAsync(DeviceTopic, Device(("relay", "u-new")), retained: false, default);
+        Channels(harness.Discovered[^1]).Keys.Should().BeEquivalentTo("u-old", "u-new");
+        await harness.Plugin.ProcessMessageAsync(Topic("left"), string.Empty, retained: false, default);
 
         Channels(harness.Discovered[^1]).Keys.Should().Equal("u-new");
+    }
+
+    public static TheoryData<bool, bool, bool> Moves()
+    {
+        var moves = new TheoryData<bool, bool, bool>();
+        foreach (var leftFirst in new[] { true, false })
+            foreach (var leftKeepsTheName in new[] { true, false })
+                foreach (var withMarker in new[] { true, false })
+                    moves.Add(leftFirst, leftKeepsTheName, withMarker);
+        return moves;
+    }
+
+    [Theory]
+    [MemberData(nameof(Moves))]
+    public async Task Both_move_to_a_device_config_and_back(bool leftFirst, bool leftKeepsTheName, bool withMarker)
+    {
+        string[] nodes = leftFirst ? ["left", "right"] : ["right", "left"];
+        var harness = await StartAsync(nodes.Select(node => (node, (string?)$"u-{node}")).ToArray());
+        var numbers = Channels(harness.Discovered[^1]);
+        var known = harness.Discovered.Count;
+
+        if (withMarker)
+            foreach (var node in nodes) await harness.Plugin.ProcessMessageAsync(Topic(node), Marker, retained: false, default);
+        await harness.Plugin.ProcessMessageAsync(DeviceTopic,
+            leftKeepsTheName ? Device(("relay", "u-left"), ("relay2", "u-right")) : Device(("relay", "u-right"), ("relay2", "u-left")), retained: false, default);
+        foreach (var node in nodes) await harness.Plugin.ProcessMessageAsync(Topic(node), string.Empty, retained: false, default);
+        await ShouldBeCommandedAsync(harness, numbers, uniqueId => $"box/{uniqueId}/set");
+
+        if (withMarker) await harness.Plugin.ProcessMessageAsync(DeviceTopic, Marker, retained: false, default);
+        foreach (var node in nodes) await harness.Plugin.ProcessMessageAsync(Topic(node), Switch(node, $"u-{node}"), retained: false, default);
+        await harness.Plugin.ProcessMessageAsync(DeviceTopic, string.Empty, retained: false, default);
+        await ShouldBeCommandedAsync(harness, numbers, uniqueId => $"{uniqueId[2..]}/set");
+
+        harness.Removed.Should().BeEmpty();
+        harness.Discovered.Skip(known).Should().OnlyContain(device => ChannelIds(device).SequenceEqual(new[] { "u-left", "u-right" }));
+    }
+
+    [Theory]
+    [InlineData("relay")]
+    [InlineData("other")]
+    public async Task Two_switches_that_swap_their_unique_ids_are_never_doubled(string rightObjectId)
+    {
+        var harness = await StartAsync(("left", "u-left"));
+        var right = $"homeassistant/switch/right/{rightObjectId}/config";
+        await harness.Plugin.ProcessMessageAsync(right, Switch("right", "u-right"), retained: false, default);
+        var numbers = Channels(harness.Discovered[^1]);
+
+        await harness.Plugin.ProcessMessageAsync(Topic("left"), Switch("left", "u-right"), retained: false, default);
+        await harness.Plugin.ProcessMessageAsync(right, Switch("right", "u-left"), retained: false, default);
+
+        harness.Discovered.Should().OnlyContain(device => ChannelIds(device).Distinct().Count() == ChannelIds(device).Length);
+        await ShouldBeCommandedAsync(harness, numbers, uniqueId => uniqueId == "u-right" ? "left/set" : "right/set");
+    }
+
+    [Fact]
+    public async Task A_switch_that_takes_the_unique_id_of_another_stays_commandable_when_the_other_goes()
+    {
+        var harness = await StartAsync(("right", "u-right"), ("left", "u-left"));
+        await harness.Plugin.ProcessMessageAsync(Topic("left"), Switch("left", "u-right"), retained: false, default);
+
+        await harness.Plugin.ProcessMessageAsync(Topic("right"), string.Empty, retained: false, default);
+
+        ChannelIds(harness.Discovered[^1]).Should().Equal("u-right");
+        (await CommandTopicAsync(harness, Channels(harness.Discovered[^1])["u-right"])).Should().Be("left/set");
+    }
+
+    private const string DeviceTopic = "homeassistant/device/board/config";
+
+    private const string Marker = """{"migrate_discovery":true}""";
+
+    private static string Device(params (string Key, string UniqueId)[] switches) => JsonSerializer.Serialize(new
+    {
+        dev = new { ids = "board", name = "Board" },
+        cmps = switches.ToDictionary(item => item.Key, item => new
+        {
+            p = "switch", uniq_id = item.UniqueId, stat_t = $"box/{item.UniqueId}/state", cmd_t = $"box/{item.UniqueId}/set"
+        })
+    });
+
+    private static string[] ChannelIds(TypedDiscoveredDevice device) =>
+        ((DiscoveredSwitchDevice)device).Channels.Select(channel => channel.SourceId!).Order(StringComparer.Ordinal).ToArray();
+
+    private static async Task ShouldBeCommandedAsync(PluginHarness harness, Dictionary<string, string> numbers, Func<string, string> commandTopic)
+    {
+        Channels(harness.Discovered[^1]).Should().BeEquivalentTo(numbers);
+        foreach (var (uniqueId, stateKey) in numbers)
+            (await CommandTopicAsync(harness, stateKey)).Should().Be(commandTopic(uniqueId));
     }
 }

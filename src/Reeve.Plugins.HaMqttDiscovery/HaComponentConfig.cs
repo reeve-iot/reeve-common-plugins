@@ -8,6 +8,8 @@ public sealed class HaComponentConfig
     public string NodeId { get; init; } = string.Empty;
     public string ObjectId { get; init; } = string.Empty;
 
+    internal bool IsTopicGivenUp { get; set; }
+
     internal string DiscoveryTopic
     {
         get => field ?? HaDiscoveryTopic.OfComponent(ComponentType, NodeId, ObjectId);
