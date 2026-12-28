@@ -33,7 +33,9 @@ public sealed class SimulatedPushServer : IAsyncDisposable
 
     public string Topic { get; } = "app/clients/simulated/push";
 
-    public string Address => $"mqtts://localhost:{((IPEndPoint)listener.LocalEndpoint).Port}";
+    public string Host { get; set; } = "localhost";
+
+    public string Address => $"mqtts://{Host}:{((IPEndPoint)listener.LocalEndpoint).Port}";
 
     public string? ConnectedClient { get; private set; }
 

@@ -5,9 +5,9 @@ Configuration, devices and troubleshooting are in the [plugin README](../../src/
 ## Connection model
 
 Only the replica that holds the connection-ownership lease `lg-thinq-account` of the instance talks to LG. The others
-retry the acquire every 45 s plus up to 45 s of jitter. The holder probes the lease every minute; when it is lost, the
-holder closes the push connection without marking devices offline. A command or a resync on another replica is forwarded
-to the holder and never retried.
+retry the acquire every 45 s plus up to 45 s of jitter. The holder probes the lease every minute, and between appliances
+when a round takes longer than 20 s; when it is lost, the holder closes the push connection without marking devices
+offline. A command or a resync on another replica is forwarded to the holder and never retried.
 
 The holder works in steps, one a minute, or at once after a resync, a command or a closed push connection. A step makes only
 the calls that are due:
@@ -25,7 +25,7 @@ Five supported appliances cost about 6 calls an hour at the default interval. No
 
 When LG answers a call for one appliance with an error or not in time, that costs this appliance only: the call for it is tried
 again after 15 minutes, doubling up to 1 hour, and at each refresh for its state, while the others are read and renewed on
-schedule. The health is Degraded and names the appliance and the reason. LG as a whole counts as failed when it cannot be
+schedule. The health is Degraded and names the appliance and the reason; a failed renewal of its events counts too. LG as a whole counts as failed when it cannot be
 reached or the device list fails.
 
 An unexpected error, such as the device store of Reeve being down, ends the connection. It is started again after 1 min,
@@ -58,7 +58,8 @@ LG's message text is not passed on; each known code has a text of the plugin's o
 
 ## Push connection
 
-LG pushes over MQTT 3.1.1 with TLS on the AWS IoT server that `/route` names. The plugin creates an RSA key, has LG sign a
+LG pushes over MQTT 3.1.1 with TLS on the AWS IoT server that `/route` names; an address outside AWS IoT and `lgthinq.com`
+is refused, and the appliances are then read at each refresh only. The plugin creates an RSA key, has LG sign a
 certificate for it, and connects with that certificate and the client id. The key and the certificate exist in memory only:
 they are requested at each start and never stored or logged. The session is persistent, so LG delivers what was published
 during a short interruption. When the server no longer knows the session, every state is read again, at most once in 15
@@ -85,12 +86,15 @@ it. The source time of a state is the time it was received; one replica holds th
 
 ## Commands
 
+Commands for one appliance run one after the other; they wait neither for another appliance nor for a reading. A reading that
+began before a command is discarded, and a report pushed during a reading is laid over its answer.
+
 A command is translated completely before its first request, so a refused value sends nothing. Each request is a
 `POST /devices/{id}/control` with `x-conditional-control: true`, which has LG check the state of the appliance first.
 Requests of one command are 2 s apart. The state that Reeve shows comes only from LG: from its report, and from the reading
 10 s after the command. A further command moves the reading, and a refresh in between waits for it, so that no state is read
 before the appliance has settled. Until then the plugin remembers what LG accepted, only so that the next command starts from
-it. A report that covers every commanded value saves the reading. For a washer or dryer, and for the target temperature of an
+it. Once LG has reported every commanded value, the reading is dropped. For a washer or dryer, and for the target temperature of an
 air conditioner, the reading always follows, because LG reports those under other names than it takes them.
 
 | Canonical key | Request |
@@ -102,6 +106,8 @@ air conditioner, the reading always follows, because LG reports those under othe
 | `airpurifier.isOn`, `fanMode`, `presetMode` | `operation.airPurifierOperationMode`, `airFlow.windStrength`, `airPurifierJobMode.currentJobMode` |
 | `humidifier.isOn`, `targetHumidity`, `mode` | `operation.dehumidifierOperationMode`, `humidity.targetHumidity`, `dehumidifierJobMode.currentJobMode` |
 | `fan.*`, `light.*` of a hood | `ventilation.fanSpeed` and `lamp.lampBrightness`, always both, the other one as last known |
+| `appliance.channels[n].targetTemperature` of a refrigerator | `temperatureInUnits` with the `locationName` and `targetTemperatureC`, rounded to the profile's step; when the profile has only `temperature`, that with the `locationName`, `targetTemperature` and the profile's `unit` |
+| `switch.channels[n].isOn` of a refrigerator | `refrigeration.expressMode` (1), `rapidFreeze` (2), `expressFridge` (3) |
 | `appliance.command`, `appliance.isOn` | `operation.washerOperationMode` with the `location`, or `operation.dryerOperationMode` |
 
 `POWER_OFF` answered with 2304, "not supported in power off", counts as done. `POWER_ON` answered with 2302, "not supported
@@ -120,9 +126,11 @@ nearest speed that is not.
 | Fan mode | `LOW` `low`, `MID` `medium`, `HIGH` `high`, `AUTO` and `NATURE` `auto`; on an air conditioner `TURBO` and `POWER` `turbo`; others have no value |
 | Air quality | `GOOD` `good`, `NORMAL` and `MODERATE` `moderate`, `BAD` and `UNHEALTHY` `poor`, `VERY_BAD` and `POOR` `very_poor` |
 | Hood percentages | the level between the profile's minimum and maximum. Any percentage above 0 is at least the lowest speed. Switching on uses the lowest speed, and the brightest lamp |
-| Operational state | `stopped`: `POWER_OFF`, `INITIAL`, `RESERVED`, `END`, `SLEEP`, `FROZEN_PREVENT_INITIAL`; `paused`: `PAUSE`, `FROZEN_PREVENT_PAUSE`, `RINSE_HOLD`; `error`: `ERROR`; every other known state `running`; an unknown state has no value, and the phase names it |
+| Operational state | `stopped`: `POWER_OFF`, `INITIAL`, `RESERVED`, `END`, `SLEEP`, `FROZEN_PREVENT_INITIAL`, `FIRMWARE`; `paused`: `PAUSE`, `FROZEN_PREVENT_PAUSE`, `RINSE_HOLD`; `error`: `ERROR`; every other known state `running`; an unknown state has no value, and the phase names it |
 | Remaining time | `remainHour` and `remainMinute` in seconds; none when the appliance is off or the time is zero |
-| Compartments of a kimchi refrigerator | channels 1 top, 2 middle, 3 bottom, 4 left, 5 right, 6 single; a number is a target temperature, a word a temperature level |
+| Compartments of a refrigerator | channels 1 `FRIDGE`, 2 `FREEZER`, 3 `CONVERTIBLE`; from `temperatureInUnits`, or from `temperature` when the profile has only that, converted to Celsius while the `unit` is `F` |
+| Door of a refrigerator | `doorStatus` at `MAIN`: `OPEN` open, `CLOSE` closed, anything else no value |
+| Compartments of a kimchi refrigerator | channels 1 top, 2 middle, 3 bottom, 4 left, 5 right, 6 single; a number is a target temperature, a word a temperature level; a compartment can have either |
 
 LG counts energy by the day of the user's own time zone, which the API does not tell. The plugin therefore asks for the
 last day that has ended in every time zone: from 12:00 UTC on that is the day before, earlier the one before that. The
@@ -138,6 +146,7 @@ The devices and values follow the `lg_thinq` integration, except that:
 - the power of a washer or dryer is read from its run state, where Home Assistant shows its power switch as off;
 - a command shows its result only once LG reports it, and `POWER_ON` answered with 2302 is no success;
 - nothing is deleted at LG on a stop;
+- the express functions of a refrigerator are the channels of one switch, and its fresh air filter mode is read-only;
 - event subscriptions are requested for 24 hours and renewed every 12, where LG's SDK asks for 4464 hours.
 
 ## Tests
@@ -145,5 +154,5 @@ The devices and values follow the `lg_thinq` integration, except that:
 The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
 the HTTP API and checks its headers, checks commands against the appliance's profile and state, issues the client certificate
 from the plugin's signing request, and pushes over TLS and MQTT to a client that presents it. It is loaded with the
-appliances of Home Assistant's own tests. The expected values, ranges, modes and command payloads were recorded from the
-unchanged `thinqconnect` 1.0.14 with the same files.
+appliances of Home Assistant's own tests and with refrigerators from LG's documentation and SDK. The expected
+values, ranges, modes and command payloads were recorded from the unchanged `thinqconnect` 1.0.14 with the same files.

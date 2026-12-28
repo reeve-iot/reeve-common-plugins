@@ -13,7 +13,7 @@ public sealed class SavedAlarmTests
 
     private static string? Error(Rig rig) => rig.Latest<ApplianceDevice>(rig.Id("FridgeFreezer"))!.Error;
 
-    private static (string, string) Key(Rig rig) => (rig.InstanceId.ToString("N"), SavedEvents.SettingKey);
+    private static (string, string) Key(Rig rig) => (rig.InstanceId.ToString("N"), SavedAppliances.SettingKey);
 
     private static string Saved(Rig rig) => rig.Settings.Values[Key(rig)].GetRawText();
 
@@ -105,18 +105,146 @@ public sealed class SavedAlarmTests
         Saved(rig).Should().Be(saved);
     }
 
-    [Fact]
-    public async Task A_replica_that_does_not_know_that_it_was_replaced_does_not_write_its_alarms()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_late_write_of_the_holder_before_neither_stays_nor_stops_later_saves(bool alarmAfterwards)
     {
-        await using var one = await Rig.StartAsync(["FridgeFreezer"], ownership: new SwitchableOwnership(grants: true));
-        await using var two = await one.AddReplicaAsync(new SwitchableOwnership(grants: true));
-        await two.ConnectedAsync();
-        var holder = one.Settings.Values[Key(one)].GetProperty("holder").GetGuid();
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        await ReportAsync(rig, Present);
+        rig.Settings.Values[Key(rig)] = JsonElement.Parse($$$"""{"holder":"{{{Guid.NewGuid()}}}","appliances":{}}""");
 
-        await ReportAsync(two, Present);
-        await Awaiting.Eventually(() => one.Logger.Lines.Any(line => line.Contains("taken over")), "the refused write");
+        if (alarmAfterwards)
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(90));
+            await ReportAsync(rig, Off);
+        }
 
-        one.Settings.Values[Key(one)].GetProperty("holder").GetGuid().Should().Be(holder);
+        await rig.Until(() => Saved(rig).Contains(TooWarm), "the record to be written again");
+    }
+
+    [Fact]
+    public async Task An_alarm_that_waits_to_be_saved_is_saved_before_the_instance_stops()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        rig.Settings.RefuseValues = true;
+        await rig.ApplianceAfterAsync("FridgeFreezer", "EVENT", (TooWarm, Present));
+        await Awaiting.Eventually(() => rig.Plugin.GetHealth().Status == PluginHealthStatus.Degraded, "the failed save");
+        rig.Settings.RefuseValues = false;
+
+        await rig.Plugin.StopAsync(CancellationToken.None);
+
+        Saved(rig).Should().Contain(TooWarm);
+    }
+
+    [Fact]
+    public async Task An_appliance_that_left_while_the_instance_was_stopped_is_removed_with_all_its_devices()
+    {
+        await using var rig = await Rig.StartAsync(["Dishwasher", "Washer"]);
+        var gone = rig.Events.Discovered.Select(device => device.SourceId).Distinct()
+            .Where(source => source.StartsWith(rig.Id("Dishwasher"), StringComparison.Ordinal)).ToList();
+        gone.Should().HaveCountGreaterThan(1);
+        await rig.Plugin.StopAsync(CancellationToken.None);
+        rig.Simulator.Appliances.RemoveAll(appliance => (string?)appliance["type"] == "Dishwasher");
+
+        await rig.RestartAsync();
+        await rig.ConnectedAsync();
+        gone.Should().OnlyContain(source => rig.ReportedOnline(source) == false);
+        for (var minute = 0; minute < 8 * 60 && rig.Events.Removed.Count == 0; minute++)
+        {
+            rig.Clock.Advance(TimeSpan.FromMinutes(1));
+            await rig.ApplianceAfterAsync("Washer", "NOTIFY");
+        }
+
+        await rig.Until(() => rig.Events.Removed.Count == gone.Count, "the removal");
+        rig.Events.Removed.Should().BeEquivalentTo(gone);
+    }
+
+    [Fact]
+    public async Task An_alarm_is_marked_as_unconfirmed_after_a_gap_until_the_appliance_reports_it_again()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        Alarms().Should().Be("unknown");
+        await ReportAsync(rig, Present);
+        (Error(rig), Alarms()).Should().Be(("The freezer is too warm", "present"));
+        var reported = rig.Clock.GetUtcNow();
+
+        rig.Simulator.CutStreams();
+        await rig.StreamOpenAsync(count: 2);
+        await rig.Until(() => Alarms() == "unconfirmed", "the doubt");
+        Error(rig).Should().Be($"The freezer is too warm (reported {reported:yyyy-MM-dd HH:mm} UTC, may have ended)");
+        await rig.ConnectedAsync();
+
+        (await rig.ApplianceAfterAsync("FridgeFreezer", "EVENT", (TooWarm, Present))).Error.Should().Be("The freezer is too warm");
+        (await rig.ApplianceAfterAsync("FridgeFreezer", "EVENT", (TooWarm, Off))).Error.Should().BeNull();
+        Alarms().Should().Be("none");
+
+        string? Alarms() => rig.Latest<ApplianceDevice>(rig.Id("FridgeFreezer"))!.Property("alarms");
+    }
+
+    [Fact]
+    public async Task After_a_gap_an_ended_alarm_is_no_proof_that_all_is_well()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        await ReportAsync(rig, Off);
+        Alarms().Should().Be("none");
+
+        rig.Simulator.CutStreams();
+        await rig.StreamOpenAsync(count: 2);
+        await rig.Until(() => Alarms() == "unknown", "the doubt");
+
+        await rig.ApplianceAfterAsync("FridgeFreezer", "EVENT", (TooWarm, Off));
+        Alarms().Should().Be("none");
+
+        string? Alarms() => rig.Latest<ApplianceDevice>(rig.Id("FridgeFreezer"))!.Property("alarms");
+    }
+
+    private static async Task<(Rig Rig, List<string> Sources)> StoppedDishwasherAsync()
+    {
+        var rig = await Rig.StartAsync(["Dishwasher"]);
+        var sources = rig.Events.Discovered.Select(device => device.SourceId).Distinct().ToList();
+        sources.Should().HaveCountGreaterThan(1);
+        await rig.Plugin.StopAsync(CancellationToken.None);
+        return (rig, sources);
+    }
+
+    [Fact]
+    public async Task After_a_restart_every_device_of_an_offline_appliance_is_unavailable()
+    {
+        var (rig, sources) = await StoppedDishwasherAsync();
+        await using var _ = rig;
+        rig.Simulator.Appliances[0]["connected"] = false;
+
+        await rig.RestartAsync();
+        await rig.ConnectedAsync();
+
+        sources.Should().OnlyContain(source => rig.ReportedOnline(source) == false);
+        rig.Simulator.StreamsOpened.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task After_a_restart_without_a_connection_every_device_is_unavailable()
+    {
+        var (rig, sources) = await StoppedDishwasherAsync();
+        await using var _ = rig;
+        rig.Simulator.Fail = _ => new SimulatedError(503, "503", "Service unavailable");
+
+        await rig.RestartAsync();
+
+        await rig.Until(() => sources.TrueForAll(source => rig.ReportedOnline(source) == false), "the devices to be unavailable");
+    }
+
+    [Fact]
+    public async Task An_alarm_of_an_appliance_that_was_offline_is_unconfirmed()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"]);
+        await ReportAsync(rig, Present);
+        await rig.GoesOfflineAsync("FridgeFreezer");
+
+        await rig.Simulator.SendAsync("FridgeFreezer", "CONNECTED");
+        await rig.Until(() => rig.ReportedOnline(rig.Id("FridgeFreezer")) == true, "the appliance to be back");
+
+        Error(rig).Should().Contain("may have ended");
     }
 
     [Fact]

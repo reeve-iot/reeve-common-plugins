@@ -11,6 +11,7 @@ public sealed class SimulatedAppliance
     private const string Operation = "operation";
     private const string Off = "POWER_OFF";
     private const string RunState = "runState";
+    private const string LocationName = "locationName";
 
     private readonly JsonObject listing;
 
@@ -72,9 +73,9 @@ public sealed class SimulatedAppliance
             return ("2301", null);
         }
 
-        var location = (string?)payload["location"]?["locationName"];
+        var location = (string?)payload["location"]?[LocationName];
         var profile = Profile["property"] is JsonArray parts
-            ? parts.FirstOrDefault(part => (string?)part!["location"]?["locationName"] == location)
+            ? parts.FirstOrDefault(part => (string?)part!["location"]?[LocationName] == location)
             : Profile["property"];
         if (profile is null)
         {
@@ -96,10 +97,8 @@ public sealed class SimulatedAppliance
 
     private string? Refusal(JsonNode profile, string resource, JsonObject settings)
     {
-        var described = resource == Temperatures
-            ? profile[resource]?.AsArray().FirstOrDefault(entry => (string?)entry!["unit"] == (string?)settings["unit"])
-            : profile[resource];
-        foreach (var (name, value) in settings.Where(entry => entry.Key != "unit"))
+        var described = profile[resource] is JsonArray entries ? entries.FirstOrDefault(entry => IsFor(entry!, settings)) : profile[resource];
+        foreach (var (name, value) in settings.Where(entry => entry.Key is not ("unit" or LocationName)))
         {
             var rule = described?[name];
             if (rule?["mode"] is not JsonArray modes || !modes.Any(mode => (string?)mode == "w") || !Accepts(rule["value"]?["w"], value!))
@@ -126,6 +125,11 @@ public sealed class SimulatedAppliance
     private bool IsSwitchedOff() =>
         State is JsonObject whole && whole[Operation] is JsonObject operation && operation.Any(entry => (string?)entry.Value == Off);
 
+    private static bool IsFor(JsonNode entry, JsonObject settings) =>
+        settings[LocationName] is { } compartment
+            ? (string?)entry[LocationName] == (string?)compartment
+            : (string?)entry["unit"] == (string?)settings["unit"];
+
     private static bool Accepts(JsonNode? allowed, JsonNode value) => allowed switch
     {
         null => true,
@@ -146,14 +150,16 @@ public sealed class SimulatedAppliance
         var report = new JsonObject();
         if (location is not null)
         {
-            report["location"] = new JsonObject { ["locationName"] = location };
+            report["location"] = new JsonObject { [LocationName] = location };
         }
 
         foreach (var (resource, settings) in payload.Where(entry => entry.Key != "location"))
         {
             report[resource] = resource switch
             {
+                Temperatures when settings?[LocationName] is not null => SetCompartment(settings.AsObject()),
                 Temperatures => HeatTo(settings!.AsObject()),
+                _ when State[resource] is JsonArray => SetEntry(resource, settings!.AsObject()),
                 Operation when State[RunState] is not null => null,
                 _ => Store(resource, settings!.AsObject()),
             };
@@ -187,6 +193,26 @@ public sealed class SimulatedAppliance
             _ => Off,
         };
         return State[RunState]!.DeepClone().AsObject();
+    }
+
+    private JsonArray SetEntry(string resource, JsonObject settings)
+    {
+        var entry = State[resource]!.AsArray().Single(entry => IsFor(entry!, settings))!;
+        foreach (var (name, value) in settings)
+        {
+            entry[name] = value!.DeepClone();
+        }
+
+        return [entry.DeepClone()];
+    }
+
+    private JsonArray SetCompartment(JsonObject settings)
+    {
+        var celsius = settings["targetTemperatureC"]!.GetValue<double>();
+        var compartment = State[Temperatures]!.AsArray().Single(entry => IsFor(entry!, settings))!;
+        compartment["targetTemperatureC"] = settings["targetTemperatureC"]!.DeepClone();
+        compartment["targetTemperatureF"] = (int)Math.Round((celsius * 9 / 5) + 32);
+        return [compartment.DeepClone()];
     }
 
     private JsonArray HeatTo(JsonObject settings)

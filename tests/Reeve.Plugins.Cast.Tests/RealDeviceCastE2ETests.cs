@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Xunit;
 
 namespace Reeve.Plugins.Cast.Tests;
@@ -172,6 +173,7 @@ public sealed class RealDeviceCastE2ETests
     private static (CastPlugin plugin, IDeviceEventSink events) NewPlugin(int heartbeatSeconds = 5)
     {
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
         var events = Substitute.For<IDeviceEventSink>();
         host.DeviceEvents.Returns(events);

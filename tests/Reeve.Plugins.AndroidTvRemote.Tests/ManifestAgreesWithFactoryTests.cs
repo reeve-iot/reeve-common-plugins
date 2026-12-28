@@ -33,4 +33,13 @@ public sealed class ManifestAgreesWithFactoryTests
         Factory.ConfigurationSchema.Where(field => field.Sensitive).Select(field => field.Name)
             .Should().Equal(AndroidTvRemoteSettings.CertificateKey);
     }
+
+    [Fact]
+    public void A_discovered_TV_brings_its_own_address()
+    {
+        var matcher = new AndroidTvRemotePluginFactory().DiscoveryMatchers.Single();
+
+        matcher.Prefill.Should().ContainKey("host").WhoseValue.Should().StartWith("$candidate.metadata.",
+            "Reeve fills in only values that name a metadata field of the discovered device");
+    }
 }

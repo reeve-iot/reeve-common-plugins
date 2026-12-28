@@ -18,6 +18,7 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
     private readonly ILogger logger;
     private readonly Func<Task> onLeaseLost;
     private readonly CastChannelClient client;
+    private readonly TimeProvider clock;
 
     private readonly ConcurrentDictionary<string, string> seenApps =
         new(StringComparer.OrdinalIgnoreCase);
@@ -27,8 +28,15 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
 
     private volatile bool discoveredEmitted;
     private int disposed;
+    private readonly SemaphoreSlim reporting = new(1, 1);
+    private bool? wanted;
+    private bool? announced;
 
     private CancellationTokenSource? fenceCts;
+
+    internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
+
+    internal static readonly TimeSpan ReportTimeout = TimeSpan.FromSeconds(5);
 
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
@@ -50,7 +58,9 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         ILogger logger,
         Func<Task> onLeaseLost,
         CastDeviceAuthenticator authenticator,
-        bool allowUnverifiedDevices)
+        bool allowUnverifiedDevices,
+        CastDeviceIdentity? identity,
+        TimeProvider clock)
     {
         this.sourceId = sourceId;
         this.friendlyName = friendlyName;
@@ -58,12 +68,15 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         this.lease = lease;
         this.logger = logger;
         this.onLeaseLost = onLeaseLost;
+        this.clock = clock;
         Address = (deviceHost, port);
 
         client = new CastChannelClient(deviceHost, port, heartbeatSeconds, logger)
         {
             Authenticator = authenticator,
             AllowUnverifiedDevices = allowUnverifiedDevices,
+            Identity = identity,
+            Clock = clock,
         };
 
         client.OnReceiverStatus += async (json, ct) =>
@@ -79,25 +92,14 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
             await EmitAsync(grew: false, ct);
         };
 
-        client.OnConnected += () =>
-        {
-            _ = host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, true, default);
-        };
-
-        client.OnDisconnected += () =>
-        {
-            _ = host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, false, default);
-        };
+        client.OnConnected += ct => ReportAvailabilityAsync(online: true, ct);
+        client.OnDisconnected += () => ReportAvailabilityAsync(online: false, CancellationToken.None);
     }
 
     public Task StartAsync(CancellationToken ct)
     {
-        if (lease is not null)
-        {
-            fenceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _ = FenceLoopAsync(fenceCts.Token);
-        }
-
+        fenceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ = FenceLoopAsync(fenceCts.Token);
         return client.StartAsync(ct);
     }
 
@@ -107,25 +109,11 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested)
             {
-                await Task.Delay(FenceInterval, ct);
+                await Task.Delay(FenceInterval, clock, ct);
 
-                bool stillOwned;
-                try
-                {
-                    stillOwned = await lease!.IsStillOwnedAsync(ct);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex,
-                        "[Cast:{Source}] Ownership probe failed; treating lease as lost.", sourceId);
-                    stillOwned = false;
-                }
-
-                if (!stillOwned)
+                var owned = await ProbeLeaseAsync(ct);
+                if (owned is true) await CatchUpAsync(ct);
+                if (owned is false)
                 {
                     logger.LogWarning(
                         "[Cast:{Source}] Ownership lease lost; disconnecting so a peer can reclaim it.",
@@ -144,9 +132,78 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         }
     }
 
+    private async Task<bool?> ProbeLeaseAsync(CancellationToken ct)
+    {
+        if (lease is null) return true;
+        using var limit = new CancellationTokenSource(LeaseProbeTimeout, clock);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[Cast:{Source}] Ownership probe did not answer within {Seconds} s.", sourceId, LeaseProbeTimeout.TotalSeconds);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[Cast:{Source}] Ownership probe failed; treating lease as lost.", sourceId);
+            return false;
+        }
+    }
+
+    private async Task ReportAvailabilityAsync(bool online, CancellationToken ct)
+    {
+        await reporting.WaitAsync(ct);
+        try
+        {
+            wanted = online;
+            if (await ProbeLeaseAsync(ct) is true) await AnnounceAsync(ct);
+        }
+        finally
+        {
+            reporting.Release();
+        }
+    }
+
+    private async Task CatchUpAsync(CancellationToken ct)
+    {
+        await reporting.WaitAsync(ct);
+        try
+        {
+            if (!await AnnounceAsync(ct) || announced is not true) return;
+        }
+        finally
+        {
+            reporting.Release();
+        }
+
+        await EmitAsync(grew: false, ct);
+    }
+
+    private async Task<bool> AnnounceAsync(CancellationToken ct)
+    {
+        if (wanted is not { } online || online == announced) return false;
+        using var limit = new CancellationTokenSource(ReportTimeout, clock);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        announced = null;
+        try
+        {
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, online, limited.Token).WaitAsync(limited.Token);
+            announced = online;
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "[Cast:{Source}] Reporting the availability failed; it is reported again.", sourceId);
+            return false;
+        }
+    }
+
     private async Task EmitAsync(bool grew, CancellationToken ct)
     {
-        if (latestReceiverJson is null) return;
+        if (latestReceiverJson is null || announced is not true) return;
 
         try
         {

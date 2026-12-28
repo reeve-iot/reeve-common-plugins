@@ -24,7 +24,7 @@ Documentation and the product overview: [reeve-iot.dev](https://reeve-iot.dev).
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | input | devices that announce themselves with Home Assistant MQTT discovery | [README](src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | input | a Midea air conditioner over its LAN protocol (TCP) | [README](src/Reeve.Plugins.MideaAc/README.md) |
 | Meross | `meross` | input | a Meross plug, switch, light, garage door opener, roller shutter, thermostat or hub over its local HTTP interface | [README](src/Reeve.Plugins.Meross/README.md) |
-| LG ThinQ | `lg-thinq` | input | LG appliances (air conditioners, air purifiers, dehumidifiers, hoods, kimchi refrigerators, washers, dryers) through LG's official ThinQ Connect cloud API | [README](src/Reeve.Plugins.LgThinQ/README.md) |
+| LG ThinQ | `lg-thinq` | input | LG appliances (air conditioners, air purifiers, dehumidifiers, hoods, refrigerators, kimchi refrigerators, washers, dryers) through LG's official ThinQ Connect cloud API | [README](src/Reeve.Plugins.LgThinQ/README.md) |
 | NUT UPS | `nut` | input | a UPS through a NUT `upsd` server (TCP) | [README](src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | input | Broadlink universal remotes, plugs, power strips and sensors over their LAN protocol (UDP) | [README](src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | input | an RTSP camera, served by Reeve's media plane; pan and tilt over ONVIF | [README](src/Reeve.Plugins.RtspCamera/README.md) |

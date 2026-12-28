@@ -19,16 +19,20 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
     private readonly int mdnsIntervalMinutes;
     private readonly int heartbeatSeconds;
     private readonly IReadOnlyList<(string Host, int Port)> staticDevices;
+    private readonly IReadOnlySet<string> staticIds;
     private readonly bool allowUnverifiedDevices;
 
     private readonly CastDiscoveryService discovery;
     private readonly ConcurrentDictionary<string, CastDeviceConnection> connections = new();
+    private readonly ConcurrentDictionary<string, CastDeviceIdentity> identities = new();
     private readonly ConnectionLeaseRetry<CastEndpoint> leaseRetry;
 
     private CancellationTokenSource? cts;
     private Task? discoveryLoop;
 
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     internal CastDeviceAuthenticator DeviceAuthenticator { get; init; } = CastDeviceAuthenticator.Google;
 
@@ -54,6 +58,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             config.TryGetValue("HeartbeatSeconds", out var hs) && int.TryParse(hs, out var h) ? h : 5,
             1, 600);
         staticDevices = ParseStatic(config.GetValueOrDefault("StaticDevices"));
+        staticIds = staticDevices.Select(d => StaticId(d.Host, d.Port)).ToHashSet(StringComparer.Ordinal);
         allowUnverifiedDevices = config.TryGetValue("AllowUnverifiedDevices", out var au)
             && bool.TryParse(au, out var auParsed) && auParsed;
 
@@ -74,7 +79,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
                 instanceId);
 
         foreach (var (h, p) in staticDevices)
-            _ = SafeConnectAsync($"{h}:{p}", h, p, h);
+            _ = SafeConnectAsync(StaticId(h, p), h, p, h);
 
         if (mdnsEnabled)
         {
@@ -128,12 +133,18 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
     {
         if (connections.TryGetValue(sourceId, out var existing))
         {
-            if (existing.Address == (deviceHost, port)) return;
+            if (existing.Address == (deviceHost, port))
+            {
+                IdentityOf(sourceId)?.ReportedByDiscovery();
+                return;
+            }
+
             if (!connections.TryRemove(KeyValuePair.Create(sourceId, existing))) return;
             LogDeviceMoved(logger, instanceId, sourceId, existing.Address.Host, existing.Address.Port, deviceHost, port);
             await existing.DisposeAsync();
         }
 
+        identities.TryRemove(sourceId, out _);
         var endpoint = new CastEndpoint(deviceHost, port, friendlyName);
         if (leaseRetry.TryUpdate(sourceId, endpoint)) return;
 
@@ -151,6 +162,9 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
         if (!connected && cts is not null)
             leaseRetry.Schedule(sourceId, endpoint, token);
     }
+
+    private CastDeviceIdentity? IdentityOf(string sourceId) =>
+        staticIds.Contains(sourceId) ? null : identities.GetOrAdd(sourceId, _ => new CastDeviceIdentity());
 
     private async Task<bool> TryConnectAsync(string sourceId, CastEndpoint endpoint, CancellationToken ct)
     {
@@ -172,7 +186,9 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             host, lease, logger,
             onLeaseLost: () => EvictAsync(sourceId, endpoint),
             DeviceAuthenticator,
-            allowUnverifiedDevices);
+            allowUnverifiedDevices,
+            IdentityOf(sourceId),
+            Clock);
 
         conn.FenceInterval = OwnershipFenceInterval;
 
@@ -298,6 +314,8 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
                 instanceId, sourceId);
         }
     }
+
+    private static string StaticId(string deviceHost, int port) => $"{deviceHost}:{port}";
 
     private static IReadOnlyList<(string, int)> ParseStatic(string? csv)
     {

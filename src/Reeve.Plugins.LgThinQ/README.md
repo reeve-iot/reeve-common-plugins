@@ -50,8 +50,10 @@ Invalid configuration makes the instance NotConfigured with a message naming the
 | `http.outbound` to `api-kic.lgthinq.com`, `api-aic.lgthinq.com` and `api-eic.lgthinq.com`, required | LG's three regional API servers. An instance uses the one of its country. |
 | `settings`, required | Keeps the client id by which LG knows this instance, encrypted. LG warns that creating many clients can get the calls blocked, so the id is created once and used from then on. |
 
-The push connection is a socket of the plugin's own and needs no permission. Its certificate is checked against the
-backend's trust.
+The plugin also opens one push connection, over which LG sends changes and notifications: MQTT over TLS, usually on port
+8883, to the server that LG's API names. It is a socket of the plugin's own, which the permissions do not cover. The plugin
+connects only to AWS IoT (`*.iot.<region>.amazonaws.com`) or a server under `lgthinq.com`, and checks its certificate
+against the backend's trust.
 
 ## Devices and capabilities
 
@@ -64,6 +66,9 @@ What a device offers follows the profile LG publishes for the appliance. `<id>` 
 | Air purifier | Air purifier | `lg-thinq:<id>` | on and off; fan mode; LG's modes as presets; humidity, PM1, PM2.5, PM10, air quality |
 | Dehumidifier | Humidifier, class `dehumidifier` | `lg-thinq:<id>` | on and off; target and current humidity; LG's modes; read-only property: wind strength |
 | Cooker hood | Fan and Light | `lg-thinq:<id>` and `lg-thinq:<id>:lamp` | fan on, off and speed in percent; lamp on, off and brightness in percent |
+| Refrigerator | Appliance, class `refrigerator` | `lg-thinq:<id>` | target temperature of the fridge, the freezer and a convertible compartment; read-only properties: fresh air and water filters, eco-friendly mode, energy saving, Sabbath mode |
+| Refrigerator with a door sensor | Sensor | `lg-thinq:<id>:door` | door open |
+| Refrigerator with express functions | Switch | `lg-thinq:<id>:express` | express mode, quick freeze and express cool, each a channel |
 | Kimchi refrigerator | Appliance, class `refrigerator` | `lg-thinq:<id>` | read-only: target temperature or temperature level of each compartment, filters |
 | Washer, WashTower washer | Appliance, class `laundry_washer` | `lg-thinq:<id>`, and `lg-thinq:<id>:mini` for a mini washer | start and stop; power; state, phase, remaining time, error; read-only properties: remote control enabled, cycles |
 | Dryer, WashTower dryer | Appliance, class `laundry_dryer` | `lg-thinq:<id>` | as the washer |

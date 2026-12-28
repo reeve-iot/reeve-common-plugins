@@ -53,13 +53,18 @@ public class DenonAvrIdentityTests
         receiver.Requests.Should().NotContain(r => r.PathAndQuery.Contains("formiPhoneApp"));
     }
 
+    public static TheoryData<bool, string> ReceiversWithNetworkAudio => new()
+    {
+        { false, "/goform/Deviceinfo.xml" },
+        { true, "/goform/formMainZone_MainZoneXml.xml" },
+    };
+
     [Theory]
-    [InlineData("AVC-X3700H", 8080, "/goform/Deviceinfo.xml")]
-    [InlineData("AVR-3312", 80, "/goform/formMainZone_MainZoneXml.xml")]
-    public async Task Commands_within_a_second_share_one_check_of_the_receiver(string model, int port, string document)
+    [MemberData(nameof(ReceiversWithNetworkAudio))]
+    public async Task Commands_within_a_second_share_one_check_of_the_receiver(bool older, string document)
     {
         var clock = new ManualTimeProvider();
-        var receiver = new RecordedReceiver(model, port);
+        FakeReceiver receiver = older ? new RecordedReceiver("AVR-3312", 80) : new ScriptedReceiver { Source = "NET" };
         await using var plugin = await WithClockAsync(receiver, clock);
         clock.Advance(TimeSpan.FromSeconds(1));
         receiver.Intercept = (request, _) => request.PathAndQuery.Contains("formiPhoneApp", StringComparison.Ordinal)
@@ -67,14 +72,15 @@ public class DenonAvrIdentityTests
                 ? Task.FromResult<HttpResponseMessage?>(null)
                 : Task.FromException<HttpResponseMessage?>(new InvalidOperationException("no reading during the commands"));
         receiver.ForgetRequests();
+        var play = TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));
 
-        for (var volume = 20; volume < 25; volume++) await SetVolumeAsync(plugin, volume);
+        for (var sent = 0; sent < 5; sent++) await plugin.SendDeviceCommandAsync("main", play, default);
         receiver.Requests.Count(r => r.PathAndQuery == document).Should().Be(1);
 
         clock.Advance(TimeSpan.FromSeconds(1));
-        await SetVolumeAsync(plugin, 30);
+        await plugin.SendDeviceCommandAsync("main", play, default);
         receiver.Requests.Count(r => r.PathAndQuery == document).Should().Be(2);
-        receiver.Requests.Count(r => r.PathAndQuery.Contains("formiPhoneAppVolume")).Should().Be(6);
+        receiver.Requests.Count(r => r.PathAndQuery.EndsWith("NS9A", StringComparison.Ordinal)).Should().Be(6);
     }
 
     [Fact]
@@ -108,7 +114,11 @@ public class DenonAvrIdentityTests
     private static async Task<DenonAvrPlugin> WithClockAsync(FakeReceiver receiver, ManualTimeProvider clock)
     {
         var plugin = new DenonAvrPlugin(
-            Guid.NewGuid(), TestHost.Config(), new FakePluginHostServices().With<IHttpEgress>(receiver)) { Clock = clock };
+            Guid.NewGuid(), TestHost.Config(), new FakePluginHostServices().With<IHttpEgress>(receiver))
+        {
+            Clock = clock,
+            ReadBackInterval = TimeSpan.Zero,
+        };
         await plugin.StartAsync(default);
         await plugin.TriggerResyncAsync(default);
         await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromSeconds(3600));

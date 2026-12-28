@@ -9,6 +9,8 @@ namespace Reeve.Plugins.HomeConnect.Devices;
 internal static class ApplianceProperties
 {
     private const string ModelKey = "model";
+    private const string AlarmsKey = "alarms";
+    private const string AlarmsName = "Alarms";
 
     private static readonly FrozenSet<string> ShownElsewhere = FrozenSet.Create(StringComparer.Ordinal,
         ApplianceKeys.PowerState, ApplianceKeys.RemainingTime, ApplianceKeys.CavityTemperature, ApplianceKeys.OvenSetpoint,
@@ -43,6 +45,7 @@ internal static class ApplianceProperties
                     _ => "string",
                 },
                 Unit: property.Value.Unit))
+            .Append(new DiscoveredUnmappedProperty(AlarmsKey, AlarmsName, IsControllable: false, "string"))
             .Append(new DiscoveredUnmappedProperty(ModelKey, "Model", IsControllable: false, "string"))
             .ToArray();
 
@@ -56,9 +59,27 @@ internal static class ApplianceProperties
                     _ => UnmappedPropertyValueType.String,
                 },
                 ValueOf(snapshot, property.Key), property.Value.Name, Unit: property.Value.Unit))
+            .Append(new CanonicalUnmappedProperty(AlarmsKey, UnmappedPropertyValueType.String, Alarms(snapshot), AlarmsName))
             .Append(new CanonicalUnmappedProperty(
                 ModelKey, UnmappedPropertyValueType.String, $"{snapshot.Info.Brand} {snapshot.Info.Number}".Trim(), "Model"))
             .ToArray();
+
+    private static string Alarms(ApplianceSnapshot snapshot)
+    {
+        var events = snapshot.Events.Values.Where(item => ApplianceKeys.IsEvent(item.Key)).ToList();
+        if (events.Count == 0)
+        {
+            return "unknown";
+        }
+
+        var present = events.Where(item => item.Text == ApplianceProjection.Present).ToList();
+        if (present.Count == 0)
+        {
+            return events.Exists(item => item.InDoubtSince is not null) ? "unknown" : "none";
+        }
+
+        return present.TrueForAll(item => item.InDoubtSince is not null) ? "unconfirmed" : "present";
+    }
 
     private static IEnumerable<KeyValuePair<string, PropertyShape>> Shown(ApplianceSnapshot snapshot)
         => snapshot.Properties.Where(property => !ApplianceKeys.IsPhase(property.Key)

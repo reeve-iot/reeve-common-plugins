@@ -10,7 +10,8 @@ internal static class ThinQUnits
 
     private static readonly HashSet<string> SupportedTypes = new(StringComparer.Ordinal)
     {
-        "DEVICE_AIR_CONDITIONER", "DEVICE_AIR_PURIFIER", "DEVICE_DEHUMIDIFIER", "DEVICE_HOOD", "DEVICE_KIMCHI_REFRIGERATOR",
+        "DEVICE_AIR_CONDITIONER", "DEVICE_AIR_PURIFIER", "DEVICE_DEHUMIDIFIER", "DEVICE_HOOD", "DEVICE_REFRIGERATOR",
+        "DEVICE_KIMCHI_REFRIGERATOR",
         "DEVICE_WASHER", "DEVICE_WASHTOWER_WASHER", "DEVICE_DRYER", "DEVICE_WASHTOWER_DRYER",
     };
 
@@ -26,6 +27,7 @@ internal static class ThinQUnits
             "DEVICE_AIR_PURIFIER" => [new AirPurifierUnit(name, properties) { ReportsEnergy = reportsEnergy }],
             "DEVICE_DEHUMIDIFIER" => [new DehumidifierUnit(name, properties) { ReportsEnergy = reportsEnergy }],
             "DEVICE_HOOD" => Hood(device, properties, reportsEnergy),
+            "DEVICE_REFRIGERATOR" => Refrigerator(device, properties, reportsEnergy),
             "DEVICE_KIMCHI_REFRIGERATOR" => KimchiRefrigerator(name, properties, reportsEnergy),
             "DEVICE_WASHER" or "DEVICE_WASHTOWER_WASHER" => Washer(device, profile, reportsEnergy),
             "DEVICE_DRYER" or "DEVICE_WASHTOWER_DRYER" =>
@@ -57,6 +59,23 @@ internal static class ThinQUnits
         if (controls.Lamp is not null)
         {
             units.Add(new HoodLampUnit(Name(device, "lamp", "lamp"), controls));
+        }
+
+        return units;
+    }
+
+    private static List<ThinQUnit> Refrigerator(ThinQListedDevice device, JsonNode? properties, bool reportsEnergy)
+    {
+        var units = new List<ThinQUnit> { new RefrigeratorUnit(Name(device), properties) { ReportsEnergy = reportsEnergy } };
+        if (RefrigeratorDoorUnit.IsOffered(properties))
+        {
+            units.Add(new RefrigeratorDoorUnit(Name(device, "door", "door")));
+        }
+
+        var express = new RefrigeratorExpressUnit(Name(device, "express", "express functions"), properties);
+        if (express.HasFunctions)
+        {
+            units.Add(express);
         }
 
         return units;

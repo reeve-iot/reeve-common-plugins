@@ -21,9 +21,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   cooling compartments. The sign-in uses a code, so Reeve needs no public address.
 - LG ThinQ (`lg-thinq`): a new plugin for the LG appliances of a ThinQ account, through LG's official ThinQ Connect
   cloud API with a personal access token and LG's API key. It watches and controls air conditioners, air purifiers,
-  dehumidifiers, hoods, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push connection, and
-  notifications such as the end of a wash become device events. The energy usage of appliances with a meter is read once
-  a day.
+  dehumidifiers, hoods, refrigerators, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push
+  connection, and notifications such as the end of a wash become device events. The energy usage of appliances with a
+  meter is read once a day.
 - ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
   itself and reports motion, person, vehicle, animal, face and package detections, doorbell rings, line crossings,
   tampering and digital inputs, and controls pan, tilt, zoom, presets and relay outputs. Cameras on the local network
@@ -39,13 +39,28 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- Cast: another device that answers at the address of a known one is not shown or controlled as that one. A
+  device listed in `StaticDevices` is whatever answers at the listed address.
+- Cast: a replica that lost a device no longer reports it online or offline over its new holder.
+- Denon and Marantz: a sound mode sent together with a new power or source value is confirmed only when the receiver
+  reports the mode or its family for a second together with the new values. The other values of the command no longer
+  wait for the sound mode.
+- Denon and Marantz: the address of a discovered receiver is filled in when it is added.
+- Denon and Marantz: a power, source, volume or mute command that the receiver ignores now fails after 3 seconds, 10
+  after a power-on, and one that ends in another value fails and names it. A command to a zone in standby is not sent,
+  unless it switches the zone on.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
   Degraded.
 - DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
-  no longer reports it offline over its new holder.
+  no longer reports it online or offline over its new holder.
+- DLNA: a device that took over the address of an offline renderer no longer appears under the old name and no longer
+  gets its commands.
+- DLNA: a volume range that could not be read when the renderer connected is read again by the next poll.
+- DLNA: static renderers that move to another listed address connect there with the next scan.
 - DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
   from reconnecting.
+- Sonos: a replica that lost a speaker no longer reports it online or offline over its new holder.
 
 ### Security
 

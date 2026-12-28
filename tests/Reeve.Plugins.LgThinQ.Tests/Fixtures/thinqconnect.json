@@ -674,6 +674,208 @@
   },
   "commands": []
  },
+ "refrigerator": {
+  "name": "Test refrigerator",
+  "values": {
+   "power_save_enabled": {
+    "value": "true",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "eco_friendly_mode": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "sabbath_mode": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "fresh_air_filter_remain_percent": {
+    "value": 70
+   },
+   "rapid_freeze": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "express_fridge": {
+    "value": "false",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "fresh_air_filter": {
+    "value": "auto",
+    "options": [
+     "off",
+     "auto",
+     "power"
+    ]
+   },
+   "express_mode": {
+    "value": "true",
+    "options": [
+     "false",
+     "true"
+    ]
+   },
+   "water_filter_1_remain_percent": {
+    "value": 80
+   },
+   "water_filter_state": {
+    "value": "normal",
+    "options": [
+     "normal",
+     "replace"
+    ]
+   },
+   "used_time": {
+    "value": 2
+   },
+   "main_door_state": {
+    "value": "close",
+    "options": [
+     "open",
+     "close"
+    ]
+   },
+   "fridge_temperature_unit": {
+    "value": "c",
+    "options": [
+     "c",
+     "f"
+    ]
+   },
+   "fridge_target_temperature_c": {
+    "value": 5,
+    "min": 0,
+    "max": 6,
+    "step": 1
+   },
+   "fridge_target_temperature_f": {
+    "value": 41,
+    "min": 33,
+    "max": 43,
+    "step": 1
+   },
+   "freezer_temperature_unit": {
+    "value": "c",
+    "options": [
+     "c",
+     "f"
+    ]
+   },
+   "freezer_target_temperature_c": {
+    "value": -23,
+    "min": -24,
+    "max": -16,
+    "step": 1
+   },
+   "freezer_target_temperature_f": {
+    "value": -9,
+    "min": -11,
+    "max": 3,
+    "step": 1
+   },
+   "fridge_target_temperature": {
+    "value": 5,
+    "min": 0,
+    "max": 6,
+    "step": 1
+   },
+   "freezer_target_temperature": {
+    "value": -23,
+    "min": -24,
+    "max": -16,
+    "step": 1
+   }
+  },
+  "commands": [
+   {
+    "call": [
+     "post",
+     "fridge_target_temperature",
+     3
+    ],
+    "sent": [
+     {
+      "temperatureInUnits": {
+       "locationName": "FRIDGE",
+       "targetTemperatureC": 3
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "freezer_target_temperature",
+     -20
+    ],
+    "sent": [
+     {
+      "temperatureInUnits": {
+       "locationName": "FREEZER",
+       "targetTemperatureC": -20
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "express_mode",
+     false
+    ],
+    "sent": [
+     {
+      "refrigeration": {
+       "expressMode": false
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "rapid_freeze",
+     true
+    ],
+    "sent": [
+     {
+      "refrigeration": {
+       "rapidFreeze": true
+      }
+     }
+    ]
+   },
+   {
+    "call": [
+     "post",
+     "express_fridge",
+     true
+    ],
+    "sent": [
+     {
+      "refrigeration": {
+       "expressFridge": true
+      }
+     }
+    ]
+   }
+  ]
+ },
  "washer": {
   "name": "Test washer",
   "values": {

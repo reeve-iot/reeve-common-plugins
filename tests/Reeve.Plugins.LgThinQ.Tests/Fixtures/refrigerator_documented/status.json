@@ -1,0 +1,30 @@
+{
+  "doorStatus": [
+    {
+      "doorState": "CLOSE",
+      "locationName": "MAIN"
+    }
+  ],
+  "powerSave": {
+    "powerSaveEnabled": false
+  },
+  "refrigeration": {
+    "expressMode": false,
+    "expressModeName": "FREEZER"
+  },
+  "temperature": [
+    {
+      "locationName": "FRIDGE",
+      "targetTemperature": 8,
+      "unit": "C"
+    },
+    {
+      "locationName": "FREEZER",
+      "targetTemperature": -13,
+      "unit": "C"
+    }
+  ],
+  "waterFilterInfo": {
+    "usedTime": 0
+  }
+}

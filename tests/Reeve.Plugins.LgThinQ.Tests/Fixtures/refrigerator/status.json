@@ -1,0 +1,18 @@
+{
+  "doorStatus": [{ "locationName": "MAIN", "doorState": "CLOSE" }],
+  "ecoFriendly": { "ecoFriendlyMode": false },
+  "powerSave": { "powerSaveEnabled": true },
+  "refrigeration": {
+    "expressFridge": false,
+    "expressMode": true,
+    "freshAirFilter": "AUTO",
+    "freshAirFilterRemainPercent": 70,
+    "rapidFreeze": false
+  },
+  "sabbath": { "sabbathMode": false },
+  "temperatureInUnits": [
+    { "locationName": "FRIDGE", "targetTemperatureC": 5, "targetTemperatureF": 41, "unit": "C" },
+    { "locationName": "FREEZER", "targetTemperatureC": -23, "targetTemperatureF": -9, "unit": "C" }
+  ],
+  "waterFilterInfo": { "usedTime": 2, "waterFilter1RemainPercent": 80, "waterFilterState": "NORMAL" }
+}

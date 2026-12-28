@@ -386,6 +386,163 @@ public sealed class SonosSpeakerStateTests
     }
 
     [Fact]
+    public async Task A_poll_that_fails_once_the_lease_is_lost_does_not_report_the_speaker_offline()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        lease.Lose();
+        room.Unreachable = true;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal([true], "the new lease holder reports the speaker from now on");
+    }
+
+    [Fact]
+    public async Task A_speaker_that_answers_again_once_the_lease_is_lost_is_not_reported_by_its_old_holder()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        room.Unreachable = true;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        var published = test.Host.DeviceEventSink.CanonicalStateChanges.Count;
+
+        lease.Lose();
+        room.Unreachable = false;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal([true, false],
+            "the new lease holder has reported the speaker offline already and would not repeat it");
+        test.Host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(published);
+    }
+
+    [Fact]
+    public async Task The_lease_is_not_probed_while_the_availability_stays_the_same()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        var probes = lease.Probes;
+
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        lease.Probes.Should().Be(probes);
+    }
+
+    [Fact]
+    public async Task A_speaker_that_answers_again_counts_as_online_although_the_lease_could_not_be_probed()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        lease.Break();
+        room.Unreachable = true;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        speaker.Online.Should().BeFalse();
+
+        lease.Mend();
+        room.Unreachable = false;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        speaker.Online.Should().BeTrue();
+        speaker.Problem.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_command_that_was_carried_out_succeeds_although_the_lease_probe_hangs()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        lease.Hang();
+        var held = new TaskCompletionSource();
+        test.Household.Held["GetVolume"] = held;
+        var speaker = test.Speaker(room, lease);
+        var command = speaker.SendTypedCommandAsync(
+            new DeviceCommand(DeviceType.MediaPlayer, [DeviceCommandValue.Number("mediaplayer.volume", 34)]), default);
+        await test.Household.WhenReceivedAsync("GetVolume");
+
+        var givenUp = test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + SonosSpeaker.LeaseProbeTimeout);
+        held.TrySetException(new HttpRequestException("The connection was closed."));
+        await givenUp;
+        test.Clock.Advance(SonosSpeaker.LeaseProbeTimeout);
+        await command.WaitAsync(TimeSpan.FromSeconds(30));
+
+        test.Household.Commands.Select(a => a.Action).Should().Equal("SetVolume");
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("the lease is not confirmed");
+
+        lease.Mend();
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        test.Host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal([false], "the next poll reports what the last one could not");
+    }
+
+    [Fact]
+    public async Task A_lease_probe_that_hangs_does_not_release_the_speaker()
+    {
+        await using var test = new SonosTestHost();
+        var lease = new LosableLease();
+        var speaker = test.Speaker(PlayingTrack(test.Household), lease);
+        _ = speaker.StartAsync(TimeSpan.FromHours(1), default);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + speaker.FenceInterval);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + TimeSpan.FromHours(1));
+
+        lease.Hang();
+        test.Clock.Advance(speaker.FenceInterval);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + SonosSpeaker.LeaseProbeTimeout);
+        test.Clock.Advance(SonosSpeaker.LeaseProbeTimeout);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + speaker.FenceInterval);
+        test.LeaseLosses.Should().Be(0, "the lease may still be held");
+    }
+
+    [Fact]
+    public async Task Nothing_is_logged_about_going_offline_once_the_lease_is_lost()
+    {
+        var log = new WarningLog();
+        await using var test = new SonosTestHost { Logger = log };
+        var room = PlayingTrack(test.Household);
+        var lease = new LosableLease();
+        var speaker = test.Speaker(room, lease);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        lease.Lose();
+        room.Unreachable = true;
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+
+        log.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_poll_that_fails_while_the_speaker_is_released_does_not_report_it_offline()
+    {
+        await using var test = new SonosTestHost();
+        var room = PlayingTrack(test.Household);
+        var speaker = test.Speaker(room);
+        var held = new TaskCompletionSource();
+        test.Household.Held["GetVolume"] = held;
+        var poll = speaker.PollOnceAsync(forceFavorites: false, default);
+        await test.Household.WhenReceivedAsync("GetVolume");
+
+        var release = speaker.DisposeAsync().AsTask();
+        held.TrySetException(new HttpRequestException("The connection was closed."));
+        await release;
+        await poll;
+
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("another replica may be publishing the speaker already");
+    }
+
+    [Fact]
     public async Task A_speaker_that_does_not_answer_in_time_goes_offline()
     {
         await using var test = new SonosTestHost();

@@ -96,9 +96,18 @@ public sealed class AfterWakeTests
         public async Task UntilPressedAsync()
         {
             var pressed = tv.UntilAsync(_ => VolumeKeys == 1, "the first volume key");
-            var waits = clock.WhenArmedWithinAsync(Times.OwnReport, Times.OwnReport);
-            if (await Task.WhenAny(pressed, waits) == waits) clock.Advance(await waits);
-            await pressed;
+            await RunOutUntilAsync(pressed, Times.OwnReport);
+        }
+
+        public async Task RunOutUntilAsync(Task done, TimeSpan wait)
+        {
+            while (!done.IsCompleted)
+            {
+                var armed = clock.WhenArmedWithinAsync(wait, wait);
+                if (await Task.WhenAny(done, armed) == armed) clock.RunOut(await armed);
+            }
+
+            await done;
         }
 
         public async Task PlayAsync(OwnReport own)
@@ -124,7 +133,7 @@ public sealed class AfterWakeTests
                 var quiet = clock.WhenArmedWithinAsync(Times.Quiet, Times.Quiet);
                 if (await Task.WhenAny(command, quiet) != quiet) continue;
                 await UntilNothingIsOnTheWayAsync();
-                clock.Advance(await quiet);
+                clock.RunOut(await quiet);
             }
 
             await command;
@@ -204,9 +213,7 @@ public sealed class AfterWakeTests
 
         var command = night.SendAsync(Tv.Volume(20));
         var pressed = night.Tv.UntilAsync(_ => night.VolumeKeys == 1, "the first volume key");
-        var quiet = night.Clock.WhenArmedWithinAsync(Times.Quiet, Times.Quiet);
-        if (await Task.WhenAny(pressed, quiet) == quiet) night.Clock.Advance(await quiet);
-        await pressed;
+        await night.RunOutUntilAsync(pressed, Times.Quiet);
         await night.TellVolumeAsync();
         night.HandleKeys();
         await night.FinishAsync(command);
@@ -222,9 +229,7 @@ public sealed class AfterWakeTests
         var command = night.SwitchOnAndMuteAsync(true);
         await night.Host.StateAsync(s => s.IsOn is true, "the TV on");
         await night.TellVolumeAsync();
-        var quiet = night.Clock.WhenArmedWithinAsync(Times.Quiet, Times.Quiet);
-        if (await Task.WhenAny(command, quiet) == quiet) night.Clock.Advance(await quiet);
-        await night.Tv.UntilAsync(_ => night.VolumeKeys == 1, "the mute key");
+        await night.RunOutUntilAsync(night.Tv.UntilAsync(_ => night.VolumeKeys == 1, "the mute key"), Times.Quiet);
         await night.HandleTheKeyAsync();
         night.Tv.ChangeQuietly(10, false);
         await night.TellVolumeAsync();
