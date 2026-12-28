@@ -12,13 +12,15 @@ public sealed record CameraEventFeedConfiguration(
     string TopicPrefix,
     string CameraKey,
     bool SoundDetection = false,
-    bool ReportMotion = false)
+    bool ReportMotion = false,
+    bool UseMqtt5 = false)
 {
     public const string MqttHostKey = "MqttHost";
     public const string MqttPortKey = "MqttPort";
     public const string MqttUsernameKey = "MqttUsername";
     public const string MqttPasswordKey = "MqttPassword";
     public const string MqttUseTlsKey = "MqttUseTls";
+    public const string UseMqtt5Key = "UseMqtt5";
     public const string TopicPrefixKey = "TopicPrefix";
     public const string CameraKeyKey = "FrigateCameraName";
     public const string SoundDetectionKey = "SoundDetection";
@@ -31,7 +33,7 @@ public sealed record CameraEventFeedConfiguration(
             $"MqttHost = {MqttHost}, MqttPort = {MqttPort}, MqttUsername = {MqttUsername}, ");
         builder.Append(MqttPassword is null ? "MqttPassword = , " : "MqttPassword = ***, ");
         builder.Append(CultureInfo.InvariantCulture,
-            $"MqttUseTls = {MqttUseTls}, TopicPrefix = {TopicPrefix}, CameraKey = {CameraKey}, SoundDetection = {SoundDetection}, ReportMotion = {ReportMotion}");
+            $"MqttUseTls = {MqttUseTls}, TopicPrefix = {TopicPrefix}, CameraKey = {CameraKey}, SoundDetection = {SoundDetection}, ReportMotion = {ReportMotion}, UseMqtt5 = {UseMqtt5}");
         return true;
     }
 
@@ -57,10 +59,11 @@ public sealed record CameraEventFeedConfiguration(
         var sound = ReadSwitch(config, SoundDetectionKey, switchProblems);
         var reportMotion = ReadSwitch(config, ReportMotionKey, switchProblems);
         var useTls = ReadSwitch(config, MqttUseTlsKey, switchProblems);
+        var useMqtt5 = ReadSwitch(config, UseMqtt5Key, switchProblems);
 
         if (!OwnKeys.Any(key => Trimmed(config, key) is not null))
         {
-            switchProblems.AddRange(MissingBroker(sound, reportMotion, useTls));
+            switchProblems.AddRange(MissingBroker(sound, reportMotion, useTls, useMqtt5));
 
             errors = switchProblems;
             return switchProblems.Count == 0;
@@ -99,7 +102,8 @@ public sealed record CameraEventFeedConfiguration(
             prefix ?? DefaultTopicPrefix,
             cameraKey!,
             sound ?? false,
-            reportMotion ?? false);
+            reportMotion ?? false,
+            useMqtt5 ?? false);
         return true;
     }
 
@@ -142,7 +146,7 @@ public sealed record CameraEventFeedConfiguration(
         return port;
     }
 
-    private static IEnumerable<string> MissingBroker(bool? sound, bool? reportMotion, bool? useTls)
+    private static IEnumerable<string> MissingBroker(bool? sound, bool? reportMotion, bool? useTls, bool? useMqtt5)
     {
         if (sound == true)
         {
@@ -160,6 +164,12 @@ public sealed record CameraEventFeedConfiguration(
         if (useTls == true)
         {
             yield return $"{MqttUseTlsKey}: this describes a broker, and this camera names none — enter the "
+                       + "address of the one your Frigate publishes to, or turn this back off.";
+        }
+
+        if (useMqtt5 == true)
+        {
+            yield return $"{UseMqtt5Key}: this describes a broker, and this camera names none — enter the "
                        + "address of the one your Frigate publishes to, or turn this back off.";
         }
     }

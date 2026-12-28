@@ -46,6 +46,9 @@ public sealed class FrigateEventsPluginFactory : IPluginFactory
             Description: "Turn on only if your broker speaks TLS. Its certificate is checked against this "
                        + "server's trust store, so a broker using a certificate authority of your own must "
                        + "have that authority installed here."),
+        new PluginConfigField(CameraEventFeedConfiguration.UseMqtt5Key, "Use MQTT 5",
+            PluginConfigFieldType.Boolean, Required: false, Sensitive: false, DefaultValue: "false",
+            Description: "Speak MQTT 5 to the broker instead of 3.1.1. Turn on for a broker that accepts only version 5."),
         new PluginConfigField(CameraEventFeedConfiguration.TopicPrefixKey, "Topic prefix",
             PluginConfigFieldType.Text, Required: false, Sensitive: false, DefaultValue: "",
             Description: "Leave empty for 'frigate', which is what Frigate uses unless it was changed. This "

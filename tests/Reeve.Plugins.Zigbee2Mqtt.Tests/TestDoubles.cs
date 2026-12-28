@@ -11,7 +11,8 @@ internal sealed class FakeMqttConnection : IMqttConnection
     private int disposeCount;
 
     public bool IsConnected { get; set; } = true;
-    public bool LoginRefused { get; set; }
+    public MqttConnectRefusal ConnectRefusal { get; set; }
+    public int RefusedSubscriptions { get; set; }
     public List<MqttOutboundMessage> Published { get; } = new();
     public List<MqttSubscription> Subscriptions { get; } = new();
     public List<string> Unsubscribed { get; } = new();

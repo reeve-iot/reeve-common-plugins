@@ -160,9 +160,80 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
     }
 
+    [Theory]
+    [InlineData("3,4", false, null)]
+    [InlineData("3,4", true, "does not accept MQTT 5. Turn \"Use MQTT 5\" off.")]
+    [InlineData("5", true, null)]
+    [InlineData("5", false, "does not accept MQTT 3.1.1. Turn \"Use MQTT 5\" on.")]
+    public async Task A_broker_limited_to_one_version_connects_or_the_health_names_the_setting(string accepted, bool useMqtt5, string? advice)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var limited = await MosquittoFixture.StartWithAsync($"accept_protocol_versions {accepted}", "topic readwrite #", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, limited.Hostname, limited.GetMappedPublicPort(1883), "", "", useMqtt5);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => advice is null
+            ? plugin.GetHealth().Status == PluginHealthStatus.Healthy
+            : plugin.GetHealth().Message?.Contains(advice, StringComparison.Ordinal) is true, ct);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_broker_from_before_mqtt_5_connects_or_the_health_names_the_setting(bool useMqtt5)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var old = await MosquittoFixture.StartFromBeforeMqtt5Async(ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, old.Hostname, old.GetMappedPublicPort(1883), "", "", useMqtt5);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => useMqtt5
+            ? plugin.GetHealth().Message?.Contains("Turn \"Use MQTT 5\" off", StringComparison.Ordinal) is true
+            : plugin.GetHealth().Status == PluginHealthStatus.Healthy, ct);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Subscriptions_the_broker_refuses_are_named_in_the_health(bool useMqtt5)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var refusing = await MosquittoFixture.StartRefusingSubscriptionsAsync("reeve", "right-password", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, refusing.Hostname, refusing.GetMappedPublicPort(1883), "reeve", "right-password", useMqtt5);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => plugin.GetHealth().Message?.Contains("but the broker refuses", StringComparison.Ordinal) is true, ct);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
+    [Fact]
+    public async Task A_command_the_broker_does_not_allow_fails_with_mqtt_5()
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var readOnly = await MosquittoFixture.StartWithAsync("", "topic read #", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, readOnly.Hostname, readOnly.GetMappedPublicPort(1883), "", "", useMqtt5: true);
+        await plugin.StartAsync(ct);
+        await Eventually(() => plugin.GetHealth().Status == PluginHealthStatus.Healthy, ct);
+
+        var command = () => plugin.SendDeviceCommandAsync("lamp", "state", """{"state":"ON"}""", ct);
+
+        (await command.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*does not allow this message*");
+    }
+
     private Zigbee2MqttPlugin Plugin(FakePluginHostServices host) => Plugin(host, broker.Host, broker.Port, "", "");
 
-    private Zigbee2MqttPlugin Plugin(FakePluginHostServices host, string address, int port, string username, string password) =>
+    private Zigbee2MqttPlugin Plugin(FakePluginHostServices host, string address, int port, string username, string password, bool useMqtt5 = false) =>
         new(Guid.NewGuid(), new Dictionary<string, string>
         {
             ["Host"] = address,
@@ -170,6 +241,7 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
             ["TopicPrefix"] = prefix,
             ["Username"] = username,
             ["Password"] = password,
+            ["UseMqtt5"] = useMqtt5 ? "true" : "false",
         }, host);
 
     private static FakePluginHostServices HostWithLease()

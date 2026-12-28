@@ -38,7 +38,7 @@ public sealed class ConnectionFailureTests
     public async Task A_login_the_broker_refuses_is_named_in_the_health()
     {
         var connection = Substitute.For<IMqttConnection>();
-        connection.LoginRefused.Returns(true);
+        connection.ConnectRefusal.Returns(MqttConnectRefusal.Login);
         var config = LoneReplica.Config();
         config["Username"] = "reeve-user";
         config["Password"] = "wrong-secret";
@@ -50,11 +50,40 @@ public sealed class ConnectionFailureTests
         health.Message.Should().Contain("broker.local:1883 refuses the login").And.NotContainAny("reeve-user", "wrong-secret");
     }
 
+    [Theory]
+    [InlineData("true", "does not accept MQTT 5. Turn \"Use MQTT 5\" off.")]
+    [InlineData("false", "does not accept MQTT 3.1.1. Turn \"Use MQTT 5\" on.")]
+    public async Task A_broker_that_refuses_the_mqtt_version_is_named_with_the_setting_that_helps(string useMqtt5, string advice)
+    {
+        var connection = Substitute.For<IMqttConnection>();
+        connection.ConnectRefusal.Returns(MqttConnectRefusal.ProtocolVersion);
+        var config = LoneReplica.Config();
+        config["UseMqtt5"] = useMqtt5;
+        var harness = await PluginHarness.StartAsync(config, connection);
+
+        harness.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Degraded && health.Message!.Contains(advice));
+    }
+
+    [Fact]
+    public async Task Subscriptions_the_broker_refuses_are_named_in_the_health()
+    {
+        var connection = Substitute.For<IMqttConnection>();
+        connection.IsConnected.Returns(true);
+        connection.RefusedSubscriptions.Returns(2);
+        var harness = await PluginHarness.StartAsync(connection: connection);
+
+        harness.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Degraded && health.Message!.Contains("refuses 2 subscription(s)"));
+    }
+
     private sealed class ConnectionThatFailsToClose : IMqttConnection
     {
         public bool IsConnected => true;
 
-        public bool LoginRefused => false;
+        public MqttConnectRefusal ConnectRefusal => MqttConnectRefusal.None;
+
+        public int RefusedSubscriptions => 0;
 
         public Task ConnectAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

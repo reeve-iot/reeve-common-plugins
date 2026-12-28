@@ -101,12 +101,46 @@ public class FrigateEventsPluginTests
         await using var plugin = Plugin(Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt));
         await plugin.StartAsync(CancellationToken.None);
         if (heardBefore) await mqtt.Connection.DeliverAsync("frigate/available", "online");
-        mqtt.Connection.LoginRefused = true;
+        mqtt.Connection.ConnectRefusal = MqttConnectRefusal.Login;
 
         var health = plugin.GetHealth();
 
         health.Status.Should().Be(PluginHealthStatus.Degraded);
         health.Message.Should().Contain("refuses the login");
+    }
+
+    [Theory]
+    [InlineData("true", "does not accept MQTT 5. Turn \"Use MQTT 5\" off.")]
+    [InlineData("false", "does not accept MQTT 3.1.1. Turn \"Use MQTT 5\" on.")]
+    public async Task A_broker_that_refuses_the_mqtt_version_is_named_with_the_setting_that_helps(string useMqtt5, string advice)
+    {
+        var mqtt = new FakeMqttAccess();
+        await using var plugin = Plugin(
+            Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt),
+            new Dictionary<string, string>(Config()) { ["UseMqtt5"] = useMqtt5 });
+        await plugin.StartAsync(CancellationToken.None);
+        mqtt.Connection.Disconnect();
+        mqtt.Connection.ConnectRefusal = MqttConnectRefusal.ProtocolVersion;
+
+        var health = plugin.GetHealth();
+
+        mqtt.Requested.Should().ContainSingle().Which.UseMqtt5.Should().Be(bool.Parse(useMqtt5));
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain(advice);
+    }
+
+    [Fact]
+    public async Task Subscriptions_the_broker_refuses_are_named_in_the_health()
+    {
+        var mqtt = new FakeMqttAccess();
+        await using var plugin = Plugin(Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt));
+        await plugin.StartAsync(CancellationToken.None);
+        mqtt.Connection.RefusedSubscriptions = 2;
+
+        var health = plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("refuses 2 subscription(s)");
     }
 
     [Theory]
