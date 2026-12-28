@@ -63,6 +63,20 @@ public sealed class BrokerOutageTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_cleared_availability_topic_no_longer_holds_the_device_offline()
+    {
+        await StartAsync();
+        await connection.DeliverAsync("zigbee2mqtt/plug/availability", "offline", retain: true);
+        await connection.DeliverAsync("zigbee2mqtt/plug/availability", "");
+        await LoseLinkAsync();
+        reports.Clear();
+
+        await RestoreLinkAsync();
+
+        reports.Should().BeEquivalentTo([("0x01", true), ("0x02", true)]);
+    }
+
+    [Fact]
     public async Task An_offline_report_that_arrives_before_the_device_list_still_holds_after_it()
     {
         await plugin.StartAsync(CancellationToken.None);

@@ -64,7 +64,7 @@ internal sealed class Zigbee2MqttDeviceInventory(
         return friendlyName;
     }
 
-    public IReadOnlyCollection<string> KnownDeviceIds => [.. _knownDevices.Keys];
+    public IReadOnlyCollection<string> GetKnownDeviceIds() => [.. _knownDevices.Keys];
 
     public void Forget()
     {

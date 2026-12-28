@@ -44,7 +44,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var timeProvider = hostServices.TryGet<TimeProvider>() ?? TimeProvider.System;
         settings = Zigbee2MqttSettings.Read(config);
         bridgeHealth = new Zigbee2MqttBridgeHealth(settings);
-        availability = new MqttDeviceAvailability(instanceId, hostServices, () => inventory!.KnownDeviceIds, _ => true);
+        availability = new MqttDeviceAvailability(instanceId, hostServices, () => inventory!.GetKnownDeviceIds(), _ => true);
         link = new Zigbee2MqttBrokerLink(instanceId, settings, logger,
             ct => IngestExclusivelyAsync(availability.LinkLostAsync, ct),
             ct => IngestExclusivelyAsync(availability.LinkRestoredAsync, ct),

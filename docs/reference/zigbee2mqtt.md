@@ -30,7 +30,8 @@ The holder subscribes, all as broadcast subscriptions at QoS 1:
 
 Other `bridge/…` topics and topics ending in `/set` or `/get` are ignored. A state topic is matched against
 the known friendly names first, so a nested name and its trailing `/availability` route correctly; before the
-first snapshot, a single-level topic is reported under its friendly name. An availability payload is online
+first snapshot, a single-level topic is reported under its friendly name. An empty availability payload
+clears what the topic said before. Any other availability payload is online
 when it is `online`, as a bare string or as the `state` of a JSON object.
 
 ## Commands

@@ -38,7 +38,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _channelNumbers = new HaChannelNumberStore(instanceId, hostServices.TryGet<ISettingsStoreAccess>(), _logger);
         _ingest = new HaIngestState(_channelNumbers.Numbers, _settings.DiscoveryPrefix);
         _availability = new MqttDeviceAvailability(instanceId, hostServices,
-            () => _ingest.Registry.DiscoveredDeviceIds, deviceId => _ingest.Registry.FollowsAvailability(deviceId));
+            () => _ingest.Registry.GetDiscoveredDeviceIds(), deviceId => _ingest.Registry.FollowsAvailability(deviceId));
         _link = new HaBrokerLink(instanceId, _settings, hostServices, _logger, _availability, ProcessMessageAsync);
         _lease = new HaIngestLease(instanceId, _settings, hostServices.TryGet<IPluginConnectionOwnership>(), _logger,
             OpenConnectionAsync, CloseConnectionAsync);
