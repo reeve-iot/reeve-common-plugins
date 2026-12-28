@@ -106,7 +106,8 @@ half left, the subscription is renewed; one that the camera extends on every pul
 subscription are sent back as headers. When a pull fails, the subscription is released and created again: after 1 second
 when it had worked for more than 10 seconds, otherwise after 10 seconds, and after 5 minutes when the camera refused the
 sign-in for events twice in a row. After a refused sign-in it is released only when the camera has accepted a
-description, before the new one is created. Stopping and losing the lease release it, within 3 seconds.
+description, before the new one is created. Stopping and losing the lease release the subscription within 3 seconds,
+except a refused one, which is left to expire.
 
 ### Topics
 

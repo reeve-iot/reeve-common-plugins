@@ -33,8 +33,10 @@ internal sealed partial class HttpDigest
             .FirstOrDefault();
 
     public bool IsNewAfter(HttpDigest? used) =>
-        used is null || _isStale
-        || (_realm, _nonce, _opaque, _algorithm) != (used._realm, used._nonce, used._opaque, used._algorithm);
+        used is null || _isStale || !IsSameAs(used);
+
+    public bool IsSameAs(HttpDigest other) =>
+        (_realm, _nonce, _opaque, _algorithm) == (other._realm, other._nonce, other._opaque, other._algorithm);
 
     public bool SurvivesAnswer(bool wasRefused) =>
         (wasRefused ? Interlocked.Increment(ref _refusals) : Interlocked.Exchange(ref _refusals, 0)) < MostRefusals;

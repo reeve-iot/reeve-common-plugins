@@ -96,6 +96,72 @@ public class SignInTests
         camera.Requests.Should().Be(requests);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_calls_under_way_at_a_new_nonce_count_its_uses_together(bool stale)
+    {
+        var camera = new RenewingCamera(stale);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true);
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        await ask();
+        camera.Renew();
+
+        await Task.WhenAll(ask(), ask());
+
+        camera.Counts.Should().BeEquivalentTo(["00000001", "00000002"]);
+    }
+
+    private sealed class RenewingCamera(bool stale) : HttpMessageHandler
+    {
+        private readonly Lock _gate = new();
+        private readonly TaskCompletionSource _bothRefused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private string _nonce = "one";
+        private int _refused;
+
+        public List<string> Counts { get; } = [];
+
+        public void Renew() => _nonce = "two";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var sent = request.Headers.Authorization?.Parameter ?? "";
+            var isAdmitted = sent.Contains($"nonce=\"{_nonce}\"");
+            if (_nonce == "two")
+            {
+                lock (_gate)
+                {
+                    if (isAdmitted)
+                    {
+                        Counts.Add(sent[(sent.IndexOf("nc=", StringComparison.Ordinal) + 3)..][..8]);
+                    }
+                    else if (++_refused == 2)
+                    {
+                        _bothRefused.SetResult();
+                    }
+                }
+
+                await _bothRefused.Task.WaitAsync(cancellationToken);
+            }
+
+            var response = new HttpResponseMessage(isAdmitted ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = request,
+                Content = new StringContent(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Answer/></s:Body></s:Envelope>"),
+            };
+            if (!isAdmitted)
+            {
+                response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                    $"Digest realm=\"camera\", nonce=\"{_nonce}\", qop=\"auth\"{(stale ? ", stale=true" : "")}");
+            }
+
+            return response;
+        }
+    }
+
     public enum Change
     {
         Opaque,
