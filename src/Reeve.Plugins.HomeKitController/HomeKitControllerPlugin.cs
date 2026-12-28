@@ -13,7 +13,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.HomeKitController;
 
-public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceActionFlowProvider
+public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceActionFlowProvider, IInstanceRemovalHandler
 {
     private const string NotPairedMessage =
         "Not paired yet. Run the \"Pair accessory\" action with the accessory's setup code.";
@@ -52,6 +52,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private volatile bool paired;
     private volatile bool pairingRejected;
     private volatile bool pairingKnown;
+    private volatile bool pairingStored;
     private volatile bool failing;
     private volatile string? lastError;
     private DateTimeOffset? lastSuccessfulRead;
@@ -123,6 +124,50 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     {
         var previous = Interlocked.Exchange(ref pairingChanged, new CancellationTokenSource());
         previous.Cancel();
+    }
+
+    public string? DescribeInstanceRemoval() => pairingStored
+        ? $"The pairing is also removed from the accessory at {config!.Host}; if it cannot be reached now, it needs a factory reset before it can be paired again."
+        : null;
+
+    public async Task OnInstanceRemovingAsync(CancellationToken cancellationToken)
+    {
+        await StopAsync(cancellationToken).ConfigureAwait(false);
+        if (config is null || store is null)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is not { } pairing)
+            {
+                return;
+            }
+
+            await WithdrawAsync(config, pairing, cancellationToken).ConfigureAwait(false);
+            await store.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+            pairingStored = false;
+        }
+        catch (Exception ex)
+        {
+            LogPairingLeft(logger, ex, config.Host);
+            throw;
+        }
+    }
+
+    internal async Task WithdrawAsync(HomeKitConfig accessory, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        var endpoint = await EndpointResolver
+            .ResolveAsync(accessory, pairing.AccessoryPairingId is { Length: > 0 } id ? id : null, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var withdrawing = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+            await withdrawing.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HapPairingNotHeldException)
+        {
+        }
     }
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -333,6 +378,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 var changed = pairingChanged.Token;
                 var pairing = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
                 pairingKnown = true;
+                pairingStored = pairing is not null;
                 if (pairing is not { IsConfirmed: true })
                 {
                     await IdleUnpairedAsync(pairing is null ? null : UnfinishedPairingMessage, changed, cancellationToken).ConfigureAwait(false);
@@ -799,6 +845,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pairing of this deleted instance could not be removed from the accessory at {Host}. If the accessory still holds it, it needs a factory reset before it can be paired again.")]
+    private static partial void LogPairingLeft(ILogger logger, Exception exception, string host);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "HomeKit plugin instance {InstanceId} is not configured: {Problem}")]
     private static partial void LogNotConfigured(ILogger logger, Guid instanceId, string? problem);

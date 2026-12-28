@@ -201,14 +201,7 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
     {
         try
         {
-            var endpoint = await plugin.EndpointResolver
-                .ResolveAsync(config, pairing.AccessoryPairingId is { Length: > 0 } id ? id : null, cancellationToken).ConfigureAwait(false);
-            await using var session = await plugin.Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
-            await session.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
-            return null;
-        }
-        catch (HapPairingNotHeldException)
-        {
+            await plugin.WithdrawAsync(config, pairing, cancellationToken).ConfigureAwait(false);
             return null;
         }
         catch (HapPairingException ex) when (!pairing.IsConfirmed && ex.Error == HapPairingError.Authentication)

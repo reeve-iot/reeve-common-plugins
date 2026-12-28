@@ -92,13 +92,7 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
 
     public async Task<ThinQPushCertificate> IssueCertificateAsync(string signingRequest, CancellationToken ct)
     {
-        await SendAsync(HttpMethod.Post, "client", null, new JsonObject
-        {
-            ["type"] = "MQTT",
-            ["service-code"] = ServiceCode,
-            ["device-type"] = "607",
-            ["allowExist"] = true,
-        }, ct).ConfigureAwait(false);
+        await SendAsync(HttpMethod.Post, "client", null, PushClient(), ct).ConfigureAwait(false);
 
         var answer = await SendAsync(HttpMethod.Post, "client/certificate", null,
             new JsonObject { ["service-code"] = ServiceCode, ["csr"] = signingRequest }, ct).ConfigureAwait(false);
@@ -107,6 +101,16 @@ internal sealed class ThinQApi(HttpClient http, LgThinQConfig config, string cli
             ? new ThinQPushCertificate(pem, topic)
             : throw Unreadable("push certificate");
     }
+
+    public Task DeregisterAsync(CancellationToken ct) => SendAsync(HttpMethod.Delete, "client", null, PushClient(), ct);
+
+    private static JsonObject PushClient() => new()
+    {
+        ["type"] = "MQTT",
+        ["service-code"] = ServiceCode,
+        ["device-type"] = "607",
+        ["allowExist"] = true,
+    };
 
     private async Task<JsonNode?> SendAsync(
         HttpMethod method, string template, string? deviceId, JsonObject? body, CancellationToken ct, string query = "")

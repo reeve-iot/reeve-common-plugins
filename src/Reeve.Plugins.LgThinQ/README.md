@@ -16,7 +16,7 @@ One instance is one LG account.
   [API documentation](https://smartsolution.developer.lge.com/en/apiManage/thinq_connect), under the header `x-api-key` of
   any call, and LG's official Python SDK (`thinqconnect`) carries one. The plugin has no key built in. LG's documentation
   tells callers to use the key; no statement by LG about third-party products that use it was found.
-- A Reeve host with Reeve SDK 1.16.0 support, whose backend can reach LG on port 443 (HTTPS) and the AWS IoT server
+- A Reeve host with Reeve SDK 1.17.2 support, whose backend can reach LG on port 443 (HTTPS) and the AWS IoT server
   that LG names on port 8883 (MQTT over TLS).
 
 LG's terms for the token: "The Identification tokens can only be used for personal and non-commercial purposes. To develop
@@ -106,8 +106,9 @@ and the push connection is down too.
 - Run an instance on one Reeve at a time. Before you start a restored backup, stop the original.
 - Add an LG account once and keep the instance. Each new instance registers one more client at LG, and LG warns that many
   clients can get the calls blocked.
-- After an instance is stopped or deleted, its client and notification subscriptions stay registered at LG; event
-  subscriptions run out within 24 hours.
+- Deleting a running instance deregisters its client at LG. The client stays registered when the instance is only
+  stopped, when it is disabled at the time of the deletion, and when LG cannot be reached then. Event subscriptions run
+  out within 24 hours.
 - Temperatures are read and set in Celsius.
 - After a command Reeve shows the new state when LG reports it, within about 10 seconds.
 - Keep `RefreshIntervalMinutes` at its default: LG pushes changes as they happen, and the refresh only repeats them.

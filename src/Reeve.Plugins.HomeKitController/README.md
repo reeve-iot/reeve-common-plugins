@@ -19,7 +19,7 @@ are not.
 - An accessory or bridge that every Reeve backend replica can reach over TCP, since any replica may become the one
   that connects.
 - The accessory's eight-digit setup code, printed on it or shown by it.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 
@@ -68,8 +68,10 @@ them, and the accessory's devices appear within a few seconds.
 
 **Unpair accessory** removes the pairing from the accessory, deletes the stored keys and removes the accessory's
 devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked: then
-the keys are deleted although the accessory was not told, and an accessory that still holds the pairing needs a factory reset before it can be paired again. **Forget** also clears a stored pairing that can no longer be read. Deleting the instance without
-unpairing leaves the pairing on the accessory in the same way.
+the keys are deleted although the accessory was not told, and an accessory that still holds the pairing needs a factory reset before it can be paired again. **Forget** also clears a stored pairing that can no longer be read. 
+Deleting a running instance also removes the pairing from the accessory. When the accessory cannot be reached, or the
+instance is disabled, the instance is deleted all the same and the accessory keeps the pairing; it then needs a factory
+reset before it can be paired again.
 
 The plugin removes only devices it has announced since the backend started. A device that left its bridge, or an
 accessory that was unpaired with **Forget**, while the plugin had no connection stays in Reeve and is deleted there.

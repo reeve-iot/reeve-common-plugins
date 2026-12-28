@@ -14,7 +14,7 @@ internals](../../docs/reference/androidtv-remote.md).
   September 2021). When the Google TV app on a phone can control the TV, this plugin should too.
 - The Reeve backend reaches the TV on TCP ports 6466 (remote control) and 6467 (pairing).
 - To switch the TV on from Reeve, its network standby is on, so that it stays reachable while it is off.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 

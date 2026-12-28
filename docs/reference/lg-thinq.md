@@ -74,7 +74,9 @@ an hour. After five refused attempts in a row a
 certificate older than a day is dropped and a new one requested.
 
 The client and the push subscriptions stay registered at LG across a stop, so that the persistent session delivers after a
-restart what happened in between. Event subscriptions run out on their own.
+restart what happened in between. Event subscriptions run out on their own. When a running instance is deleted, the plugin
+closes the push connection and sends `DELETE /client`, as LG's SDK does when it disconnects. A failure is logged and does
+not stop the deletion.
 
 | `pushType` | Effect |
 |---|---|

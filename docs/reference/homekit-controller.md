@@ -49,6 +49,9 @@ the lease: an unpaired holder keeps no connection, and an accessory accepts seve
 holder reads the stored pairing again every 15 s, so an unpair on another replica ends its connection and removes the
 devices. The pairing is stored per instance, because object storage is shared by every instance of a plugin type.
 
+When a running instance is deleted, the plugin closes its connection, removes the pairing from the accessory over a new
+one and deletes the stored keys. A failure is logged with its reason and does not stop the deletion.
+
 Commands are written with one request for all values of the command and applied to the published state at once,
 because an accessory does not send an event to the controller that wrote the value. A refused write fails the command,
 and the written characteristics are read back, because the accessory may have taken some of them. A write whose answer
