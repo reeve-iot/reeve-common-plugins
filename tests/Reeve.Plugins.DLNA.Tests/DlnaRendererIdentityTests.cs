@@ -279,17 +279,87 @@ public sealed class DlnaRendererIdentityTests
         for (var read = 0; read < DlnaRenderer.VolumeRangeAttempts; read++) await renderer.PollOnceAsync(default);
         var reads = network.VolumeRangeReads;
 
-        await renderer.PollOnceAsync(default);
         await renderer.SendTypedCommandAsync(HalfVolume, default);
-
         Latest.Volume.Should().Be(25);
         network.Actions.Should().ContainSingle().Which.Should().Contain("<DesiredVolume>50</DesiredVolume>");
-        network.VolumeRangeReads.Should().Be(reads, "a range that never answers is not asked for on every poll");
+        network.VolumeRangeReads.Should().Be(reads, "a command does not wait for a range that never answers");
+
+        clock.Advance(DlnaRenderer.RangeRetryPeriod + ScanInterval);
+        await renderer.PollOnceAsync(default);
+        await renderer.PollOnceAsync(default);
+        network.VolumeRangeReads.Should().Be(reads + 1, "a range that never answers is not asked for on every poll for good");
 
         network.VolumeRangeUnreachable = false;
         clock.Advance(ScanInterval);
         await renderer.PollOnceAsync(default);
         Latest.Volume.Should().Be(50);
+    }
+
+    [Fact]
+    public async Task A_volume_range_that_answers_soon_after_the_fallback_is_used_by_the_next_poll()
+    {
+        network.VolumeRangeUnreachable = true;
+        await using var renderer = Renderer(StubRendererNetwork.TvWithVolume, volumeMax: null);
+        for (var read = 0; read < DlnaRenderer.VolumeRangeAttempts; read++) await renderer.PollOnceAsync(default);
+
+        network.VolumeRangeUnreachable = false;
+        await renderer.PollOnceAsync(default);
+
+        Latest.Volume.Should().Be(50);
+    }
+
+    [Fact]
+    public async Task Volume_commands_at_the_same_time_share_one_reading_of_the_range()
+    {
+        await using var renderer = Renderer(StubRendererNetwork.TvWithVolume, volumeMax: null);
+        network.VolumeRangeUnreachable = true;
+        await renderer.PollOnceAsync(default);
+        var reads = network.VolumeRangeReads;
+        network.VolumeRangeUnreachable = false;
+        network.HangingPath = "/rc.xml";
+
+        var commands = Enumerable.Range(0, 3).Select(_ => renderer.SendTypedCommandAsync(HalfVolume, default)).ToArray();
+        await ElapseAsync(Task.WhenAny(Task.WhenAll(commands)));
+
+        commands.Should().OnlyContain(command => command.IsFaulted);
+        network.VolumeRangeReads.Should().Be(reads + 1);
+        network.Actions.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_poll_that_was_running_when_a_command_found_another_device_does_not_hide_it()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        clock.Advance(DlnaRenderer.CheckLifetime);
+        var held = network.Held["/av"] = new HeldRequest();
+        var poll = renderer.PollOnceAsync(default);
+        await held.Sent;
+        network.Udn = "uuid:other";
+        var command = () => renderer.SendTypedCommandAsync(Play, default);
+        await command.Should().ThrowAsync<InvalidOperationException>().WithMessage("*another device*not sent*");
+
+        held.Pass();
+        await poll;
+        await renderer.PollOnceAsync(default);
+
+        renderer.Online.Should().BeFalse();
+        host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_command_waiting_for_the_check_when_the_renderer_is_released_is_not_sent()
+    {
+        var renderer = await OfflineRendererAsync();
+        var held = network.Held["/desc.xml"] = new HeldRequest();
+        var command = renderer.SendTypedCommandAsync(Play, default);
+        await held.Sent;
+
+        await renderer.DisposeAsync();
+        held.Pass();
+
+        await command.Awaiting(c => c).Should().ThrowAsync<InvalidOperationException>().WithMessage("*not sent*");
+        network.Actions.Should().BeEmpty();
     }
 
     [Fact]

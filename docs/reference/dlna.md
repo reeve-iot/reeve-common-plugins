@@ -45,8 +45,9 @@ The device description is parsed in the `urn:schemas-upnp-org:device-1-0` namesp
 `device` whose type contains `MediaRenderer`, or the first device. Control and SCPD URLs are resolved against the
 description URL. The RenderingControl SCPD gives the `Volume` state variable's `maximum`. When the SCPD does not
 answer within 3 s or answers with a server error, the volume is left empty and volume commands are refused until a
-later poll or command reads it. After three such reads the maximum is taken as 100, and the SCPD is read again every
-`ScanIntervalMinutes`.
+later poll or command reads it. After three such reads the maximum is taken as 100, and the SCPD is read again by
+every poll for five minutes, then every `ScanIntervalMinutes`. Commands and polls that need it at the same time share
+one read.
 
 Each poll sends `GetTransportInfo` and `GetPositionInfo` (`InstanceID` 0) and, with RenderingControl, `GetVolume`
 and `GetMute`. Every action is a SOAP 1.1 POST with a `SOAPACTION` header; a non-success HTTP status, a SOAP fault

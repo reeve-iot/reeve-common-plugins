@@ -17,6 +17,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
     internal static readonly TimeSpan DocumentTimeout = TimeSpan.FromSeconds(3);
     internal const int VolumeRangeAttempts = 3;
+    internal static readonly TimeSpan RangeRetryPeriod = TimeSpan.FromMinutes(5);
 
     private readonly RendererDescription desc;
     private readonly DlnaSoapInvoker soap;
@@ -27,6 +28,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private readonly Func<DlnaRenderer, Task> onLeaseLost;
 
     private readonly SemaphoreSlim pollGate = new(1, 1);
+    private readonly SemaphoreSlim rangeGate = new(1, 1);
     private readonly CancellationTokenSource release = new();
     private readonly CancellationToken released;
 
@@ -37,7 +39,8 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private long checkedAt;
     private long checkTriedAt;
     private long rangeTriedAt;
-    private int failedRangeReads;
+    private long assumedAt;
+    private int rangeReads;
     private CancellationTokenSource? loopCts;
     private Task? loopTask;
     private Task? fenceTask;
@@ -88,11 +91,25 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
             throw new InvalidOperationException(
                 $"DLNA renderer '{desc.Udn}' has no {wire.Service} service for this command.");
 
-        await PrepareAsync(command, ct);
+        await PrepareUnlessReleasedAsync(command, ct);
         await soap.InvokeAsync(url, wire.Service, wire.Action, ct, DlnaCommandTranslator.Translate(command, VolumeScale).Args.ToArray());
     }
 
     private int VolumeScale => volumeMax == UnknownVolumeMax ? DlnaDocuments.WholePercentScale : volumeMax;
+
+    private async Task PrepareUnlessReleasedAsync(DeviceCommand command, CancellationToken ct)
+    {
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, released);
+        try
+        {
+            await PrepareAsync(command, held.Token);
+            released.ThrowIfCancellationRequested();
+        }
+        catch (Exception ex) when (released.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"DLNA renderer '{desc.Udn}' is being released. The command was not sent.", ex);
+        }
+    }
 
     private async Task PrepareAsync(DeviceCommand command, CancellationToken ct)
     {
@@ -111,6 +128,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     {
         reach = Reach.Offline;
         Interlocked.Exchange(ref checkedAt, 0);
+        Interlocked.Exchange(ref checkTriedAt, 0);
     }
 
     private string TakenOver => $"At the address of DLNA renderer '{desc.Udn}' another device answers.";
@@ -130,22 +148,43 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
     private async Task<bool> KnowsVolumeMaxAsync(CancellationToken ct)
     {
-        if (volumeMax != UnknownVolumeMax && !volumeMaxAssumed) return true;
-        if (volumeMaxAssumed && ElapsedLessThan(CheckInterval, ref rangeTriedAt)) return true;
-
-        Interlocked.Exchange(ref rangeTriedAt, timeProvider.GetTimestamp());
-        if (await WithinLimitAsync(limited => soap.Documents.ReadVolumeMaxAsync(desc, logger, limited), ct) is { } read)
-        {
-            volumeMax = read;
-            volumeMaxAssumed = false;
-        }
-        else if (Interlocked.Increment(ref failedRangeReads) >= VolumeRangeAttempts)
-        {
-            volumeMax = DlnaDocuments.WholePercentScale;
-            volumeMaxAssumed = true;
-        }
-
+        if (volumeMax == UnknownVolumeMax) await ReadVolumeMaxAsync(ct);
         return volumeMax != UnknownVolumeMax;
+    }
+
+    private async Task ReplaceAssumedVolumeMaxAsync(CancellationToken ct)
+    {
+        if (!volumeMaxAssumed) return;
+        if (ElapsedLessThan(RangeRetryPeriod, ref assumedAt) || !ElapsedLessThan(CheckInterval, ref rangeTriedAt))
+            await ReadVolumeMaxAsync(ct);
+    }
+
+    private async Task ReadVolumeMaxAsync(CancellationToken ct)
+    {
+        var seen = Volatile.Read(ref rangeReads);
+        await rangeGate.WaitAsync(ct);
+        try
+        {
+            if (rangeReads != seen) return;
+            Interlocked.Exchange(ref rangeTriedAt, timeProvider.GetTimestamp());
+            var read = await WithinLimitAsync(limited => soap.Documents.ReadVolumeMaxAsync(desc, logger, limited), ct);
+            var reads = Interlocked.Increment(ref rangeReads);
+            if (read is { } max)
+            {
+                volumeMax = max;
+                volumeMaxAssumed = false;
+            }
+            else if (volumeMax == UnknownVolumeMax && reads >= VolumeRangeAttempts)
+            {
+                Interlocked.Exchange(ref assumedAt, timeProvider.GetTimestamp());
+                volumeMaxAssumed = true;
+                volumeMax = DlnaDocuments.WholePercentScale;
+            }
+        }
+        finally
+        {
+            rangeGate.Release();
+        }
     }
 
     private async Task<T?> WithinLimitAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken ct)
@@ -228,6 +267,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
         if (HasRenderingControl)
         {
+            await ReplaceAssumedVolumeMaxAsync(ct);
             var gv = await soap.InvokeAsync(desc.RenderingControlControlUrl, DlnaService.RenderingControl, "GetVolume", ct, (InstanceIdArgument, "0"), ("Channel", "Master"));
             local.VolumePercent = await KnowsVolumeMaxAsync(ct) && int.TryParse(DlnaSoap.ReadResponseValue(gv, "CurrentVolume"), out var vol)
                 ? (volumeMax == 100 ? vol : UnitConverters.VendorBrightnessToPercent(vol, volumeMax))

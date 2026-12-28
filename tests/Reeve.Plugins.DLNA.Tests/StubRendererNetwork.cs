@@ -46,6 +46,8 @@ internal sealed class StubRendererNetwork : IHttpEgress
 
     public string? HangingPath { get; set; }
 
+    public ConcurrentDictionary<string, HeldRequest> Held { get; } = new();
+
     public bool VolumeRangeUnreachable { get; set; }
 
     public HttpStatusCode VolumeRangeStatus { get; set; } = HttpStatusCode.OK;
@@ -80,6 +82,7 @@ internal sealed class StubRendererNetwork : IHttpEgress
             var forRange = path == "/rc.xml";
             if (path == "/desc.xml") Interlocked.Increment(ref network.descriptionReads);
             if (forRange) Interlocked.Increment(ref network.volumeRangeReads);
+            if (network.Held.TryGetValue(path, out var held)) await held.WaitAsync(cancellationToken);
             if (path == network.HangingPath) await Task.Delay(Timeout.Infinite, cancellationToken);
             if (network.UdnAt.GetValueOrDefault(request.RequestUri.Host, network.Udn) is not { } udn)
                 throw new HttpRequestException("Nothing answers there.");
@@ -112,6 +115,8 @@ internal sealed class HeldRequest
     private readonly TaskCompletionSource failed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task Sent => sent.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+    public void Pass() => failed.TrySetResult();
 
     public void Fail() => failed.TrySetException(new HttpRequestException("The connection was closed."));
 
