@@ -9,6 +9,20 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Changed
+
+- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
+  refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
+  clock that is more than 150 years off.
+
+### Fixed
+
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+
+## onvif 1.0.0 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
 ### Added
 
 - ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
@@ -17,46 +31,73 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   are offered under discovered devices once one instance exists. The camera is called over HTTP, with a digest in place
   of the password.
 
+## ha-mqtt-discovery 1.8.0 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
 ### Changed
 
-- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
-  refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
-  clock that is more than 150 years off.
-- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate speak MQTT 3.1.1 unless `UseMqtt5` is on, as documented. Until
-  now they spoke MQTT 5 in every case, so a broker that accepts only version 3 refused them. An existing installation
-  needs no change, unless its broker accepts only version 5: turn `UseMqtt5` on there. The health says so in that case.
-- Frigate: the new setting `UseMqtt5`, off by default.
+- The plugin speaks MQTT 3.1.1 unless `UseMqtt5` is on, as documented. Until now it spoke MQTT 5 in every case, so a
+  broker that accepts only version 3 refused it. An existing installation needs no change, unless its broker accepts
+  only version 5: turn `UseMqtt5` on there. The health says so in that case.
 
 ### Fixed
 
-- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
-- Home Assistant MQTT discovery: a component or device that is removed while its retained configs are being processed
-  no longer comes back, and one that is added or announced again at that moment no longer goes missing.
-- Home Assistant MQTT discovery: a device that is removed shortly after Reeve connected to the broker, while its configs
-  still settle, no longer stays in Reeve.
-- Home Assistant MQTT discovery: a device that moves from single config topics to a device-based config, or back, is no
-  longer removed from Reeve when its old topics are emptied, and `{"migrate_discovery": true}` no longer adds a device
-  named after the topic, such as `switch_relay_1`. A device of that kind that an earlier version added stays in Reeve;
-  delete it there.
-- Home Assistant MQTT discovery: switches of one device whose config topics differ only in the node id are all shown when
-  each has its own `unique_id`. Only one of them was. The channels shown before keep their numbers. A forgotten old topic
-  can now show up as a channel of its own; empty it on the broker.
-- Home Assistant MQTT discovery: a removal that Reeve fails to take is reported again, and a device whose configs keep
-  arriving no longer holds up the other devices.
-- Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
-  closes the broker connection. The stop could fail and leave the connection open.
-- Home Assistant MQTT discovery: a supported template is no longer refused as unsupported on a busy host, which left the
-  component without the value or command it covers.
-- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose MQTT broker refuses the login says so in its
-  health.
-- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose subscriptions the MQTT broker refuses is
-  Degraded and says so, instead of Healthy.
-- Home Assistant MQTT discovery and Zigbee2MQTT: with `UseMqtt5` on, a command the MQTT broker does not allow fails
-  instead of being reported as sent.
-- Frigate: an instance whose MQTT broker cannot be reached is Degraded instead of Healthy or connected.
-- Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
-  no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
-  instance no longer fails.
+- A component or device that is removed while its retained configs are being processed no longer comes back, and one
+  that is added or announced again at that moment no longer goes missing.
+- A device that is removed shortly after Reeve connected to the broker, while its configs still settle, no longer stays
+  in Reeve.
+- A device that moves from single config topics to a device-based config, or back, is no longer removed from Reeve when
+  its old topics are emptied, and `{"migrate_discovery": true}` no longer adds a device named after the topic, such as
+  `switch_relay_1`. A device of that kind that an earlier version added stays in Reeve; delete it there.
+- Switches of one device whose config topics differ only in the node id are all shown when each has its own `unique_id`.
+  Only one of them was. The channels shown before keep their numbers. A forgotten old topic can now show up as a channel
+  of its own; empty it on the broker.
+- A removal that Reeve fails to take is reported again, and a device whose configs keep arriving no longer holds up the
+  other devices.
+- Stopping an instance or losing the ingest lease while retained configs settle always closes the broker connection. The
+  stop could fail and leave the connection open.
+- A supported template is no longer refused as unsupported on a busy host, which left the component without the value or
+  command it covers.
+- An instance whose MQTT broker refuses the login says so in its health.
+- An instance whose subscriptions the MQTT broker refuses is Degraded and says so, instead of Healthy.
+- With `UseMqtt5` on, a command the MQTT broker does not allow fails instead of being reported as sent.
+- A command that is being sent while its instance is removed or restarted no longer fails after it went out, and one
+  queued behind it no longer hangs. A stop that overlaps the removal of the instance no longer fails.
+
+## zigbee2mqtt 1.8.0 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Changed
+
+- The plugin speaks MQTT 3.1.1 unless `UseMqtt5` is on, as documented. Until now it spoke MQTT 5 in every case, so a
+  broker that accepts only version 3 refused it. An existing installation needs no change, unless its broker accepts
+  only version 5: turn `UseMqtt5` on there. The health says so in that case.
+
+### Fixed
+
+- An instance whose MQTT broker refuses the login says so in its health.
+- An instance whose subscriptions the MQTT broker refuses is Degraded and says so, instead of Healthy.
+- With `UseMqtt5` on, a command the MQTT broker does not allow fails instead of being reported as sent.
+- A command that is being sent while its instance is removed or restarted no longer fails after it went out, and one
+  queued behind it no longer hangs. A stop that overlaps the removal of the instance no longer fails.
+
+## frigate-events 1.8.0 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Changed
+
+- The plugin speaks MQTT 3.1.1 unless the new setting `UseMqtt5` is on. Until now it spoke MQTT 5 in every case, so a
+  broker that accepts only version 3 refused it. An existing installation needs no change, unless its broker accepts
+  only version 5: turn `UseMqtt5` on there. The health says so in that case.
+
+### Fixed
+
+- An instance whose MQTT broker refuses the login says so in its health.
+- An instance whose subscriptions the MQTT broker refuses is Degraded and says so, instead of Healthy.
+- An instance whose MQTT broker cannot be reached is Degraded instead of Healthy or connected.
 
 ## androidtv-remote 1.0.1 - 2026-12-28
 
