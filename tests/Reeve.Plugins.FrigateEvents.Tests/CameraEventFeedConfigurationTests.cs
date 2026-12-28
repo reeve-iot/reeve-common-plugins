@@ -30,6 +30,7 @@ public class CameraEventFeedConfigurationTests
         feed.MqttPort.Should().Be(1883);
         feed.TopicPrefix.Should().Be("frigate");
         feed.MqttUseTls.Should().BeFalse();
+        feed.UseMqtt5.Should().BeFalse();
         feed.MqttUsername.Should().BeNull();
         feed.MqttPassword.Should().BeNull();
         errors.Should().BeEmpty();
@@ -43,6 +44,7 @@ public class CameraEventFeedConfigurationTests
         raw["MqttUsername"] = "reeve";
         raw["MqttPassword"] = " spaced ";
         raw["MqttUseTls"] = "true";
+        raw["UseMqtt5"] = "true";
         raw["TopicPrefix"] = "cameras/frigate/";
 
         CameraEventFeedConfiguration.TryRead(raw, out var feed, out var errors).Should().BeTrue();
@@ -51,6 +53,7 @@ public class CameraEventFeedConfigurationTests
         feed.MqttUsername.Should().Be("reeve");
         feed.MqttPassword.Should().Be(" spaced ", "whitespace can be part of a password");
         feed.MqttUseTls.Should().BeTrue();
+        feed.UseMqtt5.Should().BeTrue();
         feed.TopicPrefix.Should().Be("cameras/frigate/");
         errors.Should().BeEmpty();
     }
@@ -80,6 +83,7 @@ public class CameraEventFeedConfigurationTests
     [InlineData("MqttUsername")]
     [InlineData("MqttPassword")]
     [InlineData("MqttUseTls")]
+    [InlineData("UseMqtt5")]
     [InlineData("TopicPrefix")]
     public void An_optional_field_on_its_own_is_refused_too(string key)
     {

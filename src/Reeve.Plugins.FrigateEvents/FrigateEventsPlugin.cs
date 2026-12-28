@@ -138,7 +138,8 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
                 Port: feed.MqttPort,
                 Username: feed.MqttUsername,
                 Password: feed.MqttPassword,
-                UseTls: feed.MqttUseTls));
+                UseTls: feed.MqttUseTls,
+                UseMqtt5: feed.UseMqtt5));
 
             var bridge = new FrigateMqttBridge(
                 connection,
@@ -414,14 +415,10 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
             return Report(PluginHealthStatus.Degraded, $"Nothing is arriving from Frigate: {feed}.");
         }
 
-        if (_connection is { LoginRefused: true })
+        if (_connection is not null
+            && MqttHealth.Problem(_connection, _feed.MqttHost, _feed.MqttPort, _feed.UseMqtt5) is { } problem)
         {
-            return Report(PluginHealthStatus.Degraded, MqttHealth.LoginRefused(_feed.MqttHost, _feed.MqttPort));
-        }
-
-        if (_connection is { IsConnected: false })
-        {
-            return Report(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {_feed.MqttHost}:{_feed.MqttPort}.");
+            return Report(PluginHealthStatus.Degraded, problem);
         }
 
         if (_feed is { SoundDetection: true } && _bridge?.Audio.Detection is false)

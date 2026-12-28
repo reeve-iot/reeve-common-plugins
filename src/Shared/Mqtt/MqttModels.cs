@@ -52,7 +52,9 @@ internal interface IMqttConnection : IAsyncDisposable
 {
     bool IsConnected { get; }
 
-    bool LoginRefused { get; }
+    MqttConnectRefusal ConnectRefusal { get; }
+
+    int RefusedSubscriptions { get; }
 
     Task ConnectAsync(CancellationToken cancellationToken);
 
@@ -63,10 +65,31 @@ internal interface IMqttConnection : IAsyncDisposable
     Task UnsubscribeAsync(string topicFilter, CancellationToken cancellationToken);
 }
 
+internal enum MqttConnectRefusal
+{
+    None = 0,
+    Login,
+    ProtocolVersion,
+}
+
+internal sealed class MqttPublishRefusedException(string reason)
+    : InvalidOperationException($"The MQTT broker does not allow this message ({reason}), so it was not delivered.");
+
 internal static class MqttHealth
 {
-    public static string LoginRefused(string? host, int port) =>
-        $"The MQTT broker {host}:{port} refuses the login. Check the user name and password.";
+    public static string? Problem(IMqttConnection? connection, string? host, int port, bool usesMqtt5) => connection switch
+    {
+        { ConnectRefusal: MqttConnectRefusal.Login } => $"The MQTT broker {host}:{port} refuses the login. Check the user name and password.",
+        { ConnectRefusal: MqttConnectRefusal.ProtocolVersion } when usesMqtt5 =>
+            $"The MQTT broker {host}:{port} does not accept MQTT 5. Turn \"Use MQTT 5\" off.",
+        { ConnectRefusal: MqttConnectRefusal.ProtocolVersion } =>
+            $"The MQTT broker {host}:{port} does not accept MQTT 3.1.1. Turn \"Use MQTT 5\" on.",
+        not { IsConnected: true } => $"Connecting to MQTT broker {host}:{port}.",
+        { RefusedSubscriptions: > 0 and var refused } =>
+            $"Connected to {host}:{port}, but the broker refuses {refused} subscription(s), so what arrives there is missing. "
+            + "Check what the broker lets this user read; the log names the topics.",
+        _ => null,
+    };
 }
 
 internal interface IMqttBroker

@@ -8,7 +8,9 @@ internal sealed class FakeMqttConnection : IMqttConnection
 
     public bool IsConnected { get; private set; }
 
-    public bool LoginRefused { get; set; }
+    public MqttConnectRefusal ConnectRefusal { get; set; }
+
+    public int RefusedSubscriptions { get; set; }
 
     public bool StaysConnectedAfterDispose { get; set; }
     public void Disconnect() => IsConnected = false;

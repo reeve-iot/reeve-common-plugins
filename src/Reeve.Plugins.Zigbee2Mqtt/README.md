@@ -30,7 +30,7 @@ instance under Integrations. The release artifact is `ghcr.io/reeve-iot/reeve-co
 | `Password` | Password | no | — | Broker password, stored encrypted |
 | `UseTls` | Boolean | no | `false` | Connect with TLS; the broker's certificate is checked against the server's trust store or `CaFile` |
 | `CaFile` | Text | no | — | Path, on the Reeve server, of the CA certificate the broker's certificate chains to; used only with TLS |
-| `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5; needed for `CommandExpirySeconds` to reach the broker |
+| `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5 instead of 3.1.1. The broker then reports a command that it does not allow, so the command fails, and `CommandExpirySeconds` reaches the broker |
 | `CommandExpirySeconds` | Integer | no | `60` | Message expiry on `/set` publishes, so a command the broker could not deliver in time is dropped instead of acting later; `0` or less disables it |
 
 How long a missing device is kept before it is removed (see [Removed devices](#removed-devices)) is 10
@@ -96,7 +96,7 @@ A device deleted in Reeve comes back on the next Resync or plugin restart while 
 | NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.`, `Stopped.`, or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
-| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The MQTT broker <host>:<port> does not accept MQTT …`; `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Bridge state reported '<state>'.` when `bridge/state` is not `online`; `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection |
 
 Health is per replica. With several replicas, only one holds the broker connection; the others report
@@ -122,6 +122,9 @@ Healthy standby and say nothing about the bridge.
 | NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
 | Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the connection or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port` and the TLS settings. |
 | Degraded: `The MQTT broker … refuses the login. …` | Correct `Username` and `Password`. The message clears once the broker accepts them. |
+| Degraded: `The MQTT broker … does not accept MQTT …` | Switch `UseMqtt5` as the message says. |
+| Degraded: `Connected to …, but the broker refuses <n> subscription(s) …` | Let the broker's user read the topics the backend log names. The plugin asks again on its own. |
+| `The MQTT broker does not allow this message (…)` on a command | Let the broker's user publish to the command topics. The broker says so only with `UseMqtt5` on. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | Unhealthy: `Bridge state reported 'offline'` | Zigbee2MQTT itself is down or disconnected from the broker. |
 | No devices appear, health `Connected to …` | `TopicPrefix` does not match the bridge's base topic, or the bridge has not published `bridge/devices` yet. Run Resync. |

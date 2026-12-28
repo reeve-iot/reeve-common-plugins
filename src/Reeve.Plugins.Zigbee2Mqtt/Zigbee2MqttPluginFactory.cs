@@ -24,7 +24,7 @@ public sealed class Zigbee2MqttPluginFactory : IPluginFactory
         new PluginConfigField("Password", "Password", PluginConfigFieldType.Password, Required: false, Sensitive: true, DefaultValue: null, Description: "Optional MQTT password."),
         new PluginConfigField("UseTls", "Broker uses TLS", PluginConfigFieldType.Boolean, Required: false, Sensitive: false, DefaultValue: "false", Description: "Turn on only if your broker speaks TLS. Its certificate is checked against this server's trust store, or against the CA file below."),
         new PluginConfigField("CaFile", "CA file", PluginConfigFieldType.Text, Required: false, Sensitive: false, DefaultValue: null, Description: "Optional path, on the Reeve server, to the certificate authority your broker's certificate chains to. Used only with TLS; empty means the system trust store."),
-        new PluginConfigField("UseMqtt5", "Use MQTT 5", PluginConfigFieldType.Boolean, Required: false, Sensitive: false, DefaultValue: "false", Description: "Speak MQTT 5 to the broker. Needed for the command expiry below to reach the wire."),
+        new PluginConfigField("UseMqtt5", "Use MQTT 5", PluginConfigFieldType.Boolean, Required: false, Sensitive: false, DefaultValue: "false", Description: "Speak MQTT 5 to the broker instead of 3.1.1. The broker then reports a command that it does not allow, and the command expiry below reaches the wire."),
         new PluginConfigField("CommandExpirySeconds", "Command expiry seconds", PluginConfigFieldType.Integer, Required: false, Sensitive: false, DefaultValue: "60", Description: "How long the broker keeps an undelivered command before dropping it (MQTT 5 only); 0 disables it."),
     ];
 

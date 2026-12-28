@@ -22,6 +22,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
   refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
   clock that is more than 150 years off.
+- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate speak MQTT 3.1.1 unless `UseMqtt5` is on, as documented. Until
+  now they spoke MQTT 5 in every case, so a broker that accepts only version 3 refused them. An existing installation
+  needs no change, unless its broker accepts only version 5: turn `UseMqtt5` on there. The health says so in that case.
+- Frigate: the new setting `UseMqtt5`, off by default.
 
 ### Fixed
 
@@ -36,6 +40,10 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   component without the value or command it covers.
 - Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose MQTT broker refuses the login says so in its
   health.
+- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose subscriptions the MQTT broker refuses is
+  Degraded and says so, instead of Healthy.
+- Home Assistant MQTT discovery and Zigbee2MQTT: with `UseMqtt5` on, a command the MQTT broker does not allow fails
+  instead of being reported as sent.
 - Frigate: an instance whose MQTT broker cannot be reached is Degraded instead of Healthy or connected.
 - Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
   no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the

@@ -42,11 +42,12 @@ internal sealed partial class MqttNetConnection : IMqttConnection
     private readonly bool _answersLateWill;
     private readonly ConcurrentDictionary<string, MqttSubscription> _subscriptions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SubscribeRetry> _subscribeRetries = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _refusedSubscriptions = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _lifetimeCts = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private Task? _connectLoop;
     private int _disposed;
-    private volatile bool _loginRefused;
+    private volatile MqttConnectRefusal _connectRefusal;
 
     internal MqttNetConnection(
         MqttConnectionOptions options,
@@ -80,7 +81,9 @@ internal sealed partial class MqttNetConnection : IMqttConnection
 
     public bool IsConnected => _client.IsConnected;
 
-    public bool LoginRefused => _loginRefused;
+    public MqttConnectRefusal ConnectRefusal => _connectRefusal;
+
+    public int RefusedSubscriptions => _refusedSubscriptions.Keys.Count(_subscriptions.ContainsKey);
 
     public Task ConnectAsync(CancellationToken cancellationToken)
     {
@@ -99,7 +102,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
             .WithRetainFlag(message.Retain);
         if (_options.UseMqtt5 && message.ExpirySeconds is > 0 and var expiry)
             builder.WithMessageExpiryInterval((uint)expiry);
-        await _client.PublishAsync(builder.Build(), cancellationToken).ConfigureAwait(false);
+        await PublishAllowedAsync(builder.Build(), cancellationToken).ConfigureAwait(false);
     }
 
     public async Task SubscribeAsync(MqttSubscription subscription, CancellationToken cancellationToken)
@@ -124,6 +127,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
     {
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
         _subscribeRetries.TryRemove(topicFilter, out _);
+        _refusedSubscriptions.TryRemove(topicFilter, out _);
         if (_subscriptions.TryRemove(topicFilter, out _) && _client.IsConnected)
         {
             await _client.UnsubscribeAsync(
@@ -247,7 +251,12 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         }
         finally
         {
-            _loginRefused = result?.ResultCode is MqttClientConnectResultCode.NotAuthorized or MqttClientConnectResultCode.BadUserNameOrPassword;
+            _connectRefusal = result?.ResultCode switch
+            {
+                MqttClientConnectResultCode.NotAuthorized or MqttClientConnectResultCode.BadUserNameOrPassword => MqttConnectRefusal.Login,
+                MqttClientConnectResultCode.UnsupportedProtocolVersion => MqttConnectRefusal.ProtocolVersion,
+                _ => MqttConnectRefusal.None,
+            };
         }
         if (result.ResultCode != MqttClientConnectResultCode.Success)
             throw new InvalidOperationException($"The broker refused the connection ({result.ResultCode}).");
@@ -333,11 +342,18 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         _ = Task.Run(() => TryPublishAsync(birth.Topic, birth.Payload, birth.Reliability, birth.Retain, token), CancellationToken.None);
     }
 
+    private async Task PublishAllowedAsync(MqttApplicationMessage message, CancellationToken ct)
+    {
+        var result = await _client.PublishAsync(message, ct).ConfigureAwait(false);
+        if (result is { IsSuccess: false })
+            throw new MqttPublishRefusedException(result.ReasonCode.ToString());
+    }
+
     private async Task TryPublishAsync(string topic, string payload, MqttReliability reliability, bool retain, CancellationToken ct)
     {
         try
         {
-            await _client.PublishAsync(new MqttApplicationMessageBuilder()
+            await PublishAllowedAsync(new MqttApplicationMessageBuilder()
                 .WithTopic(topic)
                 .WithPayload(payload)
                 .WithQualityOfServiceLevel(ToQos(reliability))
@@ -386,8 +402,14 @@ internal sealed partial class MqttNetConnection : IMqttConnection
             new MqttClientSubscribeOptionsBuilder().WithTopicFilter(subscription.TopicFilter, ToQos(subscription.Reliability)).Build(),
             ct).ConfigureAwait(false);
         var refused = result.Items.FirstOrDefault(item => item.ResultCode > MqttClientSubscribeResultCode.GrantedQoS2);
-        if (refused is not null)
-            throw new InvalidOperationException($"The broker refused the subscription '{subscription.TopicFilter}' ({refused.ResultCode}).");
+        if (refused is null)
+        {
+            _refusedSubscriptions.TryRemove(subscription.TopicFilter, out _);
+            return;
+        }
+
+        _refusedSubscriptions[subscription.TopicFilter] = 0;
+        throw new InvalidOperationException($"The broker refused the subscription '{subscription.TopicFilter}' ({refused.ResultCode}).");
     }
 
     private void ScheduleRetry(string filter, Exception failure)
@@ -447,11 +469,10 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         var builder = new MqttClientOptionsBuilder()
             .WithClientId(_clientId)
             .WithTcpServer(_options.Host, _options.Port)
+            .WithProtocolVersion(_options.UseMqtt5 ? MqttProtocolVersion.V500 : MqttProtocolVersion.V311)
             .WithCleanSession()
             .WithKeepAlivePeriod(TimeSpan.FromSeconds(15))
             .WithTimeout(TimeSpan.FromSeconds(15));
-        if (_options.UseMqtt5)
-            builder.WithProtocolVersion(MqttProtocolVersion.V500);
         if (!string.IsNullOrEmpty(_options.Username))
             builder.WithCredentials(_options.Username, _options.Password ?? string.Empty);
         if (_options.UseTls)

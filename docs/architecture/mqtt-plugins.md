@@ -47,6 +47,8 @@ Health is reported per replica:
 |---|---|
 | Holds the lease, broker link not up | Degraded, `Connecting to MQTT broker <host>:<port>.`, for as long as the broker cannot be reached or refuses the connection |
 | Holds the lease, the broker refuses the login | Degraded, `The MQTT broker <host>:<port> refuses the login. Check the user name and password.` The plugin keeps trying, at most about once a minute after the first attempts |
+| Holds the lease, the broker does not accept the MQTT version | Degraded, `The MQTT broker <host>:<port> does not accept MQTT …`, with the way to set `UseMqtt5` |
+| Holds the lease, connected, the broker refuses subscriptions | Degraded, `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`. The log names the topics, and the plugin asks for them again |
 | Holds the lease, connected | Healthy, `Connected to <host>:<port>.`, unless the plugin reports a problem of its own |
 | Took the lease, but the client could not be built | Unhealthy, `Could not connect to the MQTT broker <host>:<port>: …`. The lease is released and taken again later. Home Assistant discovery is also Unhealthy, with the reason, when it cannot read its stored channel map |
 | Does not hold the lease | Healthy, with a `Standby:` note |
@@ -54,5 +56,6 @@ Health is reported per replica:
 ## Commands
 
 Commands are published at least once and never retained. They carry a message expiry (`CommandExpirySeconds`), so
-a command the broker delivers late cannot actuate minutes later. The expiry takes effect only when MQTT 5 is
-negotiated (`UseMqtt5`).
+a command the broker delivers late cannot actuate minutes later. The expiry takes effect only with
+MQTT 5 (`UseMqtt5`). The plugins speak MQTT 3.1.1 otherwise. With MQTT 5 the broker also reports a command that it does
+not allow, and the command fails; with 3.1.1 the protocol has no such answer.

@@ -88,6 +88,10 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             _audioRequestOwed = false;
         }
+        catch (MqttPublishRefusedException)
+        {
+            _audioRequestOwed = false;
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
         }
@@ -108,6 +112,10 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
             await connection.PublishAsync(
                 new MqttOutboundMessage(topics.OnConnect, "", MqttReliability.AtLeastOnce), cancellationToken)
                 .ConfigureAwait(false);
+            _seedOwed = false;
+        }
+        catch (MqttPublishRefusedException)
+        {
             _seedOwed = false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
