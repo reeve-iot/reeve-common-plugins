@@ -19,9 +19,9 @@ public sealed class CastDeviceIdentityTests
     private readonly ManualTimeProvider clock = new();
     private readonly FakePluginHostServices host = new();
 
-    private CastPlugin Plugin(bool allowUnverified) => new(
+    private CastPlugin Plugin(bool allowUnverified, string staticDevices = "") => new(
         Guid.NewGuid(),
-        new Dictionary<string, string> { ["MdnsEnabled"] = "false", ["AllowUnverifiedDevices"] = allowUnverified.ToString(), ["HeartbeatSeconds"] = "600" },
+        new Dictionary<string, string> { ["MdnsEnabled"] = "false", ["AllowUnverifiedDevices"] = allowUnverified.ToString(), ["HeartbeatSeconds"] = "600", ["StaticDevices"] = staticDevices },
         host)
     {
         DeviceAuthenticator = CastTestPki.Default.Authenticator(),
@@ -67,7 +67,6 @@ public sealed class CastDeviceIdentityTests
     [Theory]
     [InlineData(false, MockDeviceAuth.Certified)]
     [InlineData(true, MockDeviceAuth.Certified)]
-    [InlineData(true, MockDeviceAuth.Uncertified)]
     public async Task Another_device_at_the_address_gets_nothing_but_the_challenge(bool allowUnverified, MockDeviceAuth auth)
     {
         await using var receiver = new MockCastReceiver();
@@ -84,6 +83,51 @@ public sealed class CastDeviceIdentityTests
         var play = () => plugin.SendDeviceCommandAsync("tv", HalfVolume, default);
         await play.Should().ThrowAsync<InvalidOperationException>();
         host.DeviceEventSink.AvailabilityChanges.Last().Online.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_device_whose_proof_cannot_be_read_any_more_is_taken_back_when_unverified_devices_are_allowed()
+    {
+        await using var receiver = new MockCastReceiver();
+        await using var plugin = Plugin(allowUnverified: true);
+        await ConnectedAsync(receiver, plugin);
+
+        receiver.BecomeAnotherDevice(MockDeviceAuth.Uncertified);
+        await RetryAsync(FirstRetryDelay);
+
+        await ReceivedAsync(receiver, ConnectionNamespace, 2);
+    }
+
+    [Fact]
+    public async Task A_group_that_discovery_reports_at_its_new_leader_connects_there_at_once()
+    {
+        await using var leader = new MockCastReceiver();
+        await using var newLeader = new MockCastReceiver();
+        await using var plugin = Plugin(allowUnverified: false);
+        await ConnectedAsync(leader, plugin);
+        newLeader.BecomeAnotherDevice(MockDeviceAuth.Certified, Other);
+        newLeader.Start();
+
+        await plugin.ConnectToDeviceAsync("tv", "127.0.0.1", newLeader.Port, "TV");
+
+        await ReceivedAsync(newLeader, ConnectionNamespace, 1).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_listed_device_is_whatever_answers_at_the_listed_address(bool allowUnverified)
+    {
+        await using var receiver = new MockCastReceiver();
+        receiver.Start();
+        await using var plugin = Plugin(allowUnverified, $"127.0.0.1:{receiver.Port}");
+        await plugin.StartAsync(default);
+        await receiver.Received.WhenAsync(() => receiver.ReceivedMessages.Any(m => m.DestinationId == "web-1"));
+
+        receiver.BecomeAnotherDevice(MockDeviceAuth.Certified, Other);
+        await RetryAsync(FirstRetryDelay);
+
+        await ReceivedAsync(receiver, ConnectionNamespace, 2).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]

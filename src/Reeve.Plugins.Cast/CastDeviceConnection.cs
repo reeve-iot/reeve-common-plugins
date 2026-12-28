@@ -36,6 +36,8 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
 
     internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
 
+    internal static readonly TimeSpan ReportTimeout = TimeSpan.FromSeconds(5);
+
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
     public string SourceId => sourceId;
@@ -57,7 +59,7 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         Func<Task> onLeaseLost,
         CastDeviceAuthenticator authenticator,
         bool allowUnverifiedDevices,
-        CastDeviceIdentity identity,
+        CastDeviceIdentity? identity,
         TimeProvider clock)
     {
         this.sourceId = sourceId;
@@ -90,18 +92,14 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
             await EmitAsync(grew: false, ct);
         };
 
-        client.OnConnected += () => ReportAvailabilityAsync(online: true);
-        client.OnDisconnected += () => ReportAvailabilityAsync(online: false);
+        client.OnConnected += ct => ReportAvailabilityAsync(online: true, ct);
+        client.OnDisconnected += () => ReportAvailabilityAsync(online: false, CancellationToken.None);
     }
 
     public Task StartAsync(CancellationToken ct)
     {
-        if (lease is not null)
-        {
-            fenceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            _ = FenceLoopAsync(fenceCts.Token);
-        }
-
+        fenceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _ = FenceLoopAsync(fenceCts.Token);
         return client.StartAsync(ct);
     }
 
@@ -114,7 +112,7 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
                 await Task.Delay(FenceInterval, clock, ct);
 
                 var owned = await ProbeLeaseAsync(ct);
-                if (owned is true) await CatchUpAsync();
+                if (owned is true) await CatchUpAsync(ct);
                 if (owned is false)
                 {
                     logger.LogWarning(
@@ -155,13 +153,13 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         }
     }
 
-    private async Task ReportAvailabilityAsync(bool online)
+    private async Task ReportAvailabilityAsync(bool online, CancellationToken ct)
     {
-        await reporting.WaitAsync();
+        await reporting.WaitAsync(ct);
         try
         {
             wanted = online;
-            if (await ProbeLeaseAsync(CancellationToken.None) is true) await AnnounceAsync();
+            if (await ProbeLeaseAsync(ct) is true) await AnnounceAsync(ct);
         }
         finally
         {
@@ -169,33 +167,36 @@ internal sealed partial class CastDeviceConnection : IAsyncDisposable
         }
     }
 
-    private async Task CatchUpAsync()
+    private async Task CatchUpAsync(CancellationToken ct)
     {
-        await reporting.WaitAsync();
+        await reporting.WaitAsync(ct);
         try
         {
-            if (!await AnnounceAsync() || announced is not true) return;
+            if (!await AnnounceAsync(ct) || announced is not true) return;
         }
         finally
         {
             reporting.Release();
         }
 
-        await EmitAsync(grew: false, CancellationToken.None);
+        await EmitAsync(grew: false, ct);
     }
 
-    private async Task<bool> AnnounceAsync()
+    private async Task<bool> AnnounceAsync(CancellationToken ct)
     {
         if (wanted is not { } online || online == announced) return false;
+        using var limit = new CancellationTokenSource(ReportTimeout, clock);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        announced = null;
         try
         {
-            await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, online, CancellationToken.None);
+            await host.DeviceEvents.DeviceAvailabilityChangedAsync(sourceId, online, limited.Token).WaitAsync(limited.Token);
             announced = online;
             return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogError(ex, "[Cast:{Source}] Reporting the availability failed.", sourceId);
+            logger.LogError(ex, "[Cast:{Source}] Reporting the availability failed; it is reported again.", sourceId);
             return false;
         }
     }

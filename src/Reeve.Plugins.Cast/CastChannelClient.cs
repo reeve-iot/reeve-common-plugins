@@ -38,7 +38,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     public event Func<string, CancellationToken, Task>? OnMediaStatus;
 
-    public event Func<Task>? OnConnected;
+    public event Func<CancellationToken, Task>? OnConnected;
 
     public event Func<Task>? OnDisconnected;
 
@@ -52,7 +52,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     internal bool AllowUnverifiedDevices { get; init; }
 
-    internal CastDeviceIdentity Identity { get; init; } = new();
+    internal CastDeviceIdentity? Identity { get; init; }
 
     public string? MediaTransportId { get; private set; }
 
@@ -111,7 +111,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 await SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId,
                     """{"type":"GET_STATUS","requestId":1}""", ct);
 
-                if (OnConnected is { } onConnected) await onConnected();
+                if (OnConnected is { } onConnected) await onConnected(ct);
 
                 using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var heartbeatTask = HeartbeatLoopAsync(heartbeatCts.Token);
@@ -168,7 +168,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             PayloadBinary = CastDeviceAuthenticator.Challenge(nonce).ToByteString(),
         }, connectToken);
 
-        if (AllowUnverifiedDevices && !Identity.Known)
+        if (AllowUnverifiedDevices && Identity is not { Known: true })
         {
             pendingAuthNonce = nonce;
             _ = WarnIfUnansweredAsync(nonce, ct);
@@ -187,12 +187,16 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             result = new CastDeviceAuthResult.Rejected("the device did not answer the challenge in time");
         }
 
-        if (result is CastDeviceAuthResult.Rejected rejected && !AllowUnverifiedDevices)
-            throw new CastDeviceRejectedException(rejected.Reason);
+        if (result is not CastDeviceAuthResult.Verified verified)
+        {
+            var reason = ((CastDeviceAuthResult.Rejected)result).Reason;
+            if (!AllowUnverifiedDevices) throw new CastDeviceRejectedException(reason);
+            LogAcceptedUnverified(reason);
+            return;
+        }
 
-        var verified = result as CastDeviceAuthResult.Verified;
-        if (!Identity.Accept(verified?.DeviceKey)) throw new CastOtherDeviceException();
-        if (verified is not null) LogVerified(verified);
+        if (Identity?.Accept(verified.DeviceKey) is false) throw new CastOtherDeviceException();
+        LogVerified(verified);
     }
 
     private CastDeviceAuthResult Verify(DeviceAuthMessage reply, byte[] nonce, SslStream stream) =>
@@ -219,7 +223,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
         if (result is CastDeviceAuthResult.Verified verified)
         {
-            Identity.Accept(verified.DeviceKey);
+            Identity?.Accept(verified.DeviceKey);
             LogVerified(verified);
             return;
         }

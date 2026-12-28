@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Xunit;
@@ -18,21 +19,33 @@ public sealed class CastAvailabilityTests
     private readonly ManualTimeProvider clock = new();
     private readonly SingleLease lease = new();
     private readonly ConcurrentQueue<bool> reported = new();
+    private readonly ConcurrentQueue<bool> calls = new();
     private readonly Signal reports = new();
+    private Func<bool, Task> onReport = _ => Task.CompletedTask;
+    private int states;
 
-    private CastPlugin Plugin()
+    private CastPlugin Plugin(bool withLease = true)
     {
         var sink = Substitute.For<IDeviceEventSink>();
-        sink.DeviceAvailabilityChangedAsync(default!, default, default).ReturnsForAnyArgs(call =>
+        sink.DeviceAvailabilityChangedAsync(default!, default, default).ReturnsForAnyArgs(async call =>
         {
-            reported.Enqueue(call.ArgAt<bool>(1));
+            var online = call.ArgAt<bool>(1);
+            calls.Enqueue(online);
+            reports.Raise();
+            await onReport(online);
+            reported.Enqueue(online);
+            reports.Raise();
+        });
+        sink.DeviceStateChangedAsync(default!, default(CanonicalDevice)!, default, default).ReturnsForAnyArgs(_ =>
+        {
+            Interlocked.Increment(ref states);
             reports.Raise();
             return Task.CompletedTask;
         });
         var host = Substitute.For<IPluginHostServices>();
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(sink);
-        host.TryGet<IPluginConnectionOwnership>().Returns(lease);
+        host.TryGet<IPluginConnectionOwnership>().Returns(withLease ? lease : null);
         return new CastPlugin(
             Guid.NewGuid(), new Dictionary<string, string> { ["MdnsEnabled"] = "false", ["HeartbeatSeconds"] = "600" }, host)
         {
@@ -121,6 +134,59 @@ public sealed class CastAvailabilityTests
         await plugin.DisposeAsync();
 
         (await lease.Released).Should().Equal(true, false);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_report_that_fails_is_made_up_for_with_the_state(bool withLease)
+    {
+        await using var receiver = new MockCastReceiver();
+        await using var plugin = Plugin(withLease);
+        onReport = _ => calls.Count == 1 ? Task.FromException(new InvalidOperationException("The host is busy.")) : Task.CompletedTask;
+        await ConnectAsync(receiver, plugin);
+        reported.Should().BeEmpty();
+
+        clock.Advance(FenceInterval);
+        await reports.WhenAsync(() => Volatile.Read(ref states) > 0);
+
+        reported.Should().Equal(true);
+    }
+
+    [Fact]
+    public async Task A_report_that_never_returns_does_not_hold_up_the_connection()
+    {
+        await using var receiver = new MockCastReceiver();
+        await using var plugin = Plugin();
+        onReport = _ => calls.Count == 1 ? new TaskCompletionSource().Task : Task.CompletedTask;
+        receiver.Start();
+        await plugin.StartAsync(default);
+        await plugin.ConnectToDeviceAsync("tv", "127.0.0.1", receiver.Port, "TV");
+        await reports.WhenAsync(() => calls.Count == 1);
+
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + CastDeviceConnection.ReportTimeout);
+        clock.Advance(CastDeviceConnection.ReportTimeout);
+
+        await ReadyAsync(receiver, 1);
+    }
+
+    [Fact]
+    public async Task A_report_that_never_returns_does_not_hold_up_the_stop()
+    {
+        await using var receiver = new MockCastReceiver();
+        var plugin = Plugin();
+        onReport = _ => new TaskCompletionSource().Task;
+        receiver.Start();
+        await plugin.StartAsync(default);
+        await plugin.ConnectToDeviceAsync("tv", "127.0.0.1", receiver.Port, "TV");
+        await reports.WhenAsync(() => calls.Count == 1);
+
+        var stop = plugin.DisposeAsync().AsTask();
+        await reports.WhenAsync(() => calls.Count == 2);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + CastDeviceConnection.ReportTimeout);
+        clock.Advance(CastDeviceConnection.ReportTimeout);
+
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
     private sealed class SingleLease : IPluginConnectionOwnership, IPluginConnectionLease

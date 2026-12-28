@@ -11,7 +11,7 @@ internal sealed class CastDeviceIdentity
         get { lock (gate) return key is not null; }
     }
 
-    public bool Accept(string? provenKey)
+    public bool Accept(string provenKey)
     {
         lock (gate)
         {

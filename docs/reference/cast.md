@@ -12,7 +12,8 @@ it, static devices included. On a single-replica host the plugin always connects
 The holder probes the lease every 30 s. A lost lease, or a probe that throws, closes the connection, releases the
 lease and puts the device back on the retry schedule. The holder also probes the lease before it reports a device
 online or offline, and leaves the report to the new holder when the lease is lost. A probe without an answer after 3 s
-releases nothing; a report that waited for it is made with the next probe that finds the lease held.
+releases nothing; a report that waited for it, failed, or got no answer from the host within 5 s is made again at the
+next 30 s mark that finds the lease held.
 
 mDNS browsing runs on every replica at `MdnsScanIntervalMinutes`. When a known device is reported at a new host
 or port, the old connection is closed, its lease released, and the device dialled at the new address.
@@ -45,11 +46,13 @@ else meanwhile, and closes the connection on any failure; a command for the devi
 passes. With it, the plugin goes on at once, checks the answer when the receive loop reads it, and warns if none
 arrives within the connect timeout.
 
-The device certificate and its key are the device's own, so the SHA-256 of that public key identifies the device. The
-plugin keeps it in memory per device id from the first verified connection until the instance restarts. On every later
-connection, with `AllowUnverifiedDevices` too, it waits for the answer before it sends anything else, and refuses a
-device that proves another key or none. When mDNS reports the refused device's id at that address again, the next
-connection learns its key anew. A device that never passed authentication has no identity and is not compared.
+The device certificate and its key are the device's own, so the SHA-256 of that public key identifies the device. For
+a device found by mDNS the plugin keeps it in memory per device id from the first verified connection. On every later
+connection it compares the key before anything but the challenge is sent, and closes the connection to a device that
+proves another key. When mDNS reports the id at another address, or a refused one at the same address, the next
+connection learns its key anew, so a speaker group follows its leader. A device that proves no key is refused or, with
+`AllowUnverifiedDevices`, accepted, and is not compared. Neither is a device of `StaticDevices`, whose id is its
+address.
 
 On connect the plugin sends `CONNECT` and `GET_STATUS` to `receiver-0`. When a receiver status names a running
 app with a new transport id, it sends `CONNECT` and a media `GET_STATUS` to that transport. The running app is the

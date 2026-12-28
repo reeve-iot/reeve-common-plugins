@@ -19,6 +19,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
     private readonly int mdnsIntervalMinutes;
     private readonly int heartbeatSeconds;
     private readonly IReadOnlyList<(string Host, int Port)> staticDevices;
+    private readonly IReadOnlySet<string> staticIds;
     private readonly bool allowUnverifiedDevices;
 
     private readonly CastDiscoveryService discovery;
@@ -57,6 +58,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             config.TryGetValue("HeartbeatSeconds", out var hs) && int.TryParse(hs, out var h) ? h : 5,
             1, 600);
         staticDevices = ParseStatic(config.GetValueOrDefault("StaticDevices"));
+        staticIds = staticDevices.Select(d => StaticId(d.Host, d.Port)).ToHashSet(StringComparer.Ordinal);
         allowUnverifiedDevices = config.TryGetValue("AllowUnverifiedDevices", out var au)
             && bool.TryParse(au, out var auParsed) && auParsed;
 
@@ -77,7 +79,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
                 instanceId);
 
         foreach (var (h, p) in staticDevices)
-            _ = SafeConnectAsync($"{h}:{p}", h, p, h);
+            _ = SafeConnectAsync(StaticId(h, p), h, p, h);
 
         if (mdnsEnabled)
         {
@@ -133,7 +135,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
         {
             if (existing.Address == (deviceHost, port))
             {
-                IdentityOf(sourceId).ReportedByDiscovery();
+                IdentityOf(sourceId)?.ReportedByDiscovery();
                 return;
             }
 
@@ -142,6 +144,7 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             await existing.DisposeAsync();
         }
 
+        identities.TryRemove(sourceId, out _);
         var endpoint = new CastEndpoint(deviceHost, port, friendlyName);
         if (leaseRetry.TryUpdate(sourceId, endpoint)) return;
 
@@ -160,7 +163,8 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
             leaseRetry.Schedule(sourceId, endpoint, token);
     }
 
-    private CastDeviceIdentity IdentityOf(string sourceId) => identities.GetOrAdd(sourceId, _ => new CastDeviceIdentity());
+    private CastDeviceIdentity? IdentityOf(string sourceId) =>
+        staticIds.Contains(sourceId) ? null : identities.GetOrAdd(sourceId, _ => new CastDeviceIdentity());
 
     private async Task<bool> TryConnectAsync(string sourceId, CastEndpoint endpoint, CancellationToken ct)
     {
@@ -310,6 +314,8 @@ internal sealed partial class CastPlugin : IInputPlugin, IPluginDiagnostics
                 instanceId, sourceId);
         }
     }
+
+    private static string StaticId(string deviceHost, int port) => $"{deviceHost}:{port}";
 
     private static IReadOnlyList<(string, int)> ParseStatic(string? csv)
     {

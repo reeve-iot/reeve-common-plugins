@@ -28,8 +28,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
-- Cast: another device that answers at the address of a known one is not shown or controlled as that one. After
-  replacing a device listed in `StaticDevices`, restart the instance.
+- Cast: another device that answers at the address of a known one is not shown or controlled as that one. A
+  device listed in `StaticDevices` is whatever answers at the listed address.
 - Cast: a replica that lost a device no longer reports it online or offline over its new holder.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
