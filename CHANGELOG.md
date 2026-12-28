@@ -24,6 +24,17 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   dehumidifiers, hoods, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push connection, and
   notifications such as the end of a wash become device events. The energy usage of appliances with a meter is read once
   a day.
+- ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
+  itself and reports motion, person, vehicle, animal, face and package detections, doorbell rings, line crossings,
+  tampering and digital inputs, and controls pan, tilt, zoom, presets and relay outputs. Cameras on the local network
+  are offered under discovered devices once one instance exists. The camera is called over HTTP, with a digest in place
+  of the password.
+
+### Changed
+
+- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
+  refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
+  clock that is more than 150 years off.
 
 ### Fixed
 
