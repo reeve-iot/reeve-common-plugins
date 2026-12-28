@@ -40,11 +40,11 @@ internal sealed class Zigbee2MqttStateReporter(
         await availability.KeepOfflineAsync(sourceId, isLiveMessage: !retained, cancellationToken);
     }
 
-    public Task ReportAvailabilityAsync(string friendlyName, string payload, CancellationToken cancellationToken)
+    public Task ReportAvailabilityAsync(string friendlyName, string payload, bool retained, CancellationToken cancellationToken)
     {
         var sourceId = inventory.ResolveDeviceSourceId(friendlyName);
         if (!string.IsNullOrWhiteSpace(payload))
-            return availability.ReportAsync(sourceId, Zigbee2MqttPayloads.ParseOnline(payload), cancellationToken);
+            return availability.ReportAsync(sourceId, Zigbee2MqttPayloads.ParseOnline(payload), isLiveMessage: !retained, cancellationToken);
 
         availability.Forget(sourceId);
         return Task.CompletedTask;

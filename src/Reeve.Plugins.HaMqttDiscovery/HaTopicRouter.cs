@@ -21,7 +21,7 @@ internal sealed class HaTopicRouter(
         if (ingest.Registry.TryGetAvailabilityEntry(topic, out _))
         {
             isDeviceTopic = true;
-            await states.ReportAvailabilityAsync(topic, payload, cancellationToken);
+            await states.ReportAvailabilityAsync(topic, payload, retained, cancellationToken);
         }
 
         if (ingest.Registry.TryGetStateEntries(topic, out var stateEntries))

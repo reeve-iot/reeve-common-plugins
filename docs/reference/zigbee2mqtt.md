@@ -21,7 +21,7 @@ The holder subscribes, all as broadcast subscriptions at QoS 1:
 
 | Topic | Use |
 |---|---|
-| `<prefix>/bridge/state` | Bridge health. A bare `online`/`offline` string (Zigbee2MQTT's older form) and the JSON object `{"state":"online"}` are both read. Anything but `online` makes the holder Unhealthy. |
+| `<prefix>/bridge/state` | Bridge health. A bare `online`/`offline` string (Zigbee2MQTT's older form) and the JSON object `{"state":"online"}` are both read. Anything but `online` makes the holder Unhealthy and the devices offline until it is `online` again. |
 | `<prefix>/bridge/devices` | Discovery. Read as an array, or as an object with a `devices` array. |
 | `<prefix>/bridge/event` | `device_leave` starts the removal timer; `device_joined` and `device_announce` clear it. |
 | `<prefix>/bridge/response/device/remove` | A response with `status: ok` removes the device at once. |

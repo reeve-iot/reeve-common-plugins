@@ -9,7 +9,7 @@ namespace Reeve.Plugins.HaMqttDiscovery;
 internal sealed partial class HaStateReporter(
     Guid instanceId, IPluginHostServices hostServices, HaIngestState ingest, MqttDeviceAvailability availability, ILogger logger)
 {
-    public async Task ReportAvailabilityAsync(string topic, string payload, CancellationToken cancellationToken)
+    public async Task ReportAvailabilityAsync(string topic, string payload, bool retained, CancellationToken cancellationToken)
     {
         var devices = ingest.Registry.ResolveAvailability(topic, payload);
         if (devices.Count == 0)
@@ -19,7 +19,7 @@ internal sealed partial class HaStateReporter(
         }
         foreach (var (deviceSourceId, online) in devices)
         {
-            await availability.ReportAsync(deviceSourceId, online, cancellationToken);
+            await availability.ReportAsync(deviceSourceId, online, isLiveMessage: !retained, cancellationToken);
         }
     }
 

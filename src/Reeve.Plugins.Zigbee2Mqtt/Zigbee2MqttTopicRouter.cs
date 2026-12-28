@@ -1,4 +1,4 @@
-using static Reeve.Plugins.Zigbee2Mqtt.Zigbee2MqttKeys;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.Zigbee2Mqtt;
 
@@ -6,7 +6,8 @@ internal sealed class Zigbee2MqttTopicRouter(
     Zigbee2MqttSettings settings,
     Zigbee2MqttDeviceInventory inventory,
     Zigbee2MqttStateReporter reporter,
-    Zigbee2MqttBridgeHealth bridgeHealth)
+    Zigbee2MqttBridgeHealth bridgeHealth,
+    MqttDeviceAvailability availability)
 {
     private const string AvailabilitySuffix = "/availability";
 
@@ -27,7 +28,7 @@ internal sealed class Zigbee2MqttTopicRouter(
         switch (kind)
         {
             case TopicKind.BridgeState:
-                ProcessBridgeState(payload);
+                await ProcessBridgeStateAsync(payload, cancellationToken);
                 break;
             case TopicKind.BridgeDevices:
                 await inventory.ProcessBridgeDevicesAsync(payload, cancellationToken);
@@ -42,7 +43,7 @@ internal sealed class Zigbee2MqttTopicRouter(
                 await reporter.ReportStateAsync(friendlyName!, payload, retained, cancellationToken);
                 break;
             case TopicKind.DeviceAvailability:
-                await reporter.ReportAvailabilityAsync(friendlyName!, payload, cancellationToken);
+                await reporter.ReportAvailabilityAsync(friendlyName!, payload, retained, cancellationToken);
                 break;
         }
     }
@@ -109,11 +110,18 @@ internal sealed class Zigbee2MqttTopicRouter(
     private static bool IsUnlistedDeviceName(ReadOnlySpan<char> name) =>
         !name.IsEmpty && !name.Contains('/') && !name.Trim().Equals("bridge", StringComparison.OrdinalIgnoreCase);
 
-    private void ProcessBridgeState(string payload)
+    private async Task ProcessBridgeStateAsync(string payload, CancellationToken cancellationToken)
     {
         var (isOnline, state) = Zigbee2MqttPayloads.ParseBridgeState(payload);
-        if (isOnline && state.Equals(OnlineState, StringComparison.OrdinalIgnoreCase))
-            inventory.RequestRediscovery();
         bridgeHealth.Reported(isOnline, state);
+        if (isOnline)
+        {
+            inventory.RequestRediscovery();
+            await availability.BridgeRestoredAsync(cancellationToken);
+        }
+        else
+        {
+            await availability.BridgeLostAsync(cancellationToken);
+        }
     }
 }
