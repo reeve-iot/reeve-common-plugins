@@ -227,7 +227,7 @@ public sealed partial class HomeConnectPlugin
                 break;
             case ReadDeferred deferred when Awaited(deferred.Job) is { } pending:
                 pending.Job = null;
-                pending.RetryAt = deferred.Until;
+                pending.RetryAt = _clock.GetUtcNow();
                 break;
             case ApplianceUnread unread when Awaited(unread.Job) is { } pending:
                 pending.Job = null;

@@ -171,23 +171,81 @@ public sealed class RequestLimitTests
         await stop.Should().NotThrowAsync();
     }
 
+    private static async Task<(Rig Rig, string Read, string[] Unread)> PausedAsync()
+    {
+        var rig = await Rig.StartAsync(["Dishwasher", "Washer", "Dryer", "Oven", "CoffeeMaker", "Hood", "Hob"], rig =>
+        {
+            var first = (string)rig.Simulator.Appliances[0]["haId"]!;
+            rig.Simulator.Fail = request => IsRead(request, "/settings") && !request.Path.Contains(first)
+                ? new SimulatedError(500, "500", "Internal Server Error") : null;
+        }, connect: false);
+        var types = rig.Simulator.Appliances.Select(appliance => (string)appliance["type"]!).ToArray();
+        await rig.Until(() => SettingsAsked(rig) == 6, "five failures");
+        await PassAsync(rig, types[0], minutes: 2);
+        SettingsAsked(rig).Should().Be(6);
+        rig.Simulator.Fail = _ => null;
+        return (rig, types[0], types[1..]);
+    }
+
+    private static int SettingsAsked(Rig rig) => rig.Simulator.Received.Count(request => IsRead(request, "/settings"));
+
+    private static async Task PassAsync(Rig rig, string type, int minutes)
+    {
+        for (var tick = 0; tick < 4 * minutes; tick++)
+        {
+            rig.Clock.Advance(HomeConnectPlugin.TickInterval);
+            await rig.ApplianceAfterAsync(type, "NOTIFY");
+        }
+    }
+
+    private static Task AllReadAsync(Rig rig, string[] types)
+        => rig.Until(() => types.All(type => rig.ReportedOnline(rig.Id(type)) == true), "every appliance");
+
     [Fact]
-    public void A_success_or_ten_minutes_end_the_pause_after_failures()
+    public async Task A_request_that_succeeds_ends_the_pause_for_every_appliance()
+    {
+        var (rig, read, unread) = await PausedAsync();
+        await using var _ = rig;
+        var ended = rig.Clock.GetUtcNow();
+
+        await rig.Plugin.SendDeviceCommandAsync(
+            rig.Id(read), "setSetting", """{"key":"BSH.Common.Setting.ChildLock","value":true}""", CancellationToken.None);
+        await AllReadAsync(rig, unread);
+
+        (rig.Clock.GetUtcNow() - ended).Should().BeLessThan(TimeSpan.FromMinutes(2));
+    }
+
+    [Fact]
+    public async Task Without_a_success_the_pause_ends_ten_minutes_after_the_failures()
+    {
+        var (rig, read, unread) = await PausedAsync();
+        await using var _ = rig;
+
+        await PassAsync(rig, read, minutes: 7);
+        SettingsAsked(rig).Should().Be(6);
+        await PassAsync(rig, read, minutes: 1);
+
+        await AllReadAsync(rig, unread);
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(9)]
+    public void A_failure_that_comes_back_now_and_then_does_not_hold_the_pause(int minutes)
     {
         var clock = new ManualClock();
         var budget = new Protocol.RequestBudget(clock);
-        FailFiveTimes();
-        budget.ReadsResumeAt(1).Should().Be(clock.GetUtcNow() + TimeSpan.FromMinutes(10));
+        Enumerable.Range(0, 5).ToList().ForEach(_ => budget.Failed());
+        budget.MayFail(1).Should().BeFalse();
 
-        clock.Advance(TimeSpan.FromMinutes(10));
-        budget.ReadsResumeAt(1).Should().BeNull();
-        FailFiveTimes();
-        budget.ReadsResumeAt(1).Should().NotBeNull();
-        budget.Accepted();
+        for (var passed = 0; passed < 10; passed += minutes)
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            budget.Failed();
+        }
 
-        budget.ReadsResumeAt(4).Should().BeNull();
-
-        void FailFiveTimes() => Enumerable.Range(0, 5).ToList().ForEach(_ => budget.Failed());
+        budget.MayFail(1).Should().BeTrue();
     }
 
     [Fact]

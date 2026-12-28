@@ -28,7 +28,7 @@ internal sealed class HomeConnectClient(HttpClient http, Uri api, HomeConnectTok
 
     public DateTimeOffset LastReadSentAt { get; private set; }
 
-    public DateTimeOffset? ReadsResumeAt(int requests) => budget.ReadsResumeAt(requests);
+    public bool MayFail(int requests) => budget.MayFail(requests);
 
     public async Task<JsonElement> ReadAsync(HomeConnectRoute route, CancellationToken cancellationToken)
     {

@@ -126,8 +126,9 @@ do not wait for these. After an HTTP 429 the plugin sends nothing for the time i
 doubling up to an hour while the refusals go on. Reads and a new stream then wait, and commands fail with the remaining
 time.
 
-After five failed requests in a row, commands included, the plugin reads no appliance until a request succeeds or ten
-minutes have passed. This keeps the client away from the block after ten failures and leaves room for commands.
+After five failed requests in a row within ten minutes, commands included, the plugin puts off reading appliances. Every
+15 s it checks whether a request has succeeded or the failures are older than ten minutes, and then reads the appliances
+one after the other. This keeps the client away from the block after ten failures and leaves room for commands.
 
 The count is saved under the setting `home-connect-requests` of the instance: per minute for the last day, with the end
 of a pause Home Connect asked for. It is saved after every tenth read, every 15 s when it changed, and when the instance
