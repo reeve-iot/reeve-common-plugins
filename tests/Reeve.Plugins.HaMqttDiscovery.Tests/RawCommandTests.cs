@@ -17,6 +17,22 @@ public sealed class RawCommandTests
         return harness;
     }
 
+    [Fact]
+    public async Task Commands_under_way_when_the_plugin_is_disposed_run_to_their_end()
+    {
+        var harness = await RelayAsync(PlainRelay);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Connection.PublishAsync(Arg.Any<Reeve.Plugins.Shared.Mqtt.MqttOutboundMessage>(), Arg.Any<CancellationToken>()).Returns(release.Task);
+        var publishing = harness.Plugin.SendDeviceCommandAsync("relay", "raw", """{"state":true}""", default);
+        var queued = harness.Plugin.SendDeviceCommandAsync("relay", "raw", """{"state":false}""", default);
+
+        await harness.Plugin.DisposeAsync();
+        release.SetResult();
+
+        await Task.WhenAll(publishing, queued).WaitAsync(TimeSpan.FromSeconds(5));
+        harness.Published.Select(message => message.Payload).Should().Equal("ON", "OFF");
+    }
+
     [Theory]
     [InlineData("true", "1")]
     [InlineData("false", "0")]

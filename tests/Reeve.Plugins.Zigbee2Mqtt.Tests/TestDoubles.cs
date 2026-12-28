@@ -15,6 +15,8 @@ internal sealed class FakeMqttConnection : IMqttConnection
     public List<MqttSubscription> Subscriptions { get; } = new();
     public List<string> Unsubscribed { get; } = new();
     public string? RefuseFilter { get; set; }
+    public Task PublishCompletion { get; set; } = Task.CompletedTask;
+    public Task CloseCompletion { get; set; } = Task.CompletedTask;
     public int ConnectCount => Volatile.Read(ref connectCount);
     public bool Disposed => Volatile.Read(ref disposeCount) > 0;
 
@@ -27,7 +29,7 @@ internal sealed class FakeMqttConnection : IMqttConnection
     public Task PublishAsync(MqttOutboundMessage message, CancellationToken cancellationToken)
     {
         Published.Add(message);
-        return Task.CompletedTask;
+        return PublishCompletion;
     }
 
     public Task SubscribeAsync(MqttSubscription subscription, CancellationToken cancellationToken)
@@ -52,7 +54,7 @@ internal sealed class FakeMqttConnection : IMqttConnection
     {
         Interlocked.Increment(ref disposeCount);
         IsConnected = false;
-        return ValueTask.CompletedTask;
+        return new ValueTask(CloseCompletion);
     }
 
     public async Task DeliverAsync(string topic, string payload, bool retain = false)

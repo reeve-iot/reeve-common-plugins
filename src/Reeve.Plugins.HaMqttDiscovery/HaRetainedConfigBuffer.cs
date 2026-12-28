@@ -1,16 +1,21 @@
 using Microsoft.Extensions.Logging;
-using Reeve.PluginAbstractions;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
-internal readonly record struct HaBufferedConfig(string Type, string Node, string Object, string Payload)
+internal sealed class HaBufferedConfig(string type, string node, string obj, string payload)
 {
-    public bool Matches(string type, string node, string obj) =>
-        Type.Equals(type, StringComparison.OrdinalIgnoreCase) && Node.Equals(node, StringComparison.OrdinalIgnoreCase) &&
-        Object.Equals(obj, StringComparison.OrdinalIgnoreCase);
-}
+    public string Type { get; } = type;
 
-internal sealed record HaAppliedRetainedConfigs(TypedDiscoveredDevice? Latest);
+    public string Node { get; } = node;
+
+    public string Object { get; } = obj;
+
+    public string Payload { get; } = payload;
+
+    public bool Matches(string otherType, string otherNode, string otherObject) =>
+        Type.Equals(otherType, StringComparison.OrdinalIgnoreCase) && Node.Equals(otherNode, StringComparison.OrdinalIgnoreCase) &&
+        Object.Equals(otherObject, StringComparison.OrdinalIgnoreCase);
+}
 
 internal sealed class HaRetainedConfigBuffer : IDisposable
 {
@@ -19,6 +24,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
 
     private static readonly TimeSpan FirstFlushRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan LongestFlushRetryDelay = TimeSpan.FromSeconds(30);
+    private const int RoundsPerDevice = 2;
     private static readonly TimeSpan ShortestTimerDelay = TimeSpan.FromMilliseconds(1);
 
     private readonly Guid _instanceId;
@@ -27,8 +33,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private readonly TimeSpan _settleQuiet;
     private readonly TimeSpan _settleMaximum;
     private readonly HaIngestState _ingest;
-    private readonly Func<string, HaBufferedConfig[], CancellationToken, Task<HaAppliedRetainedConfigs>> _applyAsync;
-    private readonly Func<string, HaAppliedRetainedConfigs, CancellationToken, Task> _publishAsync;
+    private readonly Func<string, HaBufferedConfig[], CancellationToken, Task> _applyAsync;
+    private readonly Func<string, CancellationToken, Task> _publishAsync;
     private readonly object _lock = new();
     private readonly SemaphoreSlim _flushLock = new(1, 1);
     private readonly Dictionary<string, List<HaBufferedConfig>> _configs = new(StringComparer.OrdinalIgnoreCase);
@@ -41,6 +47,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private int _count;
     private bool _overflowLogged;
     private readonly HashSet<string> _removalTombstones = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _unpublished = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Burst> _bursts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DevicePhase> _phases = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _flushRetryCts;
@@ -59,8 +66,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         TimeProvider timeProvider,
         HaMqttDiscoverySettings settings,
         HaIngestState ingest,
-        Func<string, HaBufferedConfig[], CancellationToken, Task<HaAppliedRetainedConfigs>> applyAsync,
-        Func<string, HaAppliedRetainedConfigs, CancellationToken, Task> publishAsync)
+        Func<string, HaBufferedConfig[], CancellationToken, Task> applyAsync,
+        Func<string, CancellationToken, Task> publishAsync)
     {
         _instanceId = instanceId;
         _logger = logger;
@@ -139,6 +146,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             _count = 0;
             _overflowLogged = false;
             _removalTombstones.Clear();
+            _unpublished.Clear();
             _bursts.Clear();
             _phases.Clear();
             _settleCts = null;
@@ -157,19 +165,22 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         await StopFlushRetryAsync();
     }
 
-    public void ForgetRemovedComponent(string? removedDeviceId, string type, string node, string obj)
+    public void ForgetRemovedComponent(string type, string node, string obj)
     {
         lock (_lock)
         {
-            var queuedDeviceIds = removedDeviceId is not null
-                ? new[] { removedDeviceId }
-                : _configs.Where(pair => pair.Value.Any(item => item.Matches(type, node, obj))).Select(pair => pair.Key).ToArray();
+            var queuedDeviceIds = _configs.Where(pair => pair.Value.Any(item => item.Matches(type, node, obj))).Select(pair => pair.Key).ToArray();
             foreach (var deviceId in queuedDeviceIds)
             {
                 _removalTombstones.Add(ComponentKey(deviceId, type, node, obj));
                 RemoveQueuedLocked(deviceId, type, node, obj);
             }
         }
+    }
+
+    public bool WasRemoved(string deviceId, HaBufferedConfig config)
+    {
+        lock (_lock) return _removalTombstones.Contains(ComponentKey(deviceId, config.Type, config.Node, config.Object));
     }
 
     public bool Defer(string deviceId, HaBufferedConfig config, bool retained, bool fromRetainedFlush)
@@ -208,6 +219,12 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             if (_phases.GetValueOrDefault(deviceId, DevicePhase.Live) != DevicePhase.Flushing)
                 _phases[deviceId] = DevicePhase.Buffering;
         }
+        EnsureFlushRetryLoop();
+    }
+
+    public void HoldUntilPublished(string deviceId)
+    {
+        lock (_lock) _unpublished.Add(deviceId);
         EnsureFlushRetryLoop();
     }
 
@@ -262,7 +279,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     {
         lock (_lock)
         {
-            if (_configs.Keys.Any(id => _bursts[id].Settled)) return false;
+            if (_unpublished.Count > 0 || _configs.Keys.Any(id => _bursts[id].Settled)) return false;
             _flushRetryLoop = null;
             return true;
         }
@@ -308,11 +325,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         {
             lock (_lock)
             {
-                if (generation == _settleGeneration)
-                {
-                    _settleCts?.Dispose();
-                    _settleCts = null;
-                }
+                if (generation == _settleGeneration) _settleCts = null;
             }
         }
     }
@@ -421,16 +434,34 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
     private async Task<bool> FlushSettledDevicesAsync(DateTimeOffset settledAsOf, CancellationToken cancellationToken)
     {
         string[] deviceIds;
+        string[] unpublished;
         lock (_lock)
         {
             deviceIds = TakeSettledDevicesLocked(Max(_timeProvider.GetUtcNow(), settledAsOf));
-            if (deviceIds.Length == 0) return false;
+            unpublished = _unpublished.Except(deviceIds, StringComparer.OrdinalIgnoreCase).ToArray();
+            _unpublished.Clear();
             foreach (var id in deviceIds) _phases[id] = DevicePhase.Flushing;
         }
         var pass = new FlushPass();
         foreach (var deviceId in deviceIds)
             await FlushDeviceAsync(deviceId, pass, cancellationToken);
+        foreach (var deviceId in unpublished)
+            await PublishHeldAsync(deviceId, pass, cancellationToken);
         return pass.Progressed;
+    }
+
+    private async Task PublishHeldAsync(string deviceId, FlushPass pass, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _publishAsync(deviceId, cancellationToken);
+            pass.Progressed = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(ex, "[HaDiscovery:{Id}] Failed to publish device {DeviceId}; it is published again later.", _instanceId, HaLogText.Safe(deviceId));
+            HoldUntilPublished(deviceId);
+        }
     }
 
     private async Task FlushDeviceAsync(string deviceId, FlushPass pass, CancellationToken cancellationToken)
@@ -438,7 +469,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         var completed = false;
         try
         {
-            completed = await DrainDeviceAsync(deviceId, cancellationToken);
+            completed = await DrainDeviceAsync(deviceId, pass, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -457,9 +488,9 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         }
     }
 
-    private async Task<bool> DrainDeviceAsync(string deviceId, CancellationToken cancellationToken)
+    private async Task<bool> DrainDeviceAsync(string deviceId, FlushPass pass, CancellationToken cancellationToken)
     {
-        while (true)
+        for (var round = 1; round <= RoundsPerDevice; round++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             HaBufferedConfig[] configs;
@@ -468,9 +499,10 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
                 if (!_configs.TryGetValue(deviceId, out var buffered) || buffered.Count == 0) break;
                 configs = buffered.ToArray();
             }
-            var applied = await _applyAsync(deviceId, configs, cancellationToken);
-            if (HasConfigsBeyond(deviceId, configs)) continue;
-            await _publishAsync(deviceId, applied, cancellationToken);
+            await _applyAsync(deviceId, configs, cancellationToken);
+            if (round < RoundsPerDevice && HasConfigsBeyond(deviceId, configs)) continue;
+            await _publishAsync(deviceId, cancellationToken);
+            pass.Progressed = true;
             if (!RemoveFlushed(deviceId, configs)) return true;
         }
         lock (_lock) return !_configs.ContainsKey(deviceId);

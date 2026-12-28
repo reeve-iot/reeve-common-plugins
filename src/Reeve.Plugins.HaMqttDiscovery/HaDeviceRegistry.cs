@@ -36,6 +36,7 @@ public sealed partial class HaDeviceRegistry
     private readonly ConcurrentDictionary<string, string> _readingStateKeys = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly ConcurrentDictionary<string, TypedDiscoveredDevice> _discoveredDevices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _removalsOwed = new(StringComparer.OrdinalIgnoreCase);
 
     internal HaDeviceRegistry(HaChannelNumberMap? channelNumbers = null, string? discoveryPrefix = null)
     {
@@ -296,6 +297,12 @@ public sealed partial class HaDeviceRegistry
 
     public bool TryGetDiscoveredDevice(string deviceSourceId, out TypedDiscoveredDevice? discovered) =>
         _discoveredDevices.TryGetValue(deviceSourceId, out discovered);
+
+    public void OweRemovalOnceGone(string deviceSourceId) => _removalsOwed.TryAdd(deviceSourceId, 0);
+
+    public bool OwesRemoval(string deviceSourceId) => _removalsOwed.ContainsKey(deviceSourceId);
+
+    public void SettleRemoval(string deviceSourceId) => _removalsOwed.TryRemove(deviceSourceId, out _);
 
     public int TopicsSubscribed => _stateTopicMap.Count + _availabilityTopicMap.Count;
 

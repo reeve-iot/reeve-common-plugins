@@ -40,7 +40,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             OpenConnectionAsync, CloseConnectionAsync);
         _retained = new HaRetainedConfigBuffer(instanceId, _logger, timeProvider, _settings, _ingest,
             (deviceId, configs, ct) => _components!.ApplyRetainedAsync(deviceId, configs, ct),
-            (deviceId, applied, ct) => _components!.PublishRetainedAsync(deviceId, applied, ct));
+            (deviceId, ct) => _components!.PublishRetainedAsync(deviceId, ct));
         _components = new HaComponentIntake(instanceId, _settings.CommandTopics, hostServices, _ingest, _channelNumbers, _link, _retained);
         _devices = new HaDeviceConfigIntake(instanceId, _logger, _ingest, _components);
         _router = new HaTopicRouter(instanceId, _settings.DiscoveryPrefix, _logger, _ingest,
@@ -75,6 +75,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         await _startLock.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (_started) return;
 
             if (_settings.Problem is not null)
@@ -121,7 +122,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         await _startLock.WaitAsync(cancellationToken);
         try
         {
-            await StopCoreAsync();
+            if (!_disposed) await StopCoreAsync();
         }
         finally
         {
@@ -198,24 +199,19 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-
         await _startLock.WaitAsync(CancellationToken.None);
         try
         {
+            if (_disposed) return;
+            _disposed = true;
             await StopCoreAsync();
+            await _retained.EndLifetimeAsync();
+            _retained.Dispose();
         }
         finally
         {
             _startLock.Release();
         }
-
-        _ingest.Stopped = true;
-        await _retained.EndLifetimeAsync();
-        _commands.Dispose();
-        _startLock.Dispose();
-        _retained.Dispose();
     }
 
     private async Task OpenConnectionAsync(CancellationToken cancellationToken)

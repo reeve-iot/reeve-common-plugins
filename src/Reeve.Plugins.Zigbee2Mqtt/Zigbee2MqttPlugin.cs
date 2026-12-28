@@ -33,7 +33,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     private IMqttBroker? _broker;
     private IPluginConnectionOwnership? _ownership;
-    private int _disposed;
+    private bool _disposed;
 
     public Zigbee2MqttPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
     {
@@ -71,6 +71,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         await _startLock.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
             if (ingestLease.IsRunning) return;
 
             if (settings.ConfigurationError is not null)
@@ -264,20 +265,16 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 1) return;
-
         await _startLock.WaitAsync();
         try
         {
+            _disposed = true;
             await ingestLease.StopAsync();
         }
         finally
         {
             _startLock.Release();
         }
-
-        link.Dispose();
-        _startLock.Dispose();
     }
 
     private async Task ProcessMessageAsync(string topic, string payload, bool retained, CancellationToken cancellationToken)

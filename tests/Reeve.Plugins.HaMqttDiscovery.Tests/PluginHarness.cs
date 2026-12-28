@@ -16,6 +16,7 @@ internal sealed class PluginHarness
     private readonly List<(string SourceId, string? Raw)> rawStates = [];
     private readonly List<string> removed = [];
     private readonly WarningRecorder logger = new();
+    private readonly TaskCompletionSource discoverySubscribed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public MqttConnectionOptions? Options { get; private set; }
 
@@ -48,6 +49,7 @@ internal sealed class PluginHarness
     {
         var harness = Create(config, connection: connection);
         await LoneReplica.StartAsync(harness.Plugin);
+        if (connection is null) await harness.discoverySubscribed.Task.WaitAsync(TimeSpan.FromSeconds(5));
         return harness;
     }
 
@@ -93,6 +95,8 @@ internal sealed class PluginHarness
     {
         var connection = Substitute.For<IMqttConnection>();
         connection.IsConnected.Returns(true);
+        connection.When(c => c.SubscribeAsync(Arg.Is<MqttSubscription>(s => s.TopicFilter.EndsWith("/+/+/+/config")), Arg.Any<CancellationToken>()))
+            .Do(_ => discoverySubscribed.TrySetResult());
         connection.When(c => c.PublishAsync(Arg.Any<MqttOutboundMessage>(), Arg.Any<CancellationToken>()))
             .Do(call => { lock (published) published.Add((MqttOutboundMessage)call[0]); });
         return connection;
