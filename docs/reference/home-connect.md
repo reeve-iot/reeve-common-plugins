@@ -169,6 +169,15 @@ A refusal by Home Connect is reported as not carried out, with its reason. No an
 reported as a timeout that says the command may have been carried out. So is a failure after the first request of a
 command that needs several, with the number of steps that went through. Nothing is sent twice.
 
+## Raw commands
+
+The raw commands are declared as writable unmapped properties without a value, so the host accepts them in
+`POST /api/devices/{id}/raw-properties`, for example
+`{"properties":{"runCommand":"BSH.Common.Command.OpenDoor"}}`; `startProgram`, `selectProgram` and `setOption` only for
+the types that have programmes. The plugin receives the property name as the command name and the whole `properties`
+object as the payload. A value is an object or a text; a text that starts with `{` is read as the object. A request with
+several properties arrives as `composite` and is refused.
+
 ## Trying it with simulated appliances
 
 The developer portal has simulated appliances, for which you need a developer account:

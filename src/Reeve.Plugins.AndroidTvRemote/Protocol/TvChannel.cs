@@ -16,11 +16,11 @@ internal sealed class TvChannel : IAsyncDisposable
     private const int LongestMessage = 256 * 1024;
 
     private readonly TcpClient client;
-    private readonly SslStream tls;
+    private readonly Stream tls;
     private readonly SemaphoreSlim writing = new(1, 1);
     private bool heard;
 
-    private TvChannel(TcpClient client, SslStream tls, X509Certificate2 tvCertificate)
+    private TvChannel(TcpClient client, Stream tls, X509Certificate2 tvCertificate)
     {
         this.client = client;
         this.tls = tls;
@@ -31,7 +31,7 @@ internal sealed class TvChannel : IAsyncDisposable
 
     public static async Task<TvChannel> OpenAsync(
         string host, int port, X509Certificate2 clientCertificate, string? expectedFingerprint, TimeSpan timeout, TimeProvider clock,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Func<Stream, Stream>? over = null)
     {
         using var limit = new CancellationTokenSource(timeout, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
@@ -55,7 +55,7 @@ internal sealed class TvChannel : IAsyncDisposable
                     return told is not null && (expectedFingerprint is null || TvIdentity.FingerprintOf(told) == expectedFingerprint);
                 },
             }, linked.Token).ConfigureAwait(false);
-            return new TvChannel(client, tls, told!);
+            return new TvChannel(client, over?.Invoke(tls) ?? tls, told!);
         }
         catch (Exception ex)
         {

@@ -60,7 +60,7 @@ public sealed class AfterWakeTests
 
         public async Task UntilEveryKeyIsHandledAsync()
         {
-            await plugin.SendDeviceCommandAsync(Support.Tv.DeviceId, "sendKey", """{"key":"home"}""", CancellationToken.None);
+            await plugin.SendDeviceCommandAsync(Support.Tv.DeviceId, "sendKey", """{"sendKey":"home"}""", CancellationToken.None);
             await tv.UntilAsync(t => t.Keys.Any(key => key.Code == 3), "the last key");
         }
 

@@ -44,9 +44,9 @@ public sealed class DocumentedBytesTests
         await using var plugin = await Tv.StartedAsync(host, tv);
         var before = tv.Received.Count;
 
-        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"volumeUp","hold":true}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"channelUp"}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"app":"https://www.netflix.com/title.*"}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"key":"volumeUp","hold":true}}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"key":"channelUp"}}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"launch":"https://www.netflix.com/title.*"}""", CancellationToken.None);
         await tv.UntilAsync(t => t.Links.Count == 1, "the link");
 
         tv.Received.Skip(before).Should().BeEquivalentTo<byte[]>(
