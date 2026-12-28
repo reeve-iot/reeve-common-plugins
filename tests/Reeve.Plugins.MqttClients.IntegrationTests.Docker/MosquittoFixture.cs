@@ -68,6 +68,21 @@ public sealed class MosquittoFixture : IAsyncLifetime
         return container;
     }
 
+    public static async Task<IContainer> StartRefusingSubscriptionsAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c",
+                $"mosquitto_ctrl dynsec init /tmp/d {username} {password} && "
+                + @"sed -i 's/""topic"":""#"",""allow"":true/""topic"":""#"",""allow"":false/g' /tmp/d && chown mosquitto /tmp/d && "
+                + @"printf 'listener 1883\nallow_anonymous false\nplugin /usr/lib/mosquitto_dynamic_security.so\nplugin_opt_config_file /tmp/d\n' > /tmp/c "
+                + "&& exec mosquitto -c /tmp/c")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
     public ValueTask DisposeAsync() => container?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     public void SkipIfUnavailable()

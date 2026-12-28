@@ -180,6 +180,23 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
             : plugin.GetHealth().Message?.Contains(advice, StringComparison.Ordinal) is true, ct);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Subscriptions_the_broker_refuses_are_named_in_the_health(bool useMqtt5)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var refusing = await MosquittoFixture.StartRefusingSubscriptionsAsync("reeve", "right-password", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, refusing.Hostname, refusing.GetMappedPublicPort(1883), "reeve", "right-password", useMqtt5);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => plugin.GetHealth().Message?.Contains("but the broker refuses", StringComparison.Ordinal) is true, ct);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
+    }
+
     [Fact]
     public async Task A_command_the_broker_does_not_allow_fails_with_mqtt_5()
     {
