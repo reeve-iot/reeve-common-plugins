@@ -386,6 +386,70 @@ public sealed class HomeKitControllerPluginTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Deleting_the_instance_ends_the_connection_and_then_withdraws_the_pairing()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+        var removal = Bridge();
+        var connectionsLeft = -1;
+        connector.Sessions.Enqueue(() =>
+        {
+            connectionsLeft = 1 - session.Disposed.Count;
+            return removal;
+        });
+        var notice = plugin.DescribeInstanceRemoval();
+
+        await plugin.OnInstanceRemovingAsync(CancellationToken.None);
+        await plugin.OnInstanceRemovingAsync(CancellationToken.None);
+
+        notice.Should().Contain("192.0.2.40");
+        connectionsLeft.Should().Be(0);
+        removal.RemovedPairings.Should().Equal(FakeConnector.Pairing.ControllerPairingId);
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().BeNull();
+        plugin.DescribeInstanceRemoval().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Deleting_the_instance_of_an_unreachable_accessory_fails_and_keeps_the_key_for_another_attempt()
+    {
+        var host = Host();
+        await PairedAsync(host);
+        var plugin = Plugin(host);
+
+        var act = () => plugin.OnInstanceRemovingAsync(CancellationToken.None);
+
+        await act.Should().ThrowAsync<HapProtocolException>();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+        var removal = Bridge();
+        connector.Sessions.Enqueue(() => removal);
+        await act.Should().NotThrowAsync();
+        removal.RemovedPairings.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Deleting_an_unpaired_instance_opens_no_connection()
+    {
+        var plugin = Plugin(Host());
+
+        await plugin.OnInstanceRemovingAsync(CancellationToken.None);
+
+        connector.Connects.Count.Should().Be(0);
+        plugin.DescribeInstanceRemoval().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Stopping_the_instance_keeps_the_pairing()
+    {
+        var host = Host();
+        var (plugin, session) = await ConnectedAsync(host);
+
+        await plugin.StopAsync(CancellationToken.None);
+
+        session.RemovedPairings.Should().BeEmpty();
+        (await Store(host).LoadAsync(CancellationToken.None)).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task Unpairing_an_unreachable_accessory_changes_nothing_unless_forget_is_ticked()
     {
         var host = Host();

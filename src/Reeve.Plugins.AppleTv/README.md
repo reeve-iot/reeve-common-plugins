@@ -13,7 +13,7 @@ unmodified package [AppleTvControlLibrary](https://github.com/oznetmaster/AppleT
   supported, and neither is streaming media to the Apple TV.
 - The Reeve backend reaches the Apple TV over IPv4: UDP port 5353, the Companion port it tells there, TCP port 7000, and
   two more TCP ports that the Apple TV opens for each AirPlay session.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 The plugin is checked against a simulated Apple TV, not against a real one.
 

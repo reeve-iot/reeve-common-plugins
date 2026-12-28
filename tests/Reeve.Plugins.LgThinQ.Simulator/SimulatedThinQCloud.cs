@@ -29,6 +29,8 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
 
     public HashSet<string> PushSubscriptions { get; } = [];
 
+    public IReadOnlyCollection<string> RegisteredClients => registeredClients;
+
     public Func<SimulatedCall, string?> ErrorFor { get; set; } = _ => null;
 
     public Func<SimulatedCall, Task> Delay { get; set; } = _ => Task.CompletedTask;
@@ -129,6 +131,7 @@ public sealed class SimulatedThinQCloud : HttpMessageHandler, IAsyncDisposable
             ("GET", [Devices]) => Ok(new JsonArray([.. Appliances.Select(appliance => appliance.Listing)])),
             ("GET", ["route"]) => Ok(new JsonObject { ["apiServer"] = "https://api-eic.lgthinq.com", ["mqttServer"] = Push.Address }),
             ("POST", ["client"]) => Register(call),
+            ("DELETE", ["client"]) => registeredClients.Remove(call.ClientId) ? Ok(new JsonObject()) : Error("1202"),
             ("POST", ["client", "certificate"]) => Certificate(call),
             ("GET", [Devices, "energy", var id, "profile"]) => For(id, appliance => Ok(appliance.EnergyProfile.DeepClone())),
             ("GET", [Devices, "energy", var id, "usage"]) => For(id, appliance => Usage(appliance, uri)),

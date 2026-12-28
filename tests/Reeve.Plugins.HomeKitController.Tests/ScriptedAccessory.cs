@@ -72,7 +72,7 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     public KeyAnswer KeyAnswer { get; init; }
 
-    public bool RefusesUnpaired { get; init; }
+    public bool RefusesUnpaired { get; set; }
 
     public Action? KeysReceived { get; set; }
 
@@ -96,6 +96,8 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
     }
 
     public void HangUp() => connection?.Close();
+
+    public void ForgetController() => controllerKey = HapCrypto.GenerateSigningKey().PublicKey;
 
     public void Garble() => outgoing.Writer.TryWrite([]);
 

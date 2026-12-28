@@ -19,7 +19,7 @@ are not.
 - An accessory or bridge that every Reeve backend replica can reach over TCP, since any replica may become the one
   that connects.
 - The accessory's eight-digit setup code, printed on it or shown by it.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 
@@ -62,14 +62,18 @@ them, and the accessory's devices appear within a few seconds.
 | "The accessory did not confirm the pairing…" | The connection was lost at the last step, so the accessory may hold the pairing. Run **Unpair accessory** to withdraw it, then pair again. If Unpair cannot reach that accessory or is refused, the key stays; deleting it with **Forget** makes a reset necessary if the accessory did take the pairing. |
 | "What answers at … does not know the unfinished pairing…" | Another accessory has the address, or the accessory never took the pairing. Correct `Host` if the address is wrong. If it is right, tick **Forget**; an accessory that did take the pairing then needs a reset. |
 | "The accessory … was not found at …" | `Port` is empty and the paired accessory does not announce itself at the address. Another device may have the address now: check it and correct `Host`. Set `Port` when multicast does not reach the backend. |
-| "The accessory did not confirm the removal…" | The connection was lost while unpairing, so the pairing may be gone. Run **Unpair accessory** again. If the accessory no longer accepts the pairing, tick **Forget**. |
+| "The accessory did not confirm the removal…" | The connection was lost while unpairing, so the pairing may be gone. Run **Unpair accessory** again, with **Forget** ticked if it is refused. |
 | "The accessory accepted the pairing, but its keys could not be stored…" | Reeve's object storage failed at the last step. Run **Unpair accessory**, then pair again. |
 | "This instance is already paired." | Run **Unpair accessory** first. |
 
 **Unpair accessory** removes the pairing from the accessory, deletes the stored keys and removes the accessory's
 devices from Reeve. When the accessory cannot be reached the action changes nothing, unless **Forget** is ticked: then
-the keys are deleted although the accessory was not told, and an accessory that still holds the pairing needs a factory reset before it can be paired again. **Forget** also clears a stored pairing that can no longer be read. Deleting the instance without
-unpairing leaves the pairing on the accessory in the same way.
+the keys are deleted although the accessory was not told, and an accessory that still holds the pairing needs a factory
+reset before it can be paired again. **Forget** also clears a stored pairing that can no longer be read.
+
+Deleting a running instance also removes the pairing from the accessory. A pairing that is still running is stopped, or
+finished and then removed. When the accessory cannot be reached, or the instance is disabled, the instance is deleted all
+the same and the accessory keeps the pairing; it then needs a factory reset before it can be paired again.
 
 The plugin removes only devices it has announced since the backend started. A device that left its bridge, or an
 accessory that was unpaired with **Forget**, while the plugin had no connection stays in Reeve and is deleted there.
@@ -127,7 +131,7 @@ not prevent the rest of the accessory from working.
 | Healthy | Connected, and the last read succeeded within three poll intervals. A replica that does not hold the connection reports Healthy with a follower note. |
 | NotConfigured | The configuration is invalid, the `storage` permission is missing, or the instance is not paired yet. |
 | Degraded | Connecting, or the connection failed and is being retried; the message has the reason. |
-| Unhealthy | What answers at the address does not accept the stored pairing. Check first that the address still belongs to the accessory. If it does, the accessory was reset or the pairing was removed elsewhere: run **Unpair accessory** with **Forget** ticked and pair again. |
+| Unhealthy | What answers at the address does not accept the stored pairing. Check first that the address still belongs to the accessory. If it does, the accessory was reset or the pairing was removed elsewhere: run **Unpair accessory**, with **Forget** ticked if it is refused, and pair again. |
 
 ## Troubleshooting
 

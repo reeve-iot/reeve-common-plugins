@@ -10,7 +10,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.LgThinQ;
 
-public sealed partial class LgThinQPlugin : IInputPlugin
+public sealed partial class LgThinQPlugin : IInputPlugin, IInstanceRemovalHandler
 {
     private const string LeaseResource = "lg-thinq-account";
     private const int FailuresBeforeOffline = 2;
@@ -51,6 +51,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     private volatile bool following;
     private volatile bool ready;
     private volatile bool resyncRequested;
+    private volatile bool deregistered;
 
     public LgThinQPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
     {
@@ -110,7 +111,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         }
 
         LogStarting(logger, instanceId, config!);
-        http = host.TryGet<IHttpEgress>()!.CreateHttpClient(new PluginHttpClientOptions { Timeout = RequestTimeout });
+        http = CreateHttpClient();
         lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         failure = null;
         started = true;
@@ -156,6 +157,40 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
         Interlocked.Exchange(ref http, null)?.Dispose();
         Interlocked.Exchange(ref lifetime, null)?.Dispose();
+    }
+
+    public string? DescribeInstanceRemoval() =>
+        problem is null ? "Reeve is also deregistered at LG, so that no unused client of it stays with the LG account." : null;
+
+    public async Task OnInstanceRemovingAsync(CancellationToken cancellationToken)
+    {
+        await StopAsync(cancellationToken).ConfigureAwait(false);
+        if (deregistered || host.TryGet<ISettingsStoreAccess>() is not { } settings)
+        {
+            return;
+        }
+
+        try
+        {
+            if (await Identity(settings).FindAsync(cancellationToken).ConfigureAwait(false) is not { } clientId)
+            {
+                return;
+            }
+
+            if (problem is not null)
+            {
+                throw new InvalidOperationException(problem);
+            }
+
+            using var farewell = CreateHttpClient();
+            await new ThinQApi(farewell, config!, clientId).DeregisterAsync(cancellationToken).ConfigureAwait(false);
+            deregistered = true;
+        }
+        catch (Exception ex)
+        {
+            LogClientLeft(logger, ex);
+            throw;
+        }
     }
 
     public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None).ConfigureAwait(false);
@@ -300,8 +335,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
     private async Task HoldAsync(CancellationToken ct)
     {
-        var identity = new ThinQClientIdentity(instanceId, host.TryGet<ISettingsStoreAccess>()!, host.DataProtector, Clock);
-        var clientId = await identity.GetOrCreateAsync(ct).ConfigureAwait(false);
+        var clientId = await Identity(host.TryGet<ISettingsStoreAccess>()!).GetOrCreateAsync(ct).ConfigureAwait(false);
         var api = new ThinQApi(http!, config!, clientId) { IsPushServer = IsPushServer };
         var held = new ThinQAccount(api, host.DeviceEvents, Wake, Clock, logger)
         {
@@ -451,6 +485,11 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         LogCallFailed(logger, reason, delay);
     }
 
+    private HttpClient CreateHttpClient() =>
+        host.TryGet<IHttpEgress>()!.CreateHttpClient(new PluginHttpClientOptions { Timeout = RequestTimeout });
+
+    private ThinQClientIdentity Identity(ISettingsStoreAccess settings) => new(instanceId, settings, host.DataProtector, Clock);
+
     private async Task<bool> AcquireAsync(CancellationToken ct)
     {
         if (ownership is null)
@@ -558,6 +597,9 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
     [LoggerMessage(Level = LogLevel.Information, Message = "LG ThinQ plugin {InstanceId} starting for {Config}.")]
     private static partial void LogStarting(ILogger logger, Guid instanceId, LgThinQConfig config);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The client of this deleted instance could not be deregistered at LG and may stay registered there.")]
+    private static partial void LogClientLeft(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "LG ThinQ plugin {InstanceId} stopped.")]
     private static partial void LogStopped(ILogger logger, Guid instanceId);

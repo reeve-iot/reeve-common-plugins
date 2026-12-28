@@ -10,7 +10,7 @@ network with UPnP SOAP actions on port 1400 and reads their state by polling. No
   HTTP on port 1400.
 - For SSDP discovery, the backend must receive SSDP multicast from the speakers' network. Where it does not
   cross, for example to another VLAN, name one speaker in `StaticSpeakers`.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 

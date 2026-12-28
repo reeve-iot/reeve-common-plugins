@@ -106,9 +106,9 @@ internal static class HapPairingProtocol
                 4, cancellationToken).ConfigureAwait(false);
         }
         catch (HapPairingException ex) when (
-            ex.Error == HapPairingError.Authentication && !pairing.IsConfirmed && pairing.AccessoryPairingId.Length > 0)
+            ex.Error == HapPairingError.Authentication && (pairing.IsConfirmed || pairing.AccessoryPairingId.Length > 0))
         {
-            throw new HapPairingNotHeldException("The accessory never took the pairing.", ex);
+            throw new HapPairingNotHeldException("The accessory does not hold the pairing.", ex);
         }
 
         connection.StartSecure(

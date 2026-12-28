@@ -18,7 +18,7 @@ The plugin talks to the printer only. It never contacts the Bambu Lab cloud. One
 - For the camera: a printer that serves an RTSP stream (the X1, P2S, H2 and X2 families and newer) with **LAN Mode
   Liveview** turned on, and a Reeve host with the media plane enabled. The A1 and P1 families send pictures over a
   protocol of their own that the media plane does not read, so they get no camera.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 

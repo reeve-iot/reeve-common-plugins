@@ -34,8 +34,8 @@ public class EventTests
         await rig.UntilOnlineAsync(Rig.Tamper);
 
         rig.Discovered<DiscoveredCameraDevice>(Rig.Camera).Motion.Should().NotBeNull();
-        rig.States<CameraDevice>(Rig.Camera).Should().OnlyContain(s => s.Motion == null);
-        rig.States<SensorDevice>(Rig.Tamper).Should().OnlyContain(s => s.TamperDetected == null);
+        rig.States<CameraDevice>(Rig.Camera).Should().NotBeEmpty().And.OnlyContain(s => s.Motion == null);
+        rig.States<SensorDevice>(Rig.Tamper).Should().NotBeEmpty().And.OnlyContain(s => s.TamperDetected == null);
 
         rig.Simulator.Report("motion", Say.Motion(false));
         await rig.UntilStateAsync<CameraDevice>(Rig.Camera, s => s.Motion is false, "a camera that said so");
