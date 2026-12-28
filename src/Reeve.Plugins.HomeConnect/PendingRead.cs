@@ -12,6 +12,8 @@ internal sealed class PendingRead(DateTimeOffset since)
 
     public ApplianceJob? Job { get; set; }
 
+    public IReadOnlySet<string>? Only { get; init; }
+
     public DateTimeOffset? RetryAt { get; set; }
 
     public int Failures { get; set; }

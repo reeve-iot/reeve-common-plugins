@@ -82,6 +82,24 @@ public sealed class AlarmTests
     }
 
     [Fact]
+    public async Task An_alarm_reported_between_the_list_and_the_first_read_is_shown_after_it()
+    {
+        await using var rig = await Rig.StartAsync(["FridgeFreezer"], rig => rig.Simulator.Fail = request =>
+            request.Path.EndsWith("/settings", StringComparison.Ordinal)
+                ? new SimulatedError(429, "429", "50 calls in 1 minute", RetryAfter: 60) : null, connect: false);
+        await rig.Until(() => TimesRead(rig) == 1, "the refused read");
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        await rig.Simulator.SendAsync("FridgeFreezer", "EVENT", (TooWarm, Present));
+        await Awaiting.Eventually(
+            () => rig.Settings.Values[(rig.InstanceId.ToString("N"), SavedAppliances.SettingKey)].GetRawText().Contains(TooWarm), "the alarm");
+        rig.Simulator.Fail = _ => null;
+
+        await rig.ConnectedAsync();
+
+        Error(rig).Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task An_alarm_reported_before_the_very_first_read_is_shown_after_it()
     {
         await using var rig = await Rig.StartAsync(["FridgeFreezer"], rig => rig.Simulator.Fail = request =>
@@ -90,7 +108,7 @@ public sealed class AlarmTests
         await Awaiting.Eventually(() => rig.Plugin.GetHealth().Message!.Contains("being read"), "the wait");
         await rig.Simulator.SendAsync("FridgeFreezer", "EVENT", (TooWarm, Present));
         await Awaiting.Eventually(
-            () => rig.Settings.Values[(rig.InstanceId.ToString("N"), SavedEvents.SettingKey)].GetRawText().Contains(TooWarm), "the alarm");
+            () => rig.Settings.Values[(rig.InstanceId.ToString("N"), SavedAppliances.SettingKey)].GetRawText().Contains(TooWarm), "the alarm");
         rig.Simulator.Fail = _ => null;
 
         await rig.ConnectedAsync();

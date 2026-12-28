@@ -299,6 +299,47 @@ public sealed class ConnectionTests
     }
 
     [Fact]
+    public async Task A_part_that_stays_refused_is_asked_for_a_few_times_and_alone()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"]);
+        var root = $"/api/homeappliances/{rig.Id("Washer")}";
+        rig.Simulator.Fail = request => request.Path == $"{root}/settings" ? new SimulatedError(403, "403", "Forbidden") : null;
+        await rig.GoesOfflineAsync("Washer");
+        await rig.Simulator.SendAsync("Washer", "CONNECTED");
+        await rig.Until(() => rig.ReportedOnline(rig.Id("Washer")) == true, "the washer to be back");
+
+        await PassQuietlyAsync(rig, minutes: 24 * 60);
+
+        rig.Simulator.Count("GET", $"{root}/settings").Should().Be(1 + 1 + 3);
+        rig.Simulator.Count("GET", $"{root}/status").Should().Be(2);
+        rig.Plugin.GetHealth().Message.Should().Contain("refuses part of the data of 1");
+    }
+
+    [Fact]
+    public async Task What_an_appliance_reports_while_a_refused_part_is_read_again_is_kept()
+    {
+        await using var rig = await Rig.StartAsync(["Washer"]);
+        var id = rig.Id("Washer");
+        await rig.GoesOfflineAsync("Washer");
+        rig.Simulator.Fail = request => request.Path.EndsWith("/settings", StringComparison.Ordinal) ? new SimulatedError(403, "403", "Forbidden") : null;
+        await rig.Simulator.SendAsync("Washer", "CONNECTED");
+        await rig.Until(() => rig.ReportedOnline(id) == true, "the washer to be back");
+        rig.Simulator.Fail = request => request.Path.EndsWith("/settings", StringComparison.Ordinal) ? new SimulatedError(429, "429", "limit", RetryAfter: 60) : null;
+        await rig.Until(() => rig.Simulator.Count("GET", $"/api/homeappliances/{id}/settings") == 3, "the waiting read");
+        rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        await rig.ApplianceAfterAsync("Washer", "NOTIFY", ("BSH.Common.Root.SelectedProgram", "LaundryCare.Washer.Program.Wool"));
+        await rig.ApplianceAfterAsync("Washer", "STATUS", ("BSH.Common.Status.LocalControlActive", true));
+        rig.Simulator.Fail = _ => null;
+
+        await rig.ConnectedAsync();
+
+        var state = rig.Latest<ApplianceDevice>(id)!;
+        state.IsOn.Should().NotBeNull();
+        state.Property("BSH.Common.Root.SelectedProgram").Should().Be("wool");
+        state.Property("BSH.Common.Status.LocalControlActive").Should().Be("true");
+    }
+
+    [Fact]
     public async Task A_part_the_appliance_never_had_is_not_asked_for_again()
     {
         await using var rig = await Rig.StartAsync(["Washer"], rig => rig.Simulator.Commands.Clear());
