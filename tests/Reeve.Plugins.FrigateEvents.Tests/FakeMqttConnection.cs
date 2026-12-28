@@ -8,6 +8,8 @@ internal sealed class FakeMqttConnection : IMqttConnection
 
     public bool IsConnected { get; private set; }
 
+    public bool LoginRefused { get; set; }
+
     public bool StaysConnectedAfterDispose { get; set; }
     public void Disconnect() => IsConnected = false;
     public List<MqttOutboundMessage> Published { get; } = [];

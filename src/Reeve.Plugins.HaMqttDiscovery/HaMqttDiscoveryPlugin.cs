@@ -3,6 +3,7 @@ using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAbstractions.Diagnostics;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -184,7 +185,11 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 ?? new PluginHealthReport(PluginHealthStatus.Unknown, "Waiting for the ingest lease.", now);
         }
 
-        if (_link.Connection is not { IsConnected: true })
+        var connection = _link.Connection;
+        if (connection is { LoginRefused: true })
+            return new PluginHealthReport(PluginHealthStatus.Degraded, MqttHealth.LoginRefused(_settings.Host, _settings.Port), now);
+
+        if (connection is not { IsConnected: true })
             return new PluginHealthReport(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {_settings.Host}:{_settings.Port}.", now);
 
         var renumbered = _channelNumbers.RenumberedCount;

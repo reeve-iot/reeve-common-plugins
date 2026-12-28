@@ -146,7 +146,7 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
     [Theory]
     [InlineData("reeve", "wrong")]
     [InlineData("", "")]
-    public async Task A_login_the_broker_refuses_is_not_healthy(string username, string password)
+    public async Task A_login_the_broker_refuses_is_named_in_the_health(string username, string password)
     {
         broker.SkipIfUnavailable();
         var ct = TestContext.Current.CancellationToken;
@@ -156,12 +156,8 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
 
         await plugin.StartAsync(ct);
 
-        await Eventually(async () =>
-        {
-            var (stdout, stderr) = await guarded.GetLogsAsync(ct: ct);
-            return (stdout + stderr).Contains("not authorised", StringComparison.Ordinal);
-        }, ct);
-        plugin.GetHealth().Status.Should().NotBe(PluginHealthStatus.Healthy);
+        await Eventually(() => plugin.GetHealth().Message?.Contains("refuses the login", StringComparison.Ordinal) is true, ct);
+        plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);
     }
 
     private Zigbee2MqttPlugin Plugin(FakePluginHostServices host) => Plugin(host, broker.Host, broker.Port, "", "");

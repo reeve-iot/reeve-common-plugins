@@ -46,6 +46,7 @@ Health is reported per replica:
 | Replica | Health |
 |---|---|
 | Holds the lease, broker link not up | Degraded, `Connecting to MQTT broker <host>:<port>.`, for as long as the broker cannot be reached or refuses the connection |
+| Holds the lease, the broker refuses the login | Degraded, `The MQTT broker <host>:<port> refuses the login. Check the user name and password.` The plugin keeps trying, at most about once a minute after the first attempts |
 | Holds the lease, connected | Healthy, `Connected to <host>:<port>.`, unless the plugin reports a problem of its own |
 | Took the lease, but the client could not be built | Unhealthy, `Could not connect to the MQTT broker <host>:<port>: …`. The lease is released and taken again later. Home Assistant discovery is also Unhealthy, with the reason, when it cannot read its stored channel map |
 | Does not hold the lease | Healthy, with a `Standby:` note |

@@ -96,7 +96,7 @@ A device deleted in Reeve comes back on the next Resync or plugin restart while 
 | NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.`, `Stopped.`, or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
-| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Bridge state reported '<state>'.` when `bridge/state` is not `online`; `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection |
 
 Health is per replica. With several replicas, only one holds the broker connection; the others report
@@ -120,7 +120,8 @@ Healthy standby and say nothing about the bridge.
 | Symptom | Fix |
 |---|---|
 | NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
-| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
+| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the connection or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port` and the TLS settings. |
+| Degraded: `The MQTT broker … refuses the login. …` | Correct `Username` and `Password`. The message clears once the broker accepts them. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | Unhealthy: `Bridge state reported 'offline'` | Zigbee2MQTT itself is down or disconnected from the broker. |
 | No devices appear, health `Connected to …` | `TopicPrefix` does not match the bridge's base topic, or the bridge has not published `bridge/devices` yet. Run Resync. |

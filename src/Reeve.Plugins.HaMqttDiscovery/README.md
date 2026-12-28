@@ -242,7 +242,7 @@ step down.
 | NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.` or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
-| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection, or the stored channel map could not be read |
 
 Health is per replica. With several replicas, only one holds the broker connection.
@@ -276,7 +276,8 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | Symptom | Fix |
 |---|---|
 | NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
-| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the login or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port`, the credentials and the TLS settings. |
+| Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the connection or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port` and the TLS settings. |
+| Degraded: `The MQTT broker … refuses the login. …` | Correct `Username` and `Password`. The message clears once the broker accepts them. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | No devices appear, health `Connected to …` | `DiscoveryPrefix` does not match what the devices publish, or discovery is off on the devices. Run Resync to ask them to re-send. |
 | A control is read-only, and the log says a command topic `matches no pattern of AllowedCommandTopics` | Add a pattern for that topic to `AllowedCommandTopics`, or leave it out on purpose. |

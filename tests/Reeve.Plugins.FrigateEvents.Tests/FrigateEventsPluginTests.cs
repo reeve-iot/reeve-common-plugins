@@ -92,6 +92,23 @@ public class FrigateEventsPluginTests
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_login_the_broker_refuses_is_named_in_the_health(bool heardBefore)
+    {
+        var mqtt = new FakeMqttAccess();
+        await using var plugin = Plugin(Host(new FakeEvents(), devices: FakeDevices.WithCamera(), mqtt: mqtt));
+        await plugin.StartAsync(CancellationToken.None);
+        if (heardBefore) await mqtt.Connection.DeliverAsync("frigate/available", "online");
+        mqtt.Connection.LoginRefused = true;
+
+        var health = plugin.GetHealth();
+
+        health.Status.Should().Be(PluginHealthStatus.Degraded);
+        health.Message.Should().Contain("refuses the login");
+    }
+
     [Fact]
     public async Task A_camera_id_nothing_answers_to_names_the_id_it_could_not_find()
     {

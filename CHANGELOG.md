@@ -34,6 +34,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   closes the broker connection. The stop could fail and leave the connection open.
 - Home Assistant MQTT discovery: a supported template is no longer refused as unsupported on a busy host, which left the
   component without the value or command it covers.
+- Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose MQTT broker refuses the login says so in its
+  health.
 - Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
   no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
   instance no longer fails.
