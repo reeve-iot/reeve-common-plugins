@@ -38,7 +38,25 @@ in one batch. All buffered devices settle together once no config has been buffe
 `RetainedConfigSettleSeconds`; a device also settles `RetainedConfigSettleMaximumSeconds` after its own first
 buffered config. A live config for a device that is not buffered is registered at once.
 A removal takes effect at once, also while its device is being registered from the batch: the device is then published
-without the removed component, or not at all when none is left.
+without the removed component, or not at all when none is left. A device whose configs are all removed before it is registered is reported to Reeve as
+removed when the batch settles, because an earlier lease term may have published it; Reeve ignores the report for a device
+it does not know.
+
+A device that is removed on the broker while no replica is connected, or whose removal reaches a replica that loses the
+lease before the device settles, stays in Reeve: the broker keeps nothing that tells of the removal. Delete it in Reeve.
+
+## Components and their topics
+
+Every component is kept with the config topic it came from; which topic counts when several describe one is in the README.
+The configs that do not count are kept too, subscribe to nothing and count towards the component limits. A device is
+reported as removed only when no topic describes a component of it any more and none of its configs is still buffered.
+The new components of a device-based config are registered before the dropped ones go, so a config that replaces more
+than 256 components at once is complete only after the next connect.
+
+`{"migrate_discovery": true}` releases the components of its topic: they stay registered without a topic, so an empty
+payload no longer removes them and the next config that describes them takes their place. Home Assistant unloads them
+instead. While the configs settle there is nothing registered to release, so the buffered config is dropped, and the
+device is not reported as removed until another config of it has been registered.
 
 A device is handed to Reeve by one caller at a time. A change that arrives while Reeve is taking its device does not wait:
 the device is handed over once more afterwards, as it is then. When it has changed again by then, it waits for the next

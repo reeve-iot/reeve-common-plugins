@@ -21,22 +21,26 @@ internal sealed class HaDeviceConfigIntake(Guid instanceId, ILogger logger, HaIn
     public async Task ProcessAsync(string nodeId, string objectId, string payload, bool retained, CancellationToken cancellationToken)
     {
         if (ingest.Stopped) return;
-        var deviceKey = string.IsNullOrEmpty(nodeId) ? objectId : $"{nodeId}_{objectId}";
+        var topic = HaDiscoveryTopic.OfDevice(nodeId, objectId);
         if (Split(nodeId, objectId, payload) is not { } components) return;
-        if (Remember(deviceKey, components, nodeId, objectId) is not { } previous) return;
+        if (Remember(topic, components, nodeId, objectId) is not { } previous) return;
 
         var current = components.Where(component => component.Config is not null)
             .Select(ComponentIdentity)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var gone in previous.Where(old => !current.Contains(ComponentIdentity(old))))
-            await componentIntake.ProcessAsync(gone.Platform, deviceKey, gone.Id, string.Empty, retained, cancellationToken);
         foreach (var component in components.Where(component => component.Config is not null))
-            await componentIntake.ProcessAsync(component.Platform, deviceKey, component.Id, component.Config!, retained, cancellationToken);
+            await componentIntake.ProcessAsync(ConfigOf(component, component.Config!), retained, cancellationToken);
+        var farewell = HaDiscoveryPayload.IsMigrationMarker(payload) ? payload : string.Empty;
+        foreach (var gone in previous.Where(old => !current.Contains(ComponentIdentity(old))))
+            await componentIntake.ProcessAsync(ConfigOf(gone, farewell), retained, cancellationToken);
+
+        HaBufferedConfig ConfigOf(HaDeviceComponent component, string config) =>
+            new(component.Platform, string.IsNullOrEmpty(nodeId) ? objectId : $"{nodeId}_{objectId}", component.Id, config, topic);
     }
 
     private IReadOnlyList<HaDeviceComponent>? Split(string nodeId, string objectId, string payload)
     {
-        if (HaComponentIntake.IsRemoval(payload))
+        if (HaComponentIntake.IsRemoval(payload) || HaDiscoveryPayload.IsMigrationMarker(payload))
             return [];
         if (HaDiscoveryPayload.SplitDevice(payload, out var refusal) is { } split)
             return split;
@@ -49,11 +53,11 @@ internal sealed class HaDeviceConfigIntake(Guid instanceId, ILogger logger, HaIn
         return null;
     }
 
-    private IReadOnlyList<HaDeviceComponent>? Remember(string deviceKey, IReadOnlyList<HaDeviceComponent> components, string nodeId, string objectId)
+    private IReadOnlyList<HaDeviceComponent>? Remember(string topic, IReadOnlyList<HaDeviceComponent> components, string nodeId, string objectId)
     {
         lock (_deviceComponents)
         {
-            var previous = _deviceComponents.GetValueOrDefault(deviceKey) ?? [];
+            var previous = _deviceComponents.GetValueOrDefault(topic) ?? [];
             var kept = components.Where(component => component.Config is not null)
                 .Select(component => component with { Config = null })
                 .ToList();
@@ -63,8 +67,8 @@ internal sealed class HaDeviceConfigIntake(Guid instanceId, ILogger logger, HaIn
                     instanceId, HaLogText.Safe(nodeId), HaLogText.Safe(objectId), MaxDeviceConfigs);
                 return null;
             }
-            if (kept.Count > 0) _deviceComponents[deviceKey] = kept;
-            else _deviceComponents.Remove(deviceKey);
+            if (kept.Count > 0) _deviceComponents[topic] = kept;
+            else _deviceComponents.Remove(topic);
             return previous;
         }
     }
