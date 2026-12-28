@@ -27,11 +27,14 @@ internal static class BrokerTraffic
             .WithRetainFlag(retain)
             .Build(), ct);
 
-    public static async Task Eventually(Func<bool> condition, CancellationToken ct)
+    public static Task Eventually(Func<bool> condition, CancellationToken ct) =>
+        Eventually(() => Task.FromResult(condition()), ct);
+
+    public static async Task Eventually(Func<Task<bool>> condition, CancellationToken ct)
     {
         using var bound = CancellationTokenSource.CreateLinkedTokenSource(ct);
         bound.CancelAfter(Bound);
-        while (!condition())
+        while (!await condition())
             await Task.Delay(TimeSpan.FromMilliseconds(20), bound.Token);
     }
 }

@@ -129,12 +129,52 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
         await Eventually(() => plugin.GetHealth().Status == PluginHealthStatus.Healthy, ct);
     }
 
-    private Zigbee2MqttPlugin Plugin(FakePluginHostServices host) => new(Guid.NewGuid(), new Dictionary<string, string>
+    [Fact]
+    public async Task The_right_password_connects_to_a_broker_that_demands_a_login()
     {
-        ["Host"] = broker.Host,
-        ["Port"] = broker.Port.ToString(CultureInfo.InvariantCulture),
-        ["TopicPrefix"] = prefix,
-    }, host);
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var guarded = await MosquittoFixture.StartWithLoginAsync("reeve", "right", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, guarded.Hostname, guarded.GetMappedPublicPort(1883), "reeve", "right");
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => plugin.GetHealth().Status == PluginHealthStatus.Healthy, ct);
+    }
+
+    [Theory]
+    [InlineData("reeve", "wrong")]
+    [InlineData("", "")]
+    public async Task A_login_the_broker_refuses_is_not_healthy(string username, string password)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var guarded = await MosquittoFixture.StartWithLoginAsync("reeve", "right", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, guarded.Hostname, guarded.GetMappedPublicPort(1883), username, password);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(async () =>
+        {
+            var (stdout, stderr) = await guarded.GetLogsAsync(ct: ct);
+            return (stdout + stderr).Contains("not authorised", StringComparison.Ordinal);
+        }, ct);
+        plugin.GetHealth().Status.Should().NotBe(PluginHealthStatus.Healthy);
+    }
+
+    private Zigbee2MqttPlugin Plugin(FakePluginHostServices host) => Plugin(host, broker.Host, broker.Port, "", "");
+
+    private Zigbee2MqttPlugin Plugin(FakePluginHostServices host, string address, int port, string username, string password) =>
+        new(Guid.NewGuid(), new Dictionary<string, string>
+        {
+            ["Host"] = address,
+            ["Port"] = port.ToString(CultureInfo.InvariantCulture),
+            ["TopicPrefix"] = prefix,
+            ["Username"] = username,
+            ["Password"] = password,
+        }, host);
 
     private static FakePluginHostServices HostWithLease()
     {
