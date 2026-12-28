@@ -4,13 +4,13 @@ Configuration, capabilities and troubleshooting are in the [plugin README](../..
 
 ## Connection model
 
-Each speaker of an instance is polled by one replica only: the one holding that instance's connection-ownership
-lease for the speaker, whose resource id is the speaker's id (`RINCON_…`). A replica refused the lease retries
-every 10–15 s until it wins it. The holder probes the lease every 30 s; a lost lease, or a probe that throws or
-does not answer within 3 s, stops the poll loop, releases the lease and puts the speaker back on the retry schedule. A
-poll that is under way then publishes nothing. The holder also probes the lease before it reports a speaker online or
-offline, and leaves the report to the new holder when the lease is lost. On a single-replica host the plugin always
-polls.
+Each speaker of an instance is polled by one replica only: the one holding that instance's connection-ownership lease
+for the speaker, whose resource id is the speaker's id (`RINCON_…`). A replica refused the lease retries every 10–15 s
+until it wins it. The holder probes the lease every 30 s; a lost lease, or a probe that throws, stops the poll loop,
+releases the lease and puts the speaker back on the retry schedule. A poll that is under way then publishes nothing.
+The holder also probes the lease before it reports a speaker online or offline, and leaves the report to the new
+holder when the lease is lost. A probe without an answer after 3 s releases nothing: the report waits for the next
+poll, the release for the next probe. On a single-replica host the plugin always polls.
 
 Discovery runs on every replica, every `ScanIntervalMinutes`: the SSDP search for
 `urn:schemas-upnp-org:device:ZonePlayer:1` (in `Both`) with a 3 s listening window, then the static speakers. Each

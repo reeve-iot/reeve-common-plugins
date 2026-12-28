@@ -362,7 +362,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     {
         ct.ThrowIfCancellationRequested();
         online = true;
-        if (announcedOnline is not true && !await StillOwnedAsync(ct)) return;
+        if (announcedOnline is not true && await ProbeLeaseAsync(ct) is not true) return;
 
         if (!discoveredEmitted)
         {
@@ -389,9 +389,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private async Task MarkOfflineAsync(Exception cause, CancellationToken ct)
     {
         online = false;
-        if (!await StillOwnedAsync(ct))
+        if (await ProbeLeaseAsync(ct) is not true)
         {
-            LogLeftToNewHolder(logger, cause, description.Uid);
+            LogNotReported(logger, cause, description.Uid);
             return;
         }
 
@@ -459,7 +459,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(FenceInterval, timeProvider, ct);
-                if (await StillOwnedAsync(ct)) continue;
+                if (await ProbeLeaseAsync(ct) is not false) continue;
 
                 logger.LogWarning("[sonos:{Uid}] ownership lease lost; releasing the speaker so a peer can take it.", description.Uid);
                 _ = Task.Run(async () =>
@@ -475,14 +475,19 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
     }
 
-    private async Task<bool> StillOwnedAsync(CancellationToken ct)
+    private async Task<bool?> ProbeLeaseAsync(CancellationToken ct)
     {
         if (lease is null) return true;
+        using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
-            using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
             return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[sonos:{Uid}] ownership probe did not answer within {Seconds} s.", description.Uid, LeaseProbeTimeout.TotalSeconds);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -521,8 +526,8 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] released while it was being polled; nothing is published.")]
     private static partial void LogReleasedWhilePolling(ILogger logger, string uid);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; the lease is lost, so its new holder reports the speaker")]
-    private static partial void LogLeftToNewHolder(ILogger logger, Exception exception, string uid);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; not reported, because the lease is not confirmed")]
+    private static partial void LogNotReported(ILogger logger, Exception exception, string uid);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string uid);

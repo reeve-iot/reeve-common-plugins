@@ -468,7 +468,8 @@ public sealed class SonosSpeakerStateTests
         lease.Hang();
         var held = new TaskCompletionSource();
         test.Household.Held["GetVolume"] = held;
-        var command = test.Speaker(room, lease).SendTypedCommandAsync(
+        var speaker = test.Speaker(room, lease);
+        var command = speaker.SendTypedCommandAsync(
             new DeviceCommand(DeviceType.MediaPlayer, [DeviceCommandValue.Number("mediaplayer.volume", 34)]), default);
         await test.Household.WhenReceivedAsync("GetVolume");
 
@@ -479,7 +480,29 @@ public sealed class SonosSpeakerStateTests
         await command.WaitAsync(TimeSpan.FromSeconds(30));
 
         test.Household.Commands.Select(a => a.Action).Should().Equal("SetVolume");
-        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("a probe without an answer counts as a lost lease");
+        test.Host.DeviceEventSink.AvailabilityChanges.Should().BeEmpty("the lease is not confirmed");
+
+        lease.Mend();
+        await speaker.PollOnceAsync(forceFavorites: false, default);
+        test.Host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal([false], "the next poll reports what the last one could not");
+    }
+
+    [Fact]
+    public async Task A_lease_probe_that_hangs_does_not_release_the_speaker()
+    {
+        await using var test = new SonosTestHost();
+        var lease = new LosableLease();
+        var speaker = test.Speaker(PlayingTrack(test.Household), lease);
+        _ = speaker.StartAsync(TimeSpan.FromHours(1), default);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + speaker.FenceInterval);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + TimeSpan.FromHours(1));
+
+        lease.Hang();
+        test.Clock.Advance(speaker.FenceInterval);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + SonosSpeaker.LeaseProbeTimeout);
+        test.Clock.Advance(SonosSpeaker.LeaseProbeTimeout);
+        await test.Clock.WhenArmedAtAsync(test.Clock.GetUtcNow() + speaker.FenceInterval);
+        test.LeaseLosses.Should().Be(0, "the lease may still be held");
     }
 
     [Fact]
