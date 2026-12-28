@@ -18,7 +18,7 @@ public sealed class DlnaRendererIdentityTests
 
     private DlnaRenderer Renderer(RendererDescription? description = null, int? volumeMax = 100) =>
         new(description ?? StubRendererNetwork.Tv, new DlnaSoapInvoker(network.CreateHttpClient()), host, lease: null,
-            NullLogger.Instance, volumeMax, clock, onLeaseLost: _ => Task.CompletedTask);
+            NullLogger.Instance, volumeMax, clock, onLeaseLost: _ => Task.CompletedTask) { CheckInterval = ScanInterval };
 
     private static DeviceCommand Play { get; } =
         DeviceCommand.Single(DeviceType.MediaPlayer, DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Play));
@@ -90,6 +90,104 @@ public sealed class DlnaRendererIdentityTests
         network.Actions.Should().BeEmpty();
         await renderer.PollOnceAsync(default);
         host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task A_device_swapped_without_a_failed_poll_is_noticed_by_a_poll_after_the_scan_interval()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        network.Udn = "uuid:other";
+        clock.Advance(ScanInterval);
+
+        await renderer.PollOnceAsync(default);
+
+        renderer.Online.Should().BeFalse();
+        host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online).Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task Polls_within_the_scan_interval_share_one_check()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        var checks = network.DescriptionReads;
+
+        for (var poll = 0; poll < 5; poll++) await renderer.PollOnceAsync(default);
+
+        network.DescriptionReads.Should().Be(checks);
+    }
+
+    public enum Fault { NotFound, ServerError, BrokenXml, NoUdn, NoName, NoAvTransport }
+
+    private void Break(Fault fault)
+    {
+        network.DescriptionStatus = fault switch
+        {
+            Fault.NotFound => System.Net.HttpStatusCode.NotFound,
+            Fault.ServerError => System.Net.HttpStatusCode.InternalServerError,
+            _ => System.Net.HttpStatusCode.OK,
+        };
+        network.Description = fault switch
+        {
+            Fault.BrokenXml => xml => xml[..^10],
+            Fault.NoUdn => xml => xml.Replace("UDN>", "Id>", StringComparison.Ordinal),
+            Fault.NoName => xml => xml.Replace("friendlyName>", "Id>", StringComparison.Ordinal),
+            Fault.NoAvTransport => xml => xml.Replace("AVTransport", "Other", StringComparison.Ordinal),
+            _ => xml => xml,
+        };
+    }
+
+    [Theory]
+    [InlineData(Fault.NotFound)]
+    [InlineData(Fault.ServerError)]
+    [InlineData(Fault.BrokenXml)]
+    [InlineData(Fault.NoUdn)]
+    [InlineData(Fault.NoName)]
+    [InlineData(Fault.NoAvTransport)]
+    public async Task A_renderer_without_a_readable_description_takes_commands_and_comes_back(Fault fault)
+    {
+        await using var renderer = await OfflineRendererAsync();
+        Break(fault);
+
+        await renderer.SendTypedCommandAsync(Play, default);
+        await renderer.PollOnceAsync(default);
+
+        network.Actions.Should().ContainSingle();
+        renderer.Online.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_renderer_whose_description_hangs_comes_back()
+    {
+        await using var renderer = await OfflineRendererAsync();
+        network.HangingPath = "/desc.xml";
+
+        await ElapseAsync(renderer.PollOnceAsync(default));
+
+        renderer.Online.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_description_that_cannot_be_read_does_not_count_as_a_check()
+    {
+        await using var renderer = await OfflineRendererAsync();
+        Break(Fault.ServerError);
+        await renderer.PollOnceAsync(default);
+        network.DescriptionStatus = System.Net.HttpStatusCode.OK;
+        network.Udn = "uuid:other";
+
+        var act = () => renderer.SendTypedCommandAsync(Play, default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*another device*not sent*");
+        network.Actions.Should().BeEmpty();
+    }
+
+    private async Task ElapseAsync(Task done)
+    {
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + DlnaRenderer.DocumentTimeout);
+        clock.Advance(DlnaRenderer.DocumentTimeout);
+        await done.WaitAsync(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
@@ -171,6 +269,52 @@ public sealed class DlnaRendererIdentityTests
         network.Actions.Should().BeEmpty();
         await renderer.SendTypedCommandAsync(Play, default);
         network.Actions.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_volume_range_that_never_answers_ends_in_the_whole_percent_scale_until_it_is_read()
+    {
+        network.VolumeRangeUnreachable = true;
+        await using var renderer = Renderer(StubRendererNetwork.TvWithVolume, volumeMax: null);
+        for (var read = 0; read < DlnaRenderer.VolumeRangeAttempts; read++) await renderer.PollOnceAsync(default);
+        var reads = network.VolumeRangeReads;
+
+        await renderer.PollOnceAsync(default);
+        await renderer.SendTypedCommandAsync(HalfVolume, default);
+
+        Latest.Volume.Should().Be(25);
+        network.Actions.Should().ContainSingle().Which.Should().Contain("<DesiredVolume>50</DesiredVolume>");
+        network.VolumeRangeReads.Should().Be(reads, "a range that never answers is not asked for on every poll");
+
+        network.VolumeRangeUnreachable = false;
+        clock.Advance(ScanInterval);
+        await renderer.PollOnceAsync(default);
+        Latest.Volume.Should().Be(50);
+    }
+
+    [Fact]
+    public async Task A_volume_range_that_hangs_does_not_hold_up_the_poll()
+    {
+        network.HangingPath = "/rc.xml";
+        await using var renderer = Renderer(StubRendererNetwork.TvWithVolume, volumeMax: null);
+
+        await ElapseAsync(renderer.PollOnceAsync(default));
+
+        renderer.Online.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_server_error_for_the_volume_range_is_asked_again_by_the_next_poll()
+    {
+        network.VolumeRangeStatus = System.Net.HttpStatusCode.InternalServerError;
+        await using var renderer = Renderer(StubRendererNetwork.TvWithVolume, volumeMax: null);
+        await renderer.PollOnceAsync(default);
+        Latest.Volume.Should().BeNull();
+
+        network.VolumeRangeStatus = System.Net.HttpStatusCode.OK;
+        await renderer.PollOnceAsync(default);
+
+        Latest.Volume.Should().Be(50);
     }
 
     [Fact]

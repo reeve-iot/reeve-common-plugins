@@ -30,20 +30,19 @@ public sealed class DlnaPollingTests
 
         _ = renderer.StartAsync(Interval, default);
 
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(1);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Playing);
-        clock.IsArmedAt(clock.GetUtcNow() + Interval).Should().BeTrue("the next poll waits one poll interval");
 
         device.TransportState = "STOPPED";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(2);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Idle);
 
         device.TransportState = "PAUSED_PLAYBACK";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(3);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Paused);
     }
@@ -63,12 +62,12 @@ public sealed class DlnaPollingTests
             lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
 
         var loop = renderer.StartAsync(Interval, default);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeTrue();
 
         egress.StartTimingOut();
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeFalse("a timed-out poll is a failed poll");
         host.DeviceEventSink.AvailabilityChanges.Should().Contain(a => !a.Online);
         loop.IsCompleted.Should().BeFalse("a request timeout is not the loop's own cancellation");
@@ -76,7 +75,7 @@ public sealed class DlnaPollingTests
         egress.StopTimingOut();
         device.TransportState = "STOPPED";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeTrue();
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Idle);
 

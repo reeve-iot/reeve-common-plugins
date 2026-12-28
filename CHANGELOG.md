@@ -20,6 +20,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - DLNA: a device that took over the address of an offline renderer no longer appears under the old name and no longer
   gets its commands.
 - DLNA: a volume range that could not be read when the renderer connected is read again by the next poll.
+- DLNA: static renderers that move to another listed address connect there with the next scan.
 - DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
   from reconnecting.
 

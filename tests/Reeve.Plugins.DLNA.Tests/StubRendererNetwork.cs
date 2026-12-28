@@ -27,6 +27,7 @@ internal sealed class StubRendererNetwork : IHttpEgress
 
     private readonly ConcurrentQueue<string> actions = new();
     private int descriptionReads;
+    private int volumeRangeReads;
 
     private volatile Func<CancellationToken, Task>? outage;
 
@@ -37,13 +38,25 @@ internal sealed class StubRendererNetwork : IHttpEgress
 
     public string Udn { get; set; } = "uuid:tv";
 
+    public ConcurrentDictionary<string, string?> UdnAt { get; } = new();
+
+    public Func<string, string> Description { get; set; } = xml => xml;
+
+    public HttpStatusCode DescriptionStatus { get; set; } = HttpStatusCode.OK;
+
+    public string? HangingPath { get; set; }
+
     public bool VolumeRangeUnreachable { get; set; }
 
     public HttpStatusCode VolumeRangeStatus { get; set; } = HttpStatusCode.OK;
 
     public IReadOnlyCollection<string> Actions => actions;
 
+    public ConcurrentQueue<string> CommandedHosts { get; } = new();
+
     public int DescriptionReads => Volatile.Read(ref descriptionReads);
+
+    public int VolumeRangeReads => Volatile.Read(ref volumeRangeReads);
 
     public void SwitchOff() => outage = _ => throw new HttpRequestException("The renderer is off.");
 
@@ -63,22 +76,31 @@ internal sealed class StubRendererNetwork : IHttpEgress
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             if (network.outage is { } outage) await outage(cancellationToken);
-            if (request.RequestUri!.AbsolutePath == "/desc.xml") Interlocked.Increment(ref network.descriptionReads);
-            var forRange = request.RequestUri!.AbsolutePath == "/rc.xml";
+            var path = request.RequestUri!.AbsolutePath;
+            var forRange = path == "/rc.xml";
+            if (path == "/desc.xml") Interlocked.Increment(ref network.descriptionReads);
+            if (forRange) Interlocked.Increment(ref network.volumeRangeReads);
+            if (path == network.HangingPath) await Task.Delay(Timeout.Infinite, cancellationToken);
+            if (network.UdnAt.GetValueOrDefault(request.RequestUri.Host, network.Udn) is not { } udn)
+                throw new HttpRequestException("Nothing answers there.");
             if (forRange && network.VolumeRangeUnreachable) throw new HttpRequestException("The connection was closed.");
             if (request.Content is { } content)
             {
                 var action = request.Headers.GetValues("SOAPACTION").Single().Trim('"').Split('#')[1];
                 if (!action.StartsWith("Get", StringComparison.Ordinal))
+                {
                     network.actions.Enqueue(await content.ReadAsStringAsync(cancellationToken));
+                    network.CommandedHosts.Enqueue(request.RequestUri.Host);
+                }
             }
 
-            return new HttpResponseMessage(forRange ? network.VolumeRangeStatus : HttpStatusCode.OK)
+            return new HttpResponseMessage(forRange ? network.VolumeRangeStatus
+                : request.Method == HttpMethod.Get ? network.DescriptionStatus : HttpStatusCode.OK)
             {
                 RequestMessage = request,
                 Content = new StringContent(request.Method == HttpMethod.Post ? Playing
                     : forRange ? VolumeUpTo50
-                    : DescriptionTemplate.Replace("UDN_VALUE", network.Udn, StringComparison.Ordinal)),
+                    : network.Description(DescriptionTemplate.Replace("UDN_VALUE", udn, StringComparison.Ordinal))),
             };
         }
     }

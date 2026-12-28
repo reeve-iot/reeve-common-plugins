@@ -15,6 +15,8 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
     internal static readonly TimeSpan CheckLifetime = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan DocumentTimeout = TimeSpan.FromSeconds(3);
+    internal const int VolumeRangeAttempts = 3;
 
     private readonly RendererDescription desc;
     private readonly DlnaSoapInvoker soap;
@@ -33,19 +35,25 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private bool? announcedOnline;
     private long lastAnswerAt;
     private long checkedAt;
+    private long checkTriedAt;
+    private long rangeTriedAt;
+    private int failedRangeReads;
     private CancellationTokenSource? loopCts;
     private Task? loopTask;
     private Task? fenceTask;
     private int disposed;
-    private volatile bool online;
+    private volatile Reach reach;
     private volatile int volumeMax;
+    private volatile bool volumeMaxAssumed;
 
     internal TimeSpan FenceInterval { get; set; } = TimeSpan.FromSeconds(30);
+    internal TimeSpan CheckInterval { get; init; } = TimeSpan.FromMinutes(5);
 
     public string SourceId => desc.Udn;
     public RendererDescription Description => desc;
     public bool IsOwned => lease is not null;
-    public bool Online => online;
+    public bool Online => reach is Reach.Online;
+    public bool Offline => reach is Reach.Offline;
     public TimeSpan SilentFor => timeProvider.GetElapsedTime(Interlocked.Read(ref lastAnswerAt));
     public string? LastState { get; private set; }
 
@@ -88,15 +96,10 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
     private async Task PrepareAsync(DeviceCommand command, CancellationToken ct)
     {
-        try
+        if ((!Online || !ElapsedLessThan(CheckLifetime, ref checkedAt)) && await IsTakenOverAsync(ct))
         {
-            if (!online || !RecentlyChecked()) await EnsureSameRendererAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            if (ex is DlnaOtherDeviceException) online = false;
-            var cause = ex is DlnaOtherDeviceException ? ex.Message : $"DLNA renderer '{desc.Udn}' cannot be reached.";
-            throw new InvalidOperationException($"{cause} The command was not sent.", ex);
+            SetOffline();
+            throw new InvalidOperationException($"{TakenOver} The command was not sent.");
         }
 
         if (command.Values.All(v => v.Key != VolumeKey) || await KnowsVolumeMaxAsync(ct)) return;
@@ -104,22 +107,59 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
             $"The volume range of DLNA renderer '{desc.Udn}' could not be read. The command was not sent.");
     }
 
-    private async Task EnsureSameRendererAsync(CancellationToken ct)
+    private void SetOffline()
     {
-        var xml = await soap.Documents.GetStringAsync(desc.DescriptionUrl, ct);
-        if (!UpnpDeviceDescription.TryParse(xml, desc.DescriptionUrl, out var answering) || answering?.Udn != desc.Udn)
-            throw new DlnaOtherDeviceException($"At the address of DLNA renderer '{desc.Udn}' another device answers.");
-        Interlocked.Exchange(ref checkedAt, timeProvider.GetTimestamp());
+        reach = Reach.Offline;
+        Interlocked.Exchange(ref checkedAt, 0);
     }
 
-    private bool RecentlyChecked() =>
-        Interlocked.Read(ref checkedAt) is var at and not 0 && timeProvider.GetElapsedTime(at) < CheckLifetime;
+    private string TakenOver => $"At the address of DLNA renderer '{desc.Udn}' another device answers.";
+
+    private async Task<bool> IsTakenOverAsync(CancellationToken ct)
+    {
+        Interlocked.Exchange(ref checkTriedAt, timeProvider.GetTimestamp());
+        var answering = await WithinLimitAsync(limited => soap.Documents.ReadUdnAsync(desc.DescriptionUrl, logger, limited), ct);
+        if (answering is null) return false;
+        if (answering != desc.Udn) return true;
+        Interlocked.Exchange(ref checkedAt, timeProvider.GetTimestamp());
+        return false;
+    }
+
+    private bool ElapsedLessThan(TimeSpan span, ref long since) =>
+        Interlocked.Read(ref since) is var at and not 0 && timeProvider.GetElapsedTime(at) < span;
 
     private async Task<bool> KnowsVolumeMaxAsync(CancellationToken ct)
     {
-        if (volumeMax == UnknownVolumeMax)
-            volumeMax = await soap.Documents.ReadVolumeMaxAsync(desc, logger, ct) ?? UnknownVolumeMax;
+        if (volumeMax != UnknownVolumeMax && !volumeMaxAssumed) return true;
+        if (volumeMaxAssumed && ElapsedLessThan(CheckInterval, ref rangeTriedAt)) return true;
+
+        Interlocked.Exchange(ref rangeTriedAt, timeProvider.GetTimestamp());
+        if (await WithinLimitAsync(limited => soap.Documents.ReadVolumeMaxAsync(desc, logger, limited), ct) is { } read)
+        {
+            volumeMax = read;
+            volumeMaxAssumed = false;
+        }
+        else if (Interlocked.Increment(ref failedRangeReads) >= VolumeRangeAttempts)
+        {
+            volumeMax = DlnaDocuments.WholePercentScale;
+            volumeMaxAssumed = true;
+        }
+
         return volumeMax != UnknownVolumeMax;
+    }
+
+    private async Task<T?> WithinLimitAsync<T>(Func<CancellationToken, Task<T?>> read, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(DocumentTimeout, timeProvider);
+        using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            return await read(limited.Token);
+        }
+        catch (OperationCanceledException) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return default;
+        }
     }
 
     public async Task PollOnceAsync(CancellationToken ct)
@@ -147,7 +187,8 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     {
         try
         {
-            if (!online) await EnsureSameRendererAsync(ct);
+            if ((!Online || !ElapsedLessThan(CheckInterval, ref checkTriedAt)) && await IsTakenOverAsync(ct))
+                throw new DlnaOtherDeviceException(TakenOver);
             var (reading, rawPayload) = await ReadRendererStateAsync(ct);
             Interlocked.Exchange(ref lastAnswerAt, timeProvider.GetTimestamp());
             otherDeviceReported = false;
@@ -200,10 +241,10 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
 
     private async Task MarkOfflineAsync(Exception cause, CancellationToken ct)
     {
-        online = false;
-        if (!await StillOwnedAsync(ct))
+        SetOffline();
+        if (await ProbeLeaseAsync(ct) is not true)
         {
-            LogLeftToNewHolder(logger, cause, desc.Udn);
+            LogNotReported(logger, cause, desc.Udn);
             return;
         }
 
@@ -220,8 +261,8 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     private async Task PublishAsync(DlnaStateInputs reading, string? rawPayload, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        online = true;
-        if (announcedOnline is not true && !await StillOwnedAsync(ct)) return;
+        reach = Reach.Online;
+        if (announcedOnline is not true && await ProbeLeaseAsync(ct) is not true) return;
 
         await EmitDiscoveryOnceAsync(ct);
         var canonical = DlnaStateMapper.Map(Guid.Empty, desc.Udn, desc.FriendlyName, reading);
@@ -261,7 +302,7 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(FenceInterval, timeProvider, ct);
-                if (await StillOwnedAsync(ct)) continue;
+                if (await ProbeLeaseAsync(ct) is not false) continue;
 
                 logger.LogWarning(
                     "[dlna:{Src}] ownership lease lost; evicting so a peer can reclaim.", desc.Udn);
@@ -278,14 +319,19 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
         }
     }
 
-    private async Task<bool> StillOwnedAsync(CancellationToken ct)
+    private async Task<bool?> ProbeLeaseAsync(CancellationToken ct)
     {
         if (lease is null) return true;
+        using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
-            using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
             return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[dlna:{Src}] ownership probe did not answer within {Seconds} s.", desc.Udn, LeaseProbeTimeout.TotalSeconds);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -375,11 +421,13 @@ internal sealed partial class DlnaRenderer : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Warning, Message = "[dlna:{Src}] another device answers at the address of this renderer; it stays offline.")]
     private static partial void LogOtherDevice(ILogger logger, string src);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; the lease is lost, so its new holder reports the renderer")]
-    private static partial void LogLeftToNewHolder(ILogger logger, Exception exception, string src);
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; not reported, because the lease is not confirmed")]
+    private static partial void LogNotReported(ILogger logger, Exception exception, string src);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Src}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string src);
 }
+
+internal enum Reach { Unknown, Online, Offline }
 
 internal sealed class DlnaOtherDeviceException(string message) : Exception(message);

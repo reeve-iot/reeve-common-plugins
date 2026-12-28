@@ -12,9 +12,9 @@ public sealed class DlnaRendererAvailabilityTests
     private readonly ManualTimeProvider clock = new();
     private readonly WarningRecorder log = new();
 
-    private DlnaRenderer Renderer(IPluginConnectionLease? lease = null) =>
+    private DlnaRenderer Renderer(IPluginConnectionLease? lease = null, Action? onLeaseLost = null) =>
         new(StubRendererNetwork.Tv, new DlnaSoapInvoker(network.CreateHttpClient()), host, lease, log,
-            volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
+            volumeMax: 100, clock, onLeaseLost: _ => { onLeaseLost?.Invoke(); return Task.CompletedTask; });
 
     private IEnumerable<bool> Availability => host.DeviceEventSink.AvailabilityChanges.Select(a => a.Online);
 
@@ -109,7 +109,7 @@ public sealed class DlnaRendererAvailabilityTests
     }
 
     [Fact]
-    public async Task A_lease_probe_that_hangs_counts_as_a_lost_lease()
+    public async Task A_lease_probe_that_hangs_leaves_the_report_to_the_next_poll()
     {
         var lease = new FakeLease("uuid:tv");
         await using var renderer = Renderer(lease);
@@ -117,14 +117,45 @@ public sealed class DlnaRendererAvailabilityTests
 
         lease.Hang();
         network.SwitchOff();
-        var givenUp = clock.WhenArmedAtAsync(clock.GetUtcNow() + DlnaRenderer.LeaseProbeTimeout);
         var poll = renderer.PollOnceAsync(default);
-        await givenUp;
-        clock.Advance(DlnaRenderer.LeaseProbeTimeout);
+        await GiveUpProbeAsync();
         await poll.WaitAsync(TimeSpan.FromSeconds(30));
-
         renderer.Online.Should().BeFalse();
         Availability.Should().Equal(true);
+
+        lease.Answer();
+        await renderer.PollOnceAsync(default);
+
+        Availability.Should().Equal(true, false);
+    }
+
+    [Fact]
+    public async Task A_lease_probe_that_hangs_does_not_release_the_renderer()
+    {
+        var lease = new FakeLease("uuid:tv");
+        var released = new TaskCompletionSource();
+        await using var renderer = Renderer(lease, onLeaseLost: () => released.TrySetResult());
+        _ = renderer.StartAsync(TimeSpan.FromHours(1), default);
+        var fence = renderer.FenceInterval;
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + fence);
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromHours(1));
+
+        lease.Hang();
+        clock.Advance(fence);
+        await GiveUpProbeAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + fence);
+        released.Task.IsCompleted.Should().BeFalse("the lease may still be held");
+
+        lease.Answer();
+        lease.SetLost();
+        clock.Advance(fence);
+        await released.Task.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private async Task GiveUpProbeAsync()
+    {
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + DlnaRenderer.LeaseProbeTimeout);
+        clock.Advance(DlnaRenderer.LeaseProbeTimeout);
     }
 
     [Fact]

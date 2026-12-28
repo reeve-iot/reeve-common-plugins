@@ -43,6 +43,7 @@ internal sealed class FakeLease(string resourceId) : IPluginConnectionLease
     public int Probes => Volatile.Read(ref probes);
     public void SetLost() => lost = true;
     public void Hang() => hanging = true;
+    public void Answer() => hanging = false;
     public Task<bool> IsStillOwnedAsync(CancellationToken ct = default)
     {
         Interlocked.Increment(ref probes);
