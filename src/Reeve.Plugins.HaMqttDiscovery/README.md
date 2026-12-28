@@ -81,6 +81,10 @@ between single topics and a device-based config without leaving Reeve, whether t
 old topics are emptied; to empty them first, publish Home Assistant's `{"migrate_discovery": true}` on them before. That
 payload is not a component: its topic gives up what it described, which stays as it is until another config describes it.
 
+A switch with a `unique_id` is known by that alone: switches with the same object id under different node ids are
+separate channels. An old topic that still describes a switch under another `unique_id` is a channel of its own too;
+empty the topic on the broker.
+
 Every `availability` entry with a topic, or `availability_topic`, is followed. A payload, after the entry's
 `value_template` or `availability_template`, means online when it equals `payload_available` (default `online`)
 and offline when it equals `payload_not_available` (default `offline`). Any other payload is ignored.

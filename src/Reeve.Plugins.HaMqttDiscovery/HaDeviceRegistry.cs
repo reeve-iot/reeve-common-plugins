@@ -123,17 +123,24 @@ public sealed partial class HaDeviceRegistry
         }
 
         var countBefore = components.Count;
-        var displaced = components.Place(component, out var inForce);
+        var change = components.Place(component);
         Interlocked.Add(ref _componentCount, components.Count - countBefore);
-        if (!inForce)
+        if (change.IsEmpty)
             return new RegistrationResult(deviceSourceId, _discoveredDevices.GetValueOrDefault(deviceSourceId) ?? Describe(deviceSourceId, friendlyName, components), [], []);
-        if (displaced is not null && !string.Equals(ComponentKey(deviceSourceId, displaced), ComponentKey(deviceSourceId, component), StringComparison.OrdinalIgnoreCase))
-            RemoveComponentTopics(deviceSourceId, ComponentKey(deviceSourceId, displaced));
 
         var refusedTemplates = new List<string>();
         var refusedTopics = new List<string>();
-        var newTopics = BuildRoutes([component, .. components.PromoteWaiting()], deviceSourceId, components, refusedTemplates, refusedTopics);
+        var newTopics = Apply(change, deviceSourceId, components, refusedTemplates, refusedTopics);
         return new RegistrationResult(deviceSourceId, Describe(deviceSourceId, friendlyName, components), newTopics, refusedTemplates, refusedTopics);
+    }
+
+    private List<string> Apply(
+        ComponentChange change, string deviceSourceId, DeviceComponents components, List<string> refusedTemplates, List<string>? refusedTopics)
+    {
+        var rebuilt = change.Added.Select(component => ComponentKey(deviceSourceId, component)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in change.Dropped.Select(component => ComponentKey(deviceSourceId, component)).Where(key => !rebuilt.Contains(key)))
+            RemoveComponentTopics(deviceSourceId, key);
+        return BuildRoutes(change.Added, deviceSourceId, components, refusedTemplates, refusedTopics);
     }
 
     private List<string> BuildRoutes(
@@ -250,12 +257,12 @@ public sealed partial class HaDeviceRegistry
     }
 
     public RemovalResult RemoveComponent(string componentType, string nodeId, string objectId, string? discoveryTopic = null) =>
-        TakeFromTopic(componentType, nodeId, objectId, discoveryTopic, onlyWhenOthersCarryOn: false);
+        TakeFromTopic(componentType, nodeId, objectId, discoveryTopic, isGivenUp: false);
 
     internal RemovalResult GiveUpTopic(string componentType, string nodeId, string objectId, string discoveryTopic) =>
-        TakeFromTopic(componentType, nodeId, objectId, discoveryTopic, onlyWhenOthersCarryOn: true);
+        TakeFromTopic(componentType, nodeId, objectId, discoveryTopic, isGivenUp: true);
 
-    private RemovalResult TakeFromTopic(string componentType, string nodeId, string objectId, string? discoveryTopic, bool onlyWhenOthersCarryOn)
+    private RemovalResult TakeFromTopic(string componentType, string nodeId, string objectId, string? discoveryTopic, bool isGivenUp)
     {
         var described = new HaComponentConfig { ComponentType = componentType, NodeId = nodeId, ObjectId = objectId };
         if (discoveryTopic is not null) described.DiscoveryTopic = discoveryTopic;
@@ -263,21 +270,20 @@ public sealed partial class HaDeviceRegistry
         {
             lock (components)
             {
-                if (!components.Holds(described)) continue;
+                if (components.Find(described) is not { } held) continue;
                 var countBefore = components.Count;
-                var removed = onlyWhenOthersCarryOn ? components.GiveUpTopic(described) : components.Remove(described);
+                var change = isGivenUp ? components.GiveUpTopic(held) : components.Remove(held);
                 Interlocked.Add(ref _componentCount, components.Count - countBefore);
-                return removed is null ? NothingRemoved : CompleteRemoval(deviceId, components, removed);
+                return change.IsEmpty ? NothingRemoved : CompleteRemoval(deviceId, components, change);
             }
         }
 
         return NothingRemoved;
     }
 
-    private RemovalResult CompleteRemoval(string deviceId, DeviceComponents components, HaComponentConfig removed)
+    private RemovalResult CompleteRemoval(string deviceId, DeviceComponents components, ComponentChange change)
     {
-        RemoveComponentTopics(deviceId, ComponentKey(deviceId, removed));
-        var newTopics = BuildRoutes(components.PromoteWaiting(), deviceId, components, [], null);
+        var newTopics = Apply(change, deviceId, components, [], null);
         if (components.Count == 0)
         {
             Remove(deviceId);
@@ -372,10 +378,7 @@ public sealed partial class HaDeviceRegistry
     };
 
     private static string ComponentKey(string deviceSourceId, HaComponentConfig component) =>
-        ComponentKey(deviceSourceId, component.ComponentType, component.ObjectId);
-
-    private static string ComponentKey(string deviceSourceId, string componentType, string objectId) =>
-        $"{deviceSourceId}|{componentType}|{objectId}";
+        $"{deviceSourceId}|{TopicKey(component)}";
 
     internal static string ChannelIdentity(HaComponentConfig component) =>
         string.IsNullOrWhiteSpace(component.UniqueId) ? component.ObjectId : component.UniqueId;

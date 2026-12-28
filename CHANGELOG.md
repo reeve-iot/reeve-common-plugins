@@ -38,6 +38,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   longer removed from Reeve when its old topics are emptied, and `{"migrate_discovery": true}` no longer adds a device
   named after the topic, such as `switch_relay_1`. A device of that kind that an earlier version added stays in Reeve;
   delete it there.
+- Home Assistant MQTT discovery: switches of one device whose config topics differ only in the node id are all shown when
+  each has its own `unique_id`. Only one of them was. The channels shown before keep their numbers. A forgotten old topic
+  can now show up as a channel of its own; empty it on the broker.
 - Home Assistant MQTT discovery: a removal that Reeve fails to take is reported again, and a device whose configs keep
   arriving no longer holds up the other devices.
 - Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
