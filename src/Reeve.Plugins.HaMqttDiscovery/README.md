@@ -34,7 +34,7 @@ it, then add an instance under Integrations. The release artifact is
 | `Password` | Password | no | — | Broker password, stored encrypted |
 | `UseTls` | Boolean | no | `false` | Connect with TLS; the broker's certificate is checked against the server's trust store or `CaFile` |
 | `CaFile` | Text | no | — | Path, on the Reeve server, of the CA certificate the broker's certificate chains to; used only with TLS |
-| `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5; needed for `CommandExpirySeconds` to reach the broker |
+| `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5 instead of 3.1.1. The broker then reports a command that it does not allow, so the command fails, and `CommandExpirySeconds` reaches the broker |
 | `CommandExpirySeconds` | Integer | no | `60` | Message expiry on command publishes, so a command the broker could not deliver in time is dropped instead of acting later; `0` or less disables it |
 | `AllowedCommandTopics` | Text | no | `*` | Topic patterns that a device's command topics must match; see [Allowed command topics](#allowed-command-topics) |
 
@@ -242,7 +242,7 @@ step down.
 | NotConfigured | `Host` is empty or not a bare address |
 | Unknown | `Not started.` or `Waiting for the ingest lease.` |
 | Healthy | `Connected to <host>:<port>.` on the replica holding the broker connection, or `Standby: …` on every other replica |
-| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The MQTT broker <host>:<port> does not accept MQTT …`; `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection, or the stored channel map could not be read |
 
 Health is per replica. With several replicas, only one holds the broker connection.
@@ -278,6 +278,9 @@ Health is per replica. With several replicas, only one holds the broker connecti
 | NotConfigured: `Host` | Enter the broker's address alone, with no scheme, port or path. |
 | Degraded: `Connecting to MQTT broker …` that does not clear | The broker is unreachable, or it refuses the connection or the TLS handshake. The backend log shows the plugin's failed connect attempts; check `Host`, `Port` and the TLS settings. |
 | Degraded: `The MQTT broker … refuses the login. …` | Correct `Username` and `Password`. The message clears once the broker accepts them. |
+| Degraded: `The MQTT broker … does not accept MQTT …` | Switch `UseMqtt5` as the message says. |
+| Degraded: `Connected to …, but the broker refuses <n> subscription(s) …` | Let the broker's user read the topics the backend log names. The plugin asks again on its own. |
+| `The MQTT broker does not allow this message (…)` on a command | Let the broker's user publish to the command topics. The broker says so only with `UseMqtt5` on. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
 | No devices appear, health `Connected to …` | `DiscoveryPrefix` does not match what the devices publish, or discovery is off on the devices. Run Resync to ask them to re-send. |
 | A control is read-only, and the log says a command topic `matches no pattern of AllowedCommandTopics` | Add a pattern for that topic to `AllowedCommandTopics`, or leave it out on purpose. |

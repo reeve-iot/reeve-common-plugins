@@ -185,12 +185,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
                 ?? new PluginHealthReport(PluginHealthStatus.Unknown, "Waiting for the ingest lease.", now);
         }
 
-        var connection = _link.Connection;
-        if (connection is { LoginRefused: true })
-            return new PluginHealthReport(PluginHealthStatus.Degraded, MqttHealth.LoginRefused(_settings.Host, _settings.Port), now);
-
-        if (connection is not { IsConnected: true })
-            return new PluginHealthReport(PluginHealthStatus.Degraded, $"Connecting to MQTT broker {_settings.Host}:{_settings.Port}.", now);
+        if (MqttHealth.Problem(_link.Connection, _settings.Host, _settings.Port, _settings.UseMqtt5) is { } problem)
+            return new PluginHealthReport(PluginHealthStatus.Degraded, problem, now);
 
         var renumbered = _channelNumbers.RenumberedCount;
         if (renumbered > 0)

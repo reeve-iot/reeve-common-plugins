@@ -10,6 +10,8 @@ public sealed class MosquittoFixture : IAsyncLifetime
 {
     private const string Image = "eclipse-mosquitto:2";
 
+    private const string ImageFromBeforeMqtt5 = "eclipse-mosquitto:1.5.8";
+
     private IContainer? container;
 
     private bool dockerAvailable;
@@ -48,6 +50,44 @@ public sealed class MosquittoFixture : IAsyncLifetime
             .WithCommand("sh", "-c",
                 $"mosquitto_passwd -b -c /tmp/p {username} {password} && chown mosquitto /tmp/p && "
                 + @"printf 'listener 1883\nallow_anonymous false\npassword_file /tmp/p\n' > /tmp/c && exec mosquitto -c /tmp/c")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public static async Task<IContainer> StartWithAsync(string configuration, string accessRules, CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c",
+                $@"printf '{accessRules}\n' > /tmp/a && printf 'listener 1883\nallow_anonymous true\nacl_file /tmp/a\n{configuration}\n' > /tmp/c "
+                + "&& chown mosquitto /tmp/a && exec mosquitto -c /tmp/c")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public static async Task<IContainer> StartFromBeforeMqtt5Async(CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(ImageFromBeforeMqtt5)
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Opening ipv4 listen socket"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public static async Task<IContainer> StartRefusingSubscriptionsAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c",
+                $"mosquitto_ctrl dynsec init /tmp/d {username} {password} && "
+                + @"sed -i 's/""topic"":""#"",""allow"":true/""topic"":""#"",""allow"":false/g' /tmp/d && chown mosquitto /tmp/d && "
+                + @"printf 'listener 1883\nallow_anonymous false\nplugin /usr/lib/mosquitto_dynamic_security.so\nplugin_opt_config_file /tmp/d\n' > /tmp/c "
+                + "&& exec mosquitto -c /tmp/c")
             .WithPortBinding(1883, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
             .Build();

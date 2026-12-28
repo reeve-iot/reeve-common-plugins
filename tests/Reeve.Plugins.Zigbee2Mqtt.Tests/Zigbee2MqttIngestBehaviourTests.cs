@@ -217,12 +217,36 @@ public sealed class Zigbee2MqttIngestBehaviourTests
     {
         await using var instance = await StartAsync(new() { ["Username"] = "reeve-user", ["Password"] = "wrong-secret" });
         instance.Connection.IsConnected = false;
-        instance.Connection.LoginRefused = true;
+        instance.Connection.ConnectRefusal = MqttConnectRefusal.Login;
 
         var health = instance.Plugin.GetHealth();
 
         health.Status.Should().Be(PluginHealthStatus.Degraded);
         health.Message.Should().Contain("broker.example:1883 refuses the login").And.NotContainAny("reeve-user", "wrong-secret");
+    }
+
+    [Theory]
+    [InlineData("true", "does not accept MQTT 5. Turn \"Use MQTT 5\" off.")]
+    [InlineData("false", "does not accept MQTT 3.1.1. Turn \"Use MQTT 5\" on.")]
+    public async Task A_broker_that_refuses_the_mqtt_version_is_named_with_the_setting_that_helps(string useMqtt5, string advice)
+    {
+        await using var instance = await StartAsync(new() { ["UseMqtt5"] = useMqtt5 });
+        instance.Connection.IsConnected = false;
+        instance.Connection.ConnectRefusal = MqttConnectRefusal.ProtocolVersion;
+
+        instance.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Degraded && health.Message!.Contains(advice));
+    }
+
+    [Fact]
+    public async Task Subscriptions_the_broker_refuses_are_named_in_the_health()
+    {
+        await using var instance = await StartAsync();
+        await instance.Connection.DeliverAsync("zigbee2mqtt/bridge/state", "online");
+        instance.Connection.RefusedSubscriptions = 2;
+
+        instance.Plugin.GetHealth().Should().Match<PluginHealthReport>(health =>
+            health.Status == PluginHealthStatus.Degraded && health.Message!.Contains("refuses 2 subscription(s)"));
     }
 
     [Fact]

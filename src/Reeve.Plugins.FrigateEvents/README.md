@@ -32,6 +32,7 @@ then add an instance under Integrations. The release artifact is
 | `MqttUsername` | Text | no | empty | The broker account, if the broker requires one |
 | `MqttPassword` | Password | no | empty | The broker password; stored as a secret |
 | `MqttUseTls` | Boolean | no | `false` | Connect with TLS; the broker's certificate is checked against the backend's trust store |
+| `UseMqtt5` | Boolean | no | `false` | Speak MQTT 5 instead of 3.1.1, for a broker that accepts only version 5 |
 | `TopicPrefix` | Text | no | `frigate` | Frigate's MQTT topic prefix; it cannot contain `+` or `#` |
 | `SoundDetection` | Boolean | no | `false` | Also report sounds |
 | `ReportMotion` | Boolean | no | `false` | Also report Frigate's motion |
@@ -111,6 +112,8 @@ motion mask silences this signal; object masks and zones do not, because they ac
 | Degraded | `Nothing is arriving from Frigate: …`: the plugin could not build its MQTT client at start; nothing is reported until the instance is restarted |
 | Degraded | `SoundDetection` is on but Frigate reports audio detection off for the camera |
 | Degraded | `Connected to <host>:<port>, but nothing has arrived from Frigate yet …`: no message has arrived, not even Frigate's retained status. Frigate is not running, or it publishes under another prefix |
+| Degraded | `The MQTT broker <host>:<port> does not accept MQTT …`, with the way to set `UseMqtt5` |
+| Degraded | `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`: the broker does not let the account read the topics |
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established |
 | Degraded | `The MQTT broker <host>:<port> refuses the login. Check the user name and password.` |
 | Degraded | Frigate reports itself offline |
@@ -141,6 +144,8 @@ A broker or Frigate outage shows on this instance's health, not on the camera, w
 |---|---|
 | `Connecting to MQTT broker …` that does not clear | Check that the backend reaches `MqttHost:MqttPort` and that the TLS setting matches the broker; the backend log shows failed connect attempts. |
 | `The MQTT broker … refuses the login. …` | Correct `MqttUsername` and `MqttPassword`. |
+| `The MQTT broker … does not accept MQTT …` | Switch `UseMqtt5` as the message says. |
+| `… but the broker refuses <n> subscription(s) …` | Let the broker's user read the topics the backend log names. |
 | `… but nothing has arrived from Frigate yet` | Check that Frigate runs and publishes to this broker, and that `TopicPrefix` matches Frigate's `mqtt.topic_prefix`. |
 | Healthy, but no detections for the camera | `FrigateCameraName` must match the camera's key in Frigate exactly. |
 | Motion lasts about 30 seconds too long | Set `motion.mqtt_off_delay` to about 5 in Frigate. |
