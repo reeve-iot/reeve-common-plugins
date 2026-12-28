@@ -35,9 +35,9 @@ internal static class TestHost
         {
             ReadingGap = TimeSpan.Zero,
             ConfirmationLifetime = TimeSpan.Zero,
-            SoundModeRecheck = TimeSpan.Zero,
-            SoundModeWindow = window,
-            PowerOnSoundModeWindow = window,
+            ReadBackInterval = TimeSpan.Zero,
+            ReadBackWindow = window,
+            PowerOnReadBackWindow = window,
             SoundModeSettleTime = TimeSpan.Zero,
         };
         await plugin.StartAsync(CancellationToken.None);

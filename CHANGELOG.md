@@ -35,6 +35,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   reports the mode or its family for a second together with the new values. The other values of the command no longer
   wait for the sound mode.
 - Denon and Marantz: the address of a discovered receiver is filled in when it is added.
+- Denon and Marantz: a power, source, volume or mute command that the receiver ignores now fails after 3 seconds, 10
+  after a power-on, and one that ends in another value fails and names it. A command to a zone in standby is not sent,
+  unless it switches the zone on.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
   Degraded.

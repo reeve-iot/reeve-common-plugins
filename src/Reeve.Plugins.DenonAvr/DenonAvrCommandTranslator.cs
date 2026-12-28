@@ -9,7 +9,8 @@ internal enum DenonAvrPlaybackEffect { None, Resumed, Paused }
 internal sealed record DenonAvrSoundModeStep(int RequestIndex, string Mode, bool ChangesReport);
 
 internal sealed record DenonAvrCommandPlan(
-    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, bool? Power, string? Source, DenonAvrSoundModeStep? SoundMode)
+    IReadOnlyList<DenonAvrRequest> Requests, DenonAvrPlaybackEffect Playback, bool? Power, string? Source, DenonAvrSoundModeStep? SoundMode,
+    IReadOnlyList<DenonAvrExpectation> Expected)
 {
     public bool SetsPowerOrSource => Power is not null || Source is not null;
 }
@@ -34,24 +35,36 @@ internal static class DenonAvrCommandTranslator
         var requests = new List<DenonAvrRequest>();
         var playback = DenonAvrPlaybackEffect.None;
         DenonAvrSoundModeStep? step = null;
+        var expected = new List<DenonAvrExpectation>();
 
         var power = reader.GetToggle("mediaplayer.isOn");
         if (power is { } on)
+        {
             requests.Add(new DenonAvrRequest($"/goform/formiPhoneAppPower.xml?{zone}+{(on ? "PowerOn" : "PowerStandby")}"));
+            expected.Add(DenonAvrExpectation.Power(on));
+        }
 
         var sourceName = reader.GetOpenEnumText("mediaplayer.source");
         if (sourceName is not null)
         {
             requests.Add(Source(sourceName, state));
+            expected.Add(DenonAvrExpectation.Source(sourceName, state.Sources));
             if (state.IsMain) playback = DenonAvrPlaybackEffect.Resumed;
         }
 
         if (reader.GetNumber("mediaplayer.volume") is { } percent)
+        {
+            var decibel = DenonAvrZoneState.ToDecibel(percent);
             requests.Add(new DenonAvrRequest(string.Create(CultureInfo.InvariantCulture,
-                $"/goform/formiPhoneAppVolume.xml?{zone}+{DenonAvrZoneState.ToDecibel(percent):F1}")));
+                $"/goform/formiPhoneAppVolume.xml?{zone}+{decibel:F1}")));
+            expected.Add(DenonAvrExpectation.Volume(decibel));
+        }
 
         if (reader.GetToggle("mediaplayer.isMuted") is { } muted)
+        {
             requests.Add(new DenonAvrRequest($"/goform/formiPhoneAppMute.xml?{zone}+{(muted ? "MuteOn" : "MuteOff")}"));
+            expected.Add(DenonAvrExpectation.Mute(muted));
+        }
 
         var playsSomething = false;
         if (reader.GetToken("mediaplayer.command") is { } token)
@@ -66,13 +79,14 @@ internal static class DenonAvrCommandTranslator
             var steps = SoundMode(soundMode, state);
             requests.AddRange(steps);
             var mode = soundMode.Trim().ToUpperInvariant();
-            if (DenonAvrSoundModes.CanBeVerified(mode))
+            if (power is not false && DenonAvrSoundModes.CanBeVerified(mode))
                 step = new DenonAvrSoundModeStep(requests.Count - 1, mode, ChangesReport: steps.Count > 1 || playsSomething);
         }
 
         if (requests.Count == 0)
             throw new InvalidOperationException("The command carries no value a Denon or Marantz receiver accepts.");
-        return new DenonAvrCommandPlan(requests, playback, power, sourceName, step);
+        if (power is false) expected.RemoveAll(e => e.Name != DenonAvrExpectation.PowerName);
+        return new DenonAvrCommandPlan(requests, playback, power, sourceName, step, expected);
     }
 
     private static DenonAvrRequest Source(string requested, DenonAvrZoneState state)

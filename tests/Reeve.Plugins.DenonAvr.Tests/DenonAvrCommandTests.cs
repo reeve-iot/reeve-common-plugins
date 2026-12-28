@@ -28,9 +28,9 @@ public class DenonAvrCommandTests
             .Should().Equal("/goform/formiPhoneAppPower.xml?2+PowerOn");
         (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.Number("mediaplayer.volume", 45)))
             .Should().Equal("/goform/formiPhoneAppVolume.xml?1+-35.0");
-        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.Number("mediaplayer.volume", 100)))
+        (await SentAsync(new ScriptedReceiver { Zone2On = true }, "zone2", DeviceCommandValue.Number("mediaplayer.volume", 100)))
             .Should().Equal("/goform/formiPhoneAppVolume.xml?2+18.0");
-        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.Toggle("mediaplayer.isMuted", true)))
+        (await SentAsync(new ScriptedReceiver { Zone2On = true }, "zone2", DeviceCommandValue.Toggle("mediaplayer.isMuted", true)))
             .Should().Equal("/goform/formiPhoneAppMute.xml?2+MuteOn");
     }
 
@@ -39,7 +39,7 @@ public class DenonAvrCommandTests
     {
         (await SentAsync(new ScriptedReceiver(), "main", DeviceCommandValue.OpenEnum("mediaplayer.source", "Projector")))
             .Should().Equal("/goform/formiPhoneAppDirect.xml?SIBD");
-        (await SentAsync(new ScriptedReceiver(), "zone2", DeviceCommandValue.OpenEnum("mediaplayer.source", "HEOS Music")))
+        (await SentAsync(new ScriptedReceiver { Zone2On = true }, "zone2", DeviceCommandValue.OpenEnum("mediaplayer.source", "HEOS Music")))
             .Should().Equal("/goform/formiPhoneAppDirect.xml?Z2NET");
     }
 
@@ -204,17 +204,6 @@ public class DenonAvrCommandTests
         var act = () => send;
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*did not switch*ROCK ARENA*within {seconds} seconds*may still switch*");
         receiver.Requests.Count(IsSoundModeRead).Should().Be(seconds * 2 + (powerOn ? 3 : 2));
-    }
-
-    [Fact]
-    public async Task A_sound_mode_ignored_in_standby_names_standby()
-    {
-        var receiver = new ScriptedReceiver { On = false };
-        receiver.IgnoredSoundModes.Add("MATRIX");
-
-        var act = () => SelectAsync(receiver, "MATRIX");
-
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'MATRIX'*main zone is in standby*");
     }
 
     [Fact]
@@ -504,6 +493,14 @@ public class DenonAvrCommandTests
         await plugin.SendDeviceCommandAsync("main",
             TestHost.Command(DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Pause)), default);
 
+        receiver.Intercept = (request, _) => Task.FromResult<HttpResponseMessage?>(
+            request.PathAndQuery.EndsWith("formZone2_Zone2XmlStatus.xml", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "<item><Power><value>ON</value></Power><InputFuncSelect><value>GAME2</value></InputFuncSelect></item>"),
+                }
+                : null);
         await plugin.SendDeviceCommandAsync("zone2",
             TestHost.Command(DeviceCommandValue.OpenEnum("mediaplayer.source", "GAME2")), default);
         await plugin.TriggerResyncAsync(default);
