@@ -17,7 +17,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" />
-    <PackageReference Include="MQTTnet" />
     <PackageReference Include="NSubstitute" />
   </ItemGroup>
 

@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\src\Reeve.Plugins.HaMqttDiscovery\Reeve.Plugins.HaMqttDiscovery.csproj" Aliases="HaPlugin" />
     <ProjectReference Include="..\..\src\Reeve.Plugins.FrigateEvents\Reeve.Plugins.FrigateEvents.csproj" Aliases="FrigatePlugin" />
     <PackageReference Include="Reeve.PluginAbstractions" />
+    <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
   </ItemGroup>
 
   <ItemGroup>
