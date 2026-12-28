@@ -36,6 +36,7 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   component without the value or command it covers.
 - Home Assistant MQTT discovery, Zigbee2MQTT and Frigate: an instance whose MQTT broker refuses the login says so in its
   health.
+- Frigate: an instance whose MQTT broker cannot be reached is Degraded instead of Healthy or connected.
 - Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
   no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
   instance no longer fails.

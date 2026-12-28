@@ -110,7 +110,8 @@ motion mask silences this signal; object masks and zones do not, because they ac
 | Degraded | Reeve refused an event or the motion heartbeat for the camera |
 | Degraded | `Nothing is arriving from Frigate: …`: the plugin could not build its MQTT client at start; nothing is reported until the instance is restarted |
 | Degraded | `SoundDetection` is on but Frigate reports audio detection off for the camera |
-| Degraded | `Connected to <host>:<port>, but nothing has arrived from Frigate yet …`: no message has arrived, not even Frigate's retained status. The broker is unreachable or refuses TLS, or Frigate publishes under another prefix |
+| Degraded | `Connected to <host>:<port>, but nothing has arrived from Frigate yet …`: no message has arrived, not even Frigate's retained status. Frigate is not running, or it publishes under another prefix |
+| Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established |
 | Degraded | `The MQTT broker <host>:<port> refuses the login. Check the user name and password.` |
 | Degraded | Frigate reports itself offline |
 | Healthy | Messages arrive and the camera takes the reports |
@@ -138,7 +139,9 @@ A broker or Frigate outage shows on this instance's health, not on the camera, w
 
 | Symptom | Fix |
 |---|---|
-| `… but nothing has arrived from Frigate yet` | Check that the backend reaches `MqttHost:MqttPort` and that the TLS setting matches the broker; the backend log shows failed connect attempts. Then check that `TopicPrefix` matches Frigate's `mqtt.topic_prefix`. |
+| `Connecting to MQTT broker …` that does not clear | Check that the backend reaches `MqttHost:MqttPort` and that the TLS setting matches the broker; the backend log shows failed connect attempts. |
+| `The MQTT broker … refuses the login. …` | Correct `MqttUsername` and `MqttPassword`. |
+| `… but nothing has arrived from Frigate yet` | Check that Frigate runs and publishes to this broker, and that `TopicPrefix` matches Frigate's `mqtt.topic_prefix`. |
 | Healthy, but no detections for the camera | `FrigateCameraName` must match the camera's key in Frigate exactly. |
 | Motion lasts about 30 seconds too long | Set `motion.mqtt_off_delay` to about 5 in Frigate. |
 | No sounds | Give the stream the `audio` role in Frigate and list the sounds under `listen`; the health message says when Frigate reports audio detection off. |
