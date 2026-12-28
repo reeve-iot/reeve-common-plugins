@@ -36,6 +36,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private readonly SemaphoreSlim stateLock = new(1, 1);
     private readonly SemaphoreSlim pairingTurn = new(1, 1);
     private readonly CancellationTokenSource instanceRemoval = new();
+    private readonly CancellationToken deletionBegun;
     private readonly Dictionary<HapCharacteristicId, HapValue> values = [];
     private readonly HashSet<HapCharacteristicId> unreachable = [];
     private readonly HashSet<string> offline = new(StringComparer.Ordinal);
@@ -64,6 +65,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     public HomeKitControllerPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
     {
         this.instanceId = instanceId;
+        deletionBegun = instanceRemoval.Token;
         this.hostServices = hostServices ?? throw new ArgumentNullException(nameof(hostServices));
         logger = hostServices.Logger;
         ownership = hostServices.TryGet<IPluginConnectionOwnership>();
@@ -163,7 +165,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     internal async Task<T> PairInTurnAsync<T>(Func<CancellationToken, Task<T>> pair, T refusal, CancellationToken cancellationToken)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, instanceRemoval.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deletionBegun);
         try
         {
             await pairingTurn.WaitAsync(linked.Token).ConfigureAwait(false);
@@ -171,14 +173,14 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             {
                 linked.Token.ThrowIfCancellationRequested();
                 var result = await pair(linked.Token).ConfigureAwait(false);
-                return instanceRemoval.IsCancellationRequested ? refusal : result;
+                return deletionBegun.IsCancellationRequested ? refusal : result;
             }
             finally
             {
                 pairingTurn.Release();
             }
         }
-        catch (OperationCanceledException) when (instanceRemoval.IsCancellationRequested)
+        catch (OperationCanceledException) when (deletionBegun.IsCancellationRequested)
         {
             return refusal;
         }

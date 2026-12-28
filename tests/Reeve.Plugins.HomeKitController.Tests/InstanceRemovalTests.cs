@@ -99,6 +99,17 @@ public sealed class InstanceRemovalTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_pairing_asked_of_a_deleted_instance_that_is_already_closed_is_refused()
+    {
+        await using var accessory = new ScriptedAccessory();
+        var plugin = Plugin(accessory);
+        await plugin.OnInstanceRemovingAsync(Cancel);
+        await plugin.DisposeAsync();
+
+        (await PairAsync(plugin)).Should().BeOfType<ConfigFlowResult.Error>().Which.Message.Should().Contain("being deleted");
+    }
+
+    [Fact]
     public async Task A_pairing_removed_elsewhere_counts_as_released_once_the_accessory_has_proven_its_identity()
     {
         await using var accessory = new ScriptedAccessory();
