@@ -22,27 +22,27 @@ public sealed class DlnaPollingTests
         var host = new FakePluginHostServices();
         var clock = new ManualTimeProvider();
         var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+            $"http://127.0.0.1:{device.Port}/rootDesc.xml",
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         await using var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(new System.Net.Http.HttpClient()), host,
-            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: () => Task.CompletedTask);
+            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
 
         _ = renderer.StartAsync(Interval, default);
 
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(1);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Playing);
-        clock.IsArmedAt(clock.GetUtcNow() + Interval).Should().BeTrue("the next poll waits one poll interval");
 
         device.TransportState = "STOPPED";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(2);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Idle);
 
         device.TransportState = "PAUSED_PLAYBACK";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         host.DeviceEventSink.CanonicalStateChanges.Should().HaveCount(3);
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Paused);
     }
@@ -55,18 +55,19 @@ public sealed class DlnaPollingTests
         var clock = new ManualTimeProvider();
         var egress = new TimingOutHttpEgress();
         var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+            $"http://127.0.0.1:{device.Port}/rootDesc.xml",
             $"http://127.0.0.1:{device.Port}/AVTransport/control",
             $"http://127.0.0.1:{device.Port}/RenderingControl/control");
         var renderer = new DlnaRenderer(desc, new DlnaSoapInvoker(egress.CreateHttpClient()), host,
-            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: () => Task.CompletedTask);
+            lease: null, NullLogger.Instance, volumeMax: 100, clock, onLeaseLost: _ => Task.CompletedTask);
 
         var loop = renderer.StartAsync(Interval, default);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeTrue();
 
         egress.StartTimingOut();
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeFalse("a timed-out poll is a failed poll");
         host.DeviceEventSink.AvailabilityChanges.Should().Contain(a => !a.Online);
         loop.IsCompleted.Should().BeFalse("a request timeout is not the loop's own cancellation");
@@ -74,7 +75,7 @@ public sealed class DlnaPollingTests
         egress.StopTimingOut();
         device.TransportState = "STOPPED";
         clock.Advance(Interval);
-        await clock.WhenAnyTimerArmedAsync();
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + Interval);
         renderer.Online.Should().BeTrue();
         LastTransport(host).Should().Be(MediaPlayerStateTokens.Idle);
 

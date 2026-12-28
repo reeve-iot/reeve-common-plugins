@@ -20,7 +20,7 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
     private readonly string? configurationError;
     private readonly int scanIntervalMinutes;
     private readonly int pollIntervalSeconds;
-    private readonly IReadOnlyList<string> staticRenderers;
+    private readonly IReadOnlyList<StaticRenderer> staticRenderers;
 
     private readonly ConcurrentDictionary<string, DlnaRenderer> renderers = new();
     private readonly ConnectionLeaseRetry<ResolvedRenderer> leaseRetry;
@@ -28,12 +28,12 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
     private DateTimeOffset? lastSsdpScanAt;
     private System.Net.Http.HttpClient? http;
     private DlnaSoapInvoker? soap;
-    private DlnaDiscoveryService? discovery;
     private CancellationTokenSource? cts;
     private Task? discoveryLoop;
 
     internal TimeSpan OwnershipFenceInterval { get; set; } = TimeSpan.FromSeconds(30);
 
+    internal static readonly TimeSpan SilenceBeforeDrop = TimeSpan.FromHours(24);
     internal static readonly TimeSpan HttpTimeout = TimeSpan.FromSeconds(10);
     internal DlnaHostGuard HostGuard { get; init; } = DlnaHostGuard.Default;
     internal Func<CancellationToken, Task<IReadOnlyList<string>>> SsdpSearch { get; init; } = DlnaDiscoveryService.SearchLanAsync;
@@ -67,7 +67,8 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         pollIntervalSeconds = Math.Clamp(
             config.TryGetValue("PollIntervalSeconds", out var pi) && int.TryParse(pi, out var p) ? p : 10, 1, 3600);
         staticRenderers = (config.GetValueOrDefault("StaticRenderers") ?? "")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.Ordinal).Select(url => new StaticRenderer(url)).ToList();
     }
 
     public bool SupportsTypedCommands => true;
@@ -91,28 +92,21 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
         soap = new DlnaSoapInvoker(http, HostGuard);
 
-        discovery = new DlnaDiscoveryService(host, http, SsdpSearch, HostGuard);
+        var discovery = new DlnaDiscoveryService(host, http, SsdpSearch, HostGuard);
         discovery.OnRendererDiscovered += (desc, vmax) => SafeConnectAsync(desc, vmax);
 
-        foreach (var url in staticRenderers)
-            _ = SafeResolveAndConnectAsync(url);
-
-        if (ssdpScan)
-        {
-            var scanner = discovery;
-            discoveryLoop = Task.Run(() => RunDiscoveryLoopAsync(scanner, token), token);
-        }
+        discoveryLoop = Task.Run(() => RunDiscoveryLoopAsync(discovery, token), token);
         return Task.CompletedTask;
     }
 
-    private async Task RunDiscoveryLoopAsync(DlnaDiscoveryService scanner, CancellationToken token)
+    private async Task RunDiscoveryLoopAsync(DlnaDiscoveryService discovery, CancellationToken token)
     {
         while (!token.IsCancellationRequested)
         {
             try
             {
-                await scanner.DiscoverAsync(token);
-                lastSsdpScanAt = DateTimeOffset.UtcNow;
+                await DropSilentRenderersAsync();
+                await Task.WhenAll(staticRenderers.Select(r => ConnectStaticAsync(discovery, r, token)).Append(ScanAsync(discovery, token)));
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
             {
@@ -123,11 +117,46 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    public async Task ConnectToDeviceAsync(RendererDescription desc, int volumeMax)
+    private async Task ScanAsync(DlnaDiscoveryService discovery, CancellationToken token)
+    {
+        if (!ssdpScan) return;
+        await discovery.DiscoverAsync(token);
+        lastSsdpScanAt = DateTimeOffset.UtcNow;
+    }
+
+    private async Task ConnectStaticAsync(DlnaDiscoveryService discovery, StaticRenderer configured, CancellationToken token)
+    {
+        if (renderers.Values.Any(r => !r.Offline && r.Description.DescriptionUrl == configured.Url)) return;
+
+        var resolved = await discovery.ResolveAsync(configured.Url, token, configured.Failed ? LogLevel.Debug : LogLevel.Warning);
+        configured.Failed = resolved is null;
+        if (resolved is null) return;
+
+        if (!renderers.TryGetValue(resolved.Desc.Udn, out var known) || known.Offline) await SafeConnectAsync(resolved.Desc, resolved.VolumeMax);
+    }
+
+    private async Task DropSilentRenderersAsync()
+    {
+        foreach (var (udn, renderer) in renderers)
+        {
+            if (renderer.Online || renderer.SilentFor < SilenceBeforeDrop) continue;
+            if (!renderers.TryRemove(KeyValuePair.Create(udn, renderer))) continue;
+            LogRendererDropped(logger, instanceId, udn, SilenceBeforeDrop.TotalHours);
+            await renderer.DisposeAsync();
+        }
+    }
+
+    private sealed class StaticRenderer(string url)
+    {
+        public string Url => url;
+        public bool Failed { get; set; }
+    }
+
+    public async Task ConnectToDeviceAsync(RendererDescription desc, int? volumeMax)
     {
         if (renderers.TryGetValue(desc.Udn, out var existing))
         {
-            if (existing.Description == desc) return;
+            if (existing.Description.DescribesSameServicesAs(desc)) return;
             if (!renderers.TryRemove(KeyValuePair.Create(desc.Udn, existing))) return;
             LogRendererMoved(logger, instanceId, desc.Udn, existing.Description.AvTransportControlUrl, desc.AvTransportControlUrl);
             await existing.DisposeAsync();
@@ -174,7 +203,11 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var renderer = new DlnaRenderer(desc, soap, host, lease, logger, volumeMax, Clock,
-            onLeaseLost: () => EvictAsync(udn, target)) { FenceInterval = OwnershipFenceInterval };
+            onLeaseLost: lost => EvictAsync(lost, target)) 
+        {
+            FenceInterval = OwnershipFenceInterval,
+            CheckInterval = TimeSpan.FromMinutes(scanIntervalMinutes),
+        };
 
         if (renderers.TryAdd(udn, renderer))
             _ = renderer.StartAsync(TimeSpan.FromSeconds(pollIntervalSeconds), ct);
@@ -184,16 +217,16 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         return true;
     }
 
-    private async Task EvictAsync(string sourceId, ResolvedRenderer target)
+    private async Task EvictAsync(DlnaRenderer renderer, ResolvedRenderer target)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         evictions.TryAdd(done.Task, 0);
         var evicted = false;
         try
         {
-            if (renderers.TryRemove(sourceId, out var r))
+            if (renderers.TryRemove(KeyValuePair.Create(renderer.SourceId, renderer)))
             {
-                await r.DisposeAsync();
+                await renderer.DisposeAsync();
                 evicted = true;
             }
         }
@@ -204,25 +237,14 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         if (evicted && cts is { IsCancellationRequested: false })
-            leaseRetry.Schedule(sourceId, target, cts.Token);
+            leaseRetry.Schedule(renderer.SourceId, target, cts.Token);
     }
 
-    private async Task SafeConnectAsync(RendererDescription desc, int volumeMax)
+    private async Task SafeConnectAsync(RendererDescription desc, int? volumeMax)
     {
         try { await ConnectToDeviceAsync(desc, volumeMax); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { logger.LogError(ex, "[dlna:{Id}] connect failed for {Udn}", instanceId, desc.Udn); }
-    }
-
-    private async Task SafeResolveAndConnectAsync(string descriptionUrl)
-    {
-        try
-        {
-            var resolved = discovery is null ? null : await discovery.ResolveAsync(descriptionUrl, cts?.Token ?? default);
-            if (resolved is not null) await ConnectToDeviceAsync(resolved.Desc, resolved.VolumeMax);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { logger.LogError(ex, "[dlna:{Id}] static connect failed for {Url}", instanceId, descriptionUrl); }
     }
 
     public async Task SendDeviceCommandAsync(string deviceSourceId, DeviceCommand command, CancellationToken cancellationToken)
@@ -312,6 +334,9 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
 
     [LoggerMessage(Level = LogLevel.Information, Message = "[dlna:{Id}] {Udn} moved from {OldUrl} to {Url}; reconnecting.")]
     private static partial void LogRendererMoved(ILogger logger, Guid id, string udn, string oldUrl, string url);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "[dlna:{Id}] {Udn} has not answered for {Hours} hours; dropped until it is found again.")]
+    private static partial void LogRendererDropped(ILogger logger, Guid id, string udn, double hours);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna:{Id}] renderer {Udn} has no lease for this replica; not connecting.")]
     private static partial void LogNoLease(ILogger logger, Guid id, string udn);

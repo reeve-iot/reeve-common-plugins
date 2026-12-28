@@ -4,7 +4,7 @@ using Reeve.PluginAbstractions.Discovery;
 
 namespace Reeve.Plugins.DLNA;
 
-internal sealed record ResolvedRenderer(RendererDescription Desc, int VolumeMax);
+internal sealed record ResolvedRenderer(RendererDescription Desc, int? VolumeMax);
 
 internal sealed partial class DlnaDiscoveryService(
     IPluginHostServices host, System.Net.Http.HttpClient http,
@@ -12,9 +12,10 @@ internal sealed partial class DlnaDiscoveryService(
     DlnaHostGuard? hostGuard = null)
 {
     private readonly DlnaHostGuard guard = hostGuard ?? DlnaHostGuard.Default;
+    private readonly DlnaDocuments documents = new(http, hostGuard ?? DlnaHostGuard.Default);
 
     private const string MediaRenderer = "urn:schemas-upnp-org:device:MediaRenderer:1";
-    public event Func<RendererDescription, int, Task>? OnRendererDiscovered;
+    public event Func<RendererDescription, int?, Task>? OnRendererDiscovered;
 
     internal const int MaxLocationsPerScan = 64;
     internal const int MaxLocationsPerResponder = 4;
@@ -64,50 +65,30 @@ internal sealed partial class DlnaDiscoveryService(
         }
     }
 
-    public async Task<ResolvedRenderer?> ResolveAsync(string descriptionUrl, CancellationToken ct)
+    public async Task<ResolvedRenderer?> ResolveAsync(
+        string descriptionUrl, CancellationToken ct, LogLevel failureLevel = LogLevel.Warning)
     {
         try
         {
-            var xml = await GetConfinedStringAsync(descriptionUrl, ct);
+            var xml = await documents.GetStringAsync(descriptionUrl, ct);
             if (!UpnpDeviceDescription.TryParse(xml, descriptionUrl, out var parsed) || parsed is null) return null;
             if (await guard.ConfineAsync(parsed, descriptionUrl, ct) is not { } desc)
             {
-                host.Logger.LogWarning("[dlna] ignored the renderer described at {Url}: its AVTransport control URL is on another host.", descriptionUrl);
+                LogControlElsewhere(host.Logger, failureLevel, descriptionUrl);
                 return null;
             }
-            return new ResolvedRenderer(desc, await ReadVolumeMaxAsync(desc, ct));
+            return new ResolvedRenderer(desc, await documents.ReadVolumeMaxAsync(desc, host.Logger, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            host.Logger.LogWarning(ex, "[dlna] failed to resolve {Url}", descriptionUrl);
+            LogResolveFailed(host.Logger, failureLevel, ex, descriptionUrl);
             return null;
         }
     }
 
-    private async Task<int> ReadVolumeMaxAsync(RendererDescription desc, CancellationToken ct)
-    {
-        if (string.IsNullOrEmpty(desc.RenderingControlScpdUrl)) return 100;
-        try
-        {
-            var scpd = await GetConfinedStringAsync(desc.RenderingControlScpdUrl, ct);
-            return UpnpScpd.ParseVolumeMax(scpd) ?? 100;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            LogScpdReadFailed(host.Logger, ex, desc.RenderingControlScpdUrl);
-            return 100;
-        }
-    }
+    [LoggerMessage(Message = "[dlna] ignored the renderer described at {Url}: its AVTransport control URL is on another host.")]
+    private static partial void LogControlElsewhere(ILogger logger, LogLevel level, string url);
 
-    private async Task<string> GetConfinedStringAsync(string url, CancellationToken ct)
-    {
-        var uri = new Uri(url);
-        using var response = await http.GetAsync(uri, ct);
-        await guard.EnsureNotRedirectedAwayAsync(response, uri, ct);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsStringAsync(ct);
-    }
-
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[dlna] failed to read RenderingControl SCPD at {Url}; defaulting volumeMax=100")]
-    private static partial void LogScpdReadFailed(ILogger logger, Exception exception, string url);
+    [LoggerMessage(Message = "[dlna] failed to resolve {Url}")]
+    private static partial void LogResolveFailed(ILogger logger, LogLevel level, Exception exception, string url);
 }

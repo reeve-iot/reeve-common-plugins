@@ -1,4 +1,4 @@
-namespace Reeve.Plugins.RtspCamera.Onvif;
+namespace Reeve.Plugins.Shared.Onvif;
 
 public sealed record OnvifEndpoint(string Host, int Port, string? Username, string? Password)
 {

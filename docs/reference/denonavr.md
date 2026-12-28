@@ -104,17 +104,54 @@ opens a new one 30 s later, so replacing a dead connection takes up to about 90 
 | `mediaplayer.soundMode` | `GET /goform/formiPhoneAppDirect.xml?MS<mode>`; `ALL ZONE STEREO` is `MNZST ON`, and leaving it sends `MNZST OFF` first |
 | `mediaplayer.command` | `play`, `pause`, `stop`: `GET /goform/formiPhoneAppDirect.xml?NS9A`, `NS9B`, `NS9C`; `next`, `previous`: `POST /NetAudio/index.put.asp` with `PutNetAudioCommand/CurDown` or `CurUp` |
 
-`<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, sound mode, volume, mute,
-transport. A command starts a reading, whether it succeeded or not.
+A receiver acknowledges nothing: its protocol sends an event only when a value changes and an answer only to a query.
+So the plugin reads power, source, volume and mute of the zone back over HTTP, at once and then every 500 ms, for up
+to 3 s, or 10 s when the command, or one sent within the last 10 s, switches the zone on. All commands waiting for a
+zone share these reads, and a newer command for the same value ends the wait of the older one. A volume within 0.5 dB
+counts, and for a network audio source any network audio source. A value that the zone showed, or Reeve sent, before
+the command counts only after it stood for 3 s, when Reeve sent another value for it within the window; once that
+other value was seen, it counts at once. A value the receiver does not report is not checked, and neither are the
+other values of a command that switches the zone off. When the last reading says that the zone is in standby and the
+command does not switch its power, the zone is read again first, and nothing is sent while it is off, unless Reeve
+switched it on within the last 10 s.
+
+A reading that fails does not decide: the plugin reads on until the window ends, and the last reading decides, which
+starts after the end of the window. After a reading that got no answer within the request timeout it starts no other.
+When a receiver that was switched off cannot be reached at the end, it has left the network and counts as off, unless
+Reeve switched it on within the last 10 s and the last reading still showed it in standby.
+
+| Reported at the end | Result |
+|---|---|
+| the value from before the command | `TimeoutException`: sent but not confirmed |
+| another value | `InvalidOperationException` that names it |
+| the status cannot be read | `TimeoutException`: sent but not confirmed |
+
+A receiver also ignores a sound mode it does not support. So for a sound mode that can be checked the plugin reads the
+sound mode, power and source just before sending it and again afterwards, every 500 ms for up to 3 s (10 s when the
+zone is being switched on), and takes the command as carried out when the report names the requested mode or differs
+from the one before. That holds only when nothing else changes the report. When the command also carries power or a
+source, the plugin reads them before the first step to see whether they are new; when this reading fails, they count
+as new. The report has to name the mode or its family for one second while it shows the new values, otherwise the
+command fails as sent but not confirmed, in these cases: a power or source value that is new, or that Reeve sent
+within the last 10 s (power, or a source with a power on) or 3 s (source); power or source changing while the plugin
+waits; a playback command; `MNZST OFF` sent first; a power off that Reeve sent within the last 10 s. When the zone
+does not show a source sent before, the failure names that source. When the sound mode could not be read beforehand,
+the report has to name the mode too. `AUTO`, `STANDARD`, `MOVIE`, `MUSIC`, `GAME` and `ALL ZONE STEREO` are not
+checked. An unchanged report that names the family of `DOLBY DIGITAL` (`DOLBY`, `DSUR`), `DTS SURROUND` (`DTS`,
+`NEURAL:X`, `NERUAL:X`, `NEO:`, `VIRTUAL:X`), `VIRTUAL`, `DIRECT` or `PURE DIRECT` (`PURE`) counts too. A failure
+names standby as the cause when the last report shows the main zone in standby, and a plugin stop during the reading
+reports the mode as sent but not confirmed.
+
+`<zone>` is 1, 2 or 3. Several values in one command are sent in the order power, source, volume, mute, transport,
+sound mode. A command starts a reading, whether it succeeded or not.
 
 A command is refused without being sent while the receiver is offline, or when the check described in
 [Knowing the receiver](#knowing-the-receiver) fails. So a command can no longer reach another device between a change at
 the address and the first failed reading, except within the second for which a check is reused.
 
-What a receiver answers to a command that worked is not known from any recording, and denonavr ignores it, so any
-success status counts, except the receiver's own `Document Error` page. A refusal, a receiver that cannot be reached and
-a command stopped because this replica lost the lease say how many steps were sent. A timeout, or a connection that
-breaks before the answer, says that the command may have been executed.
+Any success status of a command counts, as in denonavr, except the receiver's own `Document Error` page. A refusal, a
+receiver that cannot be reached and a command stopped because this replica lost the lease say how many steps were sent.
+A timeout, or a connection that breaks before the answer, says that the command may have been executed.
 
 ## Origin
 
@@ -122,9 +159,9 @@ The source, sound mode and telnet event tables are ported from [denonavr](https:
 (MIT), and the state and volume mapping from Home Assistant's `denonavr` integration (Apache-2.0); see
 [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md).
 
-## Assumptions
+## Taken from denonavr
 
-No recording settles these points; the plugin and the simulator follow denonavr:
+On these points the plugin and the simulator follow denonavr:
 
 - `formiPhoneAppPower.xml?1+PowerStandby` puts only the main zone into standby. denonavr uses it as the counterpart of
   the telnet command `ZMOFF`, and the same URL with 2 and 3 for the other zones. A receiver that goes into standby as a

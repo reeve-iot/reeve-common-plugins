@@ -128,6 +128,20 @@ internal sealed class DenonAvrSourceList
     public string? NameOf(string? statusCode) =>
         statusCode is null ? null : FindByStatusCode(statusCode)?.Name ?? statusCode;
 
+    public bool IsShownAs(string name, string? statusCode) =>
+        IsSelected(name, statusCode)
+        || (FindByName(name) is { NetworkAudio: true }
+            && (FindByStatusCode(statusCode)?.NetworkAudio ?? IsNetworkAudioReport(statusCode)));
+
+    public bool IsSelected(string name, string? statusCode) =>
+        NameOf(statusCode) == name
+        || (statusCode is not null && FindByName(name)?.StatusCode == (FindByStatusCode(statusCode)?.StatusCode ?? statusCode));
+
+    private static bool IsNetworkAudioReport(string? statusCode) =>
+        IsNetworkAudioCode(statusCode)
+        || (statusCode is not null
+            && (statusCode == "HEOS" || StatusCodeByPushedCode.ContainsKey(statusCode) || SelectCodeByStatusCode.ContainsKey(statusCode)));
+
     public static bool IsNetworkAudioCode(string? statusCode) =>
         statusCode is not null && NetworkAudioFunctions.Contains(statusCode);
 }

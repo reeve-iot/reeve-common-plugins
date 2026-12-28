@@ -30,6 +30,7 @@ plugin is in the [configuration reference](configuration.md), and known problems
 
 | Plugin | `pluginTypeId` | Configuration |
 |---|---|---|
+| Android TV and Google TV | `androidtv-remote` | [README](../../src/Reeve.Plugins.AndroidTvRemote/README.md) |
 | Apple TV | `apple-tv` | [README](../../src/Reeve.Plugins.AppleTv/README.md) |
 | Bambu Lab | `bambu-lab` | [README](../../src/Reeve.Plugins.BambuLab/README.md) |
 | Google Cast | `cast` | [README](../../src/Reeve.Plugins.Cast/README.md) |
@@ -43,12 +44,15 @@ plugin is in the [configuration reference](configuration.md), and known problems
 | Home Assistant MQTT Discovery | `ha-mqtt-discovery` | [README](../../src/Reeve.Plugins.HaMqttDiscovery/README.md) |
 | Midea Air Conditioner | `midea-ac` | [README](../../src/Reeve.Plugins.MideaAc/README.md) |
 | Meross | `meross` | [README](../../src/Reeve.Plugins.Meross/README.md) |
+| LG ThinQ | `lg-thinq` | [README](../../src/Reeve.Plugins.LgThinQ/README.md) |
 | NUT UPS | `nut` | [README](../../src/Reeve.Plugins.Nut/README.md) |
 | Broadlink | `broadlink` | [README](../../src/Reeve.Plugins.Broadlink/README.md) |
 | RTSP Camera | `rtsp-camera` | [README](../../src/Reeve.Plugins.RtspCamera/README.md) |
+| ONVIF Camera | `onvif` | [README](../../src/Reeve.Plugins.Onvif/README.md) |
 | Reolink | `reolink` | [README](../../src/Reeve.Plugins.Reolink/README.md) |
 | Samsung Smart TV | `samsungtv` | [README](../../src/Reeve.Plugins.SamsungTv/README.md) |
 | HomeKit Device | `homekit-controller` | [README](../../src/Reeve.Plugins.HomeKitController/README.md) |
+| Home Connect | `home-connect` | [README](../../src/Reeve.Plugins.HomeConnect/README.md) |
 | Frigate detections | `frigate-events` | [README](../../src/Reeve.Plugins.FrigateEvents/README.md) |
 | Notifications | `notifications` | [README](../../src/Reeve.Plugins.Notifications/README.md) |
 | Discord Webhook | `discord-webhook` | [README](../../src/Reeve.Plugins.DiscordWebhook/README.md) |

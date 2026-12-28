@@ -1,0 +1,132 @@
+{
+  "property": {
+    "temperature": [
+      {
+        "locationName": "FRIDGE",
+        "unit": "C",
+        "targetTemperature": {
+          "type": "range",
+          "mode": [
+            "r",
+            "w"
+          ],
+          "value": {
+            "r": {
+              "max": 7,
+              "min": 0,
+              "step": 1
+            },
+            "w": {
+              "max": 7,
+              "min": 0,
+              "step": 1
+            }
+          }
+        }
+      },
+      {
+        "locationName": "FREEZER",
+        "unit": "C",
+        "targetTemperature": {
+          "type": "range",
+          "mode": [
+            "r",
+            "w"
+          ],
+          "value": {
+            "r": {
+              "max": -16,
+              "min": -21,
+              "step": 1
+            },
+            "w": {
+              "max": -16,
+              "min": -21,
+              "step": 1
+            }
+          }
+        }
+      }
+    ],
+    "refrigeration": {
+      "expressMode": {
+        "type": "boolean",
+        "mode": [
+          "r",
+          "w"
+        ],
+        "value": {
+          "r": [
+            true,
+            false
+          ],
+          "w": [
+            true,
+            false
+          ]
+        }
+      },
+      "expressModeName": {
+        "type": "enum",
+        "mode": [
+          "r"
+        ],
+        "value": {
+          "r": [
+            "FREEZER"
+          ]
+        }
+      },
+      "freshAirFilter": {
+        "type": "enum",
+        "mode": [
+          "r",
+          "w"
+        ],
+        "value": {
+          "r": [
+            "OFF",
+            "AUTO"
+          ],
+          "w": [
+            "OFF",
+            "AUTO"
+          ]
+        }
+      }
+    },
+    "doorStatus": [
+      {
+        "doorState": {
+          "type": "enum",
+          "mode": [
+            "r"
+          ],
+          "value": {
+            "r": [
+              "OPEN",
+              "CLOSE"
+            ]
+          }
+        },
+        "locationName": "MAIN"
+      }
+    ],
+    "waterFilterInfo": {
+      "usedTime": {
+        "type": "number",
+        "mode": [
+          "r"
+        ]
+      }
+    }
+  },
+  "notification": {
+    "push": [
+      "TIME_TO_CHANGE_WATER_FILTER",
+      "TIME_TO_CHANGE_FILTER",
+      "DOOR_IS_OPEN",
+      "FROZEN_IS_COMPLETE"
+    ]
+  }
+}

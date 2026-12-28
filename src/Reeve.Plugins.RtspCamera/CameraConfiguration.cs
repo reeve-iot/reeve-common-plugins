@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using Reeve.Plugins.RtspCamera.Onvif;
+using Reeve.Plugins.Shared.Onvif;
 
 namespace Reeve.Plugins.RtspCamera;
 

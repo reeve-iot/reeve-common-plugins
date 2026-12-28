@@ -1,0 +1,9 @@
+{
+  "deviceId": "00000000-0000-0000-0000-00000000f42d",
+  "deviceInfo": {
+    "deviceType": "DEVICE_REFRIGERATOR",
+    "modelName": "DOCUMENTED",
+    "alias": "Documented refrigerator",
+    "reportable": true
+  }
+}

@@ -1,7 +1,7 @@
-using System.Diagnostics;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using MQTTnet;
+using Reeve.IntegrationTests;
 using Xunit;
 
 namespace Reeve.Plugins.MqttClients.IntegrationTests;
@@ -10,11 +10,7 @@ public sealed class MosquittoFixture : IAsyncLifetime
 {
     private const string Image = "eclipse-mosquitto:2";
 
-    private readonly IContainer container = new ContainerBuilder(Image)
-        .WithCommand("mosquitto", "-c", "/mosquitto-no-auth.conf")
-        .WithPortBinding(1883, assignRandomHostPort: true)
-        .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
-        .Build();
+    private IContainer? container;
 
     private bool dockerAvailable;
     private Exception? startFailure;
@@ -25,12 +21,17 @@ public sealed class MosquittoFixture : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        dockerAvailable = DockerAvailable();
+        dockerAvailable = DockerDaemon.IsReachable();
         if (!dockerAvailable)
             return;
 
         try
         {
+            container = new ContainerBuilder(Image)
+                .WithCommand("mosquitto", "-c", "/mosquitto-no-auth.conf")
+                .WithPortBinding(1883, assignRandomHostPort: true)
+                .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+                .Build();
             await container.StartAsync().ConfigureAwait(false);
             Host = container.Hostname;
             Port = container.GetMappedPublicPort(1883);
@@ -41,7 +42,20 @@ public sealed class MosquittoFixture : IAsyncLifetime
         }
     }
 
-    public ValueTask DisposeAsync() => container.DisposeAsync();
+    public static async Task<IContainer> StartWithLoginAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c",
+                $"mosquitto_passwd -b -c /tmp/p {username} {password} && chown mosquitto /tmp/p && "
+                + @"printf 'listener 1883\nallow_anonymous false\npassword_file /tmp/p\n' > /tmp/c && exec mosquitto -c /tmp/c")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public ValueTask DisposeAsync() => container?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     public void SkipIfUnavailable()
     {
@@ -59,31 +73,6 @@ public sealed class MosquittoFixture : IAsyncLifetime
             .WithCleanSession()
             .Build(), cancellationToken);
         return client;
-    }
-
-    private static bool DockerAvailable()
-    {
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo("docker", "version")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-            });
-            if (process is null)
-                return false;
-            if (!process.WaitForExit(5000))
-            {
-                process.Kill(entireProcessTree: true);
-                return false;
-            }
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
     }
 }
 

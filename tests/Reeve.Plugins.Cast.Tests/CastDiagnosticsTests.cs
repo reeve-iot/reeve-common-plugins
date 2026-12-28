@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Cast;
 using Xunit;
 
@@ -16,6 +17,7 @@ public sealed class CastDiagnosticsTests
         receiver.Start();
 
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(Substitute.For<IDeviceEventSink>());
 
@@ -68,6 +70,7 @@ public sealed class CastDiagnosticsTests
     public async Task CollectAsync_on_empty_plugin_reports_zero_devices()
     {
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
 
         var plugin = new CastPlugin(

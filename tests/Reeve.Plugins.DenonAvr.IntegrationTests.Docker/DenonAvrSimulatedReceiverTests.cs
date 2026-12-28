@@ -151,6 +151,7 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
         var (plugin, host) = await StartAsync(receiver, ("Zone3", "true"));
         await using var _ = plugin;
 
+        await SendAsync(plugin, "main", DeviceCommandValue.Toggle("mediaplayer.isOn", true));
         await SendAsync(plugin, "main", DeviceCommandValue.Number("mediaplayer.volume", 0));
         await plugin.TriggerResyncAsync(CancellationToken.None);
 
@@ -184,6 +185,7 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
         Latest(host, "main").State.Should().Be(MediaPlayerStateTokens.Idle);
         Latest(host, "main").MediaTitle.Should().BeNull();
 
+        await SendAsync(plugin, "zone3", DeviceCommandValue.Toggle("mediaplayer.isOn", true));
         await SendAsync(plugin, "zone3", DeviceCommandValue.Number("mediaplayer.volume", 12));
         (await receiver.StateAsync()).GetProperty("zones")[2].GetProperty("volume").GetDouble().Should().Be(12);
     }
@@ -200,6 +202,7 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
         await SendAsync(plugin, "main", DeviceCommandValue.Toggle("mediaplayer.isOn", true));
         await SendAsync(plugin, "main", DeviceCommandValue.OpenEnum("mediaplayer.source", "SAT/CBL"));
         await SendAsync(plugin, "main", DeviceCommandValue.OpenEnum("mediaplayer.soundMode", "GAME"));
+        await SendAsync(plugin, "zone2", DeviceCommandValue.Toggle("mediaplayer.isOn", true));
         await SendAsync(plugin, "zone2", DeviceCommandValue.Number("mediaplayer.volume", 20));
         await plugin.TriggerResyncAsync(CancellationToken.None);
 
@@ -210,6 +213,20 @@ public sealed class DenonAvrSimulatedReceiverTests(DenonAvrSimulatorFixture fixt
         Latest(host, "zone2").Volume.Should().Be(20);
         (await receiver.StateAsync()).GetProperty("requests").EnumerateArray().Select(r => r.GetString())
             .Should().NotContain(r => r!.StartsWith("POST /goform/AppCommand.xml") && !r.Contains("GetFriendlyName"));
+    }
+
+    [Fact]
+    public async Task A_command_to_a_zone_in_standby_is_not_sent()
+    {
+        fixture.SkipIfUnavailable();
+        var receiver = fixture.Heos;
+        var (plugin, _) = await StartAsync(receiver);
+        await using var _1 = plugin;
+
+        var send = () => SendAsync(plugin, "zone2", DeviceCommandValue.Number("mediaplayer.volume", 25));
+
+        await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Zone 2*standby*not sent*");
+        (await receiver.StateAsync()).GetProperty("zones")[1].GetProperty("volume").GetDouble().Should().Be(30);
     }
 
     [Fact]

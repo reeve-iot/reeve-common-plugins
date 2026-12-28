@@ -9,8 +9,46 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- Android TV and Google TV (`androidtv-remote`): a new plugin that controls an Android TV or Google TV over the home
+  network with the protocol of Google's remote control app. It pairs with the code on the screen and shows the TV as a
+  media player with power, volume, mute and the apps you name. Raw commands press the keys of the remote control and
+  open any app or link.
+- Home Connect (`home-connect`): a new plugin for Bosch, Siemens, Neff, Gaggenau and other appliances of a Home Connect
+  account, through the official cloud API and with an application you register yourself. It shows programmes, state,
+  remaining time, doors, temperatures and lights, chooses, starts, pauses and stops programmes, and sets temperatures of
+  cooling compartments. The sign-in uses a code, so Reeve needs no public address.
+- LG ThinQ (`lg-thinq`): a new plugin for the LG appliances of a ThinQ account, through LG's official ThinQ Connect
+  cloud API with a personal access token and LG's API key. It watches and controls air conditioners, air purifiers,
+  dehumidifiers, hoods, refrigerators, washers and dryers, and shows kimchi refrigerators. Changes arrive over LG's push
+  connection, and notifications such as the end of a wash become device events. The energy usage of appliances with a
+  meter is read once a day.
+
 ### Fixed
 
+- Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- Cast: another device that answers at the address of a known one is not shown or controlled as that one. A
+  device listed in `StaticDevices` is whatever answers at the listed address.
+- Cast: a replica that lost a device no longer reports it online or offline over its new holder.
+- Denon and Marantz: a sound mode sent together with a new power or source value is confirmed only when the receiver
+  reports the mode or its family for a second together with the new values. The other values of the command no longer
+  wait for the sound mode.
+- Denon and Marantz: the address of a discovered receiver is filled in when it is added.
+- Denon and Marantz: a power, source, volume or mute command that the receiver ignores now fails after 3 seconds, 10
+  after a power-on, and one that ends in another value fails and names it. A command to a zone in standby is not sent,
+  unless it switches the zone on.
+- DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
+- DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
+  Degraded.
+- DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
+  no longer reports it online or offline over its new holder.
+- DLNA: a device that took over the address of an offline renderer no longer appears under the old name and no longer
+  gets its commands.
+- DLNA: a volume range that could not be read when the renderer connected is read again by the next poll.
+- DLNA: static renderers that move to another listed address connect there with the next scan.
+- DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
+  from reconnecting.
 - Home Assistant MQTT discovery: a component or device that is removed while its retained configs are being processed
   no longer comes back, and one that is added or announced again at that moment no longer goes missing.
 - Home Assistant MQTT discovery: a removal that Reeve fails to take is reported again, and a device whose configs keep
@@ -22,6 +60,57 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - Home Assistant MQTT discovery and Zigbee2MQTT: a command that is being sent while its instance is removed or restarted
   no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
   instance no longer fails.
+- Sonos: a replica that lost a speaker no longer reports it online or offline over its new holder.
+
+### Security
+
+- DLNA: XML nested deeper than 64 levels is refused, so a device on the network cannot keep the CPU busy with it.
+
+## sonos 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A seek, `next` or `previous` that the speaker refuses fails with the reason instead of being reported as done.
+- A refused `play`, `pause` or `stop` counts as done only when the speaker is already in that state.
+- A refusal after earlier steps of a command says how far the command got.
+
+## denonavr 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A sound mode that the receiver ignores fails and names the mode instead of being reported as set. Some modes cannot be
+  checked; the README lists them.
+
+## unifi-protect 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A console certificate that does not match the pinned SHA-256, or is not trusted, is named in plain words.
+- A lost connection to the console is named instead of showing an internal error text.
+
+## samsungtv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw command `sendKey` can be sent: it is a writable vendor property, such as
+  `{"properties":{"sendKey":"KEY_HOME"}}`.
+
+## apple-tv 1.7.1 - 2026-12-27
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- The raw commands can be sent: they are writable vendor properties, such as `{"properties":{"sendKey":"home"}}`.
+  `setShuffle` takes `on` and `off`.
 
 ## homekit-controller 1.7.1 - 2026-12-27
 

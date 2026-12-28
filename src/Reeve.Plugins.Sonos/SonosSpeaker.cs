@@ -15,6 +15,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
 
     internal static readonly TimeSpan FavoritesInterval = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan BatteryInterval = TimeSpan.FromMinutes(15);
+    internal static readonly TimeSpan LeaseProbeTimeout = TimeSpan.FromSeconds(3);
 
     private static readonly string[] ReportedStates =
     [
@@ -85,7 +86,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 ? (view.CoordinatorUrl, view.Group.CoordinatorUid)
                 : (description.BaseUrl, description.Uid);
             if (index > 0) await EnsureStillAnswersAsync(uid, target, index, steps.Count, ct);
-            await SendStepAsync(steps[index], target, ct);
+            await SendCountedStepAsync(steps[index], target, index, steps.Count, ct);
         }
 
         await PollOnceAsync(forceFavorites: false, ct);
@@ -104,6 +105,19 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
     }
 
+    private async Task SendCountedStepAsync(SonosStep step, Uri target, int sent, int total, CancellationToken ct)
+    {
+        try
+        {
+            await SendStepAsync(step, target, ct);
+        }
+        catch (Exception ex) when (sent > 0 && ex is InvalidOperationException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"The command to '{description.RoomName}' stopped after {sent} of {total} steps: {ex.Message}", ex);
+        }
+    }
+
     private async Task SendStepAsync(SonosStep step, Uri target, CancellationToken ct)
     {
         try
@@ -111,9 +125,34 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             var timeout = step.WaitsForMusicService ? SonosSoapClient.MusicServiceTimeout : SonosSoapClient.RequestTimeout;
             await soap.InvokeAsync(target, step.Service, step.Action, timeout, ct, step.Args.ToArray());
         }
-        catch (SonosUpnpException ex) when (step.IgnoreTransitionErrors && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
+        catch (SonosUpnpException ex) when (step.Intent != SonosIntent.Setup && SonosCommandPlan.IsTransitionError(ex.ErrorCode))
         {
+            await EnsureAlreadyThereAsync(step, target, ex, ct);
             LogTransitionRefused(logger, description.Uid, step.Action, ex.ErrorCode);
+        }
+    }
+
+    private async Task EnsureAlreadyThereAsync(SonosStep step, Uri coordinator, SonosUpnpException refusal, CancellationToken ct)
+    {
+        if (SonosCommandPlan.HasEndState(step.Intent)
+            && SonosCommandPlan.IsAlreadyThere(step.Intent, await ReadTransportStateAfterRefusalAsync(step, coordinator, ct)))
+            return;
+
+        throw new InvalidOperationException(
+            $"'{description.RoomName}' {SonosCommandPlan.Refused(step)} (UPnP error {refusal.ErrorCode}).", refusal);
+    }
+
+    private async Task<string?> ReadTransportStateAfterRefusalAsync(SonosStep step, Uri coordinator, CancellationToken ct)
+    {
+        try
+        {
+            var transport = await soap.InvokeAsync(coordinator, SonosService.AvTransport, "GetTransportInfo", ct, (InstanceId, "0"));
+            return transport.Value("CurrentTransportState");
+        }
+        catch (Exception ex) when (ex is TimeoutException or HttpRequestException or InvalidDataException or SonosUpnpException)
+        {
+            throw new InvalidOperationException(
+                $"'{description.RoomName}' refused {step.Action}, and its state could not be read to see whether it was already done: {SonosFailure.Describe(ex)}.", ex);
         }
     }
 
@@ -161,7 +200,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             var (reading, sources) = await ReadAsync(forceFavorites, ct);
             await PublishAsync(reading, sources, ct);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested && !released.IsCancellationRequested)
         {
             problem = SonosFailure.Describe(ex);
             if (announcedOnline is false)
@@ -170,8 +209,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
                 return;
             }
 
-            logger.LogWarning(ex, "[sonos:{Uid}] poll failed; marking offline", description.Uid);
-            await MarkOfflineAsync(ct);
+            await MarkOfflineAsync(ex, ct);
         }
     }
 
@@ -323,6 +361,9 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     private async Task PublishAsync(SonosReading reading, IReadOnlyList<string> sources, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        online = true;
+        if (announcedOnline is not true && await ProbeLeaseAsync(ct) is not true) return;
+
         if (!discoveredEmitted)
         {
             await host.DeviceEvents.DeviceDiscoveredAsync(BuildDiscovered(reading.ZoneName, sources), ct);
@@ -341,14 +382,20 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(description.Uid, true, ct);
             announcedOnline = true;
-            online = true;
         }
         await host.DeviceEvents.DeviceStateChangedAsync(description.Uid, canonical, null, ct);
     }
 
-    private async Task MarkOfflineAsync(CancellationToken ct)
+    private async Task MarkOfflineAsync(Exception cause, CancellationToken ct)
     {
         online = false;
+        if (await ProbeLeaseAsync(ct) is not true)
+        {
+            LogNotReported(logger, cause, description.Uid);
+            return;
+        }
+
+        logger.LogWarning(cause, "[sonos:{Uid}] poll failed; marking offline", description.Uid);
         try
         {
             await host.DeviceEvents.DeviceAvailabilityChangedAsync(description.Uid, false, ct);
@@ -412,7 +459,7 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
             while (!ct.IsCancellationRequested)
             {
                 await Task.Delay(FenceInterval, timeProvider, ct);
-                if (await StillOwnedAsync(ct)) continue;
+                if (await ProbeLeaseAsync(ct) is not false) continue;
 
                 logger.LogWarning("[sonos:{Uid}] ownership lease lost; releasing the speaker so a peer can take it.", description.Uid);
                 _ = Task.Run(async () =>
@@ -428,11 +475,19 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
         }
     }
 
-    private async Task<bool> StillOwnedAsync(CancellationToken ct)
+    private async Task<bool?> ProbeLeaseAsync(CancellationToken ct)
     {
+        if (lease is null) return true;
+        using var limit = new CancellationTokenSource(LeaseProbeTimeout, timeProvider);
+        using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
-            return await lease!.IsStillOwnedAsync(ct);
+            return await lease.IsStillOwnedAsync(probe.Token).WaitAsync(probe.Token);
+        }
+        catch (OperationCanceledException ex) when (limit.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "[sonos:{Uid}] ownership probe did not answer within {Seconds} s.", description.Uid, LeaseProbeTimeout.TotalSeconds);
+            return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -471,10 +526,13 @@ internal sealed partial class SonosSpeaker : IAsyncDisposable
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] released while it was being polled; nothing is published.")]
     private static partial void LogReleasedWhilePolling(ILogger logger, string uid);
 
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; not reported, because the lease is not confirmed")]
+    private static partial void LogNotReported(ILogger logger, Exception exception, string uid);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] poll failed; still offline")]
     private static partial void LogStillOffline(ILogger logger, Exception exception, string uid);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] {Action} was not possible in the current transport state (UPnP error {Code}); ignored.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "[sonos:{Uid}] {Action} was refused (UPnP error {Code}), but the speaker is already in that state.")]
     private static partial void LogTransitionRefused(ILogger logger, string uid, string action, string code);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "[sonos:{Uid}] the speaker refused to list the Sonos favourites (UPnP error {Code}); keeping the last list.")]

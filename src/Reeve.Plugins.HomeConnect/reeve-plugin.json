@@ -1,0 +1,27 @@
+{
+  "pluginTypeId": "home-connect",
+  "displayName": "Home Connect",
+  "description": "Bring Bosch, Siemens, Neff, Gaggenau and other Home Connect appliances into Reeve: programs, state, doors, temperatures and lights through the official cloud API.",
+  "version": "REPLACED_BY_CI",
+  "dllAssetName": "Reeve.Plugins.HomeConnect.dll",
+  "sha256": "REPLACED_BY_CI",
+  "capabilities": [
+    "input"
+  ],
+  "minSdkVersion": "1.16.0",
+  "permissions": [
+    {
+      "code": "http.outbound",
+      "required": true
+    },
+    {
+      "code": "settings",
+      "required": true
+    }
+  ],
+  "hosts": [
+    "api.home-connect.com",
+    "api.home-connect.cn",
+    "simulator.home-connect.com"
+  ]
+}

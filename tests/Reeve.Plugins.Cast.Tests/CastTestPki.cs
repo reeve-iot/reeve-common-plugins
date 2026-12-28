@@ -34,12 +34,29 @@ internal sealed class CastTestPki
             Root.SubjectName, Signer(rootKey, chainHash), now.AddYears(-1), now.AddYears(5), [1]);
         Intermediate = intermediatePublic.CopyWithPrivateKey(intermediateKey);
 
-        deviceKey = RSA.Create(deviceKeyBits);
+        (deviceKey, Device) = NewDevice(Intermediate, chainHash, deviceKeyUsage, deviceKeyBits);
+    }
+
+    private CastTestPki(CastTestPki issuer)
+    {
+        Root = issuer.Root;
+        Intermediate = issuer.Intermediate;
+        (deviceKey, Device) = NewDevice(Intermediate, HashAlgorithmName.SHA256, X509KeyUsageFlags.DigitalSignature, 2048);
+    }
+
+    public CastTestPki AnotherDevice() => new(this);
+
+    private static (RSA Key, X509Certificate2 Certificate) NewDevice(
+        X509Certificate2 issuer, HashAlgorithmName chainHash, X509KeyUsageFlags deviceKeyUsage, int deviceKeyBits)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var deviceKey = RSA.Create(deviceKeyBits);
         var deviceRequest = new CertificateRequest("CN=test-cast-device", deviceKey, chainHash, RSASignaturePadding.Pkcs1);
         deviceRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         deviceRequest.CertificateExtensions.Add(new X509KeyUsageExtension(deviceKeyUsage, true));
-        Device = deviceRequest.Create(
-            Intermediate.SubjectName, Signer(intermediateKey, chainHash), now.AddYears(-1), now.AddYears(2), [2]);
+        using var issuerKey = issuer.GetRSAPrivateKey()!;
+        return (deviceKey, deviceRequest.Create(
+            issuer.SubjectName, Signer(issuerKey, chainHash), now.AddYears(-1), now.AddYears(2), [2]));
     }
 
     public X509Certificate2 Root { get; }

@@ -1,0 +1,68 @@
+{
+  "notification": {
+    "push": ["DOOR_IS_OPEN", "FROZEN_IS_COMPLETE", "TIME_TO_CHANGE_FILTER", "TIME_TO_CHANGE_WATER_FILTER"]
+  },
+  "property": {
+    "doorStatus": [
+      {
+        "locationName": "MAIN",
+        "doorState": { "mode": ["r"], "type": "enum", "value": { "r": ["OPEN", "CLOSE"] } }
+      }
+    ],
+    "ecoFriendly": {
+      "ecoFriendlyMode": { "mode": ["r"], "type": "boolean", "value": { "r": [true, false] } }
+    },
+    "powerSave": {
+      "powerSaveEnabled": { "mode": ["r"], "type": "boolean", "value": { "r": [true, false] } }
+    },
+    "refrigeration": {
+      "expressFridge": { "mode": ["r", "w"], "type": "boolean", "value": { "r": [true, false], "w": [true, false] } },
+      "expressMode": { "mode": ["r", "w"], "type": "boolean", "value": { "r": [true, false], "w": [true, false] } },
+      "freshAirFilter": {
+        "mode": ["r", "w"],
+        "type": "enum",
+        "value": { "r": ["OFF", "AUTO", "POWER", "REPLACE"], "w": ["OFF", "AUTO", "POWER"] }
+      },
+      "freshAirFilterRemainPercent": { "mode": ["r"], "type": "number" },
+      "rapidFreeze": { "mode": ["r", "w"], "type": "boolean", "value": { "r": [true, false], "w": [true, false] } }
+    },
+    "sabbath": {
+      "sabbathMode": { "mode": ["r"], "type": "boolean", "value": { "r": [true, false] } }
+    },
+    "temperatureInUnits": [
+      {
+        "locationName": "FRIDGE",
+        "targetTemperatureC": {
+          "mode": ["r", "w"],
+          "type": "range",
+          "value": { "r": { "max": 6, "min": 0, "step": 1 }, "w": { "max": 6, "min": 0, "step": 1 } }
+        },
+        "targetTemperatureF": {
+          "mode": ["r", "w"],
+          "type": "range",
+          "value": { "r": { "max": 43, "min": 33, "step": 1 }, "w": { "max": 43, "min": 33, "step": 1 } }
+        },
+        "unit": { "mode": ["r"], "type": "enum", "value": { "r": ["C", "F"] } }
+      },
+      {
+        "locationName": "FREEZER",
+        "targetTemperatureC": {
+          "mode": ["r", "w"],
+          "type": "range",
+          "value": { "r": { "max": -16, "min": -24, "step": 1 }, "w": { "max": -16, "min": -24, "step": 1 } }
+        },
+        "targetTemperatureF": {
+          "mode": ["r", "w"],
+          "type": "range",
+          "value": { "r": { "max": 3, "min": -11, "step": 1 }, "w": { "max": 3, "min": -11, "step": 1 } }
+        },
+        "unit": { "mode": ["r"], "type": "enum", "value": { "r": ["C", "F"] } }
+      }
+    ],
+    "waterFilterInfo": {
+      "usedTime": { "mode": ["r"], "type": "number" },
+      "waterFilter1RemainPercent": { "mode": ["r"], "type": "number" },
+      "waterFilterState": { "mode": ["r"], "type": "enum", "value": { "r": ["NORMAL", "REPLACE"] } }
+    }
+  }
+}
