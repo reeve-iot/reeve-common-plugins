@@ -94,7 +94,7 @@ public sealed class RequestLimitTests
         var id = rig.Id("Washer");
         await rig.Until(() => rig.Latest<ApplianceDevice>(id)!.OperationalState is null, "the old state to go");
         var option = () => rig.Plugin.SendDeviceCommandAsync(
-            id, "setOption", """{"key":"BSH.Common.Option.Duration","value":600}""", CancellationToken.None);
+            id, "setOption", """{"setOption":{"key":"BSH.Common.Option.Duration","value":600}}""", CancellationToken.None);
         var mode = () => rig.SendAsync(id, DeviceType.Appliance, DeviceCommandValue.OpenEnum("appliance.mode", "wool"));
 
         await option.Should().ThrowAsync<InvalidOperationException>().WithMessage("*not known which programme is running*Nothing was sent*");
@@ -209,7 +209,7 @@ public sealed class RequestLimitTests
         var ended = rig.Clock.GetUtcNow();
 
         await rig.Plugin.SendDeviceCommandAsync(
-            rig.Id(read), "setSetting", """{"key":"BSH.Common.Setting.ChildLock","value":true}""", CancellationToken.None);
+            rig.Id(read), "setSetting", """{"setSetting":{"key":"BSH.Common.Setting.ChildLock","value":true}}""", CancellationToken.None);
         await AllReadAsync(rig, unread);
 
         (rig.Clock.GetUtcNow() - ended).Should().BeLessThan(TimeSpan.FromMinutes(2));

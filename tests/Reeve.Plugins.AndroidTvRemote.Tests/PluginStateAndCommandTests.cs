@@ -203,10 +203,10 @@ public sealed class PluginStateAndCommandTests
     }
 
     [Theory]
-    [InlineData("""{"app":"Video"}""", "https://video.example/title")]
-    [InlineData("""{"app":"com.example.video"}""", "https://video.example/title")]
-    [InlineData("""{"app":"com.example.other"}""", "market://launch?id=com.example.other")]
-    [InlineData("""{"app":"vnd.example://title/7"}""", "vnd.example://title/7")]
+    [InlineData("""{"launch":"Video"}""", "https://video.example/title")]
+    [InlineData("""{"launch":"com.example.video"}""", "https://video.example/title")]
+    [InlineData("""{"launch":{"app":"com.example.other"}}""", "market://launch?id=com.example.other")]
+    [InlineData("""{"launch":{"app":"vnd.example://title/7"}}""", "vnd.example://title/7")]
     public async Task Launch_takes_a_name_a_package_or_a_link(string payload, string link)
     {
         await using var tv = new SimulatedTv();
@@ -244,8 +244,8 @@ public sealed class PluginStateAndCommandTests
         using var host = new ObservedHost();
         await using var plugin = await Tv.StartedAsync(host, tv);
 
-        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"keys":["1","2","channelUp"]}""", CancellationToken.None);
-        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"home","hold":true}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"keys":["1","2","channelUp"]}}""", CancellationToken.None);
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"key":"home","hold":true}}""", CancellationToken.None);
 
         await tv.UntilAsync(t => t.Keys.Count == 5, "five keys");
         tv.Keys.Should().Equal(new PressedKey(8, 3), new PressedKey(9, 3), new PressedKey(166, 3), new PressedKey(3, 1), new PressedKey(3, 2));
@@ -258,7 +258,7 @@ public sealed class PluginStateAndCommandTests
         using var host = new ObservedHost();
         await using var plugin = await Tv.StartedAsync(host, tv, Tv.Long with { Hold = TimeSpan.FromHours(1) });
         using var caller = new CancellationTokenSource();
-        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"up","hold":true}""", caller.Token);
+        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"key":"up","hold":true}}""", caller.Token);
         await tv.UntilAsync(t => t.Keys.Count == 1, "the key down");
 
         await caller.CancelAsync();
@@ -270,14 +270,20 @@ public sealed class PluginStateAndCommandTests
 
     [Theory]
     [InlineData("sendKey", "{}")]
-    [InlineData("sendKey", """{"key":"KEYCODE_HOME"}""")]
-    [InlineData("sendKey", """{"keys":[]}""")]
-    [InlineData("sendKey", """{"keys":["up",5]}""")]
-    [InlineData("sendKey", """{"keys":["up","down"],"hold":true}""")]
+    [InlineData("sendKey", """{"key":"home"}""")]
+    [InlineData("sendKey", """{"sendKey":"KEYCODE_HOME"}""")]
+    [InlineData("sendKey", """{"sendKey":{}}""")]
+    [InlineData("sendKey", """{"sendKey":7}""")]
+    [InlineData("sendKey", """{"sendKey":{"keys":[]}}""")]
+    [InlineData("sendKey", """{"sendKey":{"keys":["up",5]}}""")]
+    [InlineData("sendKey", """{"sendKey":{"keys":["up","down"],"hold":true}}""")]
+    [InlineData("sendKey", """{"sendKey":"up","sendKey":"down"}""")]
+    [InlineData("sendKey", """{"sendKey":{"key":"up","key":"down"}}""")]
     [InlineData("sendKey", "not json")]
-    [InlineData("launch", """{"app":"two words"}""")]
-    [InlineData("launch", """{"app":"file:///etc/passwd"}""")]
-    [InlineData("launch", """{"app":7}""")]
+    [InlineData("launch", """{"app":"com.example.video"}""")]
+    [InlineData("launch", """{"launch":"two words"}""")]
+    [InlineData("launch", """{"launch":"file:///etc/passwd"}""")]
+    [InlineData("launch", """{"launch":7}""")]
     public async Task A_wrong_payload_is_refused_and_nothing_is_sent(string name, string payload)
     {
         await using var tv = new SimulatedTv();
@@ -289,6 +295,120 @@ public sealed class PluginStateAndCommandTests
         await act.Should().ThrowAsync<InvalidOperationException>();
         tv.Keys.Should().BeEmpty();
         tv.Links.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("""{"sendKey":"home"}""")]
+    [InlineData("""{"sendKey":{"key":"home"}}""")]
+    public async Task A_key_is_pressed_whether_it_is_sent_as_text_or_as_an_object(string payload)
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", payload, CancellationToken.None);
+
+        await tv.UntilAsync(t => t.Keys.Count == 1, "the key");
+        tv.Keys.Should().Equal(new PressedKey(3, 3));
+    }
+
+    [Fact]
+    public async Task Every_raw_command_is_declared_controllable_published_writable_and_accepted()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+        var values = new Dictionary<string, string> { ["sendKey"] = "home", ["launch"] = "com.example.radio" };
+
+        var declared = host.Recorded.Discovered.OfType<DiscoveredMediaPlayerDevice>().Last().UnmappedProperties!
+            .Where(p => p.IsControllable).Select(p => p.Key);
+        var published = host.State!.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key);
+
+        declared.Should().BeEquivalentTo(values.Keys);
+        published.Should().BeEquivalentTo(values.Keys);
+        AndroidTvRemoteRawCommand.Properties.Select(p => p.Key).Should().BeEquivalentTo(values.Keys);
+        foreach (var (name, value) in values)
+        {
+            await plugin.SendDeviceCommandAsync(Tv.DeviceId, name, $$"""{"{{name}}":"{{value}}"}""", CancellationToken.None);
+        }
+
+        await tv.UntilAsync(t => t.Keys.Count == 1 && t.Links.Count == 1, "the key and the link");
+        tv.Keys.Should().Equal(new PressedKey(3, 3));
+        tv.Links.Should().Equal("market://launch?id=com.example.radio");
+    }
+
+    [Fact]
+    public async Task In_standby_the_raw_commands_stay_writable_and_only_a_key_goes_out()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+        await tv.SwitchAsync(false);
+
+        var off = await host.StateAsync(s => s.IsOn is false, "the TV off");
+        var launch = () => plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"launch":"com.example.radio"}""", CancellationToken.None);
+        await launch.Should().ThrowAsync<InvalidOperationException>().WithMessage("*standby*not sent*");
+        await plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":"wakeUp"}""", CancellationToken.None);
+
+        off.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key).Should().BeEquivalentTo("sendKey", "launch");
+        await tv.UntilAsync(t => t.Keys.Count == 1, "the key");
+        tv.Keys.Should().Equal(new PressedKey(224, 3));
+        tv.Links.Should().BeEmpty();
+    }
+
+    public static TheoryData<string, string, string> HostileValues()
+    {
+        var huge = new string('x', 5000);
+        var many = string.Join(',', Enumerable.Repeat($"\"{huge}\"", 32));
+        return new()
+        {
+            { "sendKey", $$"""{"sendKey":"{{huge}}"}""", "*Not a key of sendKey: 'xxx*README*" },
+            { "sendKey", """{"sendKey":{"keys":[""" + many + "]}}", "*and 29 more*README*" },
+            { "sendKey", """{"sendKey":""}""", "*needs a key name*README*" },
+            { "launch", $$"""{"launch":"{{huge}}"}""", "*names an app*" },
+            { huge, "{}", "*raw commands*" },
+        };
+    }
+
+    [Theory]
+    [MemberData(nameof(HostileValues), DisableDiscoveryEnumeration = true)]
+    public async Task A_refusal_stays_short_enough_to_be_stored(string name, string payload, string message)
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+
+        var act = () => plugin.SendDeviceCommandAsync(Tv.DeviceId, name, payload, CancellationToken.None);
+
+        var refused = (await act.Should().ThrowAsync<Exception>().WithMessage(message)).Which;
+        refused.Message.Length.Should().BeLessThan(500);
+    }
+
+    [Fact]
+    public async Task A_refused_source_name_is_quoted_shortened()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+
+        var act = () => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Source(new string('x', 5000)), CancellationToken.None);
+
+        var refused = (await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("No app named 'xxx*")).Which;
+        refused.Message.Length.Should().BeLessThan(500);
+    }
+
+    [Fact]
+    public async Task Several_raw_properties_at_once_are_refused()
+    {
+        await using var tv = new SimulatedTv();
+        using var host = new ObservedHost();
+        await using var plugin = await Tv.StartedAsync(host, tv);
+
+        var act = () => plugin.SendDeviceCommandAsync(
+            Tv.DeviceId, "composite", """{"sendKey":"home","launch":"com.example.radio"}""", CancellationToken.None);
+
+        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*one raw property at a time*");
+        tv.Keys.Should().BeEmpty();
     }
 
     [Fact]
@@ -383,7 +503,7 @@ public sealed class PluginStateAndCommandTests
         var act = () => name switch
         {
             "app" => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Source("Video"), CancellationToken.None),
-            "link" => plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"app":"https://video.example/title"}""", CancellationToken.None),
+            "link" => plugin.SendDeviceCommandAsync(Tv.DeviceId, "launch", """{"launch":"https://video.example/title"}""", CancellationToken.None),
             "volume" => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Volume(17), CancellationToken.None),
             _ => plugin.SendDeviceCommandAsync(Tv.DeviceId, Tv.Mute(false), CancellationToken.None),
         };
@@ -475,7 +595,7 @@ public sealed class PluginStateAndCommandTests
             host, tv, await Tv.ConfigAsync(tv), Tv.Patient, Tv.Long with { BetweenKeys = TimeSpan.FromHours(20) }, clock: clock);
         await plugin.StartAsync(CancellationToken.None);
         await host.StateAsync(_ => true, "a first state");
-        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"keys":["1","2"]}""", CancellationToken.None);
+        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"keys":["1","2"]}}""", CancellationToken.None);
         await clock.WhenArmedWithinAsync(TimeSpan.FromHours(20), TimeSpan.FromHours(20));
         tv.CloseRemotes();
         await host.OnlineAsync(false);
@@ -497,7 +617,7 @@ public sealed class PluginStateAndCommandTests
             host.With<IPluginConnectionOwnership>(shared.ForReplica()), tv, await Tv.ConfigAsync(tv), Tv.Patient, Tv.Long with { Hold = TimeSpan.FromHours(1) });
         await plugin.StartAsync(CancellationToken.None);
         await host.StateAsync(_ => true, "a first state");
-        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"volumeUp","hold":true}""", CancellationToken.None);
+        var command = plugin.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":{"key":"volumeUp","hold":true}}""", CancellationToken.None);
         await tv.UntilAsync(t => t.Keys.Count == 1, "the key down");
 
         if (stops) await plugin.StopAsync(CancellationToken.None);

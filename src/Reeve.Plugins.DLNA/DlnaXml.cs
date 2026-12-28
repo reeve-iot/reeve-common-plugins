@@ -23,12 +23,16 @@ internal static class DlnaXml
         IgnoreProcessingInstructions = true,
     };
 
-    public static XDocument? TryParse(string xml)
+    public static XDocument? TryParse(string xml) => TryParse(() => XmlReader.Create(new StringReader(xml), Settings));
+
+    public static XDocument? TryParse(byte[] xml) => TryParse(() => XmlReader.Create(new MemoryStream(xml, writable: false), Settings));
+
+    private static XDocument? TryParse(Func<XmlReader> open)
     {
         try
         {
-            if (IsNestedTooDeeply(xml)) return null;
-            using var reader = XmlReader.Create(new StringReader(xml), Settings);
+            if (IsNestedTooDeeply(open)) return null;
+            using var reader = open();
             return XDocument.Load(reader);
         }
         catch (XmlException)
@@ -37,9 +41,9 @@ internal static class DlnaXml
         }
     }
 
-    private static bool IsNestedTooDeeply(string xml)
+    private static bool IsNestedTooDeeply(Func<XmlReader> open)
     {
-        using var reader = XmlReader.Create(new StringReader(xml), Settings);
+        using var reader = open();
         while (reader.Read())
             if (reader.Depth > MaxDepth) return true;
         return false;

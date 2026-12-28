@@ -1,6 +1,7 @@
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAuthoring.Commands;
 using Reeve.Plugins.AndroidTvRemote.Protocol;
+using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.AndroidTvRemote;
 
@@ -18,7 +19,7 @@ internal sealed class AndroidTvRemoteCommands(RemoteLink link, AndroidTvRemoteSe
         if (reader.GetOpenEnumText(AndroidTvRemoteDeviceModel.SourceKey) is { } source)
         {
             var app = settings.Apps.FirstOrDefault(known => known.Name == source)
-                ?? throw new InvalidOperationException($"No app named '{source}' is in the configuration of this instance.");
+                ?? throw new InvalidOperationException($"No app named '{RefusalText.Clean(source, 80)}' is in the configuration of this instance.");
             RequireAppLinks();
             RequireOn(power);
             steps.Add(ct => OpenAsync(app, ct));

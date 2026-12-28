@@ -96,10 +96,23 @@ nothing.
 
 ### Raw commands
 
-| Command | Payload | What it does |
+Each is a writable vendor property of the TV: set it under the device's unmapped properties, or through the API, one
+property per request. `sendKey` also works while the TV is off; `launch` is refused then, because it needs the TV on.
+
+```http
+POST /api/devices/{deviceId}/raw-properties
+Content-Type: application/json
+
+{"properties":{"sendKey":"home"}}
+```
+
+| Property | Value | What it does |
 |---|---|---|
-| `sendKey` | `{"key":"home"}`, optional `"hold":true`; or `{"keys":["1","2"]}` with up to 32 | Presses a key, holds it for a second, or presses several in a row |
-| `launch` | `{"app":"com.netflix.ninja"}` | Opens an app of the configuration by name or package, any package, or a link |
+| `sendKey` | `"home"`, `{"key":"home","hold":true}`, or `{"keys":["1","2"]}` with up to 32 | Presses a key, holds it for a second, or presses several in a row |
+| `launch` | `"com.netflix.ninja"` or `{"app":"com.netflix.ninja"}` | Opens an app of the configuration by name or package, any package, or a link |
+
+The object forms need the API: the UI and the *Set Raw Device Property* workflow block send text, which is taken as the
+key or the app itself.
 
 The keys are `up`, `down`, `left`, `right`, `center`, `back`, `home`, `menu`, `settings`, `search`, `assist`, `enter`,
 `delete`, `escape`, `power`, `sleep`, `wakeUp`, `volumeUp`, `volumeDown`, `mute`, `playPause`, `play`, `pause`,

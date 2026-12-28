@@ -345,7 +345,7 @@ public sealed class PluginConnectionTests
         await Tv.UntilHealthAsync(second, _ => secondOwnership.AcquireAttempts > 3);
 
         await second.SendDeviceCommandAsync(Tv.DeviceId, Tv.Mute(true), CancellationToken.None);
-        await second.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"key":"home"}""", CancellationToken.None);
+        await second.SendDeviceCommandAsync(Tv.DeviceId, "sendKey", """{"sendKey":"home"}""", CancellationToken.None);
 
         await tv.UntilAsync(t => t.Keys.Count == 2, "both keys");
         tv.OpenRemotes.Should().Be(1);

@@ -45,6 +45,8 @@ internal static class ApplianceProperties
                     _ => "string",
                 },
                 Unit: property.Value.Unit))
+            .Concat(ApplianceCommands.RawProperties(snapshot).Select(raw => new DiscoveredUnmappedProperty(
+                raw.Key, raw.DisplayName!, IsControllable: raw.Writable, "string", Description: raw.Description)))
             .Append(new DiscoveredUnmappedProperty(AlarmsKey, AlarmsName, IsControllable: false, "string"))
             .Append(new DiscoveredUnmappedProperty(ModelKey, "Model", IsControllable: false, "string"))
             .ToArray();
@@ -59,6 +61,7 @@ internal static class ApplianceProperties
                     _ => UnmappedPropertyValueType.String,
                 },
                 ValueOf(snapshot, property.Key), property.Value.Name, Unit: property.Value.Unit))
+            .Concat(ApplianceCommands.RawProperties(snapshot))
             .Append(new CanonicalUnmappedProperty(AlarmsKey, UnmappedPropertyValueType.String, Alarms(snapshot), AlarmsName))
             .Append(new CanonicalUnmappedProperty(
                 ModelKey, UnmappedPropertyValueType.String, $"{snapshot.Info.Brand} {snapshot.Info.Number}".Trim(), "Model"))

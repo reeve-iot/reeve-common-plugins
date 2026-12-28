@@ -62,6 +62,33 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   no longer fails after it went out, and one queued behind it no longer hangs. A stop that overlaps the removal of the
   instance no longer fails.
 
+## androidtv-remote 1.0.1 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- `sendKey` and `launch` can now be set from the UI, a workflow or the API. `sendKey` also works while the TV is off;
+  `launch` needs the TV on. Through the API the value is given under the property name, such as `{"sendKey":"home"}`.
+
+## home-connect 1.0.1 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- `startProgram`, `selectProgram`, `setOption`, `setSetting` and `runCommand` can now be set from the UI, a workflow or
+  the API, so a programme can be started with its temperature or duration. The value is given under the property name,
+  such as `{"runCommand":"BSH.Common.Command.OpenDoor"}`.
+
+## dlna 1.7.2 - 2026-12-28
+
+Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.
+
+### Fixed
+
+- A command the renderer refuses now says why, with the UPnP error the renderer gives, or the HTTP status.
+
 ## home-connect 1.0.0 - 2026-12-28
 
 Built on Reeve SDK 1.16.0. It needs a Reeve host with SDK 1.16.0 support, so update Reeve first.

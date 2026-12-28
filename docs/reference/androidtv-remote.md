@@ -29,6 +29,13 @@ device offline.
 Commands run one after another. A typed command resolves every value before it sends the first. A replica without the
 lease forwards commands and resyncs to the holder and does not retry them.
 
+## Raw commands
+
+`sendKey` and `launch` are declared as writable unmapped properties without a value, so the host accepts them in
+`POST /api/devices/{id}/raw-properties`, for example `{"properties":{"sendKey":"home"}}`. The plugin receives the
+property name as the command name and the whole `properties` object as the payload. A request with several properties
+arrives as `composite` and is refused. Both stay published while the TV is in standby, where `launch` is refused.
+
 ## Protocol
 
 Both ports speak protobuf messages with a varint length in front, over TLS in which both sides show a self-signed RSA

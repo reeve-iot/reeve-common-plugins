@@ -102,14 +102,28 @@ command `startProgram` to set a temperature or a duration.
 
 ### Raw commands
 
-For everything a Reeve device has no member for. A programme is its name in `appliance.mode` or its Home Connect key.
+For everything a Reeve device has no member for. Each is a writable vendor property of the appliance: set it under the
+device's unmapped properties, or through the API, one property per request:
 
-| Command | Payload |
-|---|---|
-| `startProgram`, `selectProgram` | `{"program":"heating_mode_hot_air","options":[{"key":"Cooking.Oven.Option.SetpointTemperature","value":180}]}`; `options` may be left out |
-| `setOption` | `{"key":"BSH.Common.Option.Duration","value":600}`, for the running programme, or else the selected one |
-| `setSetting` | `{"key":"BSH.Common.Setting.ChildLock","value":true}` |
-| `runCommand` | `{"key":"BSH.Common.Command.OpenDoor"}`, when the appliance offers the command |
+```http
+POST /api/devices/{deviceId}/raw-properties
+Content-Type: application/json
+
+{"properties":{"startProgram":{"program":"heating_mode_hot_air","options":[{"key":"Cooking.Oven.Option.SetpointTemperature","value":180}]}}}
+```
+
+A programme is its name in `appliance.mode` or its Home Connect key. `startProgram`, `selectProgram` and `setOption`
+exist for appliances with programmes only.
+
+| Property | Value | What it does |
+|---|---|---|
+| `startProgram`, `selectProgram` | a programme, or `{"program":"…","options":[{"key":"…","value":…}]}` with `options` optional | Starts or selects the programme |
+| `setOption` | `{"key":"BSH.Common.Option.Duration","value":600}` | Sets an option of the running programme, or else of the selected one |
+| `setSetting` | `{"key":"BSH.Common.Setting.ChildLock","value":true}` | Changes a setting |
+| `runCommand` | `"BSH.Common.Command.OpenDoor"` or `{"key":"BSH.Common.Command.OpenDoor"}` | Runs a command the appliance offers |
+
+In the UI and the *Set Raw Device Property* workflow block, which send text, type the object itself as the text, such as
+`{"key":"BSH.Common.Setting.ChildLock","value":true}`.
 
 The keys and values are in the [API documentation](https://api-docs.home-connect.com/programs-and-options/).
 

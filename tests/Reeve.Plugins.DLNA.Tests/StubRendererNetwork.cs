@@ -50,6 +50,8 @@ internal sealed class StubRendererNetwork : IHttpEgress
 
     public bool VolumeRangeUnreachable { get; set; }
 
+    public HttpStatusCode CommandStatus { get; set; } = HttpStatusCode.OK;
+
     public HttpStatusCode VolumeRangeStatus { get; set; } = HttpStatusCode.OK;
 
     public IReadOnlyCollection<string> Actions => actions;
@@ -87,18 +89,20 @@ internal sealed class StubRendererNetwork : IHttpEgress
             if (network.UdnAt.GetValueOrDefault(request.RequestUri.Host, network.Udn) is not { } udn)
                 throw new HttpRequestException("Nothing answers there.");
             if (forRange && network.VolumeRangeUnreachable) throw new HttpRequestException("The connection was closed.");
+            var status = HttpStatusCode.OK;
             if (request.Content is { } content)
             {
                 var action = request.Headers.GetValues("SOAPACTION").Single().Trim('"').Split('#')[1];
                 if (!action.StartsWith("Get", StringComparison.Ordinal))
                 {
+                    status = network.CommandStatus;
                     network.actions.Enqueue(await content.ReadAsStringAsync(cancellationToken));
                     network.CommandedHosts.Enqueue(request.RequestUri.Host);
                 }
             }
 
             return new HttpResponseMessage(forRange ? network.VolumeRangeStatus
-                : request.Method == HttpMethod.Get ? network.DescriptionStatus : HttpStatusCode.OK)
+                : request.Method == HttpMethod.Get ? network.DescriptionStatus : status)
             {
                 RequestMessage = request,
                 Content = new StringContent(request.Method == HttpMethod.Post ? Playing

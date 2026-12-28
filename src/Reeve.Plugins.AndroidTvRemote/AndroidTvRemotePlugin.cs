@@ -480,7 +480,7 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
         try
         {
             var open = link ?? throw new InvalidOperationException(
-                $"The TV at {Tv.Host} is not connected, so the command was not sent. {problem}".TrimEnd());
+                $"The TV at {RefusalText.Clean(Tv.Host, 60)} is not connected, so the command was not sent. {RefusalText.Clean(problem, 300)}".TrimEnd());
             await run(new AndroidTvRemoteCommands(open, Tv, CommandTimes, Clock), linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException ex)
@@ -504,7 +504,8 @@ internal sealed partial class AndroidTvRemotePlugin : IInputPlugin, IPluginDiagn
         if (settings is null) throw new InvalidOperationException($"The plugin is not configured: {configurationError}");
         if (loop is null || stopped.IsCancellationRequested) throw new InvalidOperationException("The Android TV plugin is not running.");
         if (!string.Equals(deviceSourceId, Tv.DeviceId, StringComparison.Ordinal))
-            throw new InvalidOperationException($"This instance controls the TV '{Tv.DeviceId}', not '{deviceSourceId}'.");
+            throw new InvalidOperationException(
+                $"This instance controls the TV '{RefusalText.Clean(Tv.DeviceId, 80)}', not '{RefusalText.Clean(deviceSourceId, 80)}'.");
     }
 
     public PluginHealthReport GetHealth()
