@@ -31,6 +31,7 @@ public class EventTests
         await using var rig = await Rig.StartAsync(c => c.RepeatsStates = false);
 
         await rig.UntilOnlineAsync();
+        await rig.UntilOnlineAsync(Rig.Tamper);
 
         rig.Discovered<DiscoveredCameraDevice>(Rig.Camera).Motion.Should().NotBeNull();
         rig.States<CameraDevice>(Rig.Camera).Should().OnlyContain(s => s.Motion == null);
@@ -46,6 +47,7 @@ public class EventTests
         await using var rig = await Rig.StartAsync(c => c.States["motion"] = Say.Motion(true));
 
         await rig.UntilOnlineAsync();
+        await rig.UntilOnlineAsync(Rig.Tamper);
 
         rig.States<CameraDevice>(Rig.Camera)[0].Motion.Should().BeTrue();
         rig.States<SensorDevice>(Rig.Tamper)[0].TamperDetected.Should().BeFalse();

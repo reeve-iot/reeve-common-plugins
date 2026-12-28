@@ -47,13 +47,14 @@ public class LostDataTests
             Confirm = TimeSpan.FromMilliseconds(100), LongestUnconfirmed = TimeSpan.FromMilliseconds(400),
         });
         await rig.UntilOnlineAsync();
+        await rig.UntilOnlineAsync(Rig.Relay);
         rig.Simulator.Report("input", Say.Input(true));
         rig.Simulator.Report("motion", Say.Motion(true));
         await rig.UntilStateAsync<CameraDevice>(Rig.Camera, s => s.Motion is true, "motion");
 
         await rig.UntilStateAsync<CameraDevice>(Rig.Camera, s => s.Motion is null, "unknown motion");
 
-        rig.States<SensorDevice>(Rig.Input)[^1].ContactOpen.Should().BeTrue();
+        await rig.UntilStateAsync<SensorDevice>(Rig.Input, s => s.ContactOpen is true, "an input that is still open");
         rig.Simulator.Report("motion", Say.Motion(true));
         await rig.UntilStateAsync<CameraDevice>(Rig.Camera, s => s.Motion is true, "the next motion");
     }
