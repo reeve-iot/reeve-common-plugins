@@ -97,6 +97,8 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         public bool FailureLogged { get; set; }
 
         public bool Progressed { get; set; }
+
+        public List<string> Attempted { get; } = [];
     }
 
     public int Count
@@ -443,8 +445,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
         foreach (var deviceId in deviceIds)
             await FlushDeviceAsync(deviceId, pass, cancellationToken);
         string[] unpublished;
-        lock (_lock)
-            unpublished = _unpublished.Where(id => !_configs.ContainsKey(id) || !deviceIds.Contains(id, StringComparer.OrdinalIgnoreCase)).ToArray();
+        lock (_lock) unpublished = _unpublished.Except(pass.Attempted, StringComparer.OrdinalIgnoreCase).ToArray();
         foreach (var deviceId in unpublished)
             await PublishHeldAsync(deviceId, pass, cancellationToken);
         return pass.Progressed;
@@ -514,6 +515,7 @@ internal sealed class HaRetainedConfigBuffer : IDisposable
             }
             await _applyAsync(deviceId, configs, cancellationToken);
             if (round < RoundsPerDevice && HasConfigsBeyond(deviceId, configs)) continue;
+            pass.Attempted.Add(deviceId);
             await PublishAsync(deviceId, cancellationToken);
             pass.Progressed = true;
             if (!RemoveFlushed(deviceId, configs)) return true;
