@@ -25,6 +25,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
     private readonly SemaphoreSlim _startLock = new(1, 1);
     private readonly SemaphoreSlim _ingestLock = new(1, 1);
     private readonly Zigbee2MqttBridgeHealth bridgeHealth;
+    private readonly MqttDeviceAvailability availability;
     private readonly Zigbee2MqttBrokerLink link;
     private readonly Zigbee2MqttDeviceInventory inventory;
     private readonly Zigbee2MqttStateReporter reporter;
@@ -43,10 +44,14 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         var timeProvider = hostServices.TryGet<TimeProvider>() ?? TimeProvider.System;
         settings = Zigbee2MqttSettings.Read(config);
         bridgeHealth = new Zigbee2MqttBridgeHealth(settings);
-        link = new Zigbee2MqttBrokerLink(instanceId, settings, logger, ProcessMessageAsync);
+        availability = new MqttDeviceAvailability(instanceId, hostServices, () => inventory!.KnownDeviceIds, _ => true);
+        link = new Zigbee2MqttBrokerLink(instanceId, settings, logger,
+            ct => IngestExclusivelyAsync(availability.LinkLostAsync, ct),
+            ct => IngestExclusivelyAsync(availability.LinkRestoredAsync, ct),
+            ProcessMessageAsync);
         inventory = new Zigbee2MqttDeviceInventory(instanceId, hostServices, logger, timeProvider, settings.RemovalGracePeriod,
-            link.UpdateSlashSubscriptionsAsync);
-        reporter = new Zigbee2MqttStateReporter(hostServices, inventory);
+            link.UpdateSlashSubscriptionsAsync, availability);
+        reporter = new Zigbee2MqttStateReporter(hostServices, inventory, availability);
         router = new Zigbee2MqttTopicRouter(settings, inventory, reporter, bridgeHealth);
         ingestLease = new Zigbee2MqttIngestLease(instanceId, settings, logger, timeProvider,
             OpenIngestConnectionAsync, CloseIngestConnectionAsync, RemoveDevicesMissingPastGraceAsync);
@@ -135,6 +140,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         try
         {
             inventory.Forget();
+            availability.ForgetAll();
             link.ForgetSlashSubscriptions();
         }
         finally
@@ -145,18 +151,8 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         bridgeHealth.Forget();
     }
 
-    private async Task RemoveDevicesMissingPastGraceAsync(CancellationToken cancellationToken)
-    {
-        await _ingestLock.WaitAsync(cancellationToken);
-        try
-        {
-            await inventory.RemoveDevicesMissingPastGraceAsync(cancellationToken);
-        }
-        finally
-        {
-            _ingestLock.Release();
-        }
-    }
+    private Task RemoveDevicesMissingPastGraceAsync(CancellationToken cancellationToken) =>
+        IngestExclusivelyAsync(inventory.RemoveDevicesMissingPastGraceAsync, cancellationToken);
 
     public async Task TriggerResyncAsync(CancellationToken cancellationToken)
     {
@@ -190,6 +186,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         if (!inventory.HasBridgeDevicesSnapshot)
         {
             return ValueTask.FromResult<RedescribeResult>(new RedescribeResult.NotSupported("Zigbee2MQTT bridge/devices snapshot is not ready yet."));
+        }
+
+        if (availability.IsLinkDown)
+        {
+            return ValueTask.FromResult<RedescribeResult>(new RedescribeResult.Unreachable("The MQTT broker is not connected."));
         }
 
         return ValueTask.FromResult<RedescribeResult>(inventory.TryGetLatestBridgeDevice(sourceId, out var device)
@@ -276,12 +277,15 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         }
     }
 
-    private async Task ProcessMessageAsync(string topic, string payload, bool retained, CancellationToken cancellationToken)
+    private Task ProcessMessageAsync(string topic, string payload, bool retained, CancellationToken cancellationToken) =>
+        IngestExclusivelyAsync(ct => router.RouteAsync(topic, payload, retained, ct), cancellationToken);
+
+    private async Task IngestExclusivelyAsync(Func<CancellationToken, Task> ingestAsync, CancellationToken cancellationToken)
     {
         await _ingestLock.WaitAsync(cancellationToken);
         try
         {
-            await router.RouteAsync(topic, payload, retained, cancellationToken);
+            await ingestAsync(cancellationToken);
         }
         finally
         {

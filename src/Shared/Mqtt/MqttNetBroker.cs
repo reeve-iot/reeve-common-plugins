@@ -49,6 +49,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
     private Task? _connectLoop;
     private int _disposed;
     private volatile MqttConnectRefusal _connectRefusal;
+    private volatile bool _isLinkLost;
 
     internal MqttNetConnection(
         MqttConnectionOptions options,
@@ -239,6 +240,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         var dropDelay = Backoff(state.Attempt);
         _logger.LogWarning("[Mqtt:{ClientId}] The connection dropped before it became stable (attempt {Attempt}); retrying in {Delay:F1}s.",
             _clientId, state.Attempt, dropDelay.TotalSeconds);
+        await ReportLinkLostAsync(ct).ConfigureAwait(false);
         await Task.Delay(dropDelay, _time, ct).ConfigureAwait(false);
         return true;
     }
@@ -274,6 +276,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
                 _clientId, state.Attempt, delay.TotalSeconds);
         try
         {
+            await ReportLinkLostAsync(ct).ConfigureAwait(false);
             await Task.Delay(delay, _time, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -326,8 +329,36 @@ internal sealed partial class MqttNetConnection : IMqttConnection
         return Task.CompletedTask;
     }
 
+    private async Task ReportLinkLostAsync(CancellationToken ct)
+    {
+        if (_isLinkLost || _client.IsConnected) return;
+        _isLinkLost = true;
+        await NotifyLinkAsync(_options.LinkLost, ct).ConfigureAwait(false);
+    }
+
+    private async Task ReportLinkRestoredAsync(CancellationToken ct)
+    {
+        if (!_isLinkLost) return;
+        _isLinkLost = false;
+        await NotifyLinkAsync(_options.LinkRestored, ct).ConfigureAwait(false);
+    }
+
+    private async Task NotifyLinkAsync(Func<CancellationToken, Task>? notify, CancellationToken ct)
+    {
+        if (notify is null) return;
+        try
+        {
+            await notify(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "[Mqtt:{ClientId}] Reporting the state of the broker link failed.", _clientId);
+        }
+    }
+
     private async Task OnConnectedAsync(MqttClientConnectedEventArgs _)
     {
+        await ReportLinkRestoredAsync(_lifetimeCts.Token).ConfigureAwait(false);
         foreach (var subscription in _subscriptions.Values)
             await TryApplyAsync(subscription, _lifetimeCts.Token).ConfigureAwait(false);
         if (_options.Birth is { } birth)

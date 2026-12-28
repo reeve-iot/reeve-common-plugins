@@ -99,6 +99,9 @@ A device deleted in Reeve comes back on the next Resync or plugin restart while 
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The MQTT broker <host>:<port> does not accept MQTT …`; `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Bridge state reported '<state>'.` when `bridge/state` is not `online`; `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection |
 
+While the broker cannot be reached, the devices of the instance are offline. They return with the broker, except those
+that their own availability topic reports offline.
+
 Health is per replica. With several replicas, only one holds the broker connection; the others report
 Healthy standby and say nothing about the bridge.
 

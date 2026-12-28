@@ -257,6 +257,9 @@ step down.
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The MQTT broker <host>:<port> does not accept MQTT …`; `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`; `<n> device(s) were renumbered by another writer of the channel map …` (restart the instance); `<n> device(s) wait for their channel numbers to be saved; …`; the lease could not be checked; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection, or the stored channel map could not be read |
 
+While the broker cannot be reached, the devices of the instance are offline. They return with the broker, except those
+that their own availability topic reports offline.
+
 Health is per replica. With several replicas, only one holds the broker connection.
 
 ## Limits

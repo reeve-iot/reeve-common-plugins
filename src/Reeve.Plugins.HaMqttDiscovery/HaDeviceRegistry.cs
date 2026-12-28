@@ -309,6 +309,8 @@ public sealed partial class HaDeviceRegistry
     public bool TryGetDiscoveredDevice(string deviceSourceId, out TypedDiscoveredDevice? discovered) =>
         _discoveredDevices.TryGetValue(deviceSourceId, out discovered);
 
+    internal IReadOnlyCollection<string> DiscoveredDeviceIds => [.. _discoveredDevices.Keys];
+
     internal HaHandOvers HandOvers { get; } = new();
 
     public void OweRemovalOnceGone(string deviceSourceId) => _removalsOwed.TryAdd(deviceSourceId, 0);

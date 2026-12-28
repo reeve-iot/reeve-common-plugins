@@ -9,6 +9,7 @@ internal sealed partial class HaBrokerLink(
     HaMqttDiscoverySettings settings,
     IPluginHostServices hostServices,
     ILogger logger,
+    MqttDeviceAvailability availability,
     Func<string, string, bool, CancellationToken, Task> onMessage)
 {
     private volatile IMqttConnection? _connection;
@@ -26,7 +27,9 @@ internal sealed partial class HaBrokerLink(
             UseMqtt5: settings.UseMqtt5,
             Username: settings.Username,
             Password: settings.Password,
-            CaFilePath: settings.CaFilePath));
+            CaFilePath: settings.CaFilePath,
+            LinkLost: availability.LinkLostAsync,
+            LinkRestored: availability.LinkRestoredAsync));
 
     public void Attach(IMqttConnection connection) => _connection = connection;
 

@@ -20,6 +20,10 @@ public sealed partial class HaDeviceRegistry
     internal bool TryGetAvailabilityEntry(string topic, out AvailabilityEntry? entry) =>
         _availabilityTopicMap.TryGetValue(topic, out entry);
 
+    internal bool FollowsAvailability(string deviceSourceId) =>
+        _availabilityTopicMap.Values.Any(entry => entry.Subscribers.Any(subscriber =>
+            string.Equals(subscriber.DeviceSourceId, deviceSourceId, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>
     /// The devices whose availability a message on <paramref name="topic"/> decides. A component that combines its
     /// topics decides nothing while the topics it has not heard from could still change the outcome.

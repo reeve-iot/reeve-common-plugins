@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.HaMqttDiscovery;
 
@@ -10,7 +11,8 @@ internal sealed partial class HaComponentIntake(
     HaIngestState ingest,
     HaChannelNumberStore channelNumbers,
     HaBrokerLink link,
-    HaRetainedConfigBuffer retainedConfigs)
+    HaRetainedConfigBuffer retainedConfigs,
+    MqttDeviceAvailability availability)
 {
     private const int RoundsPerHandOver = 2;
 
@@ -91,6 +93,7 @@ internal sealed partial class HaComponentIntake(
             if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
             registry.OweRemovalOnceGone(deviceId);
             await hostServices.DeviceEvents.DeviceDiscoveredAsync(current, cancellationToken);
+            await availability.KeepOfflineAsync(deviceId, isLiveMessage: false, cancellationToken);
         }
         else if (registry.OwesRemoval(deviceId))
         {
@@ -102,6 +105,7 @@ internal sealed partial class HaComponentIntake(
                 return;
             }
             if (!isMoving) await hostServices.DeviceEvents.DeviceRemovedAsync(deviceId, cancellationToken);
+            availability.Forget(deviceId);
             registry.SettleRemoval(deviceId);
         }
     }
