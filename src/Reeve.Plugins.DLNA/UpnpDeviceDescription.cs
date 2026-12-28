@@ -5,9 +5,13 @@ namespace Reeve.Plugins.DLNA;
 internal sealed record RendererDescription(
     string Udn,
     string FriendlyName,
+    string DescriptionUrl,
     string AvTransportControlUrl,
     string RenderingControlControlUrl,
-    string RenderingControlScpdUrl = "");
+    string RenderingControlScpdUrl = "")
+{
+    public bool DescribesSameServicesAs(RendererDescription other) => this with { DescriptionUrl = other.DescriptionUrl } == other;
+}
 
 internal static class UpnpDeviceDescription
 {
@@ -20,14 +24,10 @@ internal static class UpnpDeviceDescription
         description = null;
         if (DlnaXml.TryParse(xml) is not { } doc) return false;
 
-        var device = doc.Descendants(D + "device").FirstOrDefault(e =>
-            (string?)e.Element(D + "deviceType") is { } t && t.Contains("MediaRenderer", StringComparison.OrdinalIgnoreCase))
-            ?? doc.Descendants(D + "device").FirstOrDefault();
-        if (device is null) return false;
+        if (RendererIn(doc) is not { } device) return false;
 
-        var udn = (string?)device.Element(D + "UDN");
         var name = (string?)device.Element(D + "friendlyName");
-        if (string.IsNullOrWhiteSpace(udn) || string.IsNullOrWhiteSpace(name)) return false;
+        if (UdnOf(device) is not { } udn || string.IsNullOrWhiteSpace(name)) return false;
 
         var services = (device.Element(D + "serviceList")?.Elements(D + "service") ?? Enumerable.Empty<XElement>()).ToList();
         var av = services.FirstOrDefault(s => ServiceTypeIs(s, AvTransport));
@@ -40,12 +40,24 @@ internal static class UpnpDeviceDescription
         if (avControl.Length == 0) return false;
         var rcControl = rc is null ? "" : Resolve(@base, (string?)rc.Element(D + "controlURL"));
         description = new RendererDescription(
-            udn.Trim(), Cap(name.Trim(), MaxFriendlyNameLength),
+            udn, Cap(name.Trim(), MaxFriendlyNameLength),
+            baseUrl,
             avControl,
             rcControl,
             rcControl.Length == 0 ? "" : Resolve(@base, (string?)rc!.Element(D + "SCPDURL")));
         return true;
     }
+
+    public static string? ReadUdn(string xml) =>
+        DlnaXml.TryParse(xml) is { } doc && RendererIn(doc) is { } device ? UdnOf(device) : null;
+
+    private static XElement? RendererIn(XDocument doc) =>
+        doc.Descendants(D + "device").FirstOrDefault(e =>
+            (string?)e.Element(D + "deviceType") is { } t && t.Contains("MediaRenderer", StringComparison.OrdinalIgnoreCase))
+        ?? doc.Descendants(D + "device").FirstOrDefault();
+
+    private static string? UdnOf(XElement device) =>
+        (string?)device.Element(D + "UDN") is { } udn && !string.IsNullOrWhiteSpace(udn) ? udn.Trim() : null;
 
     internal const int MaxFriendlyNameLength = 256;
 

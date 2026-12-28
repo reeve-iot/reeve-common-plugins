@@ -69,6 +69,8 @@ internal sealed class DlnaSoapInvoker(HttpClient http, DlnaHostGuard? hostGuard 
 {
     private readonly DlnaHostGuard guard = hostGuard ?? DlnaHostGuard.Default;
 
+    public DlnaDocuments Documents { get; } = new(http, hostGuard ?? DlnaHostGuard.Default);
+
     public async Task<string> InvokeAsync(
         string controlUrl, DlnaService service, string action,
         CancellationToken ct, params (string Name, string Value)[] args)

@@ -126,16 +126,13 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
 
     private async Task ConnectStaticAsync(DlnaDiscoveryService discovery, StaticRenderer configured, CancellationToken token)
     {
-        var known = configured.Described;
-        if (known is not null && renderers.TryGetValue(known.Udn, out var polled) && (polled.Online || polled.Description != known)) return;
+        if (renderers.Values.Any(r => !r.Offline && r.Description.DescriptionUrl == configured.Url)) return;
 
         var resolved = await discovery.ResolveAsync(configured.Url, token, configured.Failed ? LogLevel.Debug : LogLevel.Warning);
         configured.Failed = resolved is null;
         if (resolved is null) return;
 
-        configured.Described = resolved.Desc;
-        var foundElsewhere = renderers.TryGetValue(resolved.Desc.Udn, out var other) && other.Description != known;
-        if (!foundElsewhere) await SafeConnectAsync(resolved.Desc, resolved.VolumeMax);
+        if (!renderers.TryGetValue(resolved.Desc.Udn, out var known) || known.Offline) await SafeConnectAsync(resolved.Desc, resolved.VolumeMax);
     }
 
     private async Task DropSilentRenderersAsync()
@@ -152,15 +149,14 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
     private sealed class StaticRenderer(string url)
     {
         public string Url => url;
-        public RendererDescription? Described { get; set; }
         public bool Failed { get; set; }
     }
 
-    public async Task ConnectToDeviceAsync(RendererDescription desc, int volumeMax)
+    public async Task ConnectToDeviceAsync(RendererDescription desc, int? volumeMax)
     {
         if (renderers.TryGetValue(desc.Udn, out var existing))
         {
-            if (existing.Description == desc) return;
+            if (existing.Description.DescribesSameServicesAs(desc)) return;
             if (!renderers.TryRemove(KeyValuePair.Create(desc.Udn, existing))) return;
             LogRendererMoved(logger, instanceId, desc.Udn, existing.Description.AvTransportControlUrl, desc.AvTransportControlUrl);
             await existing.DisposeAsync();
@@ -207,7 +203,11 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
         }
 
         var renderer = new DlnaRenderer(desc, soap, host, lease, logger, volumeMax, Clock,
-            onLeaseLost: lost => EvictAsync(lost, target)) { FenceInterval = OwnershipFenceInterval };
+            onLeaseLost: lost => EvictAsync(lost, target)) 
+        {
+            FenceInterval = OwnershipFenceInterval,
+            CheckInterval = TimeSpan.FromMinutes(scanIntervalMinutes),
+        };
 
         if (renderers.TryAdd(udn, renderer))
             _ = renderer.StartAsync(TimeSpan.FromSeconds(pollIntervalSeconds), ct);
@@ -240,7 +240,7 @@ internal sealed partial class DlnaPlugin : IInputPlugin, IPluginDiagnostics
             leaseRetry.Schedule(renderer.SourceId, target, cts.Token);
     }
 
-    private async Task SafeConnectAsync(RendererDescription desc, int volumeMax)
+    private async Task SafeConnectAsync(RendererDescription desc, int? volumeMax)
     {
         try { await ConnectToDeviceAsync(desc, volumeMax); }
         catch (OperationCanceledException) { }

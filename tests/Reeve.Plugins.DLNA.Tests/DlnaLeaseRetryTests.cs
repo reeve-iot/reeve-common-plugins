@@ -72,6 +72,7 @@ public sealed class DlnaLeaseRetryTests
 
     private static RendererDescription Desc(string udn) => new(
         udn, "Renderer",
+        "http://127.0.0.1:1/rootDesc.xml",
         "http://127.0.0.1:1/AVTransport/control",
         "http://127.0.0.1:1/RenderingControl/control");
 
