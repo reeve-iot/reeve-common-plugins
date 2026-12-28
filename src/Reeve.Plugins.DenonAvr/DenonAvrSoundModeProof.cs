@@ -13,7 +13,7 @@ internal sealed record DenonAvrSoundModeCheck(
         var newPower = switchedOffBefore ? null : plan.Power ?? powerOnTheWay;
         if (powerOnTheWay is null && zone?.On is { } on && on == newPower) newPower = null;
         var newSource = plan.Source ?? sourceOnTheWay;
-        if (sourceOnTheWay is null && newSource is not null && zone is not null && newSource == sources.NameOf(zone.SourceCode)) newSource = null;
+        if (sourceOnTheWay is null && newSource is not null && zone is not null && sources.IsSelected(newSource, zone.SourceCode)) newSource = null;
         return new DenonAvrSoundModeCheck(step.Mode, PowersOn: newPower is true,
             OnlyChange: !step.ChangesReport && !switchedOffBefore && newPower is null && newSource is null,
             newPower, newSource, SourceSentBefore: plan.Source is null);
@@ -51,16 +51,4 @@ internal sealed class DenonAvrSoundModeProof(
 
     private bool ShowsNewSource(DenonAvrZoneReading zone) =>
         check.NewSource is null || zone.SourceCode is null || sources.IsShownAs(check.NewSource, zone.SourceCode);
-}
-
-internal sealed class DenonAvrSentValue<T>(TimeProvider clock)
-{
-    private sealed record Sent(T Value, long At);
-
-    private Sent? last;
-
-    public void Note(T value) => Volatile.Write(ref last, new Sent(value, clock.GetTimestamp()));
-
-    public T? Within(TimeSpan window) =>
-        Volatile.Read(ref last) is { } sent && clock.GetElapsedTime(sent.At) < window ? sent.Value : default;
 }

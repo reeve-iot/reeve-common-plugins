@@ -108,10 +108,17 @@ A receiver acknowledges nothing: its protocol sends an event only when a value c
 So the plugin reads power, source, volume and mute of the zone back over HTTP, at once and then every 500 ms, for up
 to 3 s, or 10 s when the command, or one sent within the last 10 s, switches the zone on. All commands waiting for a
 zone share these reads, and a newer command for the same value ends the wait of the older one. A volume within 0.5 dB
-counts, and for a network audio source any network audio source. A value the receiver does not report is not checked,
-and neither are the other values of a command that switches the zone off. When the last reading says that the zone is
-in standby and the command does not switch its power, the zone is read again first, and nothing is sent while it is
-off, unless Reeve switched it on within the last 10 s.
+counts, and for a network audio source any network audio source. A value that the zone showed, or Reeve sent, before
+the command counts only after it stood for 3 s, when Reeve sent another value for it within the window; once that
+other value was seen, it counts at once. A value the receiver does not report is not checked, and neither are the
+other values of a command that switches the zone off. When the last reading says that the zone is in standby and the
+command does not switch its power, the zone is read again first, and nothing is sent while it is off, unless Reeve
+switched it on within the last 10 s.
+
+A reading that fails does not decide: the plugin reads on until the window ends, and the last reading decides, which
+starts after the end of the window. After a reading that got no answer within the request timeout it starts no other.
+When a receiver that was switched off cannot be reached at the end, it has left the network and counts as off, unless
+Reeve switched it on within the last 10 s.
 
 | Reported at the end | Result |
 |---|---|
