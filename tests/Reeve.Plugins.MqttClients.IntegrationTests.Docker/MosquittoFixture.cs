@@ -42,6 +42,19 @@ public sealed class MosquittoFixture : IAsyncLifetime
         }
     }
 
+    public static async Task<IContainer> StartWithLoginAsync(string username, string password, CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c",
+                $"mosquitto_passwd -b -c /tmp/p {username} {password} && chown mosquitto /tmp/p && "
+                + @"printf 'listener 1883\nallow_anonymous false\npassword_file /tmp/p\n' > /tmp/c && exec mosquitto -c /tmp/c")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
     public ValueTask DisposeAsync() => container?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     public void SkipIfUnavailable()
