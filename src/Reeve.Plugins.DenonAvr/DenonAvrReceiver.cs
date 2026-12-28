@@ -29,6 +29,9 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         DenonAvrXml.SoundModeStatus,
     ];
 
+    private static readonly string[] ZoneCommands =
+        [DenonAvrXml.PowerStatus, DenonAvrXml.SourceStatus, DenonAvrXml.VolumeStatus, DenonAvrXml.MuteStatus];
+
     private static readonly string[] SoundModeCommands =
         [DenonAvrXml.SoundModeStatus, DenonAvrXml.PowerStatus, DenonAvrXml.SourceStatus];
 
@@ -46,14 +49,13 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
     private readonly IReadOnlyList<int> httpPorts;
 
     private readonly ConcurrentDictionary<int, DenonAvrZoneState> zones = new();
+    private readonly ConcurrentDictionary<int, DenonAvrReadBack> readBacks = new();
     private readonly Dictionary<int, string> published = [];
     private readonly HashSet<int> missingZones = [];
     private readonly HashSet<int> onlineZones = [];
     private readonly SemaphoreSlim pollGate = new(1, 1);
     private readonly CancellationTokenSource stop = new();
     private readonly CancellationToken stopping;
-    private readonly DenonAvrSentValue<bool?> sentPower;
-    private readonly DenonAvrSentValue<string> sentSource;
 
     private TaskCompletionSource refreshRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private DenonAvrTelnetListener? telnet;
@@ -77,8 +79,6 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         this.lease = lease;
         this.identity = identity;
         this.clock = clock;
-        sentPower = new DenonAvrSentValue<bool?>(clock);
-        sentSource = new DenonAvrSentValue<string>(clock);
         this.onLeaseLost = onLeaseLost;
         logger = host.Logger;
         stopping = stop.Token;
@@ -97,11 +97,11 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
 
     public TimeSpan ConfirmationLifetime { get; init; } = TimeSpan.FromSeconds(1);
 
-    public TimeSpan SoundModeRecheck { get; init; }
+    public TimeSpan ReadBackInterval { get; init; }
 
-    public TimeSpan SoundModeWindow { get; init; }
+    public TimeSpan ReadBackWindow { get; init; }
 
-    public TimeSpan PowerOnSoundModeWindow { get; init; }
+    public TimeSpan PowerOnReadBackWindow { get; init; }
 
     public TimeSpan SoundModeSettleTime { get; init; }
 
@@ -154,11 +154,18 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         try
         {
             if (!RecentlyConfirmed()) await ConfirmForCommandAsync(current, ct);
-            var proof = await SendStepsAsync(current, plan, state, ct);
+            var readBack = readBacks.GetOrAdd(zone, z => new DenonAvrReadBack(
+                token => ReadZoneAsync(profile ?? current, z, token), ReadBackInterval, clock, stopping));
+            var switchingOn = plan.Power ?? await IsSwitchingOnAsync(current, state, readBack, ct);
+            var claims = plan.Expected.ToDictionary(e => e.Name, e => readBack.Claim(e.Name), StringComparer.Ordinal);
+            var soundModeClaim = plan.SoundMode is null ? 0 : readBack.Claim(DenonAvrExpectation.SoundModeName);
+            var proof = await SendStepsAsync(current, plan, state, readBack, ct);
             if (plan.Playback != DenonAvrPlaybackEffect.None)
                 paused = plan.Playback == DenonAvrPlaybackEffect.Paused;
-            if (proof is (var check, var given))
-                await ConfirmSoundModeAsync(current, check, given, command.Values.Count > 1, ct);
+            var confirmed = await Task.WhenAll(
+                ConfirmValuesAsync(readBack, plan.Expected, claims, state.Reading, switchingOn ? PowerOnReadBackWindow : ReadBackWindow, ct),
+                ConfirmSoundModeAsync(current, proof, () => !readBack.IsLatest(DenonAvrExpectation.SoundModeName, soundModeClaim), ct));
+            Report(confirmed.SelectMany(u => u).ToList(), others: command.Values.Count > 1);
         }
         catch
         {
@@ -171,41 +178,44 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         }
     }
 
-    private async Task<(DenonAvrSoundModeCheck Check, DenonAvrSoundModeProof Proof)?> SendStepsAsync(
-        DenonAvrProfile current, DenonAvrCommandPlan plan, DenonAvrZoneState state, CancellationToken ct)
+    private async Task<bool> IsSwitchingOnAsync(
+        DenonAvrProfile current, DenonAvrZoneState state, DenonAvrReadBack readBack, CancellationToken ct)
+    {
+        if (readBack.SentPower.Within(PowerOnReadBackWindow) is true) return true;
+        if (state.Reading.On is false) await EnsureSwitchedOnAsync(current, state.Zone, ct);
+        return false;
+    }
+
+    private async Task<DenonAvrSoundModeProof?> SendStepsAsync(
+        DenonAvrProfile current, DenonAvrCommandPlan plan, DenonAvrZoneState state, DenonAvrReadBack readBack, CancellationToken ct)
     {
         var total = plan.Requests.Count;
         var readsFirst = plan is { SoundMode: not null, SetsPowerOrSource: true };
         var before = readsFirst ? await ReadSoundModeBeforeAsync(current, 0, total, ct) : null;
-        var check = readsFirst ? CheckFor(plan, state, before?.Zone) : null;
-        if (state.IsMain) NoteSent(plan);
+        var check = readsFirst ? CheckFor(plan, state, readBack, before?.Zone) : null;
+        readBack.NoteSent(plan);
 
         for (var sent = 0; sent < total; sent++)
         {
             if (plan.SoundMode?.RequestIndex == sent)
             {
                 if (!readsFirst || before is not null) before = await ReadSoundModeBeforeAsync(current, sent, total, ct);
-                check ??= CheckFor(plan, state, before?.Zone ?? state.Reading);
+                check ??= CheckFor(plan, state, readBack, before?.Zone ?? state.Reading);
             }
 
             await SendRequestAsync(current.Port, plan.Requests, sent, ct);
         }
 
-        return check is null ? null : (check, new DenonAvrSoundModeProof(check, before, state.Sources, SoundModeSettleTime, clock));
+        return check is null ? null : new DenonAvrSoundModeProof(check, before, state.Sources, SoundModeSettleTime, clock);
     }
 
-    private DenonAvrSoundModeCheck? CheckFor(DenonAvrCommandPlan plan, DenonAvrZoneState state, DenonAvrZoneReading? zone)
+    private DenonAvrSoundModeCheck? CheckFor(
+        DenonAvrCommandPlan plan, DenonAvrZoneState state, DenonAvrReadBack readBack, DenonAvrZoneReading? zone)
     {
         if (plan.SoundMode is not { } step) return null;
-        var power = sentPower.Within(PowerOnSoundModeWindow);
-        var source = sentSource.Within(power is true ? PowerOnSoundModeWindow : SoundModeWindow);
+        var power = readBack.SentPower.Within(PowerOnReadBackWindow);
+        var source = readBack.SentSource.Within(power is true ? PowerOnReadBackWindow : ReadBackWindow);
         return DenonAvrSoundModeCheck.For(plan, step, zone, power, source, state.Sources);
-    }
-
-    private void NoteSent(DenonAvrCommandPlan plan)
-    {
-        if (plan.Power is { } power) sentPower.Note(power);
-        if (plan.Source is { } source) sentSource.Note(source);
     }
 
     private bool RecentlyConfirmed() =>
@@ -280,51 +290,131 @@ internal sealed partial class DenonAvrReceiver : IAsyncDisposable
         }
     }
 
-    private async Task ConfirmSoundModeAsync(
-        DenonAvrProfile current, DenonAvrSoundModeCheck check, DenonAvrSoundModeProof proof, bool withOthers, CancellationToken ct)
+    private async Task EnsureSwitchedOnAsync(DenonAvrProfile current, int zone, CancellationToken ct)
     {
-        var mode = check.Mode;
-        var window = check.PowersOn ? PowerOnSoundModeWindow : SoundModeWindow;
-        var unconfirmed = $"The sound mode '{mode}' was sent but not confirmed, so it may have been set."
-            + (withOthers ? " The other values of the command were sent." : "");
-        var started = clock.GetTimestamp();
-        while (true)
-        {
-            var after = await ReadSoundModeAfterAsync(current, unconfirmed, ct);
-            if (proof.IsGivenBy(after)) return;
-            if (!proof.Settling && clock.GetElapsedTime(started) >= window)
-                throw NotSwitched(check, after.Mode, proof.Differs, window, unconfirmed);
-            await Task.Delay(SoundModeRecheck, clock, ct);
-        }
-    }
-
-    private async Task<DenonAvrSoundModeReport> ReadSoundModeAfterAsync(DenonAvrProfile current, string unconfirmed, CancellationToken ct)
-    {
+        DenonAvrZoneReading reading;
         try
         {
-            return await ReadSoundModeAsync(current, ct);
+            reading = await ReadZoneAsync(current, zone, ct);
         }
         catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
         {
-            var cause = stopping.IsCancellationRequested
-                ? $"This replica gave up the receiver at {options.Host}."
-                : Describe(ex);
-            throw new TimeoutException($"{cause} {unconfirmed}", ex);
+            throw new InvalidOperationException($"{CauseOf(ex)} The command was not sent.", ex);
+        }
+
+        if (reading.On is false)
+            throw new InvalidOperationException(
+                $"{NameOf(zone)} of the receiver at {options.Host} is in standby, so the command was not sent. Switch it on and send it again.");
+    }
+
+    private static string NameOf(int zone) => zone == 1 ? "The main zone" : $"Zone {zone}";
+
+    private string CauseOf(Exception ex) =>
+        stopping.IsCancellationRequested ? $"This replica gave up the receiver at {options.Host}." : Describe(ex);
+
+    private async Task<DenonAvrZoneReading> ReadZoneAsync(DenonAvrProfile current, int zone, CancellationToken ct)
+    {
+        if (!current.CommandInterface)
+        {
+            var status = await client.TryGetAsync(current.Port, DenonAvrClient.ZoneStatusPath(zone), ct);
+            var mainZone = zone == 1 ? await client.TryGetAsync(current.Port, DenonAvrClient.MainZonePath, ct) : null;
+            return DenonAvrXml.ParseStatus(status, mainZone)?.Zone
+                ?? throw new InvalidDataException("The receiver did not answer with the status of the zone.");
+        }
+
+        var body = await client.TryPostCommandsAsync(current.Port, ZoneCommands, ct)
+            ?? throw new InvalidDataException("The receiver refused a command request it accepted before.");
+        return DenonAvrXml.ReadZone(DenonAvrXml.ParseCommandResponse(body, ZoneCommands), zone);
+    }
+
+    private async Task<IReadOnlyList<DenonAvrUnconfirmed>> ConfirmValuesAsync(
+        DenonAvrReadBack readBack, IReadOnlyList<DenonAvrExpectation> expected, Dictionary<string, int> claims,
+        DenonAvrZoneReading before, TimeSpan window, CancellationToken ct)
+    {
+        var open = expected.ToList();
+        var started = clock.GetTimestamp();
+        while (open.Count > 0)
+        {
+            DenonAvrZoneReading reading;
+            try
+            {
+                reading = await readBack.NextAsync().WaitAsync(ct);
+            }
+            catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
+            {
+                return [new DenonAvrUnconfirmed(
+                    $"{CauseOf(ex)} The command ({string.Join(", ", open.Select(e => e.Name))}) was sent but not confirmed.", false, ex)];
+            }
+
+            open.RemoveAll(e => !readBack.IsLatest(e.Name, claims[e.Name]) || e.Reported(reading) is null || e.IsMet(reading));
+            if (clock.GetElapsedTime(started) >= window)
+                return open.Select(e => Unconfirmed(e, before, reading, window)).ToList();
+        }
+
+        return [];
+    }
+
+    private DenonAvrUnconfirmed Unconfirmed(
+        DenonAvrExpectation expectation, DenonAvrZoneReading before, DenonAvrZoneReading after, TimeSpan window)
+    {
+        var reported = expectation.Reported(after);
+        return reported == expectation.Reported(before)
+            ? new DenonAvrUnconfirmed(
+                $"The {expectation.Name} '{expectation.Wanted}' was sent but not confirmed: after {window.TotalSeconds:0} seconds the receiver at "
+                + $"{options.Host} still reports the {expectation.Name} '{reported}'.", false)
+            : new DenonAvrUnconfirmed(
+                $"The receiver at {options.Host} reports the {expectation.Name} '{reported}' instead of '{expectation.Wanted}'.", true);
+    }
+
+    private static void Report(IReadOnlyList<DenonAvrUnconfirmed> unconfirmed, bool others)
+    {
+        if (unconfirmed.Count == 0) return;
+        var text = string.Join(" ", unconfirmed.Select(u => u.Text)) + (others ? " The other values of the command were sent." : "");
+        var cause = unconfirmed.Select(u => u.Cause).FirstOrDefault(c => c is not null);
+        throw unconfirmed.All(u => u.Refused) ? new InvalidOperationException(text, cause) : new TimeoutException(text, cause);
+    }
+
+    private async Task<IReadOnlyList<DenonAvrUnconfirmed>> ConfirmSoundModeAsync(
+        DenonAvrProfile current, DenonAvrSoundModeProof? proof, Func<bool> replaced, CancellationToken ct)
+    {
+        if (proof is null) return [];
+        var window = proof.Check.PowersOn ? PowerOnReadBackWindow : ReadBackWindow;
+        var started = clock.GetTimestamp();
+        while (true)
+        {
+            DenonAvrSoundModeReport after;
+            try
+            {
+                after = await ReadSoundModeAsync(current, ct);
+            }
+            catch (Exception ex) when (stopping.IsCancellationRequested || IsReadFailure(ex, ct))
+            {
+                return [new DenonAvrUnconfirmed($"{CauseOf(ex)} {SentOnly(proof.Check.Mode)}", false, ex)];
+            }
+
+            if (replaced() || proof.IsGivenBy(after)) return [];
+            if (!proof.Settling && clock.GetElapsedTime(started) >= window) return [NotSwitched(proof, after, window)];
+            await Task.Delay(ReadBackInterval, clock, ct);
         }
     }
 
-    private Exception NotSwitched(
-        DenonAvrSoundModeCheck check, string? after, bool changed, TimeSpan window, string unconfirmed)
-    {
-        var refused = $"The receiver at {options.Host} did not switch to the sound mode '{check.Mode}' within {window.TotalSeconds:0} seconds:";
-        if (check.InStandby)
-            return new InvalidOperationException($"{refused} its main zone is in standby. Switch it on and send the sound mode again.");
+    private static string SentOnly(string mode) =>
+        $"The sound mode '{mode}' was sent but not confirmed, so it may have been set.";
 
-        var reported = DenonAvrSoundModes.Normalize(after) ?? "nothing";
-        return changed
-            ? new TimeoutException($"The receiver at {options.Host} reports '{reported}'. {unconfirmed}")
-            : new InvalidOperationException(
-                $"{refused} it still reports '{reported}'. It may still switch, or not support this mode with the current input.");
+    private DenonAvrUnconfirmed NotSwitched(DenonAvrSoundModeProof proof, DenonAvrSoundModeReport after, TimeSpan window)
+    {
+        var (check, reported) = (proof.Check, DenonAvrSoundModes.Normalize(after.Mode) ?? "nothing");
+        var refused = $"The receiver at {options.Host} did not switch to the sound mode '{check.Mode}' within {window.TotalSeconds:0} seconds:";
+        if (after.Zone.On is false)
+            return new DenonAvrUnconfirmed($"{refused} its main zone is in standby. Switch it on and send the sound mode again.", true);
+        if (proof.MissingSource(after.Zone) is { } source)
+            return new DenonAvrUnconfirmed(
+                $"The receiver at {options.Host} reports the source '{source}' instead of '{check.NewSource}', which was sent just before. {SentOnly(check.Mode)}", false);
+
+        return proof.Differs
+            ? new DenonAvrUnconfirmed($"The receiver at {options.Host} reports '{reported}'. {SentOnly(check.Mode)}", false)
+            : new DenonAvrUnconfirmed(
+                $"{refused} it still reports '{reported}'. It may still switch, or not support this mode with the current input.", true);
     }
 
     private async Task<DenonAvrSoundModeReport> ReadSoundModeAsync(DenonAvrProfile current, CancellationToken ct)

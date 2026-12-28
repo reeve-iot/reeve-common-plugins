@@ -132,6 +132,13 @@ public sealed class DenonAvrSoundModeProofTests
         return Task.CompletedTask;
     };
 
+    private static Func<DenonAvrPlugin, Task> SentAMomentAgo(ScriptedReceiver receiver, DeviceCommandValue value) => async plugin =>
+    {
+        var arrived = receiver.NextRequestAsync(r => r.PathAndQuery.StartsWith("/goform/formiPhoneApp", StringComparison.Ordinal));
+        _ = plugin.SendDeviceCommandAsync("main", Command(value), default);
+        await arrived;
+    };
+
     [Fact]
     public async Task A_source_that_changed_unseen_makes_the_requested_one_new()
     {
@@ -174,7 +181,7 @@ public sealed class DenonAvrSoundModeProofTests
     {
         var receiver = Slow("Dolby Audio - DD+");
 
-        var (_, failure) = await SendAfterAsync(receiver, plugin => plugin.SendDeviceCommandAsync("main", Command(Source("CD")), default),
+        var (_, failure) = await SendAfterAsync(receiver, SentAMomentAgo(receiver, Source("CD")),
             [Source("Projector"), Mode("MATRIX")],
             (0.5, () => (receiver.Source, receiver.SoundMode) = (shownInBetween ? "CD" : "BD", "Stereo")),
             (1, () => (receiver.Source, receiver.SoundMode) = ("BD", "Dolby Surround")));
@@ -187,11 +194,71 @@ public sealed class DenonAvrSoundModeProofTests
     {
         var receiver = Slow("Stereo");
 
-        var (_, failure) = await SendAfterAsync(receiver, plugin => plugin.SendDeviceCommandAsync("main", Command(Source("CD")), default),
+        var (_, failure) = await SendAfterAsync(receiver, SentAMomentAgo(receiver, Source("CD")),
             [Mode("STEREO")],
             (2, () => (receiver.Source, receiver.SoundMode) = ("CD", "Dolby Audio - DD+")));
 
         failure.Should().BeOfType<TimeoutException>();
+    }
+
+    [Fact]
+    public async Task A_sound_mode_that_waited_in_vain_for_a_source_names_the_source()
+    {
+        var receiver = Slow("Stereo");
+
+        var (_, failure) = await SendAfterAsync(receiver, SentAMomentAgo(receiver, Source("CD")), [Mode("MATRIX")],
+            (0.5, () => receiver.SoundMode = "Matrix"));
+
+        failure.Should().BeOfType<TimeoutException>().Which.Message.Should()
+            .Contain("source 'Projector' instead of 'CD'").And.Contain("'MATRIX' was sent but not confirmed");
+    }
+
+    private static Func<DenonAvrPlugin, Task> SwitchedOffAndOnByRemote(ScriptedReceiver receiver) => async plugin =>
+    {
+        await plugin.SendDeviceCommandAsync("main", Command(DeviceCommandValue.Toggle("mediaplayer.isOn", false)), default);
+        receiver.On = true;
+    };
+
+    [Fact]
+    public async Task A_sound_mode_is_confirmed_after_somebody_switched_the_receiver_on_again()
+    {
+        var receiver = new ScriptedReceiver { SoundMode = "Dolby Surround" };
+
+        var (_, failure) = await SendAfterAsync(receiver, SwitchedOffAndOnByRemote(receiver), [Mode("STEREO")]);
+
+        failure.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_receiver_that_is_on_again_is_not_said_to_be_in_standby()
+    {
+        var receiver = new ScriptedReceiver { SoundMode = "Dolby Surround" };
+        receiver.IgnoredSoundModes.Add("MATRIX");
+
+        var (_, failure) = await SendAfterAsync(receiver, SwitchedOffAndOnByRemote(receiver), [Mode("MATRIX")]);
+
+        failure!.Message.Should().NotContain("standby").And.Contain("still reports");
+    }
+
+    [Fact]
+    public async Task A_sound_mode_for_a_receiver_that_goes_off_meanwhile_names_standby()
+    {
+        var receiver = Slow("Dolby Surround");
+
+        var (_, failure) = await SendAsync(receiver, [Mode("MATRIX")], (0.5, () => receiver.On = false));
+
+        failure!.Message.Should().Contain("main zone is in standby");
+    }
+
+    [Fact]
+    public async Task A_command_right_after_a_power_on_is_sent_although_the_receiver_still_shows_standby()
+    {
+        var receiver = new ScriptedReceiver { On = false, Ignores = path => path.Contains("Power.xml", StringComparison.Ordinal) };
+
+        var (_, failure) = await SendAfterAsync(receiver, SentAMomentAgo(receiver, On), [DeviceCommandValue.Number("mediaplayer.volume", 60)]);
+
+        failure.Should().BeNull();
+        receiver.Volume.Should().Be("-20.0");
     }
 
     [Fact]

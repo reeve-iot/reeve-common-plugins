@@ -58,10 +58,10 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
 
     internal TimeSpan ConfirmationLifetime { get; init; } = TimeSpan.FromSeconds(1);
 
-    internal TimeSpan SoundModeRecheck { get; init; } = TimeSpan.FromMilliseconds(500);
+    internal TimeSpan ReadBackInterval { get; init; } = TimeSpan.FromMilliseconds(500);
 
-    internal TimeSpan SoundModeWindow { get; init; } = TimeSpan.FromSeconds(3);
-    internal TimeSpan PowerOnSoundModeWindow { get; init; } = TimeSpan.FromSeconds(10);
+    internal TimeSpan ReadBackWindow { get; init; } = TimeSpan.FromSeconds(3);
+    internal TimeSpan PowerOnReadBackWindow { get; init; } = TimeSpan.FromSeconds(10);
 
     internal TimeSpan SoundModeSettleTime { get; init; } = TimeSpan.FromSeconds(1);
 
@@ -209,9 +209,9 @@ internal sealed partial class DenonAvrPlugin : IInputPlugin, IPluginDiagnostics
                 TelnetIdleInterval = TelnetIdleInterval,
                 ReadingGap = ReadingGap,
                 ConfirmationLifetime = ConfirmationLifetime,
-                SoundModeRecheck = SoundModeRecheck,
-                SoundModeWindow = SoundModeWindow,
-                PowerOnSoundModeWindow = PowerOnSoundModeWindow,
+                ReadBackInterval = ReadBackInterval,
+                ReadBackWindow = ReadBackWindow,
+                PowerOnReadBackWindow = PowerOnReadBackWindow,
                 SoundModeSettleTime = SoundModeSettleTime,
             };
             receiver = created;

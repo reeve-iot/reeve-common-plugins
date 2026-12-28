@@ -115,6 +115,12 @@ internal sealed class ScriptedReceiver : FakeReceiver
 
     public Func<string, bool> Ignores { get; set; } = _ => false;
 
+    public int ReadBacks => Requests.Count(IsReadBack);
+
+    public static bool IsReadBack(ReceivedRequest request) =>
+        request.Body is { } body && body.Contains("GetAllZonePowerStatus", StringComparison.Ordinal)
+        && !body.Contains("GetSurroundModeStatus", StringComparison.Ordinal);
+
     public static bool IsSoundModeRead(ReceivedRequest request) =>
         request.Body is { } body && body.Contains("GetSurroundModeStatus", StringComparison.Ordinal)
         && !body.Contains("GetAllZoneVolume", StringComparison.Ordinal);
