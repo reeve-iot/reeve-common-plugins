@@ -50,7 +50,7 @@ public sealed class SignInTests
         rig.SavedConfig[HomeConnectSettings.RefreshTokenKey] = "signed-in-again";
         rig.Simulator.RevokeAccessTokens();
         var stop = () => rig.Plugin.SendDeviceCommandAsync(
-            rig.Id("Washer"), "setSetting", """{"key":"BSH.Common.Setting.ChildLock","value":true}""", CancellationToken.None);
+            rig.Id("Washer"), "setSetting", """{"setSetting":{"key":"BSH.Common.Setting.ChildLock","value":true}}""", CancellationToken.None);
 
         await stop.Should().ThrowAsync<InvalidOperationException>().WithMessage("*access token*not carried out*");
         await stop();

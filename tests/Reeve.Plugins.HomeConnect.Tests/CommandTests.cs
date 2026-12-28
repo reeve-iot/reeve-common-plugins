@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.HomeConnect.Protocol;
 
 namespace Reeve.Plugins.HomeConnect.Tests;
 
@@ -69,7 +70,7 @@ public sealed class CommandTests
         rig.Declared<DiscoveredApplianceDevice>(id).Mode!.AllowedValues.Should().NotContain("wool").And.NotBeEmpty();
 
         var start = () => rig.Plugin.SendDeviceCommandAsync(
-            id, "startProgram", """{"program":"LaundryCare.Washer.Program.Wool"}""", CancellationToken.None);
+            id, "startProgram", """{"startProgram":"LaundryCare.Washer.Program.Wool"}""", CancellationToken.None);
 
         await start.Should().ThrowAsync<InvalidOperationException>().WithMessage("*started now*");
         rig.Simulator.Writes.Should().BeEmpty();
@@ -128,11 +129,11 @@ public sealed class CommandTests
         Task Send(string name, string payload) => rig.Plugin.SendDeviceCommandAsync(id, name, payload, CancellationToken.None);
 
         await Send("startProgram", """
-            {"program":"heating_mode_hot_air","options":[{"key":"Cooking.Oven.Option.SetpointTemperature","value":180}]}
+            {"startProgram":{"program":"heating_mode_hot_air","options":[{"key":"Cooking.Oven.Option.SetpointTemperature","value":180}]}}
             """);
-        await Send("setOption", """{"key":"BSH.Common.Option.Duration","value":600}""");
-        await Send("setSetting", """{"key":"BSH.Common.Setting.AlarmClock","value":60}""");
-        await Send("runCommand", """{"key":"BSH.Common.Command.OpenDoor"}""");
+        await Send("setOption", """{"setOption":{"key":"BSH.Common.Option.Duration","value":600}}""");
+        await Send("setSetting", """{"setSetting":{"key":"BSH.Common.Setting.AlarmClock","value":60}}""");
+        await Send("runCommand", """{"runCommand":{"key":"BSH.Common.Command.OpenDoor"}}""");
 
         rig.Simulator.Writes.Select(write => Of(write, id).Path).Should().Equal(
             "/programs/active", "/programs/active/options/BSH.Common.Option.Duration",
@@ -141,9 +142,15 @@ public sealed class CommandTests
     }
 
     [Theory]
-    [InlineData("setSetting", """{"key":"../../status","value":1}""")]
-    [InlineData("setSetting", """{"key":"BSH.Common.Setting.AlarmClock","value":{"a":1}}""")]
+    [InlineData("setSetting", """{"setSetting":{"key":"../../status","value":1}}""")]
+    [InlineData("setSetting", """{"setSetting":{"key":"BSH.Common.Setting.AlarmClock","value":{"a":1}}}""")]
+    [InlineData("setSetting", """{"key":"BSH.Common.Setting.AlarmClock","value":60}""")]
+    [InlineData("setSetting", """{"setSetting":"BSH.Common.Setting.AlarmClock"}""")]
+    [InlineData("setOption", """{"setOption":"600"}""")]
+    [InlineData("setOption", """{"setOption":600}""")]
+    [InlineData("startProgram", """{"startProgram":"{program"}""")]
     [InlineData("setOption", "not json")]
+    [InlineData("composite", """{"setOption":"600","runCommand":"x"}""")]
     [InlineData("selfDestruct", "{}")]
     public async Task A_malformed_raw_command_is_refused_before_anything_is_sent(string name, string payload)
     {
@@ -153,6 +160,78 @@ public sealed class CommandTests
 
         await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Nothing was sent*");
         rig.Simulator.Writes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("startProgram", "heating_mode_hot_air", "/programs/active", "Cooking.Oven.Program.HeatingMode.HotAir")]
+    [InlineData("selectProgram", "heating_mode_hot_air", "/programs/selected", "Cooking.Oven.Program.HeatingMode.HotAir")]
+    [InlineData("runCommand", "BSH.Common.Command.OpenDoor", "/commands/BSH.Common.Command.OpenDoor", "true")]
+    [InlineData("startProgram", """ {"program":"heating_mode_hot_air"}""", "/programs/active", "Cooking.Oven.Program.HeatingMode.HotAir")]
+    [InlineData("setOption", """{"key":"BSH.Common.Option.Duration","value":600}""", "/options/BSH.Common.Option.Duration", "600")]
+    [InlineData("setSetting", """{"key":"BSH.Common.Setting.AlarmClock","value":60}""", "/settings/BSH.Common.Setting.AlarmClock", "60")]
+    public async Task A_raw_command_sent_as_text_reaches_Home_Connect(string name, string text, string path, string sent)
+    {
+        await using var rig = await Rig.StartAsync(["Oven"]);
+        var id = rig.Id("Oven");
+
+        await rig.Plugin.SendDeviceCommandAsync(
+            id, name, new JsonObject { [name] = text }.ToJsonString(), CancellationToken.None);
+
+        var write = rig.Simulator.Writes.Should().ContainSingle().Which;
+        Of(write, id).Path.Should().EndWith(path);
+        write.Body.Should().Contain(sent);
+    }
+
+    [Theory]
+    [InlineData("Oven", "startProgram,selectProgram,setOption,setSetting,runCommand")]
+    [InlineData("AirConditioner", "startProgram,selectProgram,setOption,setSetting,runCommand")]
+    [InlineData("FridgeFreezer", "setSetting,runCommand")]
+    public async Task The_raw_commands_an_appliance_takes_are_the_ones_it_declares_and_publishes(string type, string commands)
+    {
+        await using var rig = await Rig.StartAsync([type]);
+        var id = rig.Id(type);
+        var expected = commands.Split(',');
+
+        var declared = rig.Declared<TypedDiscoveredDevice>(id).UnmappedProperties!.Where(p => p.IsControllable).Select(p => p.Key);
+        var published = rig.Latest<CanonicalDevice>(id)!.UnmappedProperties!.Where(p => p.Writable).Select(p => p.Key);
+
+        declared.Should().BeEquivalentTo(expected);
+        published.Should().BeEquivalentTo(expected);
+        foreach (var name in new[] { "startProgram", "selectProgram", "setOption", "setSetting", "runCommand" })
+        {
+            var send = () => rig.Plugin.SendDeviceCommandAsync(id, name, "{}", CancellationToken.None);
+            await send.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage(expected.Contains(name) ? "*with a text or an object*Nothing was sent*" : "*is not a command of*Nothing was sent*");
+        }
+
+        rig.Events.Discovered.OfType<TypedDiscoveredDevice>().Where(device => device.SourceId != id)
+            .SelectMany(device => device.UnmappedProperties ?? []).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("startProgram", """{"startProgram":"HUGE"}""")]
+    [InlineData("startProgram", """{"startProgram":"{HUGE"}""")]
+    [InlineData("setSetting", """{"setSetting":{"key":"HUGE","value":1}}""")]
+    [InlineData("runCommand", """{"runCommand":"BSH.Common.Command.HUGE"}""")]
+    [InlineData("HUGE", "{}")]
+    public async Task A_refusal_stays_short_enough_to_be_stored(string name, string payload)
+    {
+        var huge = new string('x', 5000);
+        await using var rig = await Rig.StartAsync(["Oven"], rig => rig.Simulator.Appliances[0]["name"] = huge);
+
+        var send = () => rig.Plugin.SendDeviceCommandAsync(
+            rig.Id("Oven"), name.Replace("HUGE", huge), payload.Replace("HUGE", huge), CancellationToken.None);
+
+        var refused = (await send.Should().ThrowAsync<InvalidOperationException>().WithMessage("*Nothing was sent*")).Which;
+        refused.Message.Length.Should().BeLessThan(500);
+    }
+
+    [Fact]
+    public void A_long_reason_is_cut_between_characters()
+    {
+        var kept = new string('x', 199);
+
+        HomeConnectJson.Short(kept + "\U0001F4FA tail").Should().Be(kept);
     }
 
     [Fact]

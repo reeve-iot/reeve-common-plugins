@@ -58,7 +58,8 @@ internal static class HomeConnectJson
     public static string Short(string reason)
     {
         var line = string.Join(' ', reason.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return line.Length > LongestReason ? line[..LongestReason] : line;
+        if (line.Length <= LongestReason) return line;
+        return line[..(char.IsHighSurrogate(line[LongestReason - 1]) ? LongestReason - 1 : LongestReason)];
     }
 
     public static string Sentence(string reason)

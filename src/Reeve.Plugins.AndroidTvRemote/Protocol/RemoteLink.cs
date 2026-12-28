@@ -107,7 +107,9 @@ internal sealed class RemoteLink : IAsyncDisposable
     private readonly Task reading;
     private volatile TaskCompletionSource<bool> changed = NewSignal<bool>();
     private volatile TvState state = new();
+    private readonly Lock keys = new();
     private int heldKey;
+    private Task keyUp = Task.CompletedTask;
 
     private RemoteLink(TvChannel channel, TvPairing pairing, TvLinkTimes times, TimeProvider clock)
     {
@@ -138,10 +140,11 @@ internal sealed class RemoteLink : IAsyncDisposable
     public Task<Exception> Closed => closed.Task;
 
     public static async Task<RemoteLink> ConnectAsync(
-        TvPairing pairing, TvPorts ports, TvLinkTimes times, TimeProvider clock, CancellationToken cancellationToken)
+        TvPairing pairing, TvPorts ports, TvLinkTimes times, TimeProvider clock, CancellationToken cancellationToken,
+        Func<Stream, Stream>? over = null)
     {
         var channel = await TvChannel.OpenAsync(
-            pairing.Host, ports.Remote, pairing.Certificate, pairing.TvFingerprint, times.Connect, clock, cancellationToken).ConfigureAwait(false);
+            pairing.Host, ports.Remote, pairing.Certificate, pairing.TvFingerprint, times.Connect, clock, cancellationToken, over).ConfigureAwait(false);
         var link = new RemoteLink(channel, pairing, times, clock);
         try
         {
@@ -187,12 +190,23 @@ internal sealed class RemoteLink : IAsyncDisposable
 
     public Task HoldAsync(int key)
     {
-        Volatile.Write(ref heldKey, key);
-        return PressAsync(key, KeyAction.Down);
+        lock (keys)
+        {
+            heldKey = key;
+            return PressAsync(key, KeyAction.Down);
+        }
     }
 
-    public Task ReleaseAsync() =>
-        Interlocked.Exchange(ref heldKey, 0) is > 0 and var key ? PressAsync(key, KeyAction.Up) : Task.CompletedTask;
+    public Task ReleaseAsync()
+    {
+        lock (keys)
+        {
+            if (heldKey is 0) return keyUp;
+            keyUp = PressAsync(heldKey, KeyAction.Up);
+            heldKey = 0;
+            return keyUp;
+        }
+    }
 
     public Task OpenAsync(string link) => SendAsync(new RemoteMessage { Link = new AppLink { Link = link } });
 

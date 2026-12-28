@@ -1,4 +1,8 @@
+using System.Net;
+using System.Net.Http;
 using AwesomeAssertions;
+using Reeve.Contracts.Devices.Canonical;
+using Reeve.PluginAbstractions;
 using Reeve.PluginAbstractions.Cluster;
 using Reeve.PluginAuthoring.TestKit;
 using Xunit;
@@ -29,6 +33,21 @@ public sealed class DlnaRendererAvailabilityTests
 
         renderer.Online.Should().BeFalse();
         Availability.Should().Equal(false);
+    }
+
+    [Fact]
+    public async Task A_renderer_that_refuses_a_command_stays_online()
+    {
+        await using var renderer = Renderer();
+        await renderer.PollOnceAsync(default);
+        network.CommandStatus = HttpStatusCode.InternalServerError;
+
+        var act = () => renderer.SendTypedCommandAsync(new DeviceCommand(DeviceType.MediaPlayer,
+            [DeviceCommandValue.Enum("mediaplayer.command", MediaPlayerCommandTokens.Next)]), default);
+
+        await act.Should().ThrowAsync<HttpRequestException>().WithMessage("The renderer answered Next with HTTP 500.");
+        renderer.Online.Should().BeTrue();
+        Availability.Should().Equal(true);
     }
 
     [Fact]

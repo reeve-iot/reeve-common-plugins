@@ -16,7 +16,7 @@ public sealed partial class HomeConnectPlugin
 
     public Task SendDeviceCommandAsync(
         string deviceSourceId, string commandName, string payloadJson, CancellationToken cancellationToken)
-        => SendAsync(deviceSourceId, commandName,
+        => SendAsync(deviceSourceId, ApplianceCommands.Quoted(commandName),
             snapshot => ApplianceCommands.TranslateRaw(snapshot, commandName, payloadJson),
             token => _ownership!.SendDeviceCommandToHolderAsync(LeaseResource, deviceSourceId, commandName, payloadJson, token),
             cancellationToken);
@@ -34,11 +34,11 @@ public sealed partial class HomeConnectPlugin
 
         if (status != LinkStatus.Connected || _api is not { } api)
         {
-            throw new InvalidOperationException($"There is no connection to Home Connect, so nothing was sent: {GetHealth().Message}");
+            throw new InvalidOperationException($"There is no connection to Home Connect, so nothing was sent: {RefusalText.Clean(GetHealth().Message, 300)}");
         }
 
         var snapshot = Find(sourceId) ?? throw new InvalidOperationException(
-            $"{sourceId} is not an appliance this Home Connect instance has read, so nothing was sent.");
+            $"{ApplianceCommands.Quoted(sourceId)} is not an appliance this Home Connect instance has read, so nothing was sent.");
         var requests = translate(snapshot);
         for (var sent = 0; sent < requests.Count; sent++)
         {

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Xml.Linq;
+using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.DLNA;
 
@@ -84,7 +85,28 @@ internal sealed class DlnaSoapInvoker(HttpClient http, DlnaHostGuard? hostGuard 
         req.Headers.ConnectionClose = true;
         using var resp = await http.SendAsync(req, ct);
         await guard.EnsureNotRedirectedAwayAsync(resp, new Uri(controlUrl), ct);
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode) throw await DlnaRefusal.ReadAsync(action, resp, ct);
         return await resp.Content.ReadAsStringAsync(ct);
+    }
+}
+
+internal static class DlnaRefusal
+{
+    internal const int MaxDescriptionLength = 200;
+
+    public static async Task<HttpRequestException> ReadAsync(string action, HttpResponseMessage response, CancellationToken ct)
+    {
+        var fault = response.StatusCode is HttpStatusCode.InternalServerError
+            ? DlnaXml.TryParse(await response.Content.ReadAsByteArrayAsync(ct))
+            : null;
+        string? Value(string name) => fault?.Descendants().FirstOrDefault(e => e.Name.LocalName == name)?.Value;
+
+        var message = (int.TryParse(Value("errorCode"), out var code), RefusalText.Clean(Value("errorDescription"), MaxDescriptionLength).TrimEnd('.', ' ')) switch
+        {
+            (true, { Length: > 0 } description) => $"The renderer refused {action}: {description} (UPnP error {code}).",
+            (true, _) => $"The renderer refused {action} with UPnP error {code}.",
+            _ => $"The renderer answered {action} with HTTP {(int)response.StatusCode}.",
+        };
+        return new HttpRequestException(message, null, response.StatusCode);
     }
 }

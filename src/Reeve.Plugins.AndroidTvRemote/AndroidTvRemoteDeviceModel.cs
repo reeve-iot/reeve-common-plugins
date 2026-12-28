@@ -37,12 +37,20 @@ internal static class AndroidTvRemoteDeviceModel
         IsMuted: shape.HasVolume ? new DiscoveredToggleFeature("isMuted", "Muted", IsControllable: true) : null,
         Source: tv.Apps.Count > 0 ? new DiscoveredEnumFeature("source", "App", IsControllable: true, Sources(tv)) : null,
         Command: new DiscoveredEnumFeature("command", "Command", IsControllable: true, MediaPlayerCommandTokens.All),
-        UnmappedProperties: shape.HasCurrentApp
-            ? [new DiscoveredUnmappedProperty(AppIdKey, AppIdName, IsControllable: false, nameof(UnmappedPropertyValueType.String))]
-            : [])
+        UnmappedProperties: [.. Properties(shape)])
     {
         IsOn = new DiscoveredToggleFeature("isOn", "Power", IsControllable: true),
     };
+
+    private static IEnumerable<DiscoveredUnmappedProperty> Properties(AndroidTvRemoteShape shape)
+    {
+        var raw = AndroidTvRemoteRawCommand.Properties.Select(p => new DiscoveredUnmappedProperty(
+            p.Key, p.DisplayName!, IsControllable: p.Writable, p.ValueType.ToString(),
+            AllowedValues: p.AllowedValues, Description: p.Description));
+        return shape.HasCurrentApp
+            ? raw.Prepend(new DiscoveredUnmappedProperty(AppIdKey, AppIdName, IsControllable: false, nameof(UnmappedPropertyValueType.String)))
+            : raw;
+    }
 
     public static CapabilityAvailabilityDescriptor Descriptor(AndroidTvRemoteSettings tv, AndroidTvRemoteShape shape)
     {
@@ -68,6 +76,7 @@ internal static class AndroidTvRemoteDeviceModel
                 .AddUnmapped(new CanonicalUnmappedProperty(AppIdKey, UnmappedPropertyValueType.String, app, AppIdName));
         }
 
+        builder.AddUnmapped(AndroidTvRemoteRawCommand.Properties);
         return builder.Build() with { IsOn = state.IsOn };
     }
 
