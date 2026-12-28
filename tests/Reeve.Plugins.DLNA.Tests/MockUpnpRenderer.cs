@@ -18,6 +18,7 @@ internal sealed partial class MockUpnpRenderer : IAsyncDisposable
     public string TransportState { get; set; } = "PLAYING";
     public int VolumeMaxScpd { get; set; } = 100;
     public string? LastSetVolume { get; private set; }
+    public string Udn { get; init; } = "uuid:mock-1";
     public int Port { get; }
     public string DescriptionUrl => $"http://127.0.0.1:{Port}/rootDesc.xml";
 
@@ -85,7 +86,7 @@ internal sealed partial class MockUpnpRenderer : IAsyncDisposable
     private string DescriptionXml() => $"""
         <root xmlns="urn:schemas-upnp-org:device-1-0"><device>
           <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
-          <friendlyName>Mock Renderer</friendlyName><UDN>uuid:mock-1</UDN>
+          <friendlyName>Mock Renderer</friendlyName><UDN>{Udn}</UDN>
           <serviceList>
             <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
               <controlURL>/AVTransport/control</controlURL><eventSubURL>/AVTransport/event</eventSubURL></service>

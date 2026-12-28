@@ -30,7 +30,7 @@ public sealed class DenonAvrPluginFactory : IPluginFactory
             {
                 ["serviceType"] = "urn:schemas-denon-com:device:AiosDevice:1",
             },
-            Prefill: new Dictionary<string, string> { [HostKey] = "{{address}}" }),
+            Prefill: new Dictionary<string, string> { [HostKey] = "$candidate.metadata.address" }),
     ];
 
     public IReadOnlyCollection<PluginConfigField> ConfigurationSchema =>

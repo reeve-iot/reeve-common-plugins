@@ -8,6 +8,9 @@ internal sealed class RequestBudget(TimeProvider clock)
 
     private const long SecondsPerMinute = 60;
 
+    private const int FailuresBeforePause = 5;
+
+    private static readonly TimeSpan FailureWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan LongestDefaultBlock = TimeSpan.FromHours(1);
 
     private static readonly (TimeSpan Window, int Reads)[] Limits =
@@ -19,6 +22,7 @@ internal sealed class RequestBudget(TimeProvider clock)
 
     private readonly Lock _gate = new();
     private readonly List<DateTimeOffset> _sent = [];
+    private readonly List<DateTimeOffset> _failuresInARow = [];
     private DateTimeOffset _blockedUntil;
     private DateTimeOffset _pausedUntil;
     private int _refusals;
@@ -71,6 +75,24 @@ internal sealed class RequestBudget(TimeProvider clock)
         lock (_gate)
         {
             _refusals = 0;
+            _failuresInARow.Clear();
+        }
+    }
+
+    public void Failed()
+    {
+        lock (_gate)
+        {
+            _failuresInARow.Add(clock.GetUtcNow());
+        }
+    }
+
+    public bool MayFail(int requests)
+    {
+        lock (_gate)
+        {
+            _failuresInARow.RemoveAll(failure => clock.GetUtcNow() - failure >= FailureWindow);
+            return _failuresInARow.Count + requests <= FailuresBeforePause;
         }
     }
 

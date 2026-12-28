@@ -40,7 +40,7 @@ public class DlnaPluginTests
         await plugin.StartAsync(default);
 
         var desc = new RendererDescription("uuid:dead", "Dead",
-            "http://127.0.0.1:1/AVTransport/control", "");
+            "http://127.0.0.1:1/rootDesc.xml", "http://127.0.0.1:1/AVTransport/control", "");
         await plugin.ConnectToDeviceAsync(desc, volumeMax: 100);
 
         plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Degraded);

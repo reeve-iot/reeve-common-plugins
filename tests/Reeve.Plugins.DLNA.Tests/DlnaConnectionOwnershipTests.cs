@@ -18,6 +18,7 @@ public class DlnaConnectionOwnershipTests
 
     private static RendererDescription Desc(string udn) => new(
         udn, "Renderer",
+        "http://127.0.0.1:1/rootDesc.xml",
         "http://127.0.0.1:1/AVTransport/control",
         "http://127.0.0.1:1/RenderingControl/control");
 
@@ -41,8 +42,8 @@ public class DlnaConnectionOwnershipTests
     [Fact]
     public async Task A_known_renderer_seen_at_a_new_address_is_reconnected_there()
     {
-        await using var oldAddress = new MockUpnpRenderer();
-        await using var newAddress = new MockUpnpRenderer();
+        await using var oldAddress = new MockUpnpRenderer { Udn = "uuid:moved" };
+        await using var newAddress = new MockUpnpRenderer { Udn = "uuid:moved" };
         var host = new FakePluginHostServices()
             .With<IHttpEgress>(new FakeHttpEgress())
             .With<IPluginConnectionOwnership>(new FakeOwnership(granted: true));
@@ -61,6 +62,7 @@ public class DlnaConnectionOwnershipTests
 
     private static RendererDescription At(string udn, MockUpnpRenderer device) => new(
         udn, "Renderer",
+        $"http://127.0.0.1:{device.Port}/rootDesc.xml",
         $"http://127.0.0.1:{device.Port}/AVTransport/control",
         $"http://127.0.0.1:{device.Port}/RenderingControl/control");
 

@@ -77,7 +77,6 @@ Some tests drive real hardware or your own services and are skipped unless their
 | Midea, the real-device tests | `MIDEA_E2E_HOST`, `MIDEA_E2E_DEVICE_ID`, `MIDEA_E2E_TOKEN`, `MIDEA_E2E_KEY`; `MIDEA_E2E_ALLOW_WRITE=1` moves a setpoint and restores it, `MIDEA_E2E_ALLOW_CLOUD=1` fetches credentials from the cloud. The handshake test against a captured reply needs `MIDEA_TEST_TOKEN`, `MIDEA_TEST_KEY` and `MIDEA_TEST_HANDSHAKE_REPLY` |
 | Bambu Lab, `RealPrinterE2ETests` | `BAMBU_E2E_HOST`, `BAMBU_E2E_SERIAL`, `BAMBU_E2E_ACCESS_CODE`, `BAMBU_E2E_FINGERPRINT`, optional `BAMBU_E2E_PORT` (8883); `BAMBU_E2E_ALLOW_WRITE=1` switches the chamber light and restores it |
 | ONVIF, `RealCameraE2ETests` | `ONVIF_E2E_HOST`, optional `ONVIF_E2E_PORT` (80), and `ONVIF_E2E_USERNAME` with `ONVIF_E2E_PASSWORD`; reads only |
-| Zigbee2MQTT, the broker tests | A broker at `TEST_MQTT_HOST` (default `localhost`) and `MQTT_PORT` (default 1884), with `TEST_MQTT_USERNAME` and `TEST_MQTT_PASSWORD` |
 
 The ONVIF tests run the plugin against `tests/Reeve.Plugins.Onvif.Simulator`, an ONVIF camera that shares no code with
 the plugin and can misbehave in the ways cameras do. It also runs on its own, and each line on its standard input

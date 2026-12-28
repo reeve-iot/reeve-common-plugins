@@ -110,6 +110,7 @@ public sealed class DlnaTimeoutTests
         try
         {
             var desc = new RendererDescription("uuid:mock-1", "Mock Renderer",
+                $"http://127.0.0.1:{device.Port}/rootDesc.xml",
                 $"http://127.0.0.1:{device.Port}/AVTransport/control",
                 $"http://127.0.0.1:{device.Port}/RenderingControl/control");
             await plugin.ConnectToDeviceAsync(desc, volumeMax: 100);

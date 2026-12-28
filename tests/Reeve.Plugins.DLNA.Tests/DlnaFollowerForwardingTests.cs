@@ -21,6 +21,7 @@ public sealed class DlnaFollowerForwardingTests
 
     private static RendererDescription Desc(int port) => new(
         Udn, "Renderer",
+        $"http://127.0.0.1:{port}/rootDesc.xml",
         $"http://127.0.0.1:{port}/AVTransport/control",
         $"http://127.0.0.1:{port}/RenderingControl/control");
 
@@ -53,7 +54,7 @@ public sealed class DlnaFollowerForwardingTests
     [Fact]
     public async Task A_command_on_a_follower_runs_on_the_replica_that_holds_the_renderer()
     {
-        await using var renderer = new MockUpnpRenderer();
+        await using var renderer = new MockUpnpRenderer { Udn = Udn };
         var shared = new SharedOwnership();
         var holder = NewPlugin(shared.ForReplica());
         await holder.StartAsync(default);
@@ -77,7 +78,7 @@ public sealed class DlnaFollowerForwardingTests
     [Fact]
     public async Task A_command_on_the_holder_runs_there_without_asking_for_the_holder()
     {
-        await using var renderer = new MockUpnpRenderer();
+        await using var renderer = new MockUpnpRenderer { Udn = Udn };
         var shared = new SharedOwnership();
         var holder = NewPlugin(shared.ForReplica());
         await holder.StartAsync(default);
@@ -151,7 +152,7 @@ public sealed class DlnaFollowerForwardingTests
     [Fact]
     public async Task A_command_whose_http_request_timed_out_on_the_holder_times_out_on_the_follower()
     {
-        await using var renderer = new MockUpnpRenderer();
+        await using var renderer = new MockUpnpRenderer { Udn = Udn };
         var shared = new SharedOwnership();
         var holderEgress = new TimingOutHttpEgress();
         var holder = NewPlugin(shared.ForReplica(), holderEgress);
@@ -159,7 +160,8 @@ public sealed class DlnaFollowerForwardingTests
         await holder.ConnectToDeviceAsync(Desc(renderer.Port), volumeMax: 100);
         var follower = NewPlugin(shared.ForReplica());
         await follower.StartAsync(default);
-        holderEgress.StartTimingOut();
+        await holder.TriggerResyncAsync(default);
+        holderEgress.StartTimingOut("Play");
 
         var act = () => follower.SendDeviceCommandAsync(Udn, Play(), default);
 

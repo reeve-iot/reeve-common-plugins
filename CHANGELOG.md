@@ -31,11 +31,19 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 - Cast: another device that answers at the address of a known one is not shown or controlled as that one. A
   device listed in `StaticDevices` is whatever answers at the listed address.
 - Cast: a replica that lost a device no longer reports it online or offline over its new holder.
+- Denon and Marantz: a sound mode sent together with a new power or source value is confirmed only when the receiver
+  reports the mode or its family for a second together with the new values. The other values of the command no longer
+  wait for the sound mode.
+- Denon and Marantz: the address of a discovered receiver is filled in when it is added.
 - DLNA: a static renderer that is off when the instance starts connects once it answers, without a restart.
 - DLNA: a renderer that has not answered for 24 hours is dropped, so a retired one no longer keeps the instance
   Degraded.
 - DLNA: a renderer that cannot be reached from the first poll is reported offline, and a replica that lost a renderer
-  no longer reports it offline over its new holder.
+  no longer reports it online or offline over its new holder.
+- DLNA: a device that took over the address of an offline renderer no longer appears under the old name and no longer
+  gets its commands.
+- DLNA: a volume range that could not be read when the renderer connected is read again by the next poll.
+- DLNA: static renderers that move to another listed address connect there with the next scan.
 - DLNA: a lease that cannot be released no longer stops the remaining renderers from being released or a renderer
   from reconnecting.
 

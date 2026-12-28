@@ -51,12 +51,12 @@ internal static class DenonAvrSoundModes
 
     public static bool CanBeVerified(string mode) => !UnverifiableModes.Contains(mode, StringComparer.Ordinal);
 
-    public static bool Confirms(string mode, string? before, string? after)
-    {
-        if (Normalize(after) is not { } now) return false;
-        return Match(now) == mode
-            || !now.Equals(Normalize(before), StringComparison.OrdinalIgnoreCase)
+    public static bool Names(string mode, string? reported) =>
+        Normalize(reported) is { } now
+        && (Match(now) == mode
             || (FamilyWords.TryGetValue(mode, out var words)
-                && words.Any(word => now.Contains(word, StringComparison.OrdinalIgnoreCase)));
-    }
+                && words.Any(word => now.Contains(word, StringComparison.OrdinalIgnoreCase))));
+
+    public static bool Changed(string? before, string? after) =>
+        Normalize(after) is { } now && !now.Equals(Normalize(before), StringComparison.OrdinalIgnoreCase);
 }
