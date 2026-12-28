@@ -12,6 +12,8 @@ internal sealed partial class HaComponentIntake(
     HaBrokerLink link,
     HaRetainedConfigBuffer retainedConfigs)
 {
+    private const int RoundsPerHandOver = 2;
+
     private readonly ILogger _logger = hostServices.Logger;
 
     public HaRefusedCommandTopicLog RefusedCommandTopics { get; } = new(instanceId, hostServices.Logger);
@@ -60,8 +62,12 @@ internal sealed partial class HaComponentIntake(
         if (!registry.HandOvers.TryBeginOrLeaveToHolder(deviceId)) return;
         try
         {
-            do await HandOverAsync(registry, deviceId, numbersSaved, cancellationToken);
-            while (!registry.HandOvers.TryEnd(deviceId));
+            for (var round = 1; round <= RoundsPerHandOver; round++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await HandOverAsync(registry, deviceId, numbersSaved, cancellationToken);
+                if (registry.HandOvers.TryEnd(deviceId)) return;
+            }
         }
         catch
         {
@@ -69,6 +75,8 @@ internal sealed partial class HaComponentIntake(
                 retainedConfigs.HoldUntilPublished(deviceId);
             throw;
         }
+        registry.HandOvers.AbandonAndTellWhetherOthersRelyOnIt(deviceId);
+        retainedConfigs.HoldUntilPublished(deviceId);
     }
 
     private async Task HandOverAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
