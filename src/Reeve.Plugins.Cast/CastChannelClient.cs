@@ -77,29 +77,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             try
             {
                 LogConnecting(logger, host, port);
-                using (var connectDeadline = new CancellationTokenSource(ConnectTimeout, Clock))
-                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectDeadline.Token))
-                {
-                    tcp = new TcpClient();
-                    await tcp.ConnectAsync(host, port, connectCts.Token);
-
-                    var stream = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
-                        userCertificateValidationCallback: (_, certificate, _, _) => certificate is not null);
-                    try
-                    {
-                        await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
-                            connectCts.Token);
-                        await AuthenticateDeviceAsync(stream, connectCts.Token, ct);
-                    }
-                    catch
-                    {
-                        await stream.DisposeAsync();
-                        throw;
-                    }
-
-                    ssl = stream;
-                }
-
+                await OpenAsync(ct);
                 connected = true;
                 wasConnected = true;
                 backoff = 1000;
@@ -111,7 +89,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 await SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId,
                     """{"type":"GET_STATUS","requestId":1}""", ct);
 
-                if (OnConnected is { } onConnected) await onConnected(ct);
+                if (OnConnected is not null) await OnConnected(ct);
 
                 using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var heartbeatTask = HeartbeatLoopAsync(heartbeatCts.Token);
@@ -153,6 +131,29 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
             backoff = Math.Min(backoff * 2, maxBackoff);
         }
+    }
+
+    private async Task OpenAsync(CancellationToken ct)
+    {
+        using var connectDeadline = new CancellationTokenSource(ConnectTimeout, Clock);
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectDeadline.Token);
+        tcp = new TcpClient();
+        await tcp.ConnectAsync(host, port, connectCts.Token);
+
+        var stream = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+            userCertificateValidationCallback: (_, certificate, _, _) => certificate is not null);
+        try
+        {
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, connectCts.Token);
+            await AuthenticateDeviceAsync(stream, connectCts.Token, ct);
+        }
+        catch
+        {
+            await stream.DisposeAsync();
+            throw;
+        }
+
+        ssl = stream;
     }
 
     private async Task AuthenticateDeviceAsync(SslStream stream, CancellationToken connectToken, CancellationToken ct)
@@ -500,7 +501,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
     {
         try
         {
-            if (OnDisconnected is { } onDisconnected) await onDisconnected();
+            if (OnDisconnected is not null) await OnDisconnected();
         }
         catch (Exception ex)
         {
