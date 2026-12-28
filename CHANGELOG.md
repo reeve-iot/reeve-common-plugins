@@ -36,7 +36,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
   still settle, no longer stays in Reeve.
 - Home Assistant MQTT discovery: a device that moves from single config topics to a device-based config, or back, is no
   longer removed from Reeve when its old topics are emptied, and `{"migrate_discovery": true}` no longer adds a device
-  named after the topic, such as `switch_relay_1`; delete one that an earlier version added in Reeve.
+  named after the topic, such as `switch_relay_1`. A device of that kind that an earlier version added stays in Reeve;
+  delete it there.
 - Home Assistant MQTT discovery: a removal that Reeve fails to take is reported again, and a device whose configs keep
   arriving no longer holds up the other devices.
 - Home Assistant MQTT discovery: stopping an instance or losing the ingest lease while retained configs settle always
