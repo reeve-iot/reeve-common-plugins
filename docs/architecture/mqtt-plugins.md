@@ -64,6 +64,10 @@ message that follows still decides. A device whose own availability said offline
 neither a retained state nor a new discovery message brings it back. Redescribe answers `Unreachable` while the link is
 down.
 
+The devices of a Zigbee2MQTT bridge are also offline while its `bridge/state` is not `online`, and return with it in the
+same way. A returning broker does not bring them back while the bridge is still offline. A live message from a device is
+believed over the state of the bridge, so a stale `offline` cannot hold a working device back.
+
 A replica that starts while the broker is down knows no devices yet, so they keep the availability Reeve last stored
 until the broker returns. Losing the lease or stopping the instance reports nothing.
 

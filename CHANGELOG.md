@@ -17,6 +17,8 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 - `ha-mqtt-discovery` and `zigbee2mqtt`: devices are offline while the MQTT broker cannot be reached and return with it.
   Before, they stayed online although every command failed.
+- `zigbee2mqtt`: devices are offline while Zigbee2MQTT itself is stopped and return with it. Before, they stayed online,
+  and a command went to the broker with nobody to carry it out.
 - `ha-mqtt-discovery` and `zigbee2mqtt`: a device that its availability topic reports offline no longer turns online
   when the broker replays its last state or the device is discovered again.
 

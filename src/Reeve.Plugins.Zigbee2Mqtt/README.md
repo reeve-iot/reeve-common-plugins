@@ -99,8 +99,8 @@ A device deleted in Reeve comes back on the next Resync or plugin restart while 
 | Degraded | `Connecting to MQTT broker <host>:<port>.` while the connection is down or cannot be established; `The MQTT broker <host>:<port> refuses the login. Check the user name and password.`; `The MQTT broker <host>:<port> does not accept MQTT …`; `Connected to <host>:<port>, but the broker refuses <n> subscription(s) …`; `The ingest lease could not be checked (…); retrying.`; `The ingest lease loop failed (…); retrying.` |
 | Unhealthy | `Bridge state reported '<state>'.` when `bridge/state` is not `online`; `Could not connect to the MQTT broker <host>:<port>: …` when the backend refused to create the connection |
 
-While the broker cannot be reached, the devices of the instance are offline. They return with the broker, except those
-that their own availability topic reports offline.
+While the broker cannot be reached or `bridge/state` is not `online`, the devices of the instance are offline. They
+return with it, except those that their own availability topic reports offline.
 
 Health is per replica. With several replicas, only one holds the broker connection; the others report
 Healthy standby and say nothing about the bridge.
@@ -129,7 +129,7 @@ Healthy standby and say nothing about the bridge.
 | Degraded: `Connected to …, but the broker refuses <n> subscription(s) …` | Let the broker's user read the topics the backend log names. The plugin asks again on its own. |
 | `The MQTT broker does not allow this message (…)` on a command | Let the broker's user publish to the command topics. The broker says so only with `UseMqtt5` on. |
 | Unhealthy: `Could not connect to the MQTT broker …` | The plugin could not build its MQTT client, usually because the CA file in `CaFile` cannot be read. |
-| Unhealthy: `Bridge state reported 'offline'` | Zigbee2MQTT itself is down or disconnected from the broker. |
+| Unhealthy: `Bridge state reported 'offline'`, and every device is offline | Zigbee2MQTT itself is down or disconnected from the broker. Start it; the devices return on their own. |
 | No devices appear, health `Connected to …` | `TopicPrefix` does not match the bridge's base topic, or the bridge has not published `bridge/devices` yet. Run Resync. |
 | A command fails with "No replica ran the call" or "may have run" | See [replicas](../../docs/operations/configuration.md#replicas). |
 | A command fails with `No Zigbee2MQTT discovery record for '…'` | The device has not been described by the bridge since the connection opened. Run Resync. |

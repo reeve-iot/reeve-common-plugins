@@ -52,7 +52,7 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         inventory = new Zigbee2MqttDeviceInventory(instanceId, hostServices, logger, timeProvider, settings.RemovalGracePeriod,
             link.UpdateSlashSubscriptionsAsync, availability);
         reporter = new Zigbee2MqttStateReporter(hostServices, inventory, availability);
-        router = new Zigbee2MqttTopicRouter(settings, inventory, reporter, bridgeHealth);
+        router = new Zigbee2MqttTopicRouter(settings, inventory, reporter, bridgeHealth, availability);
         ingestLease = new Zigbee2MqttIngestLease(instanceId, settings, logger, timeProvider,
             OpenIngestConnectionAsync, CloseIngestConnectionAsync, RemoveDevicesMissingPastGraceAsync);
     }
@@ -191,6 +191,11 @@ public sealed partial class Zigbee2MqttPlugin : IInputPlugin, IPluginDiagnostics
         if (availability.IsLinkDown)
         {
             return ValueTask.FromResult<RedescribeResult>(new RedescribeResult.Unreachable("The MQTT broker is not connected."));
+        }
+
+        if (availability.IsBridgeDown)
+        {
+            return ValueTask.FromResult<RedescribeResult>(new RedescribeResult.Unreachable("Zigbee2MQTT is offline."));
         }
 
         return ValueTask.FromResult<RedescribeResult>(inventory.TryGetLatestBridgeDevice(sourceId, out var device)

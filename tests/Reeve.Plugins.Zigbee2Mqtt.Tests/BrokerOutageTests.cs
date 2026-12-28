@@ -122,6 +122,77 @@ public sealed class BrokerOutageTests : IAsyncDisposable
         reports.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Every_device_goes_offline_with_the_bridge_and_returns_with_it()
+    {
+        await StartAsync();
+        await connection.DeliverAsync("zigbee2mqtt/plug/availability", "offline", retain: true);
+        reports.Clear();
+
+        await SetBridgeAsync("offline");
+        reports.Should().BeEquivalentTo([("0x01", false), ("0x02", false)]);
+
+        reports.Clear();
+        await SetBridgeAsync("online");
+        reports.Should().Equal(("0x01", true));
+    }
+
+    [Fact]
+    public async Task The_broker_does_not_bring_the_devices_of_an_offline_bridge_back()
+    {
+        await StartAsync();
+        await SetBridgeAsync("offline");
+        await LoseLinkAsync();
+        reports.Clear();
+
+        await RestoreLinkAsync();
+        reports.Should().BeEmpty();
+
+        await SetBridgeAsync("online");
+        reports.Should().BeEquivalentTo([("0x01", true), ("0x02", true)]);
+    }
+
+    [Fact]
+    public async Task What_the_broker_replays_does_not_bring_the_devices_of_an_offline_bridge_back()
+    {
+        await plugin.StartAsync(CancellationToken.None);
+        await SetBridgeAsync("offline");
+
+        await connection.DeliverAsync("zigbee2mqtt/bridge/devices", Devices, retain: true);
+        await connection.DeliverAsync("zigbee2mqtt/lamp/availability", "online", retain: true);
+        await connection.DeliverAsync("zigbee2mqtt/lamp", """{"linkquality":90}""", retain: true);
+
+        reports.Should().NotBeEmpty().And.OnlyContain(report => !report.Online);
+    }
+
+    [Fact]
+    public async Task A_live_message_is_believed_over_an_offline_bridge()
+    {
+        await StartAsync();
+        await SetBridgeAsync("offline");
+        reports.Clear();
+
+        await connection.DeliverAsync("zigbee2mqtt/lamp", """{"linkquality":90}""");
+        await connection.DeliverAsync("zigbee2mqtt/lamp/availability", "online");
+
+        reports.Should().Equal(("0x01", true));
+    }
+
+    [Fact]
+    public async Task A_device_is_not_described_again_while_the_bridge_is_offline()
+    {
+        await StartAsync();
+        await SetBridgeAsync("offline");
+
+        (await plugin.RedescribeDeviceAsync("0x01", new RedescribeOptions(), default)).Should().BeOfType<RedescribeResult.Unreachable>();
+
+        await SetBridgeAsync("online");
+        (await plugin.RedescribeDeviceAsync("0x01", new RedescribeOptions(), default)).Should().BeOfType<RedescribeResult.Described>();
+    }
+
+    private Task SetBridgeAsync(string state) =>
+        connection.DeliverAsync("zigbee2mqtt/bridge/state", $$"""{"state":"{{state}}"}""", retain: true);
+
     private async Task StartAsync()
     {
         await plugin.StartAsync(CancellationToken.None);
