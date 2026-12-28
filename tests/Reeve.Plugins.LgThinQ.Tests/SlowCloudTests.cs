@@ -84,6 +84,107 @@ public sealed class SlowCloudTests
     }
 
     [Fact]
+    public async Task A_reading_due_during_a_slow_command_neither_spins_nor_gets_lost()
+    {
+        await using var rig = new Rig("hood", "washer") { RequestTimeout = TimeSpan.FromMinutes(10), ConfirmationDelay = TimeSpan.FromMinutes(5) };
+        rig.Cloud.PublishesReports = false;
+        await rig.StartAsync();
+        await rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 40));
+        rig.Cloud.Delay = call => call.Method == "POST" ? answer.Task : Task.CompletedTask;
+        var second = rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+        await rig.Signal.UntilAsync(() => rig.Cloud.Controls().Count == 2, "the second command on its way");
+        var reads = rig.CallsTo($"/devices/{rig.Appliance.Id}/state");
+
+        await rig.StepAsync(TimeSpan.FromMinutes(6));
+        var steps = rig.Steps;
+        for (var percent = 1; percent <= 30; percent++)
+        {
+            await rig.Cloud.ReportAsync(rig.Cloud.Appliances[1], new JsonObject { ["timer"] = new JsonObject { ["remainMinute"] = percent } });
+            var acknowledged = percent;
+            await rig.Signal.UntilAsync(() => rig.Cloud.Push.Acknowledged >= acknowledged, "a report taken meanwhile");
+        }
+
+        rig.Steps.Should().BeLessThan(steps + 10);
+        rig.CallsTo($"/devices/{rig.Appliance.Id}/state").Should().Be(reads);
+        answer.SetResult();
+        await second;
+        await rig.PassAsync(TimeSpan.FromMinutes(6), () => rig.State<FanDevice>().Percent == 100, "the reading after the second command");
+    }
+
+    [Fact]
+    public async Task A_reading_due_during_a_command_that_finds_the_appliance_offline_still_takes_place()
+    {
+        await using var rig = new Rig("hood") { RequestTimeout = TimeSpan.FromMinutes(120) };
+        await rig.StartAsync();
+        rig.Cloud.ErrorFor = call => call.Method == "POST" && call.Path.EndsWith("/control", StringComparison.Ordinal) ? "1222" : null;
+        rig.Cloud.Delay = call => call.Path.EndsWith("/control", StringComparison.Ordinal) ? answer.Task : Task.CompletedTask;
+        var command = rig.SendAsync(DeviceType.Fan, DeviceCommandValue.Number("fan.percent", 100));
+        await rig.Signal.UntilAsync(() => rig.CallsTo("/control") == 1, "the command on its way");
+        await rig.StepAsync(OneRefresh);
+        var reads = rig.CallsTo($"/devices/{rig.Appliance.Id}/state");
+
+        answer.SetResult();
+
+        await command.Awaiting(sent => sent).Should().ThrowAsync<InvalidOperationException>();
+        await rig.Signal.UntilAsync(() => rig.CallsTo($"/devices/{rig.Appliance.Id}/state") == reads + 1, "the reading that was due");
+    }
+
+    [Theory]
+    [InlineData(0, true, 0)]
+    [InlineData(0, false, 1)]
+    [InlineData(7, true, 7)]
+    [InlineData(7, false, 7)]
+    public void The_loop_goes_on_at_once_only_after_a_step_that_read_something(int due, bool hasRead, int expected) =>
+        LgThinQPlugin.NextWait(TimeSpan.FromSeconds(due), hasRead).Should().Be(TimeSpan.FromSeconds(expected));
+
+    [Fact]
+    public async Task An_appliance_that_reports_while_lg_still_calls_it_offline_is_read_again_within_minutes()
+    {
+        await using var rig = Patient("washer", "hood");
+        rig.Appliance.Connected = false;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.Sink.AvailabilityChanges.Count == 1 && rig.Cloud.Push.ConnectedClient is not null, "the washer offline");
+        await HangOnStateAsync(rig, rig.Appliance);
+        await rig.Cloud.ReportAsync(rig.Appliance, JsonNode.Parse("""{"timer":{"remainMinute":44}}""")!);
+        await rig.Signal.UntilAsync(() => rig.Cloud.Push.Acknowledged == 1, "the report taken");
+        answer.SetResult();
+        await rig.Signal.UntilAsync(() => rig.Sink.AvailabilityChanges.Count == 2, "the answer that is behind");
+        rig.Appliance.Connected = true;
+
+        await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.Sink.CanonicalStateChanges.Any(change => change.DeviceSourceId == rig.Source), "the washer again");
+    }
+
+    [Fact]
+    public async Task A_report_during_the_first_reading_is_kept()
+    {
+        await using var rig = Patient("washer", "hood");
+        var hood = rig.Cloud.Appliances[1];
+        rig.Cloud.Delay = call => IsStateOf(call, hood) ? answer.Task : Task.CompletedTask;
+        await rig.Plugin.StartAsync(CancellationToken.None);
+        await rig.Signal.UntilAsync(() => rig.CallsTo($"/devices/{hood.Id}/state") == 1 && rig.Cloud.Push.ConnectedClient is not null, "the first reading of the hood");
+
+        await rig.Cloud.ReportAsync(hood, JsonNode.Parse("""{"ventilation":{"fanSpeed":4}}""")!);
+        await rig.Signal.UntilAsync(() => rig.Cloud.Push.Acknowledged == 1, "the report taken");
+        answer.SetResult();
+
+        await rig.Signal.UntilAsync(() => rig.Sink.CanonicalStateChanges.Any(change => change.State is FanDevice), "the hood");
+        rig.Sink.CanonicalStateChanges.Select(change => change.State).OfType<FanDevice>().Should().OnlyContain(fan => fan.Percent == 80);
+    }
+
+    [Fact]
+    public async Task An_outage_during_a_reading_leaves_the_reading_due()
+    {
+        await using var rig = new Rig("hood");
+        await rig.StartAsync();
+        rig.Appliance.State["ventilation"]!["fanSpeed"] = 5;
+        rig.Cloud.Delay = call => IsStateOf(call, rig.Appliance) ? Task.FromException(new HttpRequestException("gone")) : Task.CompletedTask;
+        await rig.PassAsync(OneRefresh, () => rig.Health.Status == PluginHealthStatus.Degraded, "the outage");
+
+        rig.Cloud.Delay = _ => Task.CompletedTask;
+        await rig.PassAsync(TimeSpan.FromMinutes(2), () => rig.State<FanDevice>().Percent == 100, "the reading after the outage");
+    }
+
+    [Fact]
     public async Task A_resync_during_a_command_keeps_the_reading_after_it()
     {
         await using var rig = Patient("hood");

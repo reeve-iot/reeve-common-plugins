@@ -88,7 +88,8 @@ internal sealed class RefrigeratorUnit : ThinQUnit
     private static double? Read(Compartment compartment, JsonNode state)
     {
         var (form, reading) = (compartment.Form, (state as JsonObject)?[compartment.Form.Resource].AtLocation(compartment.Location));
-        return reading?[Unit].Text() == Fahrenheit && reading[form.InFahrenheit].Number() is { } fahrenheit
+        var isFahrenheit = reading?[Unit].Text() is { } unit ? unit == Fahrenheit : compartment.IsSetInFahrenheit;
+        return isFahrenheit && reading?[form.InFahrenheit].Number() is { } fahrenheit
             ? ToCelsius(fahrenheit)
             : reading?[form.InCelsius].Number();
     }

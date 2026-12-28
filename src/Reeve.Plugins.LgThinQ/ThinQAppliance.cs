@@ -13,6 +13,7 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
     private readonly Lock timing = new();
     private JsonObject requested = [];
     private DateTimeOffset? dueAt = DateTimeOffset.MinValue;
+    private DateTimeOffset? dueAfterReading;
     private DateTimeOffset? confirmAt;
     private bool pushConfirms;
     private bool isCommanded;
@@ -43,7 +44,7 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
         {
             lock (timing)
             {
-                return confirmAt ?? dueAt;
+                return isCommanded ? null : confirmAt ?? dueAt;
             }
         }
     }
@@ -60,18 +61,34 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
     {
         lock (timing)
         {
-            dueAt = dueAt is { } known && known < at ? known : at;
+            if (isReading)
+            {
+                dueAfterReading = Earlier(dueAfterReading, at);
+            }
+            else
+            {
+                dueAt = Earlier(dueAt, at);
+            }
         }
     }
 
     public void BeginCommand()
     {
-        isCommanded = true;
-        reportedWhileCommanded = false;
-        commandedWhileReading = isReading;
+        lock (timing)
+        {
+            isCommanded = true;
+            reportedWhileCommanded = false;
+            commandedWhileReading = isReading;
+        }
     }
 
-    public void EndCommand() => isCommanded = false;
+    public void EndCommand()
+    {
+        lock (timing)
+        {
+            isCommanded = false;
+        }
+    }
 
     public void ConfirmAt(DateTimeOffset at, bool byPushToo)
     {
@@ -92,27 +109,33 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
         {
             if (isCommanded || (confirmAt ?? dueAt) is not { } due || due > now)
             {
-                dueAt = isCommanded ? null : dueAt;
                 return false;
             }
+
+            isReading = true;
+            commandedWhileReading = false;
+            dueAfterReading = null;
         }
 
-        isReading = true;
-        commandedWhileReading = false;
         reportedWhileReading = null;
         return true;
     }
 
     public bool TryFinishReading()
     {
-        isReading = false;
         lock (timing)
         {
-            dueAt = null;
-            confirmAt = commandedWhileReading ? confirmAt : null;
-        }
+            isReading = false;
+            if (commandedWhileReading)
+            {
+                dueAt = dueAfterReading is { } after ? Earlier(dueAt, after) : dueAt;
+                return false;
+            }
 
-        return !commandedWhileReading;
+            dueAt = dueAfterReading;
+            confirmAt = null;
+            return true;
+        }
     }
 
     public void TakeState(JsonNode state)
@@ -122,14 +145,18 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
         requested = [];
     }
 
-    public void TakeReport(JsonNode report)
+    public void KeepForReading(JsonNode report)
     {
-        State = ThinQJson.Merge(State!, report);
         if (isReading)
         {
             reportedWhileReading = reportedWhileReading is { } before ? ThinQJson.Merge(before, report) : report.DeepClone();
         }
+    }
 
+    public void TakeReport(JsonNode report)
+    {
+        State = ThinQJson.Merge(State!, report);
+        KeepForReading(report);
         if (isCommanded)
         {
             reportedWhileCommanded = true;
@@ -170,6 +197,8 @@ internal sealed class ThinQAppliance(ThinQListedDevice device, JsonObject device
             Units = ThinQUnits.Build(current, profile, ReportsEnergy);
         }
     }
+
+    private static DateTimeOffset Earlier(DateTimeOffset? known, DateTimeOffset at) => known is { } before && before < at ? before : at;
 
     private void ConfirmFromState()
     {

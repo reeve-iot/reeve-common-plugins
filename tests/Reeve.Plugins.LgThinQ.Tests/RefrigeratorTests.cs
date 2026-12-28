@@ -196,6 +196,17 @@ public sealed class RefrigeratorTests
     }
 
     [Fact]
+    public async Task A_state_without_a_unit_is_in_the_unit_of_the_profile()
+    {
+        await using var rig = new Rig("refrigerator_documented");
+        rig.Appliance.Profile["property"]!["temperature"]![0]!["unit"] = "F";
+        rig.Appliance.State["temperature"]![0] = new JsonObject { ["locationName"] = "FRIDGE", ["targetTemperature"] = 41 };
+        await rig.StartAsync();
+
+        rig.State<ApplianceDevice>().Channels!.Select(channel => channel.TargetTemperature).Should().Equal(5, -13);
+    }
+
+    [Fact]
     public async Task A_kimchi_compartment_that_takes_a_number_or_a_word_shows_the_one_it_has()
     {
         await using var rig = new Rig("kimchi_refrigerator");

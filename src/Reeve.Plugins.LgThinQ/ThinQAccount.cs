@@ -33,6 +33,8 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
 
     public string? Problem => problem;
 
+    public long Readings { get; private set; }
+
     public TimeSpan CommandSpacing { get; init; } = TimeSpan.FromSeconds(2);
 
     public TimeSpan ConfirmationDelay { get; init; } = TimeSpan.FromSeconds(10);
@@ -256,6 +258,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
             return;
         }
 
+        Readings++;
         var device = appliance.Listed;
         appliance.LastRead = clock.GetUtcNow();
         JsonNode? state = null;
@@ -325,6 +328,7 @@ internal sealed partial class ThinQAccount(ThinQApi api, IDeviceEventSink events
         {
             if (appliance.State is null || appliance.Offline)
             {
+                appliance.KeepForReading(report);
                 appliance.ReadBefore(Later(clock.GetUtcNow(), appliance.LastRead + ReadSpacing));
                 onStateDue();
                 return;

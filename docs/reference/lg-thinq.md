@@ -151,8 +151,6 @@ The devices and values follow the `lg_thinq` integration, except that:
 
 ## Tests
 
-## Tests
-
 The tests run the plugin against `tests/Reeve.Plugins.LgThinQ.Simulator`, which shares no code with it. The simulator serves
 the HTTP API and checks its headers, checks commands against the appliance's profile and state, issues the client certificate
 from the plugin's signing request, and pushes over TLS and MQTT to a client that presents it. It is loaded with the

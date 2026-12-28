@@ -58,6 +58,8 @@ internal sealed class Rig : IAsyncDisposable
 
     public string Source => $"lg-thinq:{Appliance.Id}";
 
+    public int Steps => Volatile.Read(ref steps);
+
     public int Waits => Volatile.Read(ref waits);
 
     public int Restarts => Host.Log.Lines.Count(line => line.Contains("ended unexpectedly", StringComparison.Ordinal));

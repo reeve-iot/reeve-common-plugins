@@ -16,6 +16,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
     private const int FailuresBeforeOffline = 2;
 
     private static readonly TimeSpan LeaseProbeInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan ShortestIdleWait = TimeSpan.FromSeconds(1);
 
     private const string MissingHttp =
         "The http.outbound permission is not granted, so LG cannot be reached. Grant it on the plugin's permissions page.";
@@ -320,6 +321,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
         while (await StillOwnsAsync(ct).ConfigureAwait(false))
         {
             ct.ThrowIfCancellationRequested();
+            var readings = held.Readings;
             try
             {
                 await StepAsync(held, channel, plan, ct).ConfigureAwait(false);
@@ -331,7 +333,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin
 
             StepCompleted?.Invoke();
             var now = Clock.GetUtcNow();
-            await WaitAsync(plan.IsPaused(now) ? Tick : held.TimeToNextRead(now, Tick), ct).ConfigureAwait(false);
+            await WaitAsync(plan.IsPaused(now) ? Tick : NextWait(held.TimeToNextRead(now, Tick), held.Readings > readings), ct).ConfigureAwait(false);
         }
 
         logger.LogWarning("Lost the connection lease; closing the LG connection so a peer can take over.");
@@ -536,6 +538,9 @@ public sealed partial class LgThinQPlugin : IInputPlugin
             Volatile.Write(ref wake, NewSignal());
         }
     }
+
+    internal static TimeSpan NextWait(TimeSpan due, bool hasRead) =>
+        hasRead || due > ShortestIdleWait ? due : ShortestIdleWait;
 
     private static string Join(params string?[] parts) => string.Join(' ', parts.Where(part => !string.IsNullOrEmpty(part)));
 
