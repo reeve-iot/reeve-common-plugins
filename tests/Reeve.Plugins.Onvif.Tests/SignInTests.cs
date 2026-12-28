@@ -77,6 +77,39 @@ public class SignInTests
         refusals.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task A_challenge_with_the_nonce_just_used_is_answered_only_when_it_is_stale(bool stale, int requests)
+    {
+        var camera = new ChallengingCamera(stale);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true);
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        await ask.Should().ThrowAsync<OnvifAccessException>();
+        camera.Requests.Should().Be(2);
+        camera.Requests = 0;
+
+        await ask.Should().ThrowAsync<OnvifAccessException>();
+
+        camera.Requests.Should().Be(requests);
+    }
+
+    private sealed class ChallengingCamera(bool stale) : HttpMessageHandler
+    {
+        public int Requests { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { RequestMessage = request };
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                $"Digest realm=\"camera\", nonce=\"one\", qop=\"auth\"{(stale ? ", stale=true" : "")}");
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class ScriptedCamera(Func<string, Task<string>> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

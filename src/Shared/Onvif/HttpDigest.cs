@@ -16,10 +16,11 @@ internal sealed partial class HttpDigest
     private readonly string? _opaque;
     private readonly string? _algorithm;
     private readonly bool _withQop;
+    private readonly bool _isStale;
     private int _uses;
 
-    private HttpDigest(string realm, string nonce, string? opaque, string? algorithm, bool withQop) =>
-        (_realm, _nonce, _opaque, _algorithm, _withQop) = (realm, nonce, opaque, algorithm, withQop);
+    private HttpDigest(string realm, string nonce, string? opaque, string? algorithm, bool withQop, bool isStale) =>
+        (_realm, _nonce, _opaque, _algorithm, _withQop, _isStale) = (realm, nonce, opaque, algorithm, withQop, isStale);
 
     public static HttpDigest? From(HttpHeaderValueCollection<AuthenticationHeaderValue> challenges) =>
         challenges
@@ -28,6 +29,8 @@ internal sealed partial class HttpDigest
             .Where(digest => digest is not null)
             .OrderByDescending(digest => string.Equals(digest!._algorithm, Sha256, StringComparison.OrdinalIgnoreCase))
             .FirstOrDefault();
+
+    public bool IsNewAfter(HttpDigest? used) => used is null || _isStale || _nonce != used._nonce;
 
     public AuthenticationHeaderValue Answer(HttpMethod method, Uri target, string username, string password)
     {
@@ -82,7 +85,8 @@ internal sealed partial class HttpDigest
         var offersAuth = qop?.Split(',', StringSplitOptions.TrimEntries).Contains("auth", StringComparer.OrdinalIgnoreCase);
         return known && offersAuth is not false
             && fields.TryGetValue("realm", out var realm) && fields.TryGetValue("nonce", out var nonce)
-                ? new HttpDigest(realm, nonce, fields.GetValueOrDefault("opaque"), algorithm, offersAuth is true)
+                ? new HttpDigest(realm, nonce, fields.GetValueOrDefault("opaque"), algorithm, offersAuth is true,
+                    string.Equals(fields.GetValueOrDefault("stale"), "true", StringComparison.OrdinalIgnoreCase))
                 : null;
     }
 

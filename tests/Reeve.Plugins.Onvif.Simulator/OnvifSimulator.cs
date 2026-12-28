@@ -16,6 +16,7 @@ public sealed class OnvifSimulator : IAsyncDisposable
     private readonly CameraModel _camera;
     private readonly SignIn _signIn;
     private readonly Subscriptions _subscriptions = new();
+    private int _refusedSignIns;
     private readonly List<ReceivedCall> _received = [];
     private readonly CancellationTokenSource _stopping = new();
     private TimeSpan _elapsed;
@@ -32,6 +33,8 @@ public sealed class OnvifSimulator : IAsyncDisposable
     {
         get { lock (_gate) { return [.. _received]; } }
     }
+
+    public int RefusedSignIns => Volatile.Read(ref _refusedSignIns);
 
     public int LiveSubscriptions => _subscriptions.Live;
 
@@ -173,6 +176,11 @@ public sealed class OnvifSimulator : IAsyncDisposable
 
         if (!Admits(http, envelope, name))
         {
+            if (Read(c => c.SignIn) == SignInMode.MessageDigest || http.Request.Headers.Authorization.Count > 0)
+            {
+                Interlocked.Increment(ref _refusedSignIns);
+            }
+
             await RefuseAccessAsync(http);
             return;
         }

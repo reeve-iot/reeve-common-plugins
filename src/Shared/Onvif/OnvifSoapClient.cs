@@ -53,9 +53,10 @@ internal sealed class OnvifSoapClient
 
     public async Task<XElement> CallAsync(OnvifCall call, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(call, _digest, cancellationToken).ConfigureAwait(false);
+        var used = _digest;
+        var answer = await SendAsync(call, used, cancellationToken).ConfigureAwait(false);
         if (answer.Status == HttpStatusCode.Unauthorized && call.Authenticate && _answersHttpDigest
-            && _endpoint.Username is not null && answer.Challenge is { } challenge)
+            && _endpoint.Username is not null && answer.Challenge is { } challenge && challenge.IsNewAfter(used))
         {
             _digest = challenge;
             answer = await SendAsync(call, challenge, cancellationToken).ConfigureAwait(false);

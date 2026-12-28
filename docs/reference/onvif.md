@@ -36,16 +36,17 @@ sent once more if the offset moved by more than 2 seconds. A clock more than 150
 
 A camera that answers HTTP 401 with a digest challenge gets the request again with an HTTP digest (RFC 7616, MD5 or
 SHA-256, `qop=auth` or none) next to the token, and later requests carry one from the start. A challenge that offers
-only Basic is not answered. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and
-`FailedCheck` count as a refused sign-in. Cameras refuse a right
-password now and then, so the first refusal is a doubt and the next one in a row counts.
+only Basic is not answered, and neither is one that repeats the nonce just used without calling it stale, because it
+refuses the password. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and `FailedCheck`
+count as a refused sign-in. Cameras refuse a right password now and then, so the first refusal is a doubt and the next
+one in a row counts.
 
 | Refused | After the first | After the next |
 |---|---|---|
 | the description while events arrive | the camera stays online and is asked again after a minute, or at once when the events break off | it stays online while events arrive, goes offline when it refuses them too or stops answering, and is asked again after 5 minutes |
 | the description otherwise | the camera and its picture are held for a minute | both are held for 5 minutes |
 | the picture | the picture is held for a minute | the picture is held for 5 minutes |
-| the events | they are asked for again after 10 seconds | they are asked for again after 5 minutes |
+| the events | the description is asked for after 10 seconds, and the events once it is accepted | the same after 5 minutes |
 
 A description that the camera accepts ends the first three.
 
@@ -102,9 +103,10 @@ when that is shorter. Two pulls start at least 500 milliseconds apart, even when
 
 The remaining lifetime is the difference of the two times the camera sends, so its clock does not matter. With less than
 half left, the subscription is renewed; one that the camera extends on every pull never is. Reference parameters of the
-subscription are sent back as headers. When a pull fails, the subscription is released and created again: after 1
-second when it had worked for more than 10 seconds, otherwise after 10 seconds, and after 5 minutes when the camera
-refused the sign-in for events twice in a row. Stopping and losing the lease release it, within 3 seconds.
+subscription are sent back as headers. When a pull fails, the subscription is released and created again: after 1 second
+when it had worked for more than 10 seconds, otherwise after 10 seconds, and after 5 minutes when the camera refused the
+sign-in for events twice in a row. A subscription that the camera refused a sign-in for is left to expire. Stopping and
+losing the lease release it, within 3 seconds.
 
 ### Topics
 

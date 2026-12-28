@@ -244,6 +244,54 @@ public class PaceTests
         (await picture()).Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(SignInMode.MessageDigest, true)]
+    [InlineData(SignInMode.HttpDigest, true)]
+    [InlineData(SignInMode.MessageDigest, false)]
+    [InlineData(SignInMode.HttpDigest, false)]
+    public async Task A_password_that_is_not_right_costs_few_refused_sign_ins(SignInMode mode, bool wasRight)
+    {
+        ManualClock? made = null;
+        await using var rig = await Rig.StartAsync(c => c.SignIn = mode, c => c[OnvifConfig.PasswordKey] = wasRight ? c[OnvifConfig.PasswordKey] : "wr0ng",
+            timings: Normal, clock: host => made = new ManualClock(host.Signal));
+        var clock = made!;
+        if (wasRight)
+        {
+            await ListenAsync(rig, clock);
+            rig.Simulator.Change(c => c.Password = "another one");
+            rig.Simulator.Signal(Say.Crossing("Gate", 1));
+            await PullUntilAsync(rig, clock, () => clock.WaitsExactly(Normal.Retry), "the pause after refused events");
+            clock.Advance(Normal.Retry);
+        }
+
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.DoubtfulSignIn), "the pause of a doubt");
+        clock.Advance(Normal.DoubtfulSignIn);
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.RefusedSignIn), "the long pause");
+
+        rig.Simulator.RefusedSignIns.Should().Be(wasRight ? 3 : 2);
+        await rig.UntilOnlineAsync(online: false);
+    }
+
+    [Fact]
+    public async Task Refused_events_wait_for_an_accepted_description()
+    {
+        var (rig, clock) = await StartAsync(_ => { });
+        await using var _ = rig;
+        await ListenAsync(rig, clock);
+        rig.Simulator.Change(c => c.Misbehaviours["PullMessages"] = c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
+        rig.Simulator.Signal(Say.Crossing("Gate", 1));
+
+        await PullUntilAsync(rig, clock, () => clock.WaitsExactly(Normal.Retry), "the pause after refused events");
+        clock.Advance(Normal.Retry);
+        await rig.UntilAsync(() => clock.WaitsExactly(Normal.DoubtfulSignIn), "the pause of a doubt");
+        rig.Simulator.CreatedSubscriptions.Should().Be(1);
+        rig.Simulator.Count("Unsubscribe").Should().Be(0);
+
+        rig.Simulator.Change(c => c.Misbehaviours.Clear());
+        clock.Advance(Normal.DoubtfulSignIn);
+        await rig.UntilAsync(() => rig.Simulator.CreatedSubscriptions == 2, "the events again");
+    }
+
     public enum Break
     {
         UnansweredPull,
