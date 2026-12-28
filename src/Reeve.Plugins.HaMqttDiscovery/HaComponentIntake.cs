@@ -86,7 +86,6 @@ internal sealed partial class HaComponentIntake(
     private async Task HandOverAsync(HaDeviceRegistry registry, string deviceId, bool numbersSaved, CancellationToken cancellationToken)
     {
         if (channelNumbers.IsRenumbered(deviceId)) return;
-        var isMoving = retainedConfigs.IsMoving(deviceId);
         if (registry.TryGetDiscoveredDevice(deviceId, out var current) && current is not null)
         {
             if (!numbersSaved && channelNumbers.HasUnsavedNumbers(deviceId)) return;
@@ -95,7 +94,9 @@ internal sealed partial class HaComponentIntake(
         }
         else if (registry.OwesRemoval(deviceId))
         {
-            if (retainedConfigs.HasQueued(deviceId) || IsBuilt(deviceId))
+            var isQueued = retainedConfigs.HasQueued(deviceId);
+            var isMoving = retainedConfigs.IsMoving(deviceId);
+            if (isQueued || IsBuilt(deviceId))
             {
                 retainedConfigs.HoldUntilPublished(deviceId);
                 return;
