@@ -22,7 +22,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var a = await Replica.StartAsync(board);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig) && board.IsHeld(IngestLease));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig) && board.IsHeld(IngestLease));
         await using var b = await Replica.StartAsync(board);
 
         await a.DiscoverNodeAsync();
@@ -39,7 +39,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var a = await Replica.StartAsync(board);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig) && board.IsHeld(IngestLease));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig) && board.IsHeld(IngestLease));
         await using var b = await Replica.StartAsync(board);
         await a.DiscoverNodeAsync();
         await Eventually(() => a.IsSubscribed(TemperatureTopic) && a.IsSubscribed(HumidityTopic) && a.IsSubscribed(AvailabilityTopic));
@@ -58,7 +58,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var a = await Replica.StartAsync(board);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig) && board.IsHeld(IngestLease));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig) && board.IsHeld(IngestLease));
         await using var b = await Replica.StartAsync(board);
         await a.DiscoverNodeAsync();
         await Eventually(() => a.IsSubscribed(TemperatureTopic));
@@ -67,7 +67,7 @@ public sealed class IngestOwnershipTests
 
         await Eventually(() => a.OpenConnections == 0);
         a.ActiveFilters.Should().BeEmpty();
-        await Eventually(() => b.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => b.IsSubscribed(NodeLevelConfig));
         await b.DiscoverNodeAsync();
         await Eventually(() => b.IsSubscribed(TemperatureTopic) && b.IsSubscribed(HumidityTopic) && b.IsSubscribed(AvailabilityTopic));
         await b.DeliverAsync(TemperatureTopic, "21.5");
@@ -79,13 +79,13 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var a = await Replica.StartAsync(board, ownershipInterval: TimeSpan.FromMinutes(1));
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         await a.DiscoverNodeAsync();
         await Eventually(() => a.IsSubscribed(TemperatureTopic));
 
         board.Revoke();
 
-        await Eventually(() => a.ConnectionsCreated == 2 && a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.ConnectionsCreated == 2 && a.IsSubscribed(NodeLevelConfig));
         a.OpenConnections.Should().Be(1);
         a.IsSubscribed(TemperatureTopic).Should().BeFalse("device topics come back with the discovery replay");
         (await a.Plugin.RedescribeDeviceAsync("node", new RedescribeOptions(), default))
@@ -132,13 +132,13 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         var a = await Replica.StartAsync(board);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         await using var b = await Replica.StartAsync(board);
 
         await a.Plugin.StopAsync(CancellationToken.None);
 
         a.OpenConnections.Should().Be(0);
-        await Eventually(() => b.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => b.IsSubscribed(NodeLevelConfig));
         await a.DisposeAsync();
     }
 
@@ -147,7 +147,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var a = await Replica.StartAsync(board);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         var discovery = a.HandlerFor("homeassistant/lock/door/config");
 
         board.Revoke(nextHolder: Replica.Create(board));
@@ -163,7 +163,7 @@ public sealed class IngestOwnershipTests
         var board = new LeaseBoard();
         var clock = new ManualTimeProvider();
         await using var a = await Replica.StartAsync(board, settleSeconds: "2", clock: clock);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         await using var b = await Replica.StartAsync(board);
 
         await a.DeliverAsync("homeassistant/lock/door/config", LockConfig, retained: true);
@@ -182,7 +182,7 @@ public sealed class IngestOwnershipTests
         var instanceId = Guid.NewGuid();
         var clock = new ManualTimeProvider();
         await using var a = await Replica.StartAsync(board, settleSeconds: "2", settings: settings, instanceId: instanceId, clock: clock);
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         await using var b = await Replica.StartAsync(board, settleSeconds: "2", settings: settings, instanceId: instanceId, clock: clock);
         foreach (var id in new[] { "b", "a" })
             await a.DeliverAsync($"homeassistant/switch/{id}/config", SwitchConfig(id), retained: true);
@@ -190,7 +190,7 @@ public sealed class IngestOwnershipTests
         await a.WhenDiscoveredAsync(1);
 
         board.Revoke(nextHolder: b);
-        await Eventually(() => b.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => b.IsSubscribed(NodeLevelConfig));
         foreach (var id in new[] { "c", "b", "a" })
             await b.DeliverAsync($"homeassistant/switch/{id}/config", SwitchConfig(id), retained: true);
         clock.Advance(TimeSpan.FromSeconds(3));
@@ -206,7 +206,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
         await using var follower = await Replica.StartAsync(board);
 
@@ -223,7 +223,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
         await using var follower = await Replica.StartAsync(board);
 
@@ -240,7 +240,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
         await using var follower = await Replica.StartAsync(board);
 
@@ -257,7 +257,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
 
         await holder.Plugin.SendDeviceCommandAsync(
@@ -272,7 +272,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig);
         await using var follower = await Replica.StartAsync(board);
         board.FailNextForward = new PluginHolderCallUnconfirmedException(IngestLease);
@@ -302,7 +302,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await using var follower = await Replica.StartAsync(board);
         await Eventually(() => follower.Attempts > 0);
 
@@ -314,7 +314,7 @@ public sealed class IngestOwnershipTests
     public async Task A_command_for_a_device_with_no_known_command_topic_fails_instead_of_passing_as_sent()
     {
         await using var replica = await Replica.StartAsync(new LeaseBoard());
-        await Eventually(() => replica.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => replica.IsSubscribed(NodeLevelConfig));
 
         var typed = () => replica.Plugin.SendDeviceCommandAsync(
             "door", DeviceCommand.Single(DeviceType.Lock, DeviceCommandValue.Enum("lock.lockState", LockStateTokens.Locked)), CancellationToken.None);
@@ -382,7 +382,7 @@ public sealed class IngestOwnershipTests
         replica.ConnectionsCreated.Should().Be(0, "a replica that cannot read the stored map must not number channels");
 
         settings.FailReads = false;
-        await Eventually(() => replica.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => replica.IsSubscribed(NodeLevelConfig));
         replica.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy,
             "the replica released the lease after the failed read and took it again");
     }
@@ -403,7 +403,7 @@ public sealed class IngestOwnershipTests
         var settings = new RecordingSettings { FailSaves = true };
         var clock = new ManualTimeProvider();
         await using var holder = await Replica.StartAsync(new LeaseBoard(), settings: settings, clock: clock);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
 
         await holder.DeliverAsync("homeassistant/switch/a/config", SwitchConfig("a"), retained: false);
 
@@ -426,7 +426,7 @@ public sealed class IngestOwnershipTests
         var clock = new ManualTimeProvider();
         await using var holder = await Replica.StartAsync(new LeaseBoard(), settleSeconds: "2", settings: settings, clock: clock,
             extra: new Dictionary<string, string> { ["RetainedConfigSettleMaximumSeconds"] = "5" });
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/switch/a/config", SwitchConfig("a"), retained: true);
         clock.Advance(TimeSpan.FromSeconds(2));
         await clock.WhenAnyTimerArmedAsync();
@@ -451,7 +451,7 @@ public sealed class IngestOwnershipTests
         var clock = new ManualTimeProvider();
         await using var holder = await Replica.StartAsync(new LeaseBoard(), settleSeconds: "2", settings: settings, clock: clock,
             extra: new Dictionary<string, string> { ["RetainedConfigSettleMaximumSeconds"] = "5" });
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/switch/a/config", SwitchConfig("a"), retained: true);
         clock.Advance(TimeSpan.FromSeconds(2));
         await clock.WhenAnyTimerArmedAsync();
@@ -483,7 +483,7 @@ public sealed class IngestOwnershipTests
         var settings = new RecordingSettings { FailSaves = true };
         var clock = new ManualTimeProvider();
         await using var holder = await Replica.StartAsync(new LeaseBoard(), settings: settings, clock: clock);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/switch/a/config", SwitchConfig("a"), retained: false);
         settings.SaveAttempts.Should().Be(1);
 
@@ -505,7 +505,7 @@ public sealed class IngestOwnershipTests
     {
         var settings = new RecordingSettings();
         await using var holder = await Replica.StartAsync(new LeaseBoard(), settleSeconds: "0.0005", settings: settings, clock: new ManualTimeProvider());
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
 
         var savedOnDeliveringCall = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         settings.OnSave = () => savedOnDeliveringCall.TrySetResult(delivering);
@@ -533,7 +533,7 @@ public sealed class IngestOwnershipTests
                 Interlocked.Increment(ref refusals);
                 return true;
             });
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await holder.DeliverAsync("homeassistant/lock/door/config", LockConfig, retained: true);
         clock.Advance(TimeSpan.FromSeconds(2));
         foreach (var milliseconds in new[] { 100, 200, 400 })
@@ -561,7 +561,7 @@ public sealed class IngestOwnershipTests
     public async Task A_holder_whose_broker_link_is_down_reports_degraded()
     {
         await using var holder = await Replica.StartAsync(new LeaseBoard());
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         holder.Plugin.GetHealth().Status.Should().Be(PluginHealthStatus.Healthy);
 
         holder.BrokerReachable = false;
@@ -593,7 +593,7 @@ public sealed class IngestOwnershipTests
     {
         var board = new LeaseBoard();
         await using var holder = await Replica.StartAsync(board);
-        await Eventually(() => holder.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => holder.IsSubscribed(NodeLevelConfig));
         await using var follower = await Replica.StartAsync(board);
 
         board.FailNextForward = new OperationCanceledException();
@@ -626,11 +626,11 @@ public sealed class IngestOwnershipTests
     public async Task A_restarted_plugin_subscribes_again()
     {
         await using var a = await Replica.StartAsync(new LeaseBoard());
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
 
         await a.RestartAsync();
 
-        await Eventually(() => a.IsSubscribed(SingleLevelConfig));
+        await Eventually(() => a.IsSubscribed(NodeLevelConfig));
         a.OpenConnections.Should().Be(1);
     }
 
@@ -869,7 +869,7 @@ public sealed class IngestOwnershipTests
 
         public async Task DiscoverNodeAsync()
         {
-            await Eventually(() => IsSubscribed(SingleLevelConfig));
+            await Eventually(() => IsSubscribed(NodeLevelConfig));
             foreach (var (objectId, deviceClass, unit) in new[] { ("t", "temperature", "°C"), ("h", "humidity", "%") })
             {
                 await DeliverAsync($"homeassistant/sensor/node_{objectId}/config", $$$"""
