@@ -42,6 +42,15 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         }
 
         var setupCode = $"{match.Groups[1].Value}-{match.Groups[2].Value}-{match.Groups[3].Value}";
+        return await plugin.PairInTurnAsync(
+            token => PairAsync(config, store, setupCode, context, token),
+            new ConfigFlowResult.Error("This instance is being deleted, so it is not paired."),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ConfigFlowResult> PairAsync(
+        HomeKitConfig config, HomeKitPairingStore store, string setupCode, InstanceActionContext context, CancellationToken cancellationToken)
+    {
         var unconfirmedKey = new UnconfirmedKey(store);
         try
         {

@@ -97,6 +97,8 @@ internal sealed class ScriptedAccessory : IAsyncDisposable
 
     public void HangUp() => connection?.Close();
 
+    public void ForgetController() => controllerKey = HapCrypto.GenerateSigningKey().PublicKey;
+
     public void Garble() => outgoing.Writer.TryWrite([]);
 
     public async ValueTask DisposeAsync()

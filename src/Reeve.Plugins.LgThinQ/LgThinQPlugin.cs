@@ -598,7 +598,7 @@ public sealed partial class LgThinQPlugin : IInputPlugin, IInstanceRemovalHandle
     [LoggerMessage(Level = LogLevel.Information, Message = "LG ThinQ plugin {InstanceId} starting for {Config}.")]
     private static partial void LogStarting(ILogger logger, Guid instanceId, LgThinQConfig config);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The client of this deleted instance could not be deregistered at LG and stays registered there.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The client of this deleted instance could not be deregistered at LG and may stay registered there.")]
     private static partial void LogClientLeft(ILogger logger, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "LG ThinQ plugin {InstanceId} stopped.")]

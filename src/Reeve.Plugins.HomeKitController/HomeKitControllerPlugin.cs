@@ -34,6 +34,8 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private readonly IReadOnlyCollection<IInstanceActionFlow> actionFlows;
 
     private readonly SemaphoreSlim stateLock = new(1, 1);
+    private readonly SemaphoreSlim pairingTurn = new(1, 1);
+    private readonly CancellationTokenSource instanceRemoval = new();
     private readonly Dictionary<HapCharacteristicId, HapValue> values = [];
     private readonly HashSet<HapCharacteristicId> unreachable = [];
     private readonly HashSet<string> offline = new(StringComparer.Ordinal);
@@ -132,6 +134,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     public async Task OnInstanceRemovingAsync(CancellationToken cancellationToken)
     {
+        await instanceRemoval.CancelAsync().ConfigureAwait(false);
         await StopAsync(cancellationToken).ConfigureAwait(false);
         if (config is null || store is null)
         {
@@ -140,6 +143,8 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
         try
         {
+            await pairingTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
+            pairingTurn.Release();
             if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is not { } pairing)
             {
                 return;
@@ -156,6 +161,29 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         }
     }
 
+    internal async Task<T> PairInTurnAsync<T>(Func<CancellationToken, Task<T>> pair, T refusal, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, instanceRemoval.Token);
+        try
+        {
+            await pairingTurn.WaitAsync(linked.Token).ConfigureAwait(false);
+            try
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                var result = await pair(linked.Token).ConfigureAwait(false);
+                return instanceRemoval.IsCancellationRequested ? refusal : result;
+            }
+            finally
+            {
+                pairingTurn.Release();
+            }
+        }
+        catch (OperationCanceledException) when (instanceRemoval.IsCancellationRequested)
+        {
+            return refusal;
+        }
+    }
+
     internal async Task WithdrawAsync(HomeKitConfig accessory, HapPairing pairing, CancellationToken cancellationToken)
     {
         var endpoint = await EndpointResolver
@@ -167,6 +195,31 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         }
         catch (HapPairingNotHeldException)
         {
+        }
+        catch (Exception ex) when (ex is HapRemovalUnconfirmedException or HapPairingException { Error: HapPairingError.Authentication })
+        {
+            if (!await IsProvenGoneAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task<bool> IsProvenGoneAsync(HapEndpoint endpoint, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stillHeld = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        catch (HapPairingNotHeldException)
+        {
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Whether the accessory still holds the pairing could not be checked.");
+            return false;
         }
     }
 
@@ -394,7 +447,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             {
                 break;
             }
-            catch (HapPairingException ex) when (ex.Error == HapPairingError.Authentication)
+            catch (Exception ex) when (ex is HapPairingNotHeldException or HapPairingException { Error: HapPairingError.Authentication })
             {
                 failing = false;
                 pairingRejected = true;

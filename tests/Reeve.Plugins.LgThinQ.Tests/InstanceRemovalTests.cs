@@ -50,16 +50,18 @@ public sealed class InstanceRemovalTests
         rig.Settings.Values.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_refused_deregistration_fails_names_what_stays_and_can_be_repeated()
+    [Theory]
+    [InlineData("2000")]
+    [InlineData("1202")]
+    public async Task A_refused_deregistration_fails_names_what_may_stay_and_can_be_repeated(string code)
     {
         await using var rig = await Rig.StartedAsync("washer");
-        rig.Cloud.ErrorFor = call => call.Method == "DELETE" ? "2000" : null;
+        rig.Cloud.ErrorFor = call => call.Method == "DELETE" ? code : null;
 
         var act = () => rig.Plugin.OnInstanceRemovingAsync(CancellationToken.None);
 
-        await act.Should().ThrowAsync<Exception>().WithMessage("*2000*");
-        rig.Host.Log.Lines.Should().Contain(line => line.Contains("stays registered", StringComparison.Ordinal));
+        await act.Should().ThrowAsync<Exception>().WithMessage($"*{code}*");
+        rig.Host.Log.Lines.Should().Contain(line => line.Contains("may stay registered", StringComparison.Ordinal));
         rig.Cloud.ErrorFor = _ => null;
         await act.Should().NotThrowAsync();
         rig.Cloud.RegisteredClients.Should().BeEmpty();

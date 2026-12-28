@@ -107,7 +107,8 @@ and the push connection is down too.
 - Add an LG account once and keep the instance. Each new instance registers one more client at LG, and LG warns that many
   clients can get the calls blocked.
 - Deleting a running instance deregisters its client at LG. The client stays registered when the instance is only
-  stopped, when it is disabled at the time of the deletion, and when LG cannot be reached then. Event subscriptions run
+  stopped, when it is disabled at the time of the deletion, and when LG cannot be reached then. The notification
+  subscriptions of the appliances are not cancelled, as LG's own SDK does not cancel them either; event subscriptions run
   out within 24 hours.
 - Temperatures are read and set in Celsius.
 - After a command Reeve shows the new state when LG reports it, within about 10 seconds.
