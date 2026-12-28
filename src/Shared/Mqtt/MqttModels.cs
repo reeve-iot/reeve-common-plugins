@@ -46,7 +46,9 @@ internal sealed record MqttConnectionOptions(
     bool UseMqtt5 = false,
     string? Username = null,
     string? Password = null,
-    string? CaFilePath = null);
+    string? CaFilePath = null,
+    Func<CancellationToken, Task>? LinkLost = null,
+    Func<CancellationToken, Task>? LinkRestored = null);
 
 internal interface IMqttConnection : IAsyncDisposable
 {

@@ -16,6 +16,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private readonly HaChannelNumberStore _channelNumbers;
     private readonly HaIngestState _ingest;
+    private readonly MqttDeviceAvailability _availability;
     private readonly HaBrokerLink _link;
     private readonly HaIngestLease _lease;
     private readonly HaRetainedConfigBuffer _retained;
@@ -36,16 +37,18 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _settings = HaMqttDiscoverySettings.Read(config);
         _channelNumbers = new HaChannelNumberStore(instanceId, hostServices.TryGet<ISettingsStoreAccess>(), _logger);
         _ingest = new HaIngestState(_channelNumbers.Numbers, _settings.DiscoveryPrefix);
-        _link = new HaBrokerLink(instanceId, _settings, hostServices, _logger, ProcessMessageAsync);
+        _availability = new MqttDeviceAvailability(instanceId, hostServices,
+            () => _ingest.Registry.GetDiscoveredDeviceIds(), deviceId => _ingest.Registry.FollowsAvailability(deviceId));
+        _link = new HaBrokerLink(instanceId, _settings, hostServices, _logger, _availability, ProcessMessageAsync);
         _lease = new HaIngestLease(instanceId, _settings, hostServices.TryGet<IPluginConnectionOwnership>(), _logger,
             OpenConnectionAsync, CloseConnectionAsync);
         _retained = new HaRetainedConfigBuffer(instanceId, _logger, timeProvider, _settings, _ingest,
             (deviceId, configs, ct) => _components!.ApplyRetainedAsync(deviceId, configs, ct),
             (deviceId, ct) => _components!.PublishRetainedAsync(deviceId, ct));
-        _components = new HaComponentIntake(instanceId, _settings.CommandTopics, hostServices, _ingest, _channelNumbers, _link, _retained);
+        _components = new HaComponentIntake(instanceId, _settings.CommandTopics, hostServices, _ingest, _channelNumbers, _link, _retained, _availability);
         _devices = new HaDeviceConfigIntake(instanceId, _logger, _ingest, _components);
         _router = new HaTopicRouter(instanceId, _settings.DiscoveryPrefix, _logger, _ingest,
-            new HaStateReporter(instanceId, hostServices, _ingest, _logger), _devices, _components);
+            new HaStateReporter(instanceId, hostServices, _ingest, _availability, _logger), _devices, _components);
         _commands = new HaCommandPublisher(instanceId, _settings.CommandTopics, _ingest, _link, _logger);
     }
 
@@ -111,6 +114,8 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
             return new RedescribeResult.NotOwner();
         if (_ingest.Registry.ConfigsParsed == 0)
             return new RedescribeResult.NotSupported("HA MQTT discovery is waiting for retained discovery configs.");
+        if (_availability.IsLinkDown)
+            return new RedescribeResult.Unreachable("The MQTT broker is not connected.");
         if (_retained.IsSettling(sourceId))
             return new RedescribeResult.NotSupported("HA MQTT discovery is waiting for the retained config burst to settle.");
         if (_ingest.Registry.TryGetDiscoveredDevice(sourceId, out var device) && device is not null)
@@ -263,6 +268,7 @@ public sealed class HaMqttDiscoveryPlugin : IInputPlugin, IPluginDiagnostics
         _retained.Forget();
         _devices.Forget();
         _ingest.DeviceStates.Clear();
+        _availability.ForgetAll();
         _channelNumbers.ForgetAwaitingSaves();
         _channelNumbers.ForgetRenumbered();
         _ingest.ResetRegistry();

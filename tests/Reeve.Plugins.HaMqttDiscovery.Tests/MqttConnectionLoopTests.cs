@@ -200,6 +200,53 @@ public sealed class MqttConnectionLoopTests
         rig.Attempts.Should().Be(1);
     }
 
+    [Fact]
+    public async Task A_dropped_link_that_returns_at_once_is_not_reported_lost()
+    {
+        await using var rig = new Rig(_ => new MqttClientConnectResult());
+        await DropAfterStableConnectionAsync(rig);
+
+        await rig.NextAttemptAsync();
+        await rig.Time.WhenAnyTimerArmedAsync();
+
+        rig.LinkReports.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_link_that_cannot_be_restored_is_reported_lost_once_and_restored_before_the_subscriptions()
+    {
+        await using var rig = new Rig(attempt => attempt is 2 or 3
+            ? throw new InvalidOperationException("broker unreachable")
+            : new MqttClientConnectResult());
+        await rig.Connection.SubscribeAsync(new MqttSubscription("a", MqttReliability.AtLeastOnce, (_, _) => Task.CompletedTask), CancellationToken.None);
+        rig.Client.SubscribeAsync(Arg.Any<MqttClientSubscribeOptions>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            rig.LinkReports.Enqueue("subscribed");
+            return new MqttClientSubscribeResult(0, [], string.Empty, []);
+        });
+        await DropAfterStableConnectionAsync(rig);
+
+        for (var attempt = 2; attempt <= 4; attempt++)
+        {
+            await rig.NextAttemptAsync();
+            await rig.Time.WhenAnyTimerArmedAsync();
+            if (attempt < 4) rig.LinkReports.Should().Equal("lost");
+            rig.Time.Advance(TimeSpan.FromSeconds(16));
+        }
+
+        rig.LinkReports.Should().Equal("lost", "restored", "subscribed");
+    }
+
+    private static async Task DropAfterStableConnectionAsync(Rig rig)
+    {
+        await rig.Connection.ConnectAsync(CancellationToken.None);
+        await rig.NextAttemptAsync();
+        await rig.Time.WhenAnyTimerArmedAsync();
+        rig.LinkReports.Clear();
+        rig.Connected = false;
+        rig.Time.Advance(TimeSpan.FromSeconds(40));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly SemaphoreSlim attemptSignal = new(0);
@@ -211,7 +258,10 @@ public sealed class MqttConnectionLoopTests
             var client = Substitute.For<IMqttClient>();
             Client = client;
             client.IsConnected.Returns(_ => Connected);
-            client.ConnectAsync(Arg.Any<MqttClientOptions>(), Arg.Any<CancellationToken>()).Returns(call =>
+            Func<MqttClientConnectedEventArgs, Task>? connected = null;
+            client.When(c => c.ConnectedAsync += Arg.Any<Func<MqttClientConnectedEventArgs, Task>>())
+                .Do(call => connected = call.Arg<Func<MqttClientConnectedEventArgs, Task>>());
+            client.ConnectAsync(Arg.Any<MqttClientOptions>(), Arg.Any<CancellationToken>()).Returns(async call =>
             {
                 Options = call.Arg<MqttClientOptions>();
                 var attempt = Interlocked.Increment(ref attempts);
@@ -219,7 +269,8 @@ public sealed class MqttConnectionLoopTests
                 {
                     var result = onConnect(attempt);
                     Connected = result.ResultCode == MqttClientConnectResultCode.Success;
-                    return Task.FromResult(result);
+                    if (Connected && connected is not null) await connected(new MqttClientConnectedEventArgs(result));
+                    return result;
                 }
                 finally
                 {
@@ -227,7 +278,16 @@ public sealed class MqttConnectionLoopTests
                 }
             });
             Connection = new MqttNetConnection(
-                new MqttConnectionOptions("test", "localhost", 1883, UseMqtt5: useMqtt5), "client", NullLogger.Instance, null, client, Time);
+                new MqttConnectionOptions("test", "localhost", 1883, UseMqtt5: useMqtt5,
+                    LinkLost: _ => ReportAsync("lost"), LinkRestored: _ => ReportAsync("restored")), "client", NullLogger.Instance, null, client, Time);
+        }
+
+        public System.Collections.Concurrent.ConcurrentQueue<string> LinkReports { get; } = new();
+
+        private Task ReportAsync(string change)
+        {
+            LinkReports.Enqueue(change);
+            return Task.CompletedTask;
         }
 
         public ManualTimeProvider Time { get; }

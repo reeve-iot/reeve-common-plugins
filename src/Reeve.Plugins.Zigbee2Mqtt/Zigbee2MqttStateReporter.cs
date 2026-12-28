@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.Shared.Mqtt;
 
 namespace Reeve.Plugins.Zigbee2Mqtt;
 
-internal sealed class Zigbee2MqttStateReporter(IPluginHostServices hostServices, Zigbee2MqttDeviceInventory inventory)
+internal sealed class Zigbee2MqttStateReporter(
+    IPluginHostServices hostServices, Zigbee2MqttDeviceInventory inventory, MqttDeviceAvailability availability)
 {
     public async Task ReportStateAsync(string friendlyName, string payload, bool retained, CancellationToken cancellationToken)
     {
@@ -28,15 +30,25 @@ internal sealed class Zigbee2MqttStateReporter(IPluginHostServices hostServices,
             if (canonical is not null)
             {
                 await hostServices.DeviceEvents.DeviceStateChangedAsync(discovered.SourceId, canonical, payload, cancellationToken);
+                await availability.KeepOfflineAsync(discovered.SourceId, isLiveMessage: !retained, cancellationToken);
                 return;
             }
         }
 
-        await hostServices.DeviceEvents.DeviceStateChangedAsync(inventory.ResolveDeviceSourceId(friendlyName), payload, cancellationToken);
+        var sourceId = inventory.ResolveDeviceSourceId(friendlyName);
+        await hostServices.DeviceEvents.DeviceStateChangedAsync(sourceId, payload, cancellationToken);
+        await availability.KeepOfflineAsync(sourceId, isLiveMessage: !retained, cancellationToken);
     }
 
-    public Task ReportAvailabilityAsync(string friendlyName, string payload, CancellationToken cancellationToken) =>
-        hostServices.DeviceEvents.DeviceAvailabilityChangedAsync(inventory.ResolveDeviceSourceId(friendlyName), Zigbee2MqttPayloads.ParseOnline(payload), cancellationToken);
+    public Task ReportAvailabilityAsync(string friendlyName, string payload, CancellationToken cancellationToken)
+    {
+        var sourceId = inventory.ResolveDeviceSourceId(friendlyName);
+        if (!string.IsNullOrWhiteSpace(payload))
+            return availability.ReportAsync(sourceId, Zigbee2MqttPayloads.ParseOnline(payload), cancellationToken);
+
+        availability.Forget(sourceId);
+        return Task.CompletedTask;
+    }
 
     private async Task ReportSceneControllerActionAsync(
         DiscoveredSceneControllerDevice discovered,

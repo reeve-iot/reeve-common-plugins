@@ -113,6 +113,30 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
     }
 
     [Fact]
+    public async Task Devices_are_offline_while_the_broker_is_stopped_and_return_with_it()
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var stoppable = await MosquittoFixture.StartStoppableAsync(ct);
+        var port = stoppable.GetMappedPublicPort(1883);
+        using var bridge = await MosquittoFixture.ObserverAsync(stoppable.Hostname, port, $"bridge-{Guid.NewGuid():N}", ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, stoppable.Hostname, port, "", "");
+        await plugin.StartAsync(ct);
+        await PublishAsync(bridge, $"{prefix}/bridge/devices",
+            """[{"ieee_address":"0x01","friendly_name":"lamp","type":"Router","definition":{"model":"Light","exposes":[]}}]""", retain: true, ct);
+        await Eventually(() => host.DeviceEventSink.Discovered.Count > 0, ct);
+
+        await MosquittoFixture.StopBrokerAsync(stoppable, ct);
+        await Eventually(() => host.DeviceEventSink.AvailabilityChanges.Count == 1, ct);
+        await MosquittoFixture.StartBrokerAgainAsync(stoppable, ct);
+        await Eventually(() => host.DeviceEventSink.AvailabilityChanges.Count == 2, ct);
+
+        host.DeviceEventSink.AvailabilityChanges.Select(change => (change.DeviceSourceId, change.Online))
+            .Should().Equal(("0x01", false), ("0x01", true));
+    }
+
+    [Fact]
     public async Task The_health_follows_the_state_of_the_bridge()
     {
         broker.SkipIfUnavailable();

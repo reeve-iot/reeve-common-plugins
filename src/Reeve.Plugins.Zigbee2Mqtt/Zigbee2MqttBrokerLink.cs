@@ -7,6 +7,8 @@ internal sealed class Zigbee2MqttBrokerLink(
     Guid instanceId,
     Zigbee2MqttSettings settings,
     ILogger logger,
+    Func<CancellationToken, Task> onLinkLostAsync,
+    Func<CancellationToken, Task> onLinkRestoredAsync,
     Func<string, string, bool, CancellationToken, Task> onMessageAsync)
 {
     private const int MaxInvalidSlashNamesRemembered = 256;
@@ -28,7 +30,9 @@ internal sealed class Zigbee2MqttBrokerLink(
             UseMqtt5: settings.UseMqtt5,
             Username: settings.Username,
             Password: settings.Password,
-            CaFilePath: settings.CaFilePath);
+            CaFilePath: settings.CaFilePath,
+            LinkLost: onLinkLostAsync,
+            LinkRestored: onLinkRestoredAsync);
 
         var connection = broker.Open(opts);
         _connection = connection;

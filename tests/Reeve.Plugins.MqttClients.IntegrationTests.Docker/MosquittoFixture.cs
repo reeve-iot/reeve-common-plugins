@@ -70,6 +70,30 @@ public sealed class MosquittoFixture : IAsyncLifetime
         return container;
     }
 
+    public static async Task<IContainer> StartStoppableAsync(CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(Image)
+            .WithCommand("sh", "-c", "while true; do [ -e /tmp/stopped ] || mosquitto -c /mosquitto-no-auth.conf; sleep 0.1; done")
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public static Task StopBrokerAsync(IContainer container, CancellationToken cancellationToken) =>
+        RunAsync(container, "touch /tmp/stopped && killall mosquitto", cancellationToken);
+
+    public static Task StartBrokerAgainAsync(IContainer container, CancellationToken cancellationToken) =>
+        RunAsync(container, "rm /tmp/stopped", cancellationToken);
+
+    private static async Task RunAsync(IContainer container, string command, CancellationToken cancellationToken)
+    {
+        var result = await container.ExecAsync(["sh", "-c", command], cancellationToken);
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"'{command}' failed in the broker container: {result.Stderr}");
+    }
+
     public static async Task<IContainer> StartFromBeforeMqtt5Async(CancellationToken cancellationToken)
     {
         var container = new ContainerBuilder(ImageFromBeforeMqtt5)
@@ -104,11 +128,14 @@ public sealed class MosquittoFixture : IAsyncLifetime
             throw new InvalidOperationException("The Mosquitto container failed to start.", startFailure);
     }
 
-    public async Task<IMqttClient> ObserverAsync(string clientId, CancellationToken cancellationToken)
+    public Task<IMqttClient> ObserverAsync(string clientId, CancellationToken cancellationToken) =>
+        ObserverAsync(Host, Port, clientId, cancellationToken);
+
+    public static async Task<IMqttClient> ObserverAsync(string host, int port, string clientId, CancellationToken cancellationToken)
     {
         var client = new MqttClientFactory().CreateMqttClient();
         await client.ConnectAsync(new MqttClientOptionsBuilder()
-            .WithTcpServer(Host, Port)
+            .WithTcpServer(host, port)
             .WithClientId(clientId)
             .WithCleanSession()
             .Build(), cancellationToken);

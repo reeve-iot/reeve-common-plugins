@@ -7,9 +7,9 @@ client with a model of its own, described on [its reference page](../reference/f
 
 ## The plugin owns the connection
 
-Each of the three MQTT plugins connects with its own [MQTTnet](https://github.com/dotnet/MQTTnet) client, in a
-`Mqtt/` folder of its project; the backend provides no MQTT client and runs no broker. The plugins share no code: each
-folder is a copy, and a fix to one is made in all three. The client derives a client id unique to the replica
+Each of the three MQTT plugins connects with its own [MQTTnet](https://github.com/dotnet/MQTTnet) client, built
+from the sources in `src/Shared/Mqtt` that each project compiles in; the backend provides no MQTT client and runs no
+broker. The client derives a client id unique to the replica
 (`IPluginHostServices.ReplicaId`), the plugin instance and the connection's role, reconnects with back-off,
 resubscribes after a reconnect, and publishes the plugin's birth message only once resubscription has completed. When
 a birth and a will share a topic, the client also watches it and answers the will's payload, such as a previous
@@ -52,6 +52,20 @@ Health is reported per replica:
 | Holds the lease, connected | Healthy, `Connected to <host>:<port>.`, unless the plugin reports a problem of its own |
 | Took the lease, but the client could not be built | Unhealthy, `Could not connect to the MQTT broker <host>:<port>: …`. The lease is released and taken again later. Home Assistant discovery is also Unhealthy, with the reason, when it cannot read its stored channel map |
 | Does not hold the lease | Healthy, with a `Standby:` note |
+
+## Device availability
+
+Zigbee2MQTT and Home Assistant MQTT discovery report every device they know as offline when the broker link drops and
+the client cannot restore it at once. A drop that the first attempt repairs changes nothing. A broker that vanishes
+without closing the connection is noticed only when the keep-alive and that first attempt time out.
+
+When the link returns, the devices are reported online before the client subscribes again, so a retained availability
+message that follows still decides. A device whose own availability said offline stays offline through the outage, and
+neither a retained state nor a new discovery message brings it back. Redescribe answers `Unreachable` while the link is
+down.
+
+A replica that starts while the broker is down knows no devices yet, so they keep the availability Reeve last stored
+until the broker returns. Losing the lease or stopping the instance reports nothing.
 
 ## Commands
 

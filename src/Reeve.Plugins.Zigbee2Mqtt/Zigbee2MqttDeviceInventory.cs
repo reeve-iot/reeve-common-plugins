@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Reeve.PluginAbstractions;
+using Reeve.Plugins.Shared.Mqtt;
 using static Reeve.Plugins.Zigbee2Mqtt.Zigbee2MqttJsonReader;
 using static Reeve.Plugins.Zigbee2Mqtt.Zigbee2MqttKeys;
 
@@ -14,7 +15,8 @@ internal sealed class Zigbee2MqttDeviceInventory(
     ILogger logger,
     TimeProvider timeProvider,
     TimeSpan removalGracePeriod,
-    Func<HashSet<string>, CancellationToken, Task> updateSlashSubscriptionsAsync)
+    Func<HashSet<string>, CancellationToken, Task> updateSlashSubscriptionsAsync,
+    MqttDeviceAvailability availability)
 {
     internal const int MaxDevicesPerSnapshot = 4096;
 
@@ -61,6 +63,8 @@ internal sealed class Zigbee2MqttDeviceInventory(
             logger.LogDebug("[Zigbee2Mqtt:{InstanceId}] Device {FriendlyName} has no discovery record; reporting with its friendly name.", instanceId, friendlyName);
         return friendlyName;
     }
+
+    public IReadOnlyCollection<string> GetKnownDeviceIds() => [.. _knownDevices.Keys];
 
     public void Forget()
     {
@@ -169,7 +173,7 @@ internal sealed class Zigbee2MqttDeviceInventory(
             || !CryptographicOperations.FixedTimeEquals(previous, fingerprint))
         {
             _knownDevices.TryGetValue(discovered.SourceId, out var priorDevice);
-            await hostServices.DeviceEvents.DeviceDiscoveredAsync(discovered, cancellationToken);
+            await PublishAsync(discovered, cancellationToken);
             _discoveryFingerprints[discovered.SourceId] = fingerprint;
             RemoveFriendlyAliases(discovered.SourceId);
             RegisterDiscoveredDevice(discovered);
@@ -303,7 +307,7 @@ internal sealed class Zigbee2MqttDeviceInventory(
         }
         try
         {
-            await hostServices.DeviceEvents.DeviceDiscoveredAsync(discovered, cancellationToken);
+            await PublishAsync(discovered, cancellationToken);
             _discoveryFingerprints[discovered.SourceId] = fingerprint;
             RemoveFriendlyAliases(discovered.SourceId);
             RegisterDiscoveredDevice(discovered);
@@ -313,6 +317,13 @@ internal sealed class Zigbee2MqttDeviceInventory(
         {
             logger.LogWarning(ex, "[{InstanceId}] Could not discover Zigbee2MQTT device {SourceId}; it will be retried.", instanceId, discovered.SourceId);
         }
+    }
+
+    private async Task PublishAsync(TypedDiscoveredDevice discovered, CancellationToken cancellationToken)
+    {
+        await hostServices.DeviceEvents.DeviceDiscoveredAsync(discovered, cancellationToken);
+        availability.MoveReport(discovered.FriendlyName, discovered.SourceId);
+        await availability.KeepOfflineAsync(discovered.SourceId, isLiveMessage: false, cancellationToken);
     }
 
     private async Task RemoveOrMarkMissingAsync(HashSet<string> presentIds, DateTimeOffset now, CancellationToken cancellationToken)
@@ -336,6 +347,7 @@ internal sealed class Zigbee2MqttDeviceInventory(
         {
             await hostServices.DeviceEvents.DeviceRemovedAsync(device.SourceId, cancellationToken);
             _knownDevices.Remove(device.SourceId);
+            availability.Forget(device.SourceId);
             _missingSince.Remove(device.SourceId);
             _discoveryFingerprints.Remove(device.SourceId);
             RemoveFriendlyAliases(device.SourceId);
