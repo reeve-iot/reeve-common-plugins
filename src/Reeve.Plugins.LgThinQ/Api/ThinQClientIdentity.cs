@@ -9,14 +9,20 @@ internal sealed class ThinQClientIdentity(Guid instanceId, ISettingsStoreAccess 
 {
     private const string SettingKey = "lg-thinq-client-id";
 
-    public async Task<string> GetOrCreateAsync(CancellationToken ct)
+    private readonly string owner = instanceId.ToString("N");
+
+    public async Task<string?> FindAsync(CancellationToken ct)
     {
-        var owner = instanceId.ToString("N");
         var stored = await settings.WithSettingsStoreAsync(
             (store, token) => store.GetValueAsync(owner, SettingKey, ThinQJsonContext.Default.String, token), ct).ConfigureAwait(false);
-        if (stored is not null)
+        return stored is null ? null : Unprotect(stored);
+    }
+
+    public async Task<string> GetOrCreateAsync(CancellationToken ct)
+    {
+        if (await FindAsync(ct).ConfigureAwait(false) is { } known)
         {
-            return Unprotect(stored);
+            return known;
         }
 
         var created = $"reeve-{Guid.NewGuid():D}";

@@ -14,7 +14,7 @@ implemented in the plugin itself; no client library is shipped.
   older TVs (port 55000) are refused when they are paired.
 - The Reeve backend reaches the TV on ports 8001 and 8002, and on port 9197 for volume and mute.
 - For switching on: Wake-on-LAN reaches the TV, see [Switching on](#switching-on).
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Installation
 

@@ -93,7 +93,7 @@ public sealed class PairingAndSessionTests
         var act = () => connector.ConnectAsync(
             accessory.Endpoint, accessory.Pairing with { ControllerPrivateKey = privateKey, ControllerPublicKey = publicKey }, Cancel);
 
-        (await act.Should().ThrowAsync<HapPairingException>()).Which.Error.Should().Be(HapPairingError.Authentication);
+        await act.Should().ThrowAsync<HapPairingNotHeldException>();
     }
 
     [Fact]

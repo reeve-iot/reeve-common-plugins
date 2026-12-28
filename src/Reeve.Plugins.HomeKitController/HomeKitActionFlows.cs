@@ -42,6 +42,15 @@ internal sealed partial class HomeKitPairActionFlow(HomeKitControllerPlugin plug
         }
 
         var setupCode = $"{match.Groups[1].Value}-{match.Groups[2].Value}-{match.Groups[3].Value}";
+        return await plugin.PairInTurnAsync(
+            token => PairAsync(config, store, setupCode, context, token),
+            new ConfigFlowResult.Error("This instance is being deleted, so it is not paired."),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ConfigFlowResult> PairAsync(
+        HomeKitConfig config, HomeKitPairingStore store, string setupCode, InstanceActionContext context, CancellationToken cancellationToken)
+    {
         var unconfirmedKey = new UnconfirmedKey(store);
         try
         {
@@ -201,14 +210,7 @@ internal sealed class HomeKitUnpairActionFlow(HomeKitControllerPlugin plugin) : 
     {
         try
         {
-            var endpoint = await plugin.EndpointResolver
-                .ResolveAsync(config, pairing.AccessoryPairingId is { Length: > 0 } id ? id : null, cancellationToken).ConfigureAwait(false);
-            await using var session = await plugin.Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
-            await session.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
-            return null;
-        }
-        catch (HapPairingNotHeldException)
-        {
+            await plugin.WithdrawAsync(config, pairing, cancellationToken).ConfigureAwait(false);
             return null;
         }
         catch (HapPairingException ex) when (!pairing.IsConfirmed && ex.Error == HapPairingError.Authentication)

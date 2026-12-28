@@ -15,7 +15,7 @@ Assistant's `home_connect` integration and of its library aiohomeconnect (both A
   none, because the [developer agreement](https://developer.home-connect.com/developer_agreement) forbids passing a
   client ID on to others. See [Terms of Home Connect](#terms-of-home-connect).
 - The Reeve backend reaches the API host of the region over HTTPS. Reeve needs no public address.
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 
 ## Terms of Home Connect
 

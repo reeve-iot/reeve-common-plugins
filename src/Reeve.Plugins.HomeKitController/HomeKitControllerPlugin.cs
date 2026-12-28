@@ -13,7 +13,7 @@ using Reeve.Plugins.Shared;
 
 namespace Reeve.Plugins.HomeKitController;
 
-public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceActionFlowProvider
+public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceActionFlowProvider, IInstanceRemovalHandler
 {
     private const string NotPairedMessage =
         "Not paired yet. Run the \"Pair accessory\" action with the accessory's setup code.";
@@ -34,6 +34,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private readonly IReadOnlyCollection<IInstanceActionFlow> actionFlows;
 
     private readonly SemaphoreSlim stateLock = new(1, 1);
+    private readonly SemaphoreSlim pairingTurn = new(1, 1);
+    private readonly CancellationTokenSource instanceRemoval = new();
+    private readonly CancellationToken deletionBegun;
     private readonly Dictionary<HapCharacteristicId, HapValue> values = [];
     private readonly HashSet<HapCharacteristicId> unreachable = [];
     private readonly HashSet<string> offline = new(StringComparer.Ordinal);
@@ -52,6 +55,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     private volatile bool paired;
     private volatile bool pairingRejected;
     private volatile bool pairingKnown;
+    private volatile bool pairingStored;
     private volatile bool failing;
     private volatile string? lastError;
     private DateTimeOffset? lastSuccessfulRead;
@@ -61,6 +65,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
     public HomeKitControllerPlugin(Guid instanceId, IReadOnlyDictionary<string, string> config, IPluginHostServices hostServices)
     {
         this.instanceId = instanceId;
+        deletionBegun = instanceRemoval.Token;
         this.hostServices = hostServices ?? throw new ArgumentNullException(nameof(hostServices));
         logger = hostServices.Logger;
         ownership = hostServices.TryGet<IPluginConnectionOwnership>();
@@ -125,6 +130,117 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         previous.Cancel();
     }
 
+    public string? DescribeInstanceRemoval() => pairingStored
+        ? $"The pairing is also removed from the accessory at {config!.Host}; if it cannot be reached now, it needs a factory reset before it can be paired again."
+        : null;
+
+    public async Task OnInstanceRemovingAsync(CancellationToken cancellationToken)
+    {
+        await instanceRemoval.CancelAsync().ConfigureAwait(false);
+        await StopAsync(cancellationToken).ConfigureAwait(false);
+        if (config is null || store is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await pairingTurn.WaitAsync(cancellationToken).ConfigureAwait(false);
+            pairingTurn.Release();
+            if (await store.LoadAsync(cancellationToken).ConfigureAwait(false) is not { } pairing)
+            {
+                return;
+            }
+
+            await WithdrawStoredAsync(config, store, pairing, cancellationToken).ConfigureAwait(false);
+            pairingStored = false;
+        }
+        catch (Exception ex)
+        {
+            LogPairingLeft(logger, ex, config.Host);
+            throw;
+        }
+    }
+
+    private async Task WithdrawStoredAsync(
+        HomeKitConfig accessory, HomeKitPairingStore pairings, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await WithdrawAsync(accessory, pairing, cancellationToken).ConfigureAwait(false);
+            await pairings.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            if (await pairings.LoadAsync(cancellationToken).ConfigureAwait(false) is not null)
+            {
+                throw;
+            }
+        }
+    }
+
+    internal async Task<T> PairInTurnAsync<T>(Func<CancellationToken, Task<T>> pair, T refusal, CancellationToken cancellationToken)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deletionBegun);
+        try
+        {
+            await pairingTurn.WaitAsync(linked.Token).ConfigureAwait(false);
+            try
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                var result = await pair(linked.Token).ConfigureAwait(false);
+                return deletionBegun.IsCancellationRequested ? refusal : result;
+            }
+            finally
+            {
+                pairingTurn.Release();
+            }
+        }
+        catch (OperationCanceledException) when (deletionBegun.IsCancellationRequested)
+        {
+            return refusal;
+        }
+    }
+
+    internal async Task WithdrawAsync(HomeKitConfig accessory, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        var endpoint = await EndpointResolver
+            .ResolveAsync(accessory, pairing.AccessoryPairingId is { Length: > 0 } id ? id : null, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await using var withdrawing = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+            await withdrawing.RemovePairingAsync(pairing.ControllerPairingId, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HapPairingNotHeldException)
+        {
+        }
+        catch (Exception ex) when (ex is HapRemovalUnconfirmedException or HapPairingException { Error: HapPairingError.Authentication })
+        {
+            if (!await IsProvenGoneAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task<bool> IsProvenGoneAsync(HapEndpoint endpoint, HapPairing pairing, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stillHeld = await Connector.ConnectAsync(endpoint, pairing, cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+        catch (HapPairingNotHeldException)
+        {
+            return true;
+        }
+        catch (Exception ex)
+        {
+            logger.LogDebug(ex, "Whether the accessory still holds the pairing could not be checked.");
+            return false;
+        }
+    }
+
     public Task StartAsync(CancellationToken cancellationToken)
     {
         if (config is null || store is null)
@@ -183,6 +299,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
         await TeardownAsync().ConfigureAwait(false);
         lifetimeCts?.Dispose();
         lifetimeCts = null;
+        instanceRemoval.Dispose();
     }
 
     public PluginHealthReport GetHealth()
@@ -333,6 +450,7 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
                 var changed = pairingChanged.Token;
                 var pairing = await store!.LoadAsync(cancellationToken).ConfigureAwait(false);
                 pairingKnown = true;
+                pairingStored = pairing is not null;
                 if (pairing is not { IsConfirmed: true })
                 {
                     await IdleUnpairedAsync(pairing is null ? null : UnfinishedPairingMessage, changed, cancellationToken).ConfigureAwait(false);
@@ -348,13 +466,13 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
             {
                 break;
             }
-            catch (HapPairingException ex) when (ex.Error == HapPairingError.Authentication)
+            catch (Exception ex) when (ex is HapPairingNotHeldException or HapPairingException { Error: HapPairingError.Authentication })
             {
                 failing = false;
                 pairingRejected = true;
                 lastError = $"The accessory at {config!.Host} does not accept the stored pairing. If another accessory has this address now, " +
                     "correct the address. If the accessory was reset or its pairing was removed elsewhere, " +
-                    "run the Unpair action with Forget ticked and pair again.";
+                    "run the Unpair action, with Forget ticked if it is refused, and pair again.";
                 LogPairingRejected(logger, ex, config.Host);
                 await FailAsync(RejectedRetryInterval, cancellationToken).ConfigureAwait(false);
             }
@@ -799,6 +917,9 @@ public sealed partial class HomeKitControllerPlugin : IInputPlugin, IInstanceAct
 
     private static Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) =>
         delay <= TimeSpan.Zero ? Task.CompletedTask : Task.Delay(delay, cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The pairing of this deleted instance could not be removed from the accessory at {Host}. If the accessory still holds it, it needs a factory reset before it can be paired again.")]
+    private static partial void LogPairingLeft(ILogger logger, Exception exception, string host);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "HomeKit plugin instance {InstanceId} is not configured: {Problem}")]
     private static partial void LogNotConfigured(ILogger logger, Guid instanceId, string? problem);

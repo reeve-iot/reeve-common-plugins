@@ -7,7 +7,7 @@ select.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.16.0 support.
+- A Reeve host with Reeve SDK 1.17.2 support.
 - For email, an SMTP server the Reeve backend can reach.
 - For push, a client app that registers its own push token with Reeve for the user being notified
   (`POST /api/users/me/push-devices` with `platform` `Android`, `iOS` or `Web` and the `token`), built against
