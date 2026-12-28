@@ -18,6 +18,7 @@
     </PackageReference>
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="NSubstitute" />
+    <PackageReference Include="Reeve.PluginAuthoring.TestKit" />
   </ItemGroup>
 
   <ItemGroup>

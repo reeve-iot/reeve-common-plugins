@@ -28,6 +28,9 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.
+- Cast: another device that answers at the address of a known one is not shown or controlled as that one. A
+  device listed in `StaticDevices` is whatever answers at the listed address.
+- Cast: a replica that lost a device no longer reports it online or offline over its new holder.
 - Denon and Marantz: a sound mode sent together with a new power or source value is confirmed only when the receiver
   reports the mode or its family for a second together with the new values. The other values of the command no longer
   wait for the sound mode.

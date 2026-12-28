@@ -38,9 +38,9 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     public event Func<string, CancellationToken, Task>? OnMediaStatus;
 
-    public event Action? OnConnected;
+    public event Func<CancellationToken, Task>? OnConnected;
 
-    public event Action? OnDisconnected;
+    public event Func<Task>? OnDisconnected;
 
     public bool IsConnected => connected;
 
@@ -51,6 +51,8 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
     internal CastDeviceAuthenticator Authenticator { get; init; } = CastDeviceAuthenticator.Google;
 
     internal bool AllowUnverifiedDevices { get; init; }
+
+    internal CastDeviceIdentity? Identity { get; init; }
 
     public string? MediaTransportId { get; private set; }
 
@@ -71,33 +73,13 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
         while (!ct.IsCancellationRequested)
         {
+            var wasConnected = false;
             try
             {
                 LogConnecting(logger, host, port);
-                using (var connectDeadline = new CancellationTokenSource(ConnectTimeout, Clock))
-                using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectDeadline.Token))
-                {
-                    tcp = new TcpClient();
-                    await tcp.ConnectAsync(host, port, connectCts.Token);
-
-                    var stream = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
-                        userCertificateValidationCallback: (_, certificate, _, _) => certificate is not null);
-                    try
-                    {
-                        await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host },
-                            connectCts.Token);
-                        await AuthenticateDeviceAsync(stream, connectCts.Token, ct);
-                    }
-                    catch
-                    {
-                        await stream.DisposeAsync();
-                        throw;
-                    }
-
-                    ssl = stream;
-                }
-
+                await OpenAsync(ct);
                 connected = true;
+                wasConnected = true;
                 backoff = 1000;
 
                 Interlocked.Exchange(ref lastReceivedTicks, Clock.GetUtcNow().Ticks);
@@ -107,7 +89,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 await SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId,
                     """{"type":"GET_STATUS","requestId":1}""", ct);
 
-                OnConnected?.Invoke();
+                if (OnConnected is not null) await OnConnected(ct);
 
                 using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var heartbeatTask = HeartbeatLoopAsync(heartbeatCts.Token);
@@ -120,6 +102,12 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
+            }
+            catch (CastOtherDeviceException)
+            {
+                logger.LogWarning(
+                    "[Cast:{Host}] Another Cast device answers at this address than before; nothing is sent to it. Trying again in {Backoff} ms.",
+                    host, Jitter(backoff).TotalMilliseconds);
             }
             catch (CastDeviceRejectedException ex)
             {
@@ -135,6 +123,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             finally
             {
                 Cleanup();
+                if (wasConnected) await TellDisconnectedAsync();
             }
 
             try { await Task.Delay(Jitter(backoff), Clock, ct); }
@@ -142,6 +131,29 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
             backoff = Math.Min(backoff * 2, maxBackoff);
         }
+    }
+
+    private async Task OpenAsync(CancellationToken ct)
+    {
+        using var connectDeadline = new CancellationTokenSource(ConnectTimeout, Clock);
+        using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectDeadline.Token);
+        tcp = new TcpClient();
+        await tcp.ConnectAsync(host, port, connectCts.Token);
+
+        var stream = new SslStream(tcp.GetStream(), leaveInnerStreamOpen: false,
+            userCertificateValidationCallback: (_, certificate, _, _) => certificate is not null);
+        try
+        {
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, connectCts.Token);
+            await AuthenticateDeviceAsync(stream, connectCts.Token, ct);
+        }
+        catch
+        {
+            await stream.DisposeAsync();
+            throw;
+        }
+
+        ssl = stream;
     }
 
     private async Task AuthenticateDeviceAsync(SslStream stream, CancellationToken connectToken, CancellationToken ct)
@@ -157,7 +169,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             PayloadBinary = CastDeviceAuthenticator.Challenge(nonce).ToByteString(),
         }, connectToken);
 
-        if (AllowUnverifiedDevices)
+        if (AllowUnverifiedDevices && Identity is not { Known: true })
         {
             pendingAuthNonce = nonce;
             _ = WarnIfUnansweredAsync(nonce, ct);
@@ -176,10 +188,16 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             result = new CastDeviceAuthResult.Rejected("the device did not answer the challenge in time");
         }
 
-        if (result is CastDeviceAuthResult.Rejected rejected)
-            throw new CastDeviceRejectedException(rejected.Reason);
+        if (result is not CastDeviceAuthResult.Verified verified)
+        {
+            var reason = ((CastDeviceAuthResult.Rejected)result).Reason;
+            if (!AllowUnverifiedDevices) throw new CastDeviceRejectedException(reason);
+            LogAcceptedUnverified(reason);
+            return;
+        }
 
-        LogVerified((CastDeviceAuthResult.Verified)result);
+        if (Identity?.Accept(verified.DeviceKey) is false) throw new CastOtherDeviceException();
+        LogVerified(verified);
     }
 
     private CastDeviceAuthResult Verify(DeviceAuthMessage reply, byte[] nonce, SslStream stream) =>
@@ -206,6 +224,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
         if (result is CastDeviceAuthResult.Verified verified)
         {
+            Identity?.Accept(verified.DeviceKey);
             LogVerified(verified);
             return;
         }
@@ -478,16 +497,21 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     private static TimeSpan Jitter(int ms) => TimeSpan.FromMilliseconds(ms + (ms / 4));
 
+    private async Task TellDisconnectedAsync()
+    {
+        try
+        {
+            if (OnDisconnected is not null) await OnDisconnected();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host);
+        }
+    }
+
     private void Cleanup()
     {
-        var wasConnected = connected;
         connected = false;
-
-        if (wasConnected)
-        {
-            try { OnDisconnected?.Invoke(); }
-            catch (Exception ex) { logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host); }
-        }
 
         try { ssl?.Dispose(); }
         catch (Exception ex) { LogDisposeFailed(logger, host, ex); }
@@ -533,3 +557,5 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 }
 
 internal sealed class CastDeviceRejectedException(string reason) : Exception(reason);
+
+internal sealed class CastOtherDeviceException : Exception;
