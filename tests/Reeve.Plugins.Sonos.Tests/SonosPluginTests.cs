@@ -280,19 +280,20 @@ public sealed class SonosPluginTests
         var shared = new SharedOwnership();
         var replica = shared.ForReplica();
         var clock = new ManualTimeProvider();
+        var fenceInterval = TimeSpan.FromSeconds(7);
         using var host = new SignallingHost();
         await using var plugin = new SonosPlugin(
             Guid.NewGuid(), StaticConfig(household), host.With<IHttpEgress>(household).With<IPluginConnectionOwnership>(replica))
         {
-            Clock = clock, LeaseRetryInterval = TimeSpan.FromMilliseconds(20), OwnershipFenceInterval = TimeSpan.FromSeconds(3),
+            Clock = clock, LeaseRetryInterval = TimeSpan.FromMilliseconds(20), OwnershipFenceInterval = fenceInterval,
         };
         await plugin.StartAsync(default);
         await host.WhenPublishedAsync(LivingRoom, Kitchen);
-        await clock.WhenArmedAtAsync(clock.GetUtcNow() + TimeSpan.FromSeconds(3));
+        await clock.WhenArmedAtAsync(clock.GetUtcNow() + fenceInterval, count: 2);
         var attempts = replica.AcquireAttempts;
 
         shared.MoveToPeer(Kitchen);
-        clock.Advance(TimeSpan.FromSeconds(3));
+        clock.Advance(fenceInterval);
         await replica.WhenAttemptedAsync(attempts + 1);
 
         (await plugin.CollectAsync(default))["polledSpeakerCount"].Should().Be(1);
