@@ -372,10 +372,7 @@ public sealed partial class HaDeviceRegistry
     };
 
     private static string ComponentKey(string deviceSourceId, HaComponentConfig component) =>
-        ComponentKey(deviceSourceId, component.ComponentType, component.ObjectId);
-
-    private static string ComponentKey(string deviceSourceId, string componentType, string objectId) =>
-        $"{deviceSourceId}|{componentType}|{objectId}";
+        $"{deviceSourceId}|{component.ComponentType}|{component.ObjectId}|{component.UniqueId}";
 
     internal static string ChannelIdentity(HaComponentConfig component) =>
         string.IsNullOrWhiteSpace(component.UniqueId) ? component.ObjectId : component.UniqueId;

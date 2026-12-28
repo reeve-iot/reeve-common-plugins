@@ -94,6 +94,12 @@ public sealed partial class HaDeviceRegistry
         private static bool AreTheSameComponent(HaComponentConfig left, HaComponentConfig right) =>
             (!string.IsNullOrEmpty(right.UniqueId) && string.Equals(left.UniqueId, right.UniqueId, StringComparison.OrdinalIgnoreCase))
             || (string.Equals(left.ComponentType, right.ComponentType, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(left.ObjectId, right.ObjectId, StringComparison.OrdinalIgnoreCase));
+                && string.Equals(left.ObjectId, right.ObjectId, StringComparison.OrdinalIgnoreCase)
+                && !AreSeparateSwitches(left, right));
+
+        private static bool AreSeparateSwitches(HaComponentConfig left, HaComponentConfig right) =>
+            string.Equals(left.ComponentType, "switch", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(left.UniqueId) && !string.IsNullOrWhiteSpace(right.UniqueId)
+            && Rank(left) == Rank(right) && Rank(left) > 0;
     }
 }
