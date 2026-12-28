@@ -45,8 +45,8 @@ Built on Reeve SDK 1.17.2. It needs a Reeve host with SDK 1.17.2 support, so upd
 ### Changed
 
 - An ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is refused, so a
-  faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera clock that is
-  more than 150 years off.
+  faulty device cannot keep the backend busy. A redirect to another host is refused, and a camera clock that is more
+  than 150 years off is ignored.
 
 ## onvif 1.0.0 - 2026-12-28
 
