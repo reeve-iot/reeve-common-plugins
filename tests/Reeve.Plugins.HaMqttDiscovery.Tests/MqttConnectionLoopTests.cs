@@ -51,6 +51,7 @@ public sealed class MqttConnectionLoopTests
     [InlineData(MqttClientConnectResultCode.NotAuthorized, nameof(MqttConnectRefusal.Login))]
     [InlineData(MqttClientConnectResultCode.BadUserNameOrPassword, nameof(MqttConnectRefusal.Login))]
     [InlineData(MqttClientConnectResultCode.UnsupportedProtocolVersion, nameof(MqttConnectRefusal.ProtocolVersion))]
+    [InlineData((MqttClientConnectResultCode)1, nameof(MqttConnectRefusal.ProtocolVersion))]
     [InlineData(MqttClientConnectResultCode.ServerUnavailable, nameof(MqttConnectRefusal.None))]
     public async Task A_refused_login_or_version_is_told_apart_from_other_failures_and_only_until_the_next_attempt(
         MqttClientConnectResultCode refusal, string expected)

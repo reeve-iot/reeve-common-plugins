@@ -10,6 +10,8 @@ public sealed class MosquittoFixture : IAsyncLifetime
 {
     private const string Image = "eclipse-mosquitto:2";
 
+    private const string ImageFromBeforeMqtt5 = "eclipse-mosquitto:1.5.8";
+
     private IContainer? container;
 
     private bool dockerAvailable;
@@ -63,6 +65,16 @@ public sealed class MosquittoFixture : IAsyncLifetime
                 + "&& chown mosquitto /tmp/a && exec mosquitto -c /tmp/c")
             .WithPortBinding(1883, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("running"))
+            .Build();
+        await container.StartAsync(cancellationToken);
+        return container;
+    }
+
+    public static async Task<IContainer> StartFromBeforeMqtt5Async(CancellationToken cancellationToken)
+    {
+        var container = new ContainerBuilder(ImageFromBeforeMqtt5)
+            .WithPortBinding(1883, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Opening ipv4 listen socket"))
             .Build();
         await container.StartAsync(cancellationToken);
         return container;

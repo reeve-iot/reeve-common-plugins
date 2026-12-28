@@ -148,7 +148,8 @@ public sealed partial class FrigateEventsPlugin : IInputPlugin
                 new FrigateAudioOptions(feed.SoundDetection),
                 feed.ReportMotion,
                 _clock,
-                ex => LogBackgroundFailed(_host.Logger, ex));
+                ex => LogBackgroundFailed(_host.Logger, ex),
+                (topic, refusal) => _host.Logger.LogWarning("Frigate could not be asked on {Topic}: {Reason}", topic, refusal.Message));
 
             await bridge.StartAsync(cancellationToken).ConfigureAwait(false);
             _feedFailure = null;

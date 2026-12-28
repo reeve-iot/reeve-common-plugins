@@ -47,9 +47,11 @@ public class FrigateMqttBridgeTests
     [Fact]
     public async Task Requests_the_broker_does_not_allow_are_not_repeated_with_every_message()
     {
+        var refused = new List<string>();
         var connection = new FakeMqttConnection { PublishFault = new MqttPublishRefusedException("NotAuthorized") };
         var bridge = new FrigateMqttBridge(
-            connection, new FrigateTopics("frigate", "bench"), NoDetection(), new FrigateAudioOptions(SoundDetection: true), reportMotion: true);
+            connection, new FrigateTopics("frigate", "bench"), NoDetection(), new FrigateAudioOptions(SoundDetection: true), reportMotion: true,
+            requestRefused: (topic, _) => refused.Add(topic));
 
         await bridge.StartAsync(CancellationToken.None);
         var askedAtStart = connection.RefusedPublishes;
@@ -57,6 +59,7 @@ public class FrigateMqttBridgeTests
 
         askedAtStart.Should().Be(2, "sounds and the current motion are asked for once each");
         connection.RefusedPublishes.Should().Be(askedAtStart);
+        refused.Should().Equal("frigate/bench/audio/set", "frigate/onConnect");
         bridge.HasHeardBroker.Should().BeTrue();
     }
 

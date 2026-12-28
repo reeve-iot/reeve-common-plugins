@@ -26,6 +26,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
 
     private readonly TimeProvider _clock;
     private readonly Action<Exception>? _backgroundFailed;
+    private readonly Action<string, MqttPublishRefusedException>? _requestRefused;
     private readonly object _askGate = new();
     private ITimer? _askTimer;
     private int _asksLeft;
@@ -33,7 +34,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
     public FrigateMqttBridge(IMqttConnection connection, FrigateTopics topics,
         Func<DeviceEventOccurredEvent, DateTimeOffset?, Task> eventOccurred,
         FrigateAudioOptions? audio = null, bool reportMotion = false, TimeProvider? clock = null,
-        Action<Exception>? backgroundFailed = null)
+        Action<Exception>? backgroundFailed = null, Action<string, MqttPublishRefusedException>? requestRefused = null)
     {
         this.connection = connection;
         this.topics = topics;
@@ -41,6 +42,7 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
         this.reportMotion = reportMotion;
         _clock = clock ?? TimeProvider.System;
         _backgroundFailed = backgroundFailed;
+        _requestRefused = requestRefused;
         _audio = audio ?? FrigateAudioOptions.Off;
         _heartbeat = reportMotion
             ? new FrigateMotionHeartbeat(_clock, CameraMotionReporting.RepeatEvery,
@@ -88,9 +90,10 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false);
             _audioRequestOwed = false;
         }
-        catch (MqttPublishRefusedException)
+        catch (MqttPublishRefusedException refusal)
         {
             _audioRequestOwed = false;
+            _requestRefused?.Invoke(topics.AudioSet, refusal);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -114,9 +117,10 @@ internal sealed class FrigateMqttBridge : IAsyncDisposable
                 .ConfigureAwait(false);
             _seedOwed = false;
         }
-        catch (MqttPublishRefusedException)
+        catch (MqttPublishRefusedException refusal)
         {
             _seedOwed = false;
+            _requestRefused?.Invoke(topics.OnConnect, refusal);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }

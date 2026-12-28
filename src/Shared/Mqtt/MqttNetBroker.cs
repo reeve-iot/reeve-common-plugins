@@ -30,6 +30,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
     private static readonly TimeSpan ConnectionStabilityWindow = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan FirstSubscribeRetryDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxSubscribeRetryDelay = TimeSpan.FromMinutes(5);
+    private const MqttClientConnectResultCode VersionRefusedByBrokerFromBeforeMqtt5 = (MqttClientConnectResultCode)1;
     private const string ServerAuthenticationOid = "1.3.6.1.5.5.7.3.1";
 
     private readonly MqttConnectionOptions _options;
@@ -254,7 +255,7 @@ internal sealed partial class MqttNetConnection : IMqttConnection
             _connectRefusal = result?.ResultCode switch
             {
                 MqttClientConnectResultCode.NotAuthorized or MqttClientConnectResultCode.BadUserNameOrPassword => MqttConnectRefusal.Login,
-                MqttClientConnectResultCode.UnsupportedProtocolVersion => MqttConnectRefusal.ProtocolVersion,
+                MqttClientConnectResultCode.UnsupportedProtocolVersion or VersionRefusedByBrokerFromBeforeMqtt5 => MqttConnectRefusal.ProtocolVersion,
                 _ => MqttConnectRefusal.None,
             };
         }

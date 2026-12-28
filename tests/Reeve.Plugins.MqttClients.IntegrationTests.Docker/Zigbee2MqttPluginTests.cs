@@ -183,6 +183,24 @@ public sealed class Zigbee2MqttPluginTests(MosquittoFixture broker)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task A_broker_from_before_mqtt_5_connects_or_the_health_names_the_setting(bool useMqtt5)
+    {
+        broker.SkipIfUnavailable();
+        var ct = TestContext.Current.CancellationToken;
+        await using var old = await MosquittoFixture.StartFromBeforeMqtt5Async(ct);
+        using var host = HostWithLease();
+        await using var plugin = Plugin(host, old.Hostname, old.GetMappedPublicPort(1883), "", "", useMqtt5);
+
+        await plugin.StartAsync(ct);
+
+        await Eventually(() => useMqtt5
+            ? plugin.GetHealth().Message?.Contains("Turn \"Use MQTT 5\" off", StringComparison.Ordinal) is true
+            : plugin.GetHealth().Status == PluginHealthStatus.Healthy, ct);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Subscriptions_the_broker_refuses_are_named_in_the_health(bool useMqtt5)
     {
         broker.SkipIfUnavailable();
