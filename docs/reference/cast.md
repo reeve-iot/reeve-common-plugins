@@ -9,8 +9,10 @@ connection-ownership lease for the device; the lease's resource id is the device
 acquired before the socket is opened. A replica that is refused the lease retries every 10–15 s until it wins
 it, static devices included. On a single-replica host the plugin always connects.
 
-The holder probes the lease every 30 s. A lost lease, or a probe that throws, closes the connection, releases
-the lease and puts the device back on the retry schedule.
+The holder probes the lease every 30 s. A lost lease, or a probe that throws, closes the connection, releases the
+lease and puts the device back on the retry schedule. The holder also probes the lease before it reports a device
+online or offline, and leaves the report to the new holder when the lease is lost. A probe without an answer after 3 s
+releases nothing; a report that waited for it is made with the next probe that finds the lease held.
 
 mDNS browsing runs on every replica at `MdnsScanIntervalMinutes`. When a known device is reported at a new host
 or port, the old connection is closed, its lease released, and the device dialled at the new address.

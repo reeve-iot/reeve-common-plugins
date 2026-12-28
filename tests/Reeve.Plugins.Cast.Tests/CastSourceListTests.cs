@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Reeve.Contracts.Devices.Canonical;
 using Reeve.PluginAbstractions;
+using Reeve.PluginAbstractions.Cluster;
 using Reeve.Plugins.Cast;
 using Xunit;
 
@@ -18,6 +19,7 @@ public sealed class CastSourceListTests
 
         var events = Substitute.For<IDeviceEventSink>();
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(events);
 
@@ -94,6 +96,7 @@ public sealed class CastSourceListTests
 
         var events = Substitute.For<IDeviceEventSink>();
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(events);
 
@@ -137,6 +140,7 @@ public sealed class CastSourceListTests
 
         var events = Substitute.For<IDeviceEventSink>();
         var host = Substitute.For<IPluginHostServices>();
+        host.TryGet<IPluginConnectionOwnership>().Returns((IPluginConnectionOwnership?)null);
         host.Logger.Returns(NullLogger.Instance);
         host.DeviceEvents.Returns(events);
 

@@ -38,9 +38,9 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     public event Func<string, CancellationToken, Task>? OnMediaStatus;
 
-    public event Action? OnConnected;
+    public event Func<Task>? OnConnected;
 
-    public event Action? OnDisconnected;
+    public event Func<Task>? OnDisconnected;
 
     public bool IsConnected => connected;
 
@@ -73,6 +73,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
         while (!ct.IsCancellationRequested)
         {
+            var wasConnected = false;
             try
             {
                 LogConnecting(logger, host, port);
@@ -100,6 +101,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 }
 
                 connected = true;
+                wasConnected = true;
                 backoff = 1000;
 
                 Interlocked.Exchange(ref lastReceivedTicks, Clock.GetUtcNow().Ticks);
@@ -109,7 +111,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
                 await SendAsync(CastNamespaces.Receiver, CastNamespaces.PlatformReceiverId,
                     """{"type":"GET_STATUS","requestId":1}""", ct);
 
-                OnConnected?.Invoke();
+                if (OnConnected is { } onConnected) await onConnected();
 
                 using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 var heartbeatTask = HeartbeatLoopAsync(heartbeatCts.Token);
@@ -143,6 +145,7 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
             finally
             {
                 Cleanup();
+                if (wasConnected) await TellDisconnectedAsync();
             }
 
             try { await Task.Delay(Jitter(backoff), Clock, ct); }
@@ -489,16 +492,21 @@ internal sealed partial class CastChannelClient : IAsyncDisposable
 
     private static TimeSpan Jitter(int ms) => TimeSpan.FromMilliseconds(ms + (ms / 4));
 
+    private async Task TellDisconnectedAsync()
+    {
+        try
+        {
+            if (OnDisconnected is { } onDisconnected) await onDisconnected();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host);
+        }
+    }
+
     private void Cleanup()
     {
-        var wasConnected = connected;
         connected = false;
-
-        if (wasConnected)
-        {
-            try { OnDisconnected?.Invoke(); }
-            catch (Exception ex) { logger.LogError(ex, "[Cast:{Host}] OnDisconnected handler threw", host); }
-        }
 
         try { ssl?.Dispose(); }
         catch (Exception ex) { LogDisposeFailed(logger, host, ex); }
