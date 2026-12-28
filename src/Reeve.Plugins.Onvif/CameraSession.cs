@@ -40,6 +40,7 @@ internal sealed partial class CameraSession(
     private bool _signInRefused;
     private int _eventRefusals;
     private bool _eventsAwaitDescription;
+    private EventSubscription? _refusedSubscription;
     private string? _eventsProblem;
     private string? _publishProblem;
 
@@ -400,6 +401,12 @@ internal sealed partial class CameraSession(
 
     private async Task FollowEventsAsync(Uri service, CancellationToken live)
     {
+        if (_refusedSubscription is { } refused)
+        {
+            _refusedSubscription = null;
+            await ReleaseAsync(refused).ConfigureAwait(false);
+        }
+
         try
         {
             var announced = await EventSubscription.ReadAnnouncedAsync(client, service, live).ConfigureAwait(false);
@@ -414,7 +421,6 @@ internal sealed partial class CameraSession(
         }
 
         var subscription = await EventSubscription.CreateAsync(client, service, clock, live).ConfigureAwait(false);
-        var isRefused = false;
         try
         {
             lock (_gate)
@@ -429,17 +435,22 @@ internal sealed partial class CameraSession(
         }
         catch (OnvifAccessException)
         {
-            isRefused = true;
+            _refusedSubscription = subscription;
             throw;
         }
         finally
         {
-            if (!isRefused)
+            if (_refusedSubscription is null)
             {
-                using var limit = new CancellationTokenSource(timings.Farewell);
-                await QuietlyAsync(subscription.CancelAsync(limit.Token), "The subscription was not released").ConfigureAwait(false);
+                await ReleaseAsync(subscription).ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task ReleaseAsync(EventSubscription subscription)
+    {
+        using var limit = new CancellationTokenSource(timings.Farewell);
+        await QuietlyAsync(subscription.CancelAsync(limit.Token), "The subscription was not released").ConfigureAwait(false);
     }
 
     private async Task PullAsync(EventSubscription subscription, CancellationToken live)

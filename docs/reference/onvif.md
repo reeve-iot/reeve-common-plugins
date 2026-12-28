@@ -36,10 +36,10 @@ sent once more if the offset moved by more than 2 seconds. A clock more than 150
 
 A camera that answers HTTP 401 with a digest challenge gets the request again with an HTTP digest (RFC 7616, MD5 or
 SHA-256, `qop=auth` or none) next to the token, and later requests carry one from the start. A challenge that offers
-only Basic is not answered, and neither is one that repeats the nonce just used without calling it stale, because it
-refuses the password. HTTP 401 and 403 and the fault codes `NotAuthorized`, `FailedAuthentication` and `FailedCheck`
-count as a refused sign-in. Cameras refuse a right password now and then, so the first refusal is a doubt and the next
-one in a row counts.
+only Basic is not answered, and neither is one that repeats the challenge just used without calling it stale. After two
+refusals in a row the digest is dropped, and the next request asks for a new challenge. HTTP 401 and 403 and the fault
+codes `NotAuthorized`, `FailedAuthentication` and `FailedCheck` count as a refused sign-in. Cameras refuse a right
+password now and then, so the first refusal is a doubt and the next one in a row counts.
 
 | Refused | After the first | After the next |
 |---|---|---|
@@ -105,8 +105,8 @@ The remaining lifetime is the difference of the two times the camera sends, so i
 half left, the subscription is renewed; one that the camera extends on every pull never is. Reference parameters of the
 subscription are sent back as headers. When a pull fails, the subscription is released and created again: after 1 second
 when it had worked for more than 10 seconds, otherwise after 10 seconds, and after 5 minutes when the camera refused the
-sign-in for events twice in a row. A subscription that the camera refused a sign-in for is left to expire. Stopping and
-losing the lease release it, within 3 seconds.
+sign-in for events twice in a row. After a refused sign-in it is released only when the camera has accepted a
+description, before the new one is created. Stopping and losing the lease release it, within 3 seconds.
 
 ### Topics
 

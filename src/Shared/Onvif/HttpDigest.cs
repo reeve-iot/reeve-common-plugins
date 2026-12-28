@@ -10,6 +10,7 @@ internal sealed partial class HttpDigest
 {
     private const string Sha256 = "SHA-256";
     private const string Md5 = "MD5";
+    private const int MostRefusals = 2;
 
     private readonly string _realm;
     private readonly string _nonce;
@@ -18,6 +19,7 @@ internal sealed partial class HttpDigest
     private readonly bool _withQop;
     private readonly bool _isStale;
     private int _uses;
+    private int _refusals;
 
     private HttpDigest(string realm, string nonce, string? opaque, string? algorithm, bool withQop, bool isStale) =>
         (_realm, _nonce, _opaque, _algorithm, _withQop, _isStale) = (realm, nonce, opaque, algorithm, withQop, isStale);
@@ -30,7 +32,12 @@ internal sealed partial class HttpDigest
             .OrderByDescending(digest => string.Equals(digest!._algorithm, Sha256, StringComparison.OrdinalIgnoreCase))
             .FirstOrDefault();
 
-    public bool IsNewAfter(HttpDigest? used) => used is null || _isStale || _nonce != used._nonce;
+    public bool IsNewAfter(HttpDigest? used) =>
+        used is null || _isStale
+        || (_realm, _nonce, _opaque, _algorithm) != (used._realm, used._nonce, used._opaque, used._algorithm);
+
+    public bool SurvivesAnswer(bool wasRefused) =>
+        (wasRefused ? Interlocked.Increment(ref _refusals) : Interlocked.Exchange(ref _refusals, 0)) < MostRefusals;
 
     public AuthenticationHeaderValue Answer(HttpMethod method, Uri target, string username, string password)
     {

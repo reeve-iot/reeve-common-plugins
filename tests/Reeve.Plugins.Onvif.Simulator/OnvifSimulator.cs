@@ -379,6 +379,8 @@ public sealed class OnvifSimulator : IAsyncDisposable
             case "GetEventProperties" when Read(c => c.ListsTopics): return Ok(Read(Replies.Topics));
             case "GetServiceCapabilities" when operation.Name.NamespaceName.Contains("events", StringComparison.Ordinal):
                 return Ok("<tev:GetServiceCapabilitiesResponse><tev:Capabilities WSPullPointSupport=\"true\" MaxPullPoints=\"4\"/></tev:GetServiceCapabilitiesResponse>");
+            case "CreatePullPointSubscription" when LiveSubscriptions >= Read(c => c.MostSubscriptions):
+                return (500, Replies.Fault(Prefix, "ter:Action", "Too many subscriptions"));
             case "CreatePullPointSubscription": return Ok(Subscribe(Field(operation, "InitialTerminationTime")));
             case "PullMessages" or "SetSynchronizationPoint" or "Renew" or "Unsubscribe": break;
             default: return null;

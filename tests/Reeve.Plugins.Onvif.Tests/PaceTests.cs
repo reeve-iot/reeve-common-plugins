@@ -275,7 +275,7 @@ public class PaceTests
     [Fact]
     public async Task Refused_events_wait_for_an_accepted_description()
     {
-        var (rig, clock) = await StartAsync(_ => { });
+        var (rig, clock) = await StartAsync(c => c.MostSubscriptions = 1);
         await using var _ = rig;
         await ListenAsync(rig, clock);
         rig.Simulator.Change(c => c.Misbehaviours["PullMessages"] = c.Misbehaviours["GetServices"] = Misbehaviour.RefuseAccess);
@@ -289,7 +289,7 @@ public class PaceTests
 
         rig.Simulator.Change(c => c.Misbehaviours.Clear());
         clock.Advance(Normal.DoubtfulSignIn);
-        await rig.UntilAsync(() => rig.Simulator.CreatedSubscriptions == 2, "the events again");
+        await rig.UntilSubscribedAsync(2);
     }
 
     public enum Break

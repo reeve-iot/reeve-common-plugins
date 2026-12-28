@@ -96,6 +96,102 @@ public class SignInTests
         camera.Requests.Should().Be(requests);
     }
 
+    public enum Change
+    {
+        Opaque,
+        Realm,
+        CountFromOne,
+        OneWrongRefusal,
+    }
+
+    [Theory]
+    [InlineData(Change.Opaque, 0)]
+    [InlineData(Change.Realm, 0)]
+    [InlineData(Change.CountFromOne, 2)]
+    [InlineData(Change.OneWrongRefusal, 2)]
+    public async Task The_right_password_gets_back_in_although_the_camera_keeps_its_nonce(Change change, int refusals)
+    {
+        var camera = new KeepingCamera(countsStrictly: change is Change.CountFromOne or Change.OneWrongRefusal);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifCameraClient(
+            new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true), endpoint, TimeSpan.FromSeconds(10));
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        for (var call = 0; call < 3; call++)
+        {
+            await ask();
+        }
+
+        camera.Make(change);
+        for (var refusal = 0; refusal < refusals; refusal++)
+        {
+            await ask.Should().ThrowAsync<OnvifAccessException>();
+        }
+
+        await ask.Should().NotThrowAsync();
+        await ask.Should().NotThrowAsync();
+    }
+
+    private sealed class KeepingCamera(bool countsStrictly) : HttpMessageHandler
+    {
+        private string _realm = "camera";
+        private string _opaque = "a";
+        private int _counted;
+        private bool _refusesOnce;
+
+        public void Make(Change change)
+        {
+            (_realm, _opaque) = (change == Change.Realm ? "porch" : _realm, change == Change.Opaque ? "b" : _opaque);
+            (_counted, _refusesOnce) = (change == Change.CountFromOne ? 0 : _counted, change == Change.OneWrongRefusal);
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var isOpen = (await request.Content!.ReadAsStringAsync(cancellationToken)).Contains("GetSystemDateAndTime");
+            var admitted = isOpen || (request.Headers.Authorization is { Parameter: { } sent } && Admits(sent));
+            if (!isOpen && request.Headers.Authorization is null)
+            {
+                _counted = 0;
+            }
+
+            var response = new HttpResponseMessage(admitted ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = request,
+                Content = new StringContent(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Answer/></s:Body></s:Envelope>"),
+            };
+            if (!admitted)
+            {
+                response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                    $"Digest realm=\"{_realm}\", nonce=\"one\", opaque=\"{_opaque}\", qop=\"auth\"");
+            }
+
+            return response;
+        }
+
+        private bool Admits(string sent)
+        {
+            string Field(string name) => System.Text.RegularExpressions.Regex.Match(sent, $"(?<![a-z]){name}=\"?([^\",]*)").Groups[1].Value;
+            if (_refusesOnce)
+            {
+                _refusesOnce = false;
+                return false;
+            }
+
+            var expected = Hash($"{Hash($"operator:{_realm}:{Secret}")}:one:{Field("nc")}:{Field("cnonce")}:auth:{Hash($"POST:{Field("uri")}")}");
+            if (Field("opaque") != _opaque || Field("response") != expected || (countsStrictly && Field("nc") != $"{_counted + 1:x8}"))
+            {
+                return false;
+            }
+
+            _counted++;
+            return true;
+        }
+
+        private static string Hash(string text) => Convert.ToHexStringLower(
+            System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
     private sealed class ChallengingCamera(bool stale) : HttpMessageHandler
     {
         public int Requests { get; set; }
