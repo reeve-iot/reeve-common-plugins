@@ -33,6 +33,8 @@ internal sealed class OnvifSoapClient
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly bool _answersHttpDigest;
 
+    private readonly Lock _digestGate = new();
+
     private long _clockOffsetTicks;
     private volatile HttpDigest? _digest;
 
@@ -53,15 +55,45 @@ internal sealed class OnvifSoapClient
 
     public async Task<XElement> CallAsync(OnvifCall call, CancellationToken cancellationToken)
     {
-        var answer = await SendAsync(call, _digest, cancellationToken).ConfigureAwait(false);
+        var used = call.Authenticate ? _digest : null;
+        var answer = await SendAsync(call, used, cancellationToken).ConfigureAwait(false);
         if (answer.Status == HttpStatusCode.Unauthorized && call.Authenticate && _answersHttpDigest
-            && _endpoint.Username is not null && answer.Challenge is { } challenge)
+            && _endpoint.Username is not null && answer.Challenge is { } challenge && challenge.IsNewAfter(used))
         {
-            _digest = challenge;
-            answer = await SendAsync(call, challenge, cancellationToken).ConfigureAwait(false);
+            used = Share(challenge, used);
+            answer = await SendAsync(call, used, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (used?.SurvivesAnswer(answer.Status == HttpStatusCode.Unauthorized) is false)
+        {
+            Drop(used);
         }
 
         return Read(call, answer);
+    }
+
+    private HttpDigest Share(HttpDigest challenge, HttpDigest? refused)
+    {
+        lock (_digestGate)
+        {
+            if (_digest is not { } current || ReferenceEquals(current, refused) || !challenge.IsSameAs(current))
+            {
+                _digest = current = challenge;
+            }
+
+            return current;
+        }
+    }
+
+    private void Drop(HttpDigest refused)
+    {
+        lock (_digestGate)
+        {
+            if (ReferenceEquals(_digest, refused))
+            {
+                _digest = null;
+            }
+        }
     }
 
     private XElement Read(OnvifCall call, Answer answer)

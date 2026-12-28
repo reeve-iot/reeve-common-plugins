@@ -146,6 +146,42 @@ public class OnvifPtzClientTests
     }
 
     [Fact]
+    public async Task An_http_digest_challenge_is_a_refusal_that_the_next_call_forgets()
+    {
+        var gate = new ChallengingGate(new FakeOnvifCamera { Absolute = true }) { Refuses = true };
+        var client = new OnvifPtzClient(new HttpClient(gate), Endpoint, () => CameraTime);
+        for (var refusal = 0; refusal < 3; refusal++)
+        {
+            await client.Invoking(c => c.DescribeAsync(CancellationToken.None)).Should().ThrowAsync<OnvifException>();
+        }
+
+        gate.Refuses = false;
+
+        (await client.DescribeAsync(CancellationToken.None)).Should().NotBeNull();
+        gate.Authorizations.Should().OnlyContain(sent => sent == null);
+    }
+
+    private sealed class ChallengingGate(HttpMessageHandler camera) : DelegatingHandler(camera)
+    {
+        public bool Refuses { get; set; }
+
+        public List<string?> Authorizations { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Authorizations.Add(request.Headers.Authorization?.ToString());
+            if (!Refuses)
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { RequestMessage = request };
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate", "Digest realm=\"camera\", nonce=\"one\", qop=\"auth\"");
+            return response;
+        }
+    }
+
+    [Fact]
     public async Task Never_reuses_a_nonce()
     {
         var camera = new FakeOnvifCamera { Absolute = true };

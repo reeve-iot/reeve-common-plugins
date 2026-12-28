@@ -39,6 +39,8 @@ internal sealed partial class CameraSession(
     private string? _readingProblem;
     private bool _signInRefused;
     private int _eventRefusals;
+    private bool _eventsAwaitDescription;
+    private EventSubscription? _refusedSubscription;
     private string? _eventsProblem;
     private string? _publishProblem;
 
@@ -239,9 +241,11 @@ internal sealed partial class CameraSession(
     private void Accept(CameraDescription camera, CameraMatch match)
     {
         bool returned;
+        bool eventsWaited;
         lock (_gate)
         {
-            returned = !_online;
+            (returned, eventsWaited) = (!_online, _eventsAwaitDescription);
+            _eventsAwaitDescription = false;
             if (_camera is null)
             {
                 _settleBy = clock.GetUtcNow() + timings.Settle;
@@ -255,6 +259,10 @@ internal sealed partial class CameraSession(
         {
             var name = OnvifCanonical.Name(camera.Information);
             LogReachable(logger, name, client.ClockOffset);
+        }
+
+        if (returned || eventsWaited)
+        {
             _subscribe.Give();
         }
     }
@@ -287,6 +295,18 @@ internal sealed partial class CameraSession(
             var pause = await FollowEventsUntilLostAsync(service, live).ConfigureAwait(false);
             _publish.Give();
             await Task.Delay(pause, clock, live).ConfigureAwait(false);
+            if (DoEventsAwaitDescription())
+            {
+                _describe.Give();
+            }
+        }
+    }
+
+    private bool DoEventsAwaitDescription()
+    {
+        lock (_gate)
+        {
+            return _eventsAwaitDescription;
         }
     }
 
@@ -301,7 +321,7 @@ internal sealed partial class CameraSession(
         catch (OnvifAccessException ex)
         {
             _eventRefusals = HasLasted(started) ? 1 : _eventRefusals + 1;
-            LoseEvents(ex.Message);
+            LoseEvents(ex.Message, awaitDescription: true);
             LoseWhenRefused();
             return _eventRefusals > 1 ? timings.RefusedSignIn : timings.Retry;
         }
@@ -336,7 +356,7 @@ internal sealed partial class CameraSession(
     {
         lock (_gate)
         {
-            if (_camera is null || !_online)
+            if (_camera is null || !_online || _eventsAwaitDescription)
             {
                 return null;
             }
@@ -351,10 +371,11 @@ internal sealed partial class CameraSession(
         }
     }
 
-    private void LoseEvents(string reason, bool lasted = false)
+    private void LoseEvents(string reason, bool lasted = false, bool awaitDescription = false)
     {
         lock (_gate)
         {
+            _eventsAwaitDescription = awaitDescription;
             _board.Forget();
             _settled = true;
             _pulled = false;
@@ -380,6 +401,12 @@ internal sealed partial class CameraSession(
 
     private async Task FollowEventsAsync(Uri service, CancellationToken live)
     {
+        if (_refusedSubscription is { } refused)
+        {
+            _refusedSubscription = null;
+            await ReleaseAsync(refused).ConfigureAwait(false);
+        }
+
         try
         {
             var announced = await EventSubscription.ReadAnnouncedAsync(client, service, live).ConfigureAwait(false);
@@ -406,11 +433,24 @@ internal sealed partial class CameraSession(
             await AskForStatesAsync(subscription, live).ConfigureAwait(false);
             await PullAsync(subscription, live).ConfigureAwait(false);
         }
+        catch (OnvifAccessException)
+        {
+            _refusedSubscription = subscription;
+            throw;
+        }
         finally
         {
-            using var limit = new CancellationTokenSource(timings.Farewell);
-            await QuietlyAsync(subscription.CancelAsync(limit.Token), "The subscription was not released").ConfigureAwait(false);
+            if (_refusedSubscription is null)
+            {
+                await ReleaseAsync(subscription).ConfigureAwait(false);
+            }
         }
+    }
+
+    private async Task ReleaseAsync(EventSubscription subscription)
+    {
+        using var limit = new CancellationTokenSource(timings.Farewell);
+        await QuietlyAsync(subscription.CancelAsync(limit.Token), "The subscription was not released").ConfigureAwait(false);
     }
 
     private async Task PullAsync(EventSubscription subscription, CancellationToken live)

@@ -9,6 +9,20 @@ A release of every plugin has a section `## X.Y.Z - YYYY-MM-DD`; a release of on
 
 ## Unreleased
 
+### Added
+
+- ONVIF Camera (`onvif`): a new plugin that adds an ONVIF camera from its address and sign-in. It finds the stream
+  itself and reports motion, person, vehicle, animal, face and package detections, doorbell rings, line crossings,
+  tampering and digital inputs, and controls pan, tilt, zoom, presets and relay outputs. Cameras on the local network
+  are offered under discovered devices once one instance exists. The camera is called over HTTP, with a digest in place
+  of the password.
+
+### Changed
+
+- RTSP Camera: an ONVIF answer that is larger than 2 MiB, brings a document type or is nested deeper than 64 levels is
+  refused, so a faulty device cannot keep the backend busy. A redirect to another host is refused, and so is a camera
+  clock that is more than 150 years off.
+
 ### Fixed
 
 - Apple TV: a command that is still waiting when the plugin stops is no longer sent.

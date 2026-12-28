@@ -60,6 +60,8 @@ public sealed class CameraModel
 
     public bool HasEvents { get; set; } = true;
 
+    public int MostSubscriptions { get; set; } = 32;
+
     public bool RepeatsStates { get; set; } = true;
 
     public string RepeatOperation { get; set; } = "Initialized";

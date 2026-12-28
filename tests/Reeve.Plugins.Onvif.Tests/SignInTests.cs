@@ -77,6 +77,201 @@ public class SignInTests
         refusals.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task A_challenge_with_the_nonce_just_used_is_answered_only_when_it_is_stale(bool stale, int requests)
+    {
+        var camera = new ChallengingCamera(stale);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true);
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        await ask.Should().ThrowAsync<OnvifAccessException>();
+        camera.Requests.Should().Be(2);
+        camera.Requests = 0;
+
+        await ask.Should().ThrowAsync<OnvifAccessException>();
+
+        camera.Requests.Should().Be(requests);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Two_calls_under_way_at_a_new_nonce_count_its_uses_together(bool stale)
+    {
+        var camera = new RenewingCamera(stale);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true);
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        await ask();
+        camera.Renew();
+
+        await Task.WhenAll(ask(), ask());
+
+        camera.Counts.Should().BeEquivalentTo(["00000001", "00000002"]);
+    }
+
+    private sealed class RenewingCamera(bool stale) : HttpMessageHandler
+    {
+        private readonly Lock _gate = new();
+        private readonly TaskCompletionSource _bothRefused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private string _nonce = "one";
+        private int _refused;
+
+        public List<string> Counts { get; } = [];
+
+        public void Renew() => _nonce = "two";
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var sent = request.Headers.Authorization?.Parameter ?? "";
+            var isAdmitted = sent.Contains($"nonce=\"{_nonce}\"");
+            if (_nonce == "two")
+            {
+                lock (_gate)
+                {
+                    if (isAdmitted)
+                    {
+                        Counts.Add(sent[(sent.IndexOf("nc=", StringComparison.Ordinal) + 3)..][..8]);
+                    }
+                    else if (++_refused == 2)
+                    {
+                        _bothRefused.SetResult();
+                    }
+                }
+
+                await _bothRefused.Task.WaitAsync(cancellationToken);
+            }
+
+            var response = new HttpResponseMessage(isAdmitted ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = request,
+                Content = new StringContent(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Answer/></s:Body></s:Envelope>"),
+            };
+            if (!isAdmitted)
+            {
+                response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                    $"Digest realm=\"camera\", nonce=\"{_nonce}\", qop=\"auth\"{(stale ? ", stale=true" : "")}");
+            }
+
+            return response;
+        }
+    }
+
+    public enum Change
+    {
+        Opaque,
+        Realm,
+        CountFromOne,
+        OneWrongRefusal,
+    }
+
+    [Theory]
+    [InlineData(Change.Opaque, 0)]
+    [InlineData(Change.Realm, 0)]
+    [InlineData(Change.CountFromOne, 2)]
+    [InlineData(Change.OneWrongRefusal, 2)]
+    public async Task The_right_password_gets_back_in_although_the_camera_keeps_its_nonce(Change change, int refusals)
+    {
+        var camera = new KeepingCamera(countsStrictly: change is Change.CountFromOne or Change.OneWrongRefusal);
+        using var http = new HttpClient(camera);
+        var endpoint = new OnvifEndpoint("192.0.2.10", 80, "operator", Secret);
+        var client = new OnvifCameraClient(
+            new OnvifSoapClient(http, endpoint, () => DateTimeOffset.UnixEpoch, answersHttpDigest: true), endpoint, TimeSpan.FromSeconds(10));
+        var ask = () => client.CallAsync(new OnvifCall(endpoint.DeviceService, new XElement("Ask")), CancellationToken.None);
+        for (var call = 0; call < 3; call++)
+        {
+            await ask();
+        }
+
+        camera.Make(change);
+        for (var refusal = 0; refusal < refusals; refusal++)
+        {
+            await ask.Should().ThrowAsync<OnvifAccessException>();
+        }
+
+        await ask.Should().NotThrowAsync();
+        await ask.Should().NotThrowAsync();
+    }
+
+    private sealed class KeepingCamera(bool countsStrictly) : HttpMessageHandler
+    {
+        private string _realm = "camera";
+        private string _opaque = "a";
+        private int _counted;
+        private bool _refusesOnce;
+
+        public void Make(Change change)
+        {
+            (_realm, _opaque) = (change == Change.Realm ? "porch" : _realm, change == Change.Opaque ? "b" : _opaque);
+            (_counted, _refusesOnce) = (change == Change.CountFromOne ? 0 : _counted, change == Change.OneWrongRefusal);
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var isOpen = (await request.Content!.ReadAsStringAsync(cancellationToken)).Contains("GetSystemDateAndTime");
+            var admitted = isOpen || (request.Headers.Authorization is { Parameter: { } sent } && Admits(sent));
+            if (!isOpen && request.Headers.Authorization is null)
+            {
+                _counted = 0;
+            }
+
+            var response = new HttpResponseMessage(admitted ? System.Net.HttpStatusCode.OK : System.Net.HttpStatusCode.Unauthorized)
+            {
+                RequestMessage = request,
+                Content = new StringContent(
+                    "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\"><s:Body><Answer/></s:Body></s:Envelope>"),
+            };
+            if (!admitted)
+            {
+                response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                    $"Digest realm=\"{_realm}\", nonce=\"one\", opaque=\"{_opaque}\", qop=\"auth\"");
+            }
+
+            return response;
+        }
+
+        private bool Admits(string sent)
+        {
+            string Field(string name) => System.Text.RegularExpressions.Regex.Match(sent, $"(?<![a-z]){name}=\"?([^\",]*)").Groups[1].Value;
+            if (_refusesOnce)
+            {
+                _refusesOnce = false;
+                return false;
+            }
+
+            var expected = Hash($"{Hash($"operator:{_realm}:{Secret}")}:one:{Field("nc")}:{Field("cnonce")}:auth:{Hash($"POST:{Field("uri")}")}");
+            if (Field("opaque") != _opaque || Field("response") != expected || (countsStrictly && Field("nc") != $"{_counted + 1:x8}"))
+            {
+                return false;
+            }
+
+            _counted++;
+            return true;
+        }
+
+        private static string Hash(string text) => Convert.ToHexStringLower(
+            System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+    }
+
+    private sealed class ChallengingCamera(bool stale) : HttpMessageHandler
+    {
+        public int Requests { get; set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized) { RequestMessage = request };
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate",
+                $"Digest realm=\"camera\", nonce=\"one\", qop=\"auth\"{(stale ? ", stale=true" : "")}");
+            return Task.FromResult(response);
+        }
+    }
+
     private sealed class ScriptedCamera(Func<string, Task<string>> answer) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
