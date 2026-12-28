@@ -40,6 +40,10 @@ buffered config. A live config for a device that is not buffered is registered a
 A removal takes effect at once, also while its device is being registered from the batch: the device is then published
 without the removed component, or not at all when none is left.
 
+A device is handed to Reeve by one caller at a time. A change that arrives while Reeve is taking its device does not wait:
+the device is handed over once more afterwards, as it is then. A live config or removal of a device that is not being
+handed over waits only for its own hand-over.
+
 ## Channel numbers
 
 The channel map is stored in the instance's settings under `ha-mqtt-discovery-channel-numbers`, keyed by device
